@@ -15,7 +15,7 @@
 
 ## 1. Decisions
 
-1. **YUP + CMake, pinned.** [YUP](https://github.com/kunitoki/yup) is a git submodule at `third_party/yup`, pinned to a known-good commit (start from `266b0bf`, 2026-11-16). Local changes are numbered patches in `patches/yup/`, applied at configure time; configure fails loudly if one no longer applies. Needs C++20, CMake ≥ 3.31, Xcode ≥ 15.2. App target via `yup_standalone_app(...)`. macOS first; Windows later from the same CMake.
+1. **YUP + CMake, pinned.** [YUP](https://github.com/kunitoki/yup) is a git submodule at `third_party/yup`, pinned to the **latest `main` commit on the day work starts** (you start once you judge YUP ready). Record the hash in `third_party/yup_version.txt`. Local changes are numbered patches in `patches/yup/`, applied at configure time; configure fails loudly if one no longer applies. Needs C++20, CMake ≥ 3.31, Xcode ≥ 15.2. App target via `yup_standalone_app(...)`. macOS first; Windows later from the same CMake.
 2. **Gamepads through SDL3**, which YUP already links. YUP builds SDL with `SDL_JOYSTICK OFF`, so patch `0001-enable-sdl-joystick.patch` turns it on. Use the `SDL_Gamepad` API. SDL2 is impossible (symbol clashes with SDL3). **Day-one hardware: Xbox family (Elite 2 etc.).**
 3. **Two canvases, one Pure Data look.** A Rig editor (effects) and a Binding editor (gamepad → parameters), sharing one canvas framework drawn in a minimal Pd style (§5).
 4. **Real-time safety by compile-and-swap.** Editors change models on the UI thread. A compiler builds an immutable plan on a worker thread and publishes it atomically. The audio thread only runs plans.
@@ -84,8 +84,10 @@ TubaRig/
   CMakeLists.txt        # add_subdirectory(third_party/yup); targets: app, cli, tests
   justfile              # configure, build, test, render
   AGENTS.md             # agent rules (§9); points at PLAN.md
+  YUP_UPSTREAM.md       # YUP bugs, feature requests, patches to send upstream (§9.1)
   LICENSE               # BSD 3-clause
   third_party/yup/      # submodule, pinned
+  third_party/yup_version.txt  # pinned hash
   patches/yup/          # numbered .patch files
   engine/               # yup_core, yup_audio_basics, yup_dsp, yup_data_model. No yup_gui.
     graph/              # RigModel, RigCompiler, RenderPlan, SwapManager
@@ -149,6 +151,7 @@ Visual style only. Interaction stays mouse-and-palette (no type-to-create boxes,
 - **Editing:** drag from a palette to add; drag a box onto a cord to insert it; delete closes the gap with a crossfade; variant dropdown on the box triggers a hot-swap; inspector panel for all parameters; undo/redo, multi-select, copy/paste.
 - **Shared canvas framework** for both editors. Start from YUP's `yup_audio_gui` graph components and `examples/audiograph/`, copied into `app/canvas/` and restyled. Never edit them inside `third_party/yup`.
 - **"Learn":** press a gamepad control to drop its Source box; click a parameter in the Rig editor to drop its Target box.
+- **Power button** in the toolbar toggles the audio engine. **Off:** the audio callback outputs silence and runs nothing; meters freeze; edits, undo/redo and preset loads apply straight to the models with no compiling, swapping or crossfades, so heavy editing is fast and costs no DSP. **On:** compile the current models once and fade the output in over ~50 ms (no click). Power state is not saved in presets; the app starts with power on.
 - **Perform view:** Gain Strip (one meter per block in signal order, colored zones, ±dB deltas between stages), controller visualizer with deadzone circles, and an Active Bindings list. Metering details: §A6.
 
 ## 6. Hot-swapping
@@ -178,7 +181,7 @@ Rewiring crossfades the affected subgraph; bypass uses the same crossfade. Full 
 Each step ends with its gates green and a short demo note (what to try, what you should hear).
 
 **Step 1: Scaffold, audio and gamepad**
-- CMake project, pinned YUP submodule, patch mechanism with patch 0001, `justfile`. Targets: `TubaRig`, `tubarig-render`, `tubarig-tests`. `cmake -G Xcode` builds and runs.
+- CMake project, pinned YUP submodule, patch mechanism with patch 0001, `justfile`. Start `YUP_UPSTREAM.md` with its first entry: ask for an `SDL_JOYSTICK` CMake option (upstream: yes). Targets: `TubaRig`, `tubarig-render`, `tubarig-tests`. `cmake -G Xcode` builds and runs.
 - Audio pass-through with YUP's `AudioDeviceManagerPanel`. Measure round-trip latency at 64 samples.
 - SDL3 gamepad: `SDL_INIT_GAMEPAD`, event watch, timestamps through the FIFO, hot-plug. Measure event rate (idle and redrawing); choose main-thread watch or poll thread.
 - Gamepad visualizer (sticks, triggers, buttons, 8-way d-pad) with a live scaled-radial deadzone circle.
@@ -195,16 +198,16 @@ Each step ends with its gates green and a short demo note (what to try, what you
 - **Gates:** swap/click test passes at 32, 64 and 128 samples; reverb and delay tails audibly ring out.
 
 **Step 4: Rig editor and Rig presets**
-- Shared canvas framework in the Pd look (§5); Rig editor, inspector, undo/redo; Gain Strip.
+- Shared canvas framework in the Pd look (§5); Rig editor, inspector, undo/redo; Gain Strip; power button.
 - Rig presets with schema version and auto-save.
-- **Gates:** editing during playback passes the swap test; save/load round trip is identical; canvas stays smooth (≥ 60 fps) with 20 boxes and meters running.
+- **Gates:** editing during playback passes the swap test; power off → 50 edits → power on produces no click and the expected chain; save/load round trip is identical; canvas stays smooth (≥ 60 fps) with 20 boxes and meters running.
 
 **Step 5: Bindings**
 - BindingModel, BindingCompiler, BindingProgram, state carry-over on recompile, combine modes; blocks from §4.2.
 - Binding editor on the shared canvas, with Learn; Perform view; Binding and Performance presets; factory presets.
 - **Gates:** binding unit tests pass; RT-safety clean with bindings running; you can build "left stick Y → delay feedback, with deadzone, curve and smoothing" in under 2 minutes.
 
-**After the mini-rig** (details in §A8): more binding blocks (multi-tap, chords, layers, latches, macros), the effect library from `sousa_fx_generator` (wobble, filter, octaver, pitch, dynamics, chorus…), tempo and sync, looper, a SousaFX-lite factory Performance, and a young-tubist release (onboarding, docs for a 14-year-old, signed macOS build, Windows).
+**After the mini-rig** (details in §A8): more binding blocks (multi-tap, chords, layers, latches, macros), the effect library from `sousa_fx_generator` (wobble, filter, octaver, pitch, dynamics, chorus…), tempo and sync (including Ableton Link), looper, a SousaFX-lite factory Performance, and a young-tubist release (onboarding, docs for a 14-year-old, signed macOS build, Windows).
 
 ## 9. Rules for every agent
 
@@ -218,8 +221,31 @@ Copy these into `AGENTS.md`.
 6. Tuba content is mostly 30 Hz–2 kHz with transients to ~8 kHz. Watch sub-bass phase on parallel paths.
 7. **Never assume a JUCE API exists in YUP.** Open the header or `third_party/yup/docs/` first. YUP is JUCE 7-based with American spelling (`Color`), `.to<float>()` conversions, a different `Graphics`, fonts from `ApplicationTheme`, and no `juce_dsp` (no compressor, limiter, gate, chorus, phaser or ladder classes).
 8. `yup/AGENTS.md` governs only the vendored tree. In TubaRig, agents build and test with TubaRig's `justfile`/CMake.
-9. Never edit `third_party/yup` directly. Use `patches/yup/` (and offer fixes upstream). Copy YUP code you want to evolve into TubaRig's tree.
+9. Never edit `third_party/yup` directly. Use `patches/yup/`. Copy YUP code you want to evolve into TubaRig's tree.
 10. Never bump the YUP submodule as part of another task. Upgrades are their own task: bump in a branch, re-apply patches, run all tests.
+11. **Log every YUP bug, missing feature and patch in `YUP_UPSTREAM.md`** (§9.1). Don't contact the YUP developer yourself.
+
+### 9.1 YUP_UPSTREAM.md
+
+The human reads this file and passes items to the YUP developer on Discord. One entry per item:
+
+```
+## <short title>                      e.g. "SDL joystick subsystem is disabled"
+- Kind: bug | feature request | patch
+- Status: new | sent | fixed upstream | wontfix
+- Upstream? yes | no | unsure
+- YUP commit: <hash from yup_version.txt>
+- What happens / what we need: <2–4 sentences, with a minimal repro if it's a bug>
+- Our workaround: <patch file, copied code, or none>
+- Suggested message: <1–3 sentences ready to paste into Discord>
+```
+
+**Upstream or keep as a local patch?** The agent proposes, the human decides. Rule of thumb:
+- **Upstream: yes** when other YUP users would hit it too: crashes and wrong behavior, missing build switches (e.g. "make `SDL_JOYSTICK` a CMake option, default off is fine"), missing general-purpose classes, docs that are wrong.
+- **Upstream: no** when it only serves TubaRig's taste or design: styling, our own blocks, behavior YUP chose differently on purpose.
+- **Unsure** otherwise; say why in one line.
+
+When YUP fixes an item, the next submodule upgrade deletes the matching patch and marks the entry `fixed upstream`.
 
 ## 10. Top risks
 
@@ -231,6 +257,6 @@ Copy these into `AGENTS.md`.
 | Pulling both editors into the first goal makes it large | Five playable steps; each can stop and ship on its own. |
 | Bluetooth gamepad latency (4–12 ms) | Timestamps; recommend USB for stage use. |
 | Crossfades of parallel paths can comb-filter | Fade at a common latency-compensated point; keep inline fades short. |
-| License compatibility | YUP ISC, SDL3 zlib, Rive MIT, HarfBuzz MIT, AsmJit zlib: all compatible with BSD 3-clause. Recheck any new dependency. |
+| License compatibility | YUP ISC, SDL3 zlib, Rive MIT, HarfBuzz MIT, AsmJit zlib: all compatible with BSD 3-clause. Recheck any new dependency. Ableton Link is GPLv2+ or a paid proprietary license from Ableton, so it needs a decision before it ships (§A10). |
 
 More risks and the original YUP-vs-JUCE analysis: §A9 and `archive/`.
