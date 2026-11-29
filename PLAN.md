@@ -1,7 +1,7 @@
 # TubaRig: Plan
 
 **Status:** plan only. No code has been written yet.
-**Date:** 2026-11-27 (merged from the JUCE, iPlug and YUP drafts in `archive/`; decisions in `INTERVIEW_DECISIONS.md`)
+**Date:** 2026-11-27 (merged from the JUCE, iPlug and YUP drafts in `archive/`; decisions in `archive/INTERVIEW_DECISIONS.md`)
 **Working name:** `TubaRig`
 **License:** GNU GPL v2 or later (`GPL-2.0-or-later`), chosen so Ableton Link can be built in
 
@@ -82,8 +82,13 @@ public:
 
 ### 3.1 Project layout
 
+This repo *is* the project: the plan files stay at the root next to the code.
+
 ```
-TubaRig/
+TubaRig/                # repo root: github.com/Sousastep/TubaRig (private)
+  PLAN.md, PLAN_APPENDIX.md
+  archive/              # superseded plans; agents skip it (rule 12)
+  .gitignore            # build/, build-*/, .DS_Store, Xcode user state
   CMakeLists.txt        # add_subdirectory(third_party/yup); targets: app, cli, tests
   justfile              # §7.1 targets
   CMakePresets.json     # default (Xcode), rtsan (Ninja + Homebrew llvm)
@@ -264,7 +269,7 @@ Build/verify: just build | just test | just rtsan | just swap-test | just run
 9. Never edit `third_party/yup` directly. Use `patches/yup/`. Copy YUP code you want to evolve into TubaRig's tree.
 10. Never bump the YUP submodule as part of another task. Upgrades are their own task: bump in a branch, re-apply patches, run all tests.
 11. **Log every YUP bug, missing feature and patch in `YUP_UPSTREAM.md`** (§9.1). Don't contact the YUP developer yourself.
-12. **Don't read `archive/` or `INTERVIEW_DECISIONS.md` unless the human asks.** They hold superseded plans and the reasoning behind decisions already folded into this plan.
+12. **Don't read `archive/` unless the human asks.** It holds superseded plans, the original prompt and the planning-interview answers, all already folded into this plan.
 13. **Verify with `just` targets** (§7.1), not ad-hoc commands, and don't call a sub-step done until its gates pass.
 14. `sousa_fx_generator` is on a network share (§A1). If it isn't mounted, ask the human; never copy it locally (disk space is tight).
 
