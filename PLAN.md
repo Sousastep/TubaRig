@@ -15,7 +15,7 @@
 
 ## 1. Decisions
 
-1. **YUP + CMake, pinned.** [YUP](https://github.com/kunitoki/yup) is a git submodule at `third_party/yup`, pinned to the **latest `main` commit on the day work starts** (you start once you judge YUP ready). Record the hash in `third_party/yup_version.txt`. Local changes are numbered patches in `patches/yup/`, applied at configure time; configure fails loudly if one no longer applies. Needs C++20, CMake ≥ 3.31, Xcode ≥ 15.2. App target via `yup_standalone_app(...)`. macOS first; Windows later from the same CMake.
+1. **YUP + CMake, pinned.** [YUP](https://github.com/kunitoki/yup) is a git submodule at `third_party/yup`, pinned to the **latest `main` commit on the day work starts** (you start once you judge YUP ready). Record the hash in `third_party/yup_version.txt`. Local changes are numbered patches in `patches/yup/`, applied at configure time and **idempotently**: for each patch, skip it if `git apply --reverse --check` succeeds (already applied), apply it if `git apply --check` succeeds, and otherwise fail configure loudly naming the patch. Needs C++20, CMake ≥ 3.31, Xcode ≥ 15.2. App target via `yup_standalone_app(...)`. macOS first; Windows later from the same CMake.
 2. **Gamepads through SDL3**, which YUP already links. YUP builds SDL with `SDL_JOYSTICK OFF`, so patch `0001-enable-sdl-joystick.patch` turns it on. Use the `SDL_Gamepad` API. SDL2 is impossible (symbol clashes with SDL3). **Day-one hardware: Xbox family (Elite 2 etc.).**
 3. **Two canvases, one Pure Data look.** A Rig editor (effects) and a Binding editor (gamepad → parameters), sharing one canvas framework drawn in a minimal Pd style (§5).
 4. **Real-time safety by compile-and-swap.** Editors change models on the UI thread. A compiler builds an immutable plan on a worker thread and publishes it atomically. The audio thread only runs plans.
@@ -43,19 +43,22 @@ Main (UI) thread
   YUP event loop (SDL3 pump)
     ├─ YUP components: Rig editor, Binding editor, Perform view
     └─ SDL_AddEventWatch(SDL_EVENT_GAMEPAD_*) ──► GamepadInput ──► SPSC FIFO ─┐
-  RigModel (DataTree) ──► RigCompiler ──► RenderPlan*      (worker thread,    │
-  BindingModel        ──► BindingCompiler ──► BindingProgram*  atomic publish)│
-  ReleasePool: frees retired plans/nodes on the main thread                   │
+  RigModel + BindingModel (DataTree) ──► Compiler (worker thread)             │
+     ──► EngineSnapshot* { RenderPlan, BindingProgram }  (one atomic publish) │
+  Graph-action FIFO from audio thread ──► apply to RigModel ──► recompile     │
+  ReleasePool: frees retired snapshots/nodes on the main thread               │
   Meters/monitors read from lock-free slots at 30–60 Hz                       │
                                                                               │
 Audio thread, each block                                                      │
   1. drain gamepad FIFO → ControllerState  ◄──────────────────────────────────┘
-  2. run BindingProgram → parameter writes, graph actions (bypass, swap, preset)
+  2. run BindingProgram → parameter writes; graph actions (bypass, swap,
+     preset) are only *requested*, via a FIFO back to the main thread
   3. run RenderPlan: nodes in topological order, per-sample param smoothing
   4. SwapManager: crossfades and tail retirement
   5. write meters to lock-free slots
 ```
 
+- **RenderPlan and BindingProgram are published together** as one `EngineSnapshot`, swapped through a single atomic pointer. Bindings name targets by stable `(nodeId, paramId)`; the compiler resolves those to parameter slots in *that snapshot's* RenderPlan. Any change to either model (an effect added, deleted or reordered, or a binding edited) re-resolves the bindings and publishes a new snapshot, so the audio thread can never run bindings against a plan they weren't resolved for, or write into a retired node. Targets that no longer resolve compile to no-ops (and show red in the editor). Retired snapshots stay alive in the ReleasePool until the audio thread has moved past them.
 - No separate gamepad thread: SDL3 events carry nanosecond timestamps, so tap/hold timing doesn't depend on when the main thread handles them. Step 1 checks that the main-thread pump delivers stick updates at ≥ 250 Hz while the UI is idle and while it redraws. Fallback: a dedicated thread polling `SDL_UpdateGamepads()`.
 - Core interface (sketch):
 
@@ -82,8 +85,11 @@ public:
 ```
 TubaRig/
   CMakeLists.txt        # add_subdirectory(third_party/yup); targets: app, cli, tests
-  justfile              # configure, build, test, render
+  justfile              # §7.1 targets
+  CMakePresets.json     # default (Xcode), rtsan (Ninja + Homebrew llvm)
   AGENTS.md             # agent rules (§9); points at PLAN.md
+  CLAUDE.md             # loaded by Claude Code every session: @AGENTS.md, @PROGRESS.md, just targets
+  PROGRESS.md           # one short entry per finished sub-step (§8)
   YUP_UPSTREAM.md       # YUP bugs, feature requests, patches to send upstream (§9.1)
   LICENSE               # GPL-2.0-or-later
   third_party/yup/      # submodule, pinned
@@ -99,6 +105,7 @@ TubaRig/
   app/                  # yup_standalone_app: canvas, editors, Perform view
   cli/                  # tubarig-render: offline render, used by the swap test
   tests/                # GoogleTest
+    fixtures/           # 2–3 short tuba WAVs (§7)
   presets/factory/
 ```
 
@@ -151,7 +158,7 @@ Visual style only. Interaction stays mouse-and-palette (no type-to-create boxes,
 - **Editing:** drag from a palette to add; drag a box onto a cord to insert it; delete closes the gap with a crossfade; variant dropdown on the box triggers a hot-swap; inspector panel for all parameters; undo/redo, multi-select, copy/paste.
 - **Shared canvas framework** for both editors. Start from YUP's `yup_audio_gui` graph components and `examples/audiograph/`, copied into `app/canvas/` and restyled. Never edit them inside `third_party/yup`.
 - **"Learn":** press a gamepad control to drop its Source box; click a parameter in the Rig editor to drop its Target box.
-- **Power button** in the toolbar toggles the audio engine. **Off:** the audio callback outputs silence and runs nothing; meters freeze; edits, undo/redo and preset loads apply straight to the models with no compiling, swapping or crossfades, so heavy editing is fast and costs no DSP. **On:** compile the current models once and fade the output in over ~50 ms (no click). Power state is not saved in presets; the app starts with power on.
+- **Power button** in the toolbar toggles the audio engine. **Off:** the audio callback outputs silence and runs nothing; meters freeze; edits, undo/redo and preset loads apply straight to the models with no compiling, swapping or crossfades, so heavy editing is fast and costs no DSP. Turning power off also drops every in-flight swap and ring-out tail. **On:** compile the current models once into fresh, `reset()` nodes (empty delay lines and reverbs, so no stale tail bursts out) and fade the output in over ~50 ms (no click). Power state is not saved in presets; the app starts with power on.
 - **Perform view:** Gain Strip (one meter per block in signal order, colored zones, ±dB deltas between stages), controller visualizer with deadzone circles, and an Active Bindings list. Metering details: §A6.
 
 ## 6. Hot-swapping
@@ -169,49 +176,82 @@ Rewiring crossfades the affected subgraph; bypass uses the same crossfade. Full 
 
 | Check | How |
 | --- | --- |
-| Real-time safety | RealtimeSanitizer (`-fsanitize=realtime`, clang ≥ 20) on the engine and CLI: no allocation or locks during process, swaps or preset loads |
-| Swap/click test | `tubarig-render --swap-test`: scripted swaps every 750 ms over tuba recordings and sine sweeps. Gates: high-passed click peak ≤ no-swap baseline + 3 dB; no NaN/Inf; no overruns at 64 samples; tails still present after ring-out |
-| Unit tests (GoogleTest) | deadzone maths, EQ response vs analytic curve (±0.1 dB), a few binding blocks (Toggle, Long Press, Smooth, Scale), preset save/load round trip |
+| Real-time safety | `just rtsan`: RealtimeSanitizer (`-fsanitize=realtime`) on the engine, CLI and tests: no allocation or locks during process, swaps or preset loads. Apple's Xcode clang may not ship RTSan, so this uses a **separate CMake preset `rtsan`: Ninja + Homebrew `llvm` (clang ≥ 20)**, built in `build-rtsan/`. Don't try to make RTSan work inside the Xcode generator. |
+| Swap/click test | `just swap-test` (`tubarig-render --swap-test`): scripted swaps every 750 ms over the tuba fixtures and sine sweeps. Gates: high-passed click peak ≤ no-swap baseline + 3 dB; no NaN/Inf; no overruns at 64 samples; tails still present after ring-out |
+| Unit tests (GoogleTest, `just test`) | deadzone maths, EQ response vs analytic curve (±0.1 dB), a few binding blocks (Toggle, Long Press, Smooth, Scale), preset save/load round trip |
 | By ear | you play-test at the end of each step |
 
-`tuba_recs/*.aif` are converted to WAV once in step 1 (YUP reads AIFF only through CoreAudio).
+**Test fixtures:** in Step 1a, pick 2–3 short clips from `sousa_fx_generator/tuba_recs/` (e.g. a sustained low note, a staccato phrase, a loud passage; ≤ 20 s each), convert them to 48 kHz WAV (YUP reads AIFF only through CoreAudio) and commit them to `tests/fixtures/`. Never copy the whole recordings folder.
+
+### 7.1 `just` targets
+
+Every gate is a command an agent can run itself:
+
+| Target | Does |
+| --- | --- |
+| `just configure` / `just build` / `just run` | Xcode-generator build of all targets; launch the app |
+| `just test` | GoogleTest suite |
+| `just rtsan` | configure + build the `rtsan` preset and run the tests and a CLI render under RealtimeSanitizer |
+| `just swap-test` | swap/click test at 32, 64 and 128 samples; exits non-zero on any failed gate |
+| `just gamepad-rate` | prints gamepad event rate, idle and while the UI redraws (needs a controller connected) |
+| `just latency` | round-trip latency via an impulse through a loopback cable from output to input (needs the human to patch the cable) |
 
 ## 8. Steps to the mini-rig
 
-Each step ends with its gates green and a short demo note (what to try, what you should hear).
+Five steps, split into sub-steps. **Run each sub-step in a fresh Claude Code session** so it starts with a clean context: the session reads `CLAUDE.md` (which pulls in `AGENTS.md` and `PROGRESS.md`), then the plan sections the sub-step names. A sub-step ends when its gates pass, it has appended a short entry to `PROGRESS.md` (what was built, what to try and what you should hear, gotchas for the next session), and its work is committed.
+
+**Model** per sub-step: **Opus** for engine, concurrency and DSP work, where mistakes are subtle; **Sonnet** for scaffolding, UI and presets once the interfaces exist. Switch with `/model`. If a Sonnet sub-step gets stuck on a real-time or YUP API problem, switch to Opus rather than looping.
 
 **Step 1: Scaffold, audio and gamepad**
-- CMake project, pinned YUP submodule, patch mechanism with patch 0001, `justfile`. Start `YUP_UPSTREAM.md` with its first entry: ask for an `SDL_JOYSTICK` CMake option (upstream: yes). Targets: `TubaRig`, `tubarig-render`, `tubarig-tests`. `cmake -G Xcode` builds and runs.
-- Audio pass-through with YUP's `AudioDeviceManagerPanel`. Measure round-trip latency at 64 samples.
-- SDL3 gamepad: `SDL_INIT_GAMEPAD`, event watch, timestamps through the FIFO, hot-plug. Measure event rate (idle and redrawing); choose main-thread watch or poll thread.
-- Gamepad visualizer (sticks, triggers, buttons, 8-way d-pad) with a live scaled-radial deadzone circle.
-- **Gates:** builds clean with `-Wall`; tests run; Xbox controller works over USB and Bluetooth; round-trip latency < 6 ms at 64 samples.
+- **1a. Scaffold** (Sonnet). CMake project, pinned YUP submodule, idempotent patch mechanism with patch 0001, CMake presets (default Xcode, `rtsan`), `justfile` with the §7.1 targets (stubs where the feature doesn't exist yet). Targets: `TubaRig`, `tubarig-render`, `tubarig-tests`. Create `AGENTS.md` (§9 rules), `CLAUDE.md`, `PROGRESS.md`, `YUP_UPSTREAM.md` (first entry: ask for an `SDL_JOYSTICK` CMake option, upstream: yes), `LICENSE`. Commit the test fixtures (§7).
+  Gates: `just build` clean with `-Wall`; `just test` runs; `just rtsan` builds; re-running `just configure` doesn't fail on already-applied patches.
+- **1b. Audio and gamepad** (Sonnet). Pass-through with `AudioDeviceManagerPanel`. SDL3 gamepad: `SDL_INIT_GAMEPAD`, event watch, timestamps through the FIFO, hot-plug; choose main-thread watch or poll thread from `just gamepad-rate`. Gamepad visualizer (sticks, triggers, buttons, 8-way d-pad) with a live scaled-radial deadzone circle.
+  Gates: `just gamepad-rate` ≥ 250 Hz idle and redrawing; Xbox controller works over USB and Bluetooth; `just latency` < 6 ms at 64 samples **on your usual audio interface** (name it in `PROGRESS.md`). Latency is a hardware/driver sanity check: if it's over, report the number and the interface; don't try to fix it in code beyond buffer settings.
 
 **Step 2: Engine and the five effects**
-- `EffectNode`, RigModel (DataTree + schema), RigCompiler, RenderPlan atomic publish, ReleasePool, latency compensation.
-- Blocks from §4.1. Per-block meters. `tubarig-render` CLI (render a Rig JSON over a WAV).
-- A hard-coded or JSON-loaded chain is playable live.
-- **Gates:** RT-safety clean; EQ unit tests pass.
+- **2a. Engine core** (Opus). `EffectNode`, RigModel (DataTree + schema), compiler, `EngineSnapshot` atomic publish (§3), ReleasePool, latency compensation. Input, Output and Gain blocks; per-block meters; `tubarig-render` CLI (render a Rig JSON over a WAV). A JSON-loaded chain plays live.
+  Gates: `just test`; `just rtsan` clean.
+- **2b. EQ and Overdrive** (Opus). Parametric EQ on `yup_dsp` biquads; Overdrive (Simper, Tape) ported from `sousa_fx_generator`, oversampled.
+  Gates: `just test` (EQ vs analytic curve ±0.1 dB); `just rtsan` clean.
+- **2c. Delay and Reverb** (Opus). Digital delay with HP, LP and limiter in the feedback loop, freeze; Freeverb placeholder and Dattorro plate.
+  Gates: `just test`; `just rtsan` clean; you play the full chain by ear.
 
 **Step 3: Hot-swap**
-- SwapManager with all three tail policies, variant swap, rewiring crossfade, crossfaded bypass.
-- **Gates:** swap/click test passes at 32, 64 and 128 samples; reverb and delay tails audibly ring out.
+- **3a. Tail policies** (Opus). SwapManager with `crossfade`, `ringOut` and `instant`; variant swap; insert and delete.
+  Gates: `just swap-test` passes; `just rtsan` clean; reverb and delay tails audibly ring out.
+- **3b. Rewiring and bypass** (Opus). Rewiring crossfade, crossfaded bypass, CPU guard (§A2).
+  Gates: `just swap-test` passes with rewires and bypass toggles added to the script; `just rtsan` clean.
 
 **Step 4: Rig editor and Rig presets**
-- Shared canvas framework in the Pd look (§5); Rig editor, inspector, undo/redo; Gain Strip; power button.
-- Rig presets with schema version and auto-save.
-- **Gates:** editing during playback passes the swap test; power off → 50 edits → power on produces no click and the expected chain; save/load round trip is identical; canvas stays smooth (≥ 60 fps) with 20 boxes and meters running.
+- **4a. Canvas and Rig editor** (Sonnet). Shared canvas framework in the Pd look (§5), copied from YUP's graph components; boxes, cords, palette, insert-on-cord, delete, variant dropdown.
+  Gates: editing during playback passes `just swap-test`'s scripted equivalent; canvas ≥ 60 fps with 20 boxes and meters running.
+- **4b. Inspector, undo, Gain Strip, power button** (Sonnet; Opus for the power button's engine side).
+  Gates: undo/redo of every edit type; power off → 50 edits → power on gives no click and the expected chain (a unit test drives this through the engine API).
+- **4c. Rig presets** (Sonnet). Schema version, migrations folder, auto-save with backups.
+  Gates: `just test` includes a save/load round trip that is identical.
 
 **Step 5: Bindings**
-- BindingModel, BindingCompiler, BindingProgram, state carry-over on recompile, combine modes; blocks from §4.2.
-- Binding editor on the shared canvas, with Learn; Perform view; Binding and Performance presets; factory presets.
-- **Gates:** binding unit tests pass; RT-safety clean with bindings running; you can build "left stick Y → delay feedback, with deadzone, curve and smoothing" in under 2 minutes.
+- **5a. Binding engine, headless** (Opus). BindingModel, compiler integration into `EngineSnapshot`, state carry-over on recompile, combine modes, graph-action FIFO; blocks from §4.2.
+  Gates: `just test` (binding unit tests, plus a test that deletes a targeted node and confirms the binding becomes a no-op); `just rtsan` clean with bindings running.
+- **5b. Binding editor** (Sonnet). Binding canvas on the shared framework, Learn, live number boxes.
+  Gate: you can build "left stick Y → delay feedback, with deadzone, curve and smoothing" in under 2 minutes.
+- **5c. Perform view and presets** (Sonnet). Perform view (Gain Strip, controller visualizer, Active Bindings), Binding and Performance presets, the three factory presets.
+  Gates: `just test` round trips for both preset kinds; each factory preset loads and plays.
 
 **After the mini-rig** (details in §A8): more binding blocks (multi-tap, chords, layers, latches, macros), the effect library from `sousa_fx_generator` (wobble, filter, octaver, pitch, dynamics, chorus…), tempo and sync (including Ableton Link), looper, a SousaFX-lite factory Performance, and a young-tubist release (onboarding, docs for a 14-year-old, signed macOS build, Windows).
 
 ## 9. Rules for every agent
 
-Copy these into `AGENTS.md`.
+Copy these into `AGENTS.md`. `CLAUDE.md` contains just:
+
+```
+@AGENTS.md
+@PROGRESS.md
+
+Plan: PLAN.md (core) and PLAN_APPENDIX.md (read sections on demand).
+Build/verify: just build | just test | just rtsan | just swap-test | just run
+```
+
 
 1. **Never on the audio thread:** `new`/`malloc`, container growth, `yup::String`/`std::string`, locks, file I/O, logging (use a lock-free ring), ObjC/Cocoa or SDL calls, or compiling anything (`yup_expression` included).
 2. Smooth every parameter (linear for gains, one-pole multiplicative for frequencies). Smooth or crossfade delay-time changes.
@@ -224,6 +264,9 @@ Copy these into `AGENTS.md`.
 9. Never edit `third_party/yup` directly. Use `patches/yup/`. Copy YUP code you want to evolve into TubaRig's tree.
 10. Never bump the YUP submodule as part of another task. Upgrades are their own task: bump in a branch, re-apply patches, run all tests.
 11. **Log every YUP bug, missing feature and patch in `YUP_UPSTREAM.md`** (§9.1). Don't contact the YUP developer yourself.
+12. **Don't read `archive/` or `INTERVIEW_DECISIONS.md` unless the human asks.** They hold superseded plans and the reasoning behind decisions already folded into this plan.
+13. **Verify with `just` targets** (§7.1), not ad-hoc commands, and don't call a sub-step done until its gates pass.
+14. `sousa_fx_generator` is on a network share (§A1). If it isn't mounted, ask the human; never copy it locally (disk space is tight).
 
 ### 9.1 YUP_UPSTREAM.md
 
@@ -254,9 +297,9 @@ When YUP fixes an item, the next submodule upgrade deletes the matching patch an
 | YUP API churn and a bus factor of about one | Pin the commit; keep `engine/` free of `yup_gui`; ISC license lets us fork if needed. |
 | Agents write JUCE APIs that don't exist in YUP | Rule 7; compile errors catch most of it quickly. |
 | Main-thread SDL pump too slow for smooth sticks | Step 1 measures it; poll-thread fallback. |
-| Pulling both editors into the first goal makes it large | Five playable steps; each can stop and ship on its own. |
+| Pulling both editors into the first goal makes it large | Five playable steps in 12 sub-steps, one fresh session each; any step can stop and ship on its own. |
 | Bluetooth gamepad latency (4–12 ms) | Timestamps; recommend USB for stage use. |
 | Crossfades of parallel paths can comb-filter | Fade at a common latency-compensated point; keep inline fades short. |
-| License compatibility | YUP ISC, SDL3 zlib, Rive MIT, HarfBuzz MIT, AsmJit zlib: Ableton Link GPLv2+: all compatible with GPL-2.0-or-later. Recheck any new dependency for GPL compatibility (e.g. Apache-2.0 code is compatible only with GPLv3, so avoid it or move to GPLv3 later, which "or later" allows). |
+| License compatibility | YUP ISC, SDL3 zlib, Rive MIT, HarfBuzz MIT, AsmJit zlib, Ableton Link GPLv2+: all compatible with GPL-2.0-or-later. Recheck any new dependency for GPL compatibility (e.g. Apache-2.0 code is compatible only with GPLv3, so avoid it or move to GPLv3 later, which "or later" allows). |
 
 More risks and the original YUP-vs-JUCE analysis: §A9 and `archive/`.
