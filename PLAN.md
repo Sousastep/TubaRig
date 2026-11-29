@@ -117,7 +117,7 @@ Every block has input/output trims, a crossfaded bypass and mini in/out meters. 
 | Delay | Digital | ringOut | time in ms (tempo sync later); HP, LP and limiter inside the feedback loop; freeze |
 | Reverb | Freeverb (placeholder from `yup_audio_basics`), Dattorro plate | ringOut | two variants so variant-swap is exercised early |
 
-Port DSP from `~/Documents/Max 8/Projects/sousa_fx_generator/` where a good variant exists (prefer `ratings.json` ≥ 4). Read `sousa_fx_generator/AGENTS.md` §3 before porting codebox~ to C++.
+Port DSP from `/Volumes/jbaylies/Documents/sousa_fx_generator/` (§A1: a network share; if it isn't mounted, ask the human to mount it) where a good variant exists (prefer `ratings.json` ≥ 4). Read `sousa_fx_generator/AGENTS.md` §3 before porting codebox~ to C++.
 
 ### 4.2 Binding blocks (mini-rig subset)
 
