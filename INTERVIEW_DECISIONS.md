@@ -23,4 +23,4 @@ Answers from the planning interview on PLAN_YUP.md. These override the plan wher
 - **Testing: lean safety net.** Keep RealtimeSanitizer checks, a swap/click test and a few unit tests. Drop golden renders, null tests and PNG plots.
 
 ## License
-- **Standard Improved BSD License** (BSD 3-clause, the license Pure Data uses). Check that linked third-party pieces are compatible (SDL3 zlib, Rive MIT, AsmJit zlib, YUP ISC).
+- ~~Standard Improved BSD License~~ → changed 2026-11-29 to **GPL-2.0-or-later**, so Ableton Link (GPLv2+) can be built in. YUP ISC, SDL3 zlib, Rive MIT, AsmJit zlib are all compatible.

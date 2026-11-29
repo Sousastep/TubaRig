@@ -343,7 +343,7 @@ Each ends with gates green and a short demo note.
 - **Debug MCP endpoint** using `yup_ai`, so an agent can inspect and drive the running app (list nodes, read meters, load presets, inject gamepad input). Debug builds only.
 - **Plugin build** (AU/VST3/CLAP via `yup_audio_plugin(...)`), with a thin adapter wrapping a Rig as a `yup::AudioProcessor`.
 - **Multi-core:** borrow YUP's audio-workgroup joining for parallel branches if CPU gets tight.
-- **Ableton Live Link** (<https://github.com/Ableton/link>): share tempo, beat phase and start/stop with Live and other Link apps on the network. The Clock block follows or leads the Link session; the audio thread reads Link's realtime-safe session state each block. **License:** Link is GPLv2+, or a proprietary license from Ableton. Linking it into a BSD 3-clause app means either distributing that build under GPL, keeping Link as an optional build flag (off by default), or asking Ableton for a proprietary license. Decide before it ships.
+- **Ableton Live Link** (<https://github.com/Ableton/link>): share tempo, beat phase and start/stop with Live and other Link apps on the network. The Clock block follows or leads the Link session; the audio thread reads Link's realtime-safe session state each block. **License:** Link is GPLv2+; TubaRig is GPL-2.0-or-later for exactly this reason, so Link can be built in directly.
 - **MIDI and OSC sources:** design Source blocks generically; build gamepad only for now.
 - **More gamepads:** DualSense (gyro, touchpad), Switch Pro, 8BitDo via SDL mappings (`gamecontrollerdb.txt`).
 

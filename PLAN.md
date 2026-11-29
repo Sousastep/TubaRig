@@ -3,7 +3,7 @@
 **Status:** plan only. No code has been written yet.
 **Date:** 2026-11-27 (merged from the JUCE, iPlug and YUP drafts in `archive/`; decisions in `INTERVIEW_DECISIONS.md`)
 **Working name:** `TubaRig`
-**License:** Standard Improved BSD License (BSD 3-clause)
+**License:** GNU GPL v2 or later (`GPL-2.0-or-later`), chosen so Ableton Link can be built in
 
 **Goal.** Build an open, approachable multieffects rig for electronic tuba and other low brass. A young tubist should be able to plug in a mic and a gamepad and get from "dry tuba" to "livetronica/dubstep tuba" in an afternoon. Then they should be able to grow into controllerism by editing effect chains and gamepad bindings visually, the way ControllerMate + Ableton once did for the author.
 
@@ -85,7 +85,7 @@ TubaRig/
   justfile              # configure, build, test, render
   AGENTS.md             # agent rules (§9); points at PLAN.md
   YUP_UPSTREAM.md       # YUP bugs, feature requests, patches to send upstream (§9.1)
-  LICENSE               # BSD 3-clause
+  LICENSE               # GPL-2.0-or-later
   third_party/yup/      # submodule, pinned
   third_party/yup_version.txt  # pinned hash
   patches/yup/          # numbered .patch files
@@ -257,6 +257,6 @@ When YUP fixes an item, the next submodule upgrade deletes the matching patch an
 | Pulling both editors into the first goal makes it large | Five playable steps; each can stop and ship on its own. |
 | Bluetooth gamepad latency (4–12 ms) | Timestamps; recommend USB for stage use. |
 | Crossfades of parallel paths can comb-filter | Fade at a common latency-compensated point; keep inline fades short. |
-| License compatibility | YUP ISC, SDL3 zlib, Rive MIT, HarfBuzz MIT, AsmJit zlib: all compatible with BSD 3-clause. Recheck any new dependency. Ableton Link is GPLv2+ or a paid proprietary license from Ableton, so it needs a decision before it ships (§A10). |
+| License compatibility | YUP ISC, SDL3 zlib, Rive MIT, HarfBuzz MIT, AsmJit zlib: Ableton Link GPLv2+: all compatible with GPL-2.0-or-later. Recheck any new dependency for GPL compatibility (e.g. Apache-2.0 code is compatible only with GPLv3, so avoid it or move to GPLv3 later, which "or later" allows). |
 
 More risks and the original YUP-vs-JUCE analysis: §A9 and `archive/`.
