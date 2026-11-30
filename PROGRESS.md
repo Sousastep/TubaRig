@@ -265,7 +265,8 @@ reverb ring out naturally), → back to `full_chain` (effects fade in). No click
 **Gates.** `just swap-test` PASS at 32/64/128: 0 frames over baseline + 3 dB (worst
 +1.6 dB), 0 hard fallbacks, hard-swap reference 20–323 frames over; worst block ≤ 8 % of
 budget (one 58 % outlier at 128, OS jitter). `just test`: 35 tests (+ ring-out bypass,
-reorder rebuild, CPU guard queueing, bypass toggled by a rig reload). `just rtsan`: clean.
+reorder rebuild, CPU guard queueing, bypass toggled by a rig reload). `just rtsan`: clean. Heard live by
+the human: no clicks on any load, and the all-bypassed rig drops the effects.
 
 **Try.** `just run` on `full_chain`, play, then Load rig → `full_chain_reordered` (Overdrive
 before EQ, Reverb before Delay: echoes of a reverb now; the old order's tails ring out),
