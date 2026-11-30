@@ -146,3 +146,37 @@ that stays about as loud as the dry tuba, more bark on loud notes.
 - The app has no parameter UI yet; tweak params in the rig JSON and reload.
 - Changing a node's variant (Simper ↔ Tape) on the same id builds a new instance, so it swaps
   hard until SwapManager (3a); param values carry over only through the rig file.
+
+## 2c. Delay and Reverb — 2026-11-30
+
+**Built.**
+- `engine/dsp/DelayLine.h`: power-of-two buffer, Hermite cubic read; shared mix law (dry at
+  unity up to 50 %, wet reaches unity at 50 %).
+- `Delay` (variant `Digital`, tail `ringOut`): `time_ms` 1–2000 (one-pole glide ~80 ms,
+  repitches), `feedback` 0–120 %, HP/LP (RbjBand) and a linked peak limiter in the loop
+  (`limit_db` caps what recirculates, after the feedback gain), `freeze` (input muted,
+  feedback 100 %, filters out of the loop; 20 ms crossfades), `mix`. Processed in 16-sample
+  sub-blocks; min time 1 ms guarantees reads never touch unwritten samples.
+- `Reverb` family (tail `ringOut`, stereo out): shared predelay (slew-limited, click-free) and
+  mix; common `mix, decay_s, predelay_ms, damp_hz, width`.
+  - `Plate`: Dattorro (DAFx-99 Table 1 taps), from `sousa_fx_generator` rev_plate_dattorro
+    rev. 3 (rated 5); true RT60 decay; extras `diffuse, wobble_ms, wobble_hz`.
+  - `Freeverb`: `yup::Reverb`; decay_s mapped to comb feedback (0.6–10 s), damp_hz to damping.
+- Rig fixture `tests/fixtures/rigs/full_chain.tubarig.json` (Gain → EQ → Simper → Delay →
+  Plate), rendered with a 4 s tail by `just rtsan`. Test helper `tests/NodeRunner.h`.
+
+**Gates.** `just test`: 30 tests (echo timing ±1 sample and 50 % repeat ratio; 120 % feedback
+bounded by the limiter and still ringing; freeze holds within 1 dB and decays after release;
+reverb RT60 within 30 % for both variants at 1.5 and 4 s; mix 0 = dry exactly, mix 100
+stereo; all three at 44.1/48/96 × blocks 1–2048). `just rtsan`: clean. Heard live by the
+human on the full chain: sounds good. CPU: 18 s rendered in 0.4 s (~2 % of a core).
+
+**Try.** `just run`, Load rig → `tests/fixtures/rigs/full_chain.tubarig.json`. Swap
+`"variant": "Plate"` for `"Freeverb"` in the file to compare.
+
+**Gotchas for next session.**
+- Freeze keeps the loop limiter active, so frozen material louder than `limit_db` is held at it.
+- Freeverb's decay mapping assumes its mean comb length (31.2 ms); damping only bites above
+  ~7 kHz at 48 kHz (yup::Reverb caps it at 0.4).
+- Variant changes and deletions still swap hard; ring-out arrives with SwapManager (3a).
+  `tailEstimateSeconds()` is implemented for Delay (repeats to −80 dB, 12 s cap) and Reverb (decay_s).

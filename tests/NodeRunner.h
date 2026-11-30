@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "engine/graph/BlockRegistry.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <utility>
+#include <vector>
+
+namespace tubarig::test
+{
+
+/** Runs one node directly (no Input/Output blocks), mono. */
+class NodeRunner
+{
+public:
+    NodeRunner (const char* type, const char* variant, std::vector<std::pair<const char*, float>> params, double sr, int maxBlock, int outChannels = 1)
+        : maxBlockSize (maxBlock)
+    {
+        node = BlockRegistry::getInstance().create (type, variant);
+        EXPECT_NE (node, nullptr);
+        for (const auto& [id, value] : params)
+        {
+            const int index = node->findParam (id);
+            EXPECT_GE (index, 0) << id;
+            node->setParam (index, value);
+        }
+        node->prepareNode (sr, maxBlock);
+        inBuf.allocate (1, maxBlock);
+        outBuf.allocate (outChannels, maxBlock);
+    }
+
+    std::vector<float> run (const std::vector<float>& input)
+    {
+        std::vector<float> out (input.size());
+        right.assign (input.size(), 0.0f);
+        ControlPorts control;
+        for (std::size_t pos = 0; pos < input.size(); pos += static_cast<std::size_t> (maxBlockSize))
+        {
+            const int n = static_cast<int> (std::min<std::size_t> (static_cast<std::size_t> (maxBlockSize), input.size() - pos));
+            std::copy_n (input.data() + pos, n, inBuf.channel (0));
+            AudioPorts audio;
+            audio.inputs[0] = &inBuf;
+            audio.numInputs = 1;
+            audio.outputs[0] = &outBuf;
+            audio.numOutputs = 1;
+            node->processNode (audio, control, n);
+            std::copy_n (outBuf.channel (0), n, out.data() + pos);
+            std::copy_n (outBuf.channel (1), n, right.data() + pos);
+        }
+        return out;
+    }
+
+    EffectNode& get() { return *node; }
+    void set (const char* id, float value) { node->setParam (node->findParam (id), value); }
+
+    std::vector<float> right;  // output channel 1 of the last run (= channel 0 if mono)
+
+private:
+    EffectNodePtr node;
+    ChannelBuffer inBuf, outBuf;
+    int maxBlockSize;
+};
+
+} // namespace tubarig::test

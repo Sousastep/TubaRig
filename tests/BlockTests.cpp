@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // EQ against its analytic curve (PLAN.md §7: ±0.1 dB) and Overdrive behaviour.
-#include "engine/graph/BlockRegistry.h"
+#include "NodeRunner.h"
 
 #include <gtest/gtest.h>
 
@@ -11,57 +11,11 @@
 #include <vector>
 
 using namespace tubarig;
+using tubarig::test::NodeRunner;
 
 namespace
 {
 constexpr double pi = 3.141592653589793;
-
-/** Runs one node directly (no Input/Output blocks), mono. */
-class NodeRunner
-{
-public:
-    NodeRunner (const char* type, const char* variant, std::vector<std::pair<const char*, float>> params, double sr, int maxBlock)
-        : maxBlockSize (maxBlock)
-    {
-        node = BlockRegistry::getInstance().create (type, variant);
-        EXPECT_NE (node, nullptr);
-        for (const auto& [id, value] : params)
-        {
-            const int index = node->findParam (id);
-            EXPECT_GE (index, 0) << id;
-            node->setParam (index, value);
-        }
-        node->prepareNode (sr, maxBlock);
-        inBuf.allocate (1, maxBlock);
-        outBuf.allocate (1, maxBlock);
-    }
-
-    std::vector<float> run (const std::vector<float>& input)
-    {
-        std::vector<float> out (input.size());
-        ControlPorts control;
-        for (std::size_t pos = 0; pos < input.size(); pos += static_cast<std::size_t> (maxBlockSize))
-        {
-            const int n = static_cast<int> (std::min<std::size_t> (static_cast<std::size_t> (maxBlockSize), input.size() - pos));
-            std::copy_n (input.data() + pos, n, inBuf.channel (0));
-            AudioPorts audio;
-            audio.inputs[0] = &inBuf;
-            audio.numInputs = 1;
-            audio.outputs[0] = &outBuf;
-            audio.numOutputs = 1;
-            node->processNode (audio, control, n);
-            std::copy_n (outBuf.channel (0), n, out.data() + pos);
-        }
-        return out;
-    }
-
-    EffectNode& get() { return *node; }
-
-private:
-    EffectNodePtr node;
-    ChannelBuffer inBuf, outBuf;
-    int maxBlockSize;
-};
 
 std::vector<float> sine (double freq, double sr, int length, double amp)
 {

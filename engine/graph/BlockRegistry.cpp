@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BlockRegistry.h"
 
+#include "engine/blocks/Delay/DelayBlock.h"
 #include "engine/blocks/EQ/EqBlock.h"
 #include "engine/blocks/Gain/GainBlock.h"
 #include "engine/blocks/IO/IOBlocks.h"
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
+#include "engine/blocks/Reverb/ReverbBlock.h"
 
 namespace tubarig
 {
@@ -33,6 +35,9 @@ BlockRegistry::BlockRegistry()
         { "EQ", "", &make<EqBlock> },
         { "Overdrive", "Simper", &make<SimperOverdrive> },
         { "Overdrive", "Tape", &make<TapeOverdrive> },
+        { "Delay", "Digital", &make<DelayBlock> },
+        { "Reverb", "Plate", &make<PlateReverb> },
+        { "Reverb", "Freeverb", &make<FreeverbReverb> },
     };
 }
 

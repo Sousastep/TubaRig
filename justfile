@@ -26,6 +26,7 @@ rtsan:
     ctest --preset rtsan
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/gain_chain.tubarig.json --in tests/fixtures/tuba_low_chromatic.wav --out build-rtsan/render-gain-chain.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/eq_overdrive.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-eq-overdrive.wav --block 64
+    ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/full_chain.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-full-chain.wav --block 64 --tail 4
 
 # Swap/click test at 32, 64 and 128 samples (Step 3a)
 swap-test: build
