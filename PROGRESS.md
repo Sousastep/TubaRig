@@ -533,8 +533,9 @@ demo bindings on `full_chain`: feels good.
 **Gates.** `just test`: 57 (+ `BindingEdits.OperationsAndUndo` — every editor operation
 undoes and redoes exactly; `BindingEdits.RefusalsLabelsAndStyles` — type/loop/port refusals,
 labels, port types, every block describes itself; `Bindings.LiveValuesForNumberBoxes`).
-`just rtsan`: clean. `just swap-test`: PASS ×6. `just canvas-fps`: PASS. The 2-minute build
-(left stick Y → delay feedback with deadzone, curve and smoothing) is the human's gate: see below.
+`just rtsan`: clean. `just swap-test`: PASS ×6. `just canvas-fps`: PASS. **Human gate
+passed:** the human built "left stick Y → delay feedback, with deadzone, curve and
+smoothing" in under 2 minutes.
 
 **Try.** `just run`, **View: rig**, select the Delay box, **Learn: on**, push the left
 stick up (a `Stick left` drops), click **Feedback** in the inspector (a `Target
