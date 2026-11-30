@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "engine/presets/PresetFile.h"
+
+namespace tubarig::presets
+{
+
+/** Every Rig migration, in order. Add a step: a new rig_vN_to_vN+1.cpp here, list it in
+    RigMigrations.cpp, bump RigModel::schemaVersion, and add a vN fixture test. */
+const std::vector<Migration>& rigMigrations();
+
+yup::Result rigV1ToV2 (yup::DynamicObject& root);
+
+} // namespace tubarig::presets

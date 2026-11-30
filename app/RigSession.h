@@ -3,12 +3,16 @@
 
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigModel.h"
+#include "engine/presets/BackupRing.h"
 
 namespace tubarig
 {
 
 /** The app's current Rig: loads it (last session, a file, or the built-in default),
-    keeps a copy as current.tubarig.json, and hands it to the engine. Main thread. */
+    keeps a copy as current.tubarig.json (saved on every edit and on quit), and hands it to
+    the engine. current.tubarig.json goes into a ring of 20 numbered backups
+    (backups/current.01.tubarig.json = newest) at startup, before each preset load and on
+    quit, so no load or session can lose a rig. Main thread. */
 class RigSession
 {
 public:
@@ -19,6 +23,12 @@ public:
 
     yup::Result loadFile (const yup::File& file);
     yup::Result loadJson (const yup::String& json);
+
+    /** Saves the rig as a preset file and names the rig after it. */
+    yup::Result saveAs (const yup::File& file);
+
+    /** App quit: saves current.tubarig.json and backs it up. */
+    void saveOnQuit();
 
     /** Off: commits don't write current.tubarig.json (test modes). */
     void setAutoSave (bool shouldSave) noexcept { autoSave = shouldSave; }
@@ -36,15 +46,18 @@ public:
     yup::String getName() const;
 
     static yup::File getCurrentRigFile();
+    static yup::File getBackupDirectory();
     static yup::String defaultRigJson();
 
 private:
     void apply();
+    void backUp();
 
     Engine& engine;
     RigModel model;
     int revision = 0;
     bool autoSave = true;
+    presets::BackupRing backups;
 };
 
 } // namespace tubarig

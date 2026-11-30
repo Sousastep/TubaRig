@@ -391,3 +391,41 @@ fades in over 50 ms with no burst of old echoes.
 - Nodes made with a registry entry's raw `create()` have no params until `initialise()`;
   use `BlockRegistry::create()`. (The catalog missed this at first: the inspector showed
   only the block name, found by the human.)
+
+## 4c. Rig presets — 2026-11-30
+
+**Built.**
+- `engine/presets/PresetFile`: shared reader/writer for every preset kind (Bindings and
+  Performance join in 5c). Files are `{ "schemaVersion": N, "kind": "<kind>", "<kind>": … }`.
+  `read()` refuses newer versions and other kinds ("this is a bindings preset, not a rig"),
+  then runs migrations step by step on the parsed JSON, before it becomes a DataTree.
+- `engine/presets/migrations/`: one file per step plus a list (`RigMigrations.cpp`). Rig
+  schemaVersion is now **2**; `rig_v1_to_v2.cpp` adds the `"kind": "rig"` tag (v1 files were
+  always rigs). The fixtures stay at v1 on purpose, so the tests keep proving old files load.
+- `engine/presets/BackupRing`: 20 numbered backups, `backups/current.01.tubarig.json` newest;
+  skips a copy identical to the newest. `RigSession` backs up `current.tubarig.json` at
+  startup (the last session's rig), before every preset load (Load rig, `--rig`), and on quit
+  (after saving). Edits still save `current.tubarig.json` on every commit.
+- **Save rig...** button: saves a `.tubarig.json` anywhere and names the rig after the file.
+- A failed preset load no longer touches the current rig or the backups.
+
+**Gates.** `just test`: 44 (+ `Presets.SaveLoadRoundTripIsIdentical` — a rig with Unicode
+name, variants, fractional positions and awkward float params: save → load → save is
+byte-identical in memory and through a file, floats exact; `Presets.OldFilesLoadAndMigrate` —
+every fixture is v1, loads with its content untouched, saves as v2 with the kind tag and then
+round-trips identically; `Presets.RefusesWhatItCannotRead`; `Presets.BackupRingKeepsTwentyNewestFirst`).
+`just rtsan`: clean. `just swap-test`: swap and edit PASS at 32/64/128 (fixtures load via
+the migration). Checked live: launch + quit leaves the previous v1 rig as `current.02` and
+the session's v2 rig as `current.01`.
+
+**Try.** `just run`, edit, **Save rig...** → `~/Documents/My Rig.tubarig.json` (the toolbar
+shows "rig: My Rig"). Load rig → a fixture, then look in `~/Library/Application Support/
+TubaRig/backups/`: the rig you had is `current.01.tubarig.json`; load it back to undo the load.
+
+**Gotchas for next session.**
+- Numbers come back from JSON as ints when whole (`0`, not `0.0`), so a loaded DataTree is
+  not `isEquivalentTo` the in-memory one it came from; compare JSON text, or two loaded trees.
+- A new migration: add `rig_vN_to_vN+1.cpp`, list it in `RigMigrations.cpp`, bump
+  `RigModel::schemaVersion`, and keep a vN fixture. Bindings (5a/5c) gets its own `Kind` and list.
+- Backups go by content, not time: relaunching without changes adds none.
+- Loading a preset clears undo history (as before); the backup ring is the way back.

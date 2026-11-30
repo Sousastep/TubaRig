@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "RigModel.h"
 
+#include "engine/presets/migrations/RigMigrations.h"
+
 namespace tubarig
 {
 
@@ -90,20 +92,19 @@ yup::Result RigModel::validate() const
     return yup::Result::ok();
 }
 
+const presets::Kind& RigModel::presetKind()
+{
+    static const presets::Kind kind { "rig", schemaVersion, presets::rigMigrations() };
+    return kind;
+}
+
 yup::Result RigModel::fromJsonString (const yup::String& json, RigModel& result)
 {
-    yup::var parsed;
-    if (auto r = yup::JSON::parse (json, parsed); r.failed())
-        return yup::Result::fail ("not valid JSON: " + r.getErrorMessage());
+    yup::var payload;
+    if (auto r = presets::read (json, presetKind(), payload); r.failed())
+        return r;
 
-    const int version = parsed.getProperty ("schemaVersion", 0);
-    if (version < 1)
-        return yup::Result::fail ("missing schemaVersion");
-    if (version > schemaVersion)
-        return yup::Result::fail ("file is from a newer TubaRig (schemaVersion " + yup::String (version) + ")");
-    // Migrations (engine/presets/migrations/) run here once schemaVersion 2 exists (Step 4c)
-
-    RigModel model (yup::DataTree::fromJson (parsed.getProperty ("rig", {})));
+    RigModel model (yup::DataTree::fromJson (payload));
     if (auto r = model.validate(); r.failed())
         return r;
 
@@ -121,10 +122,7 @@ yup::Result RigModel::loadFromFile (const yup::File& file, RigModel& result)
 
 yup::String RigModel::toJsonString() const
 {
-    auto root = std::make_unique<yup::DynamicObject>();
-    root->setProperty ("schemaVersion", schemaVersion);
-    root->setProperty ("rig", tree.createJson());
-    return yup::JSON::toString (yup::var (root.release()));
+    return presets::write (presetKind(), tree.createJson());
 }
 
 yup::Result RigModel::saveToFile (const yup::File& file) const

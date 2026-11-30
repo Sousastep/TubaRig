@@ -5,6 +5,10 @@
 
 namespace tubarig
 {
+namespace presets
+{
+struct Kind;
+}
 
 /** The Rig: blocks and audio cords, as a yup::DataTree (PLAN.md §1.7, §A7).
 
@@ -13,12 +17,15 @@ namespace tubarig
             Param { id, value }        one per non-default parameter
           Cord { from, fromPort, to, toPort }
 
-    Saved as *.tubarig.json: { "schemaVersion": 1, "rig": <DataTree JSON> }.
+    Saved as *.tubarig.json: { "schemaVersion": 2, "kind": "rig", "rig": <DataTree JSON> };
+    older files are migrated on load (engine/presets/).
     Main thread only. */
 class RigModel
 {
 public:
-    static constexpr int schemaVersion = 1;
+    /** v2: the file carries "kind": "rig" (engine/presets/migrations/rig_v1_to_v2.cpp). */
+    static constexpr int schemaVersion = 2;
+    static const presets::Kind& presetKind();
 
     RigModel();
     explicit RigModel (yup::DataTree tree);

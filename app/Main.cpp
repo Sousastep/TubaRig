@@ -98,6 +98,10 @@ public:
         loadButton.onClick = [this] { chooseRig(); };
         addAndMakeVisible (loadButton);
 
+        saveButton.setButtonText ("Save rig...");
+        saveButton.onClick = [this] { saveRig(); };
+        addAndMakeVisible (saveButton);
+
         addAndMakeVisible (rigEditor);
 
         deadzoneSlider.setRange (0.0, 0.5, 0.01);
@@ -128,6 +132,8 @@ public:
         settingsButton.setBounds (toolbar.removeFromLeft (130.0f));
         toolbar.removeFromLeft (8.0f);
         loadButton.setBounds (toolbar.removeFromLeft (110.0f));
+        toolbar.removeFromLeft (8.0f);
+        saveButton.setBounds (toolbar.removeFromLeft (100.0f));
         deadzoneSlider.setBounds (toolbar.removeFromRight (180.0f));
         auto right = area.removeFromRight (340.0f);
         gainStrip.setBounds (right.removeFromBottom (230.0f));
@@ -141,7 +147,7 @@ public:
         g.fillAll();
 
         auto toolbar = getLocalBounds().removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
-        toolbar.removeFromLeft (362.0f);
+        toolbar.removeFromLeft (470.0f);
         auto dzLabel = toolbar.removeFromRight (180.0f + 80.0f).removeFromLeft (76.0f);
 
         const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
@@ -192,6 +198,23 @@ private:
         });
     }
 
+    void saveRig()
+    {
+        chooser = yup::FileChooser::create ("Save the rig", yup::File::getSpecialLocation (yup::File::userDocumentsDirectory)
+                                                                .getChildFile (rig.getName() + ".tubarig.json"), "*.json");
+        chooser->browseForFileToSave ([this] (bool success, const yup::Array<yup::File>& results)
+        {
+            if (! success || results.isEmpty())
+                return;
+            auto file = results[0];
+            if (! file.getFileName().endsWithIgnoreCase (".tubarig.json"))
+                file = file.getSiblingFile (file.getFileNameWithoutExtension() + ".tubarig.json");
+            if (auto r = rig.saveAs (file); r.failed())
+                yup::Logger::outputDebugString ("TubaRig: " + r.getErrorMessage());
+            repaint();
+        }, true);
+    }
+
     yup::String deviceStatus() const
     {
         auto* device = audio.getDeviceManager().getCurrentAudioDevice();
@@ -234,7 +257,7 @@ private:
     RigEditor rigEditor;
     GainStrip gainStrip;
     GamepadView gamepadView;
-    yup::TextButton powerButton, settingsButton, loadButton;
+    yup::TextButton powerButton, settingsButton, loadButton, saveButton;
     yup::FileChooser::Ptr chooser;
     yup::Slider deadzoneSlider;
     std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
@@ -612,6 +635,9 @@ public:
             audio->saveDeviceState();
 
         latencyRun.reset();
+
+        if (rig != nullptr)
+            rig->saveOnQuit();  // auto-save on quit, into the backup ring
 
         window.reset();
         audio.reset();
