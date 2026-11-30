@@ -3,6 +3,7 @@
 // TubaRig app. Modes:
 //   TubaRig [--rig FILE]            the app (FILE: a .tubarig.json; default: the last rig)
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
+//   TubaRig --canvas-fps [secs]     Rig editor frame rate with 20 boxes and meters (just canvas-fps)
 //   TubaRig --latency [--device NAME] [--buffer N] [--rate HZ]
 //                                   loopback round-trip latency (just latency)
 
@@ -10,7 +11,8 @@
 #include "app/RigSession.h"
 #include "app/audio/LatencyProbe.h"
 #include "app/io/GamepadInput.h"
-#include "app/ui/BlockMeterStrip.h"
+#include "app/editor/RigEditor.h"
+#include "engine/graph/RigEdits.h"
 #include "app/ui/GamepadView.h"
 
 #include <yup_audio_gui/yup_audio_gui.h>
@@ -77,7 +79,7 @@ public:
         : audio (audioEngine)
         , gamepad (gamepadInput)
         , rig (rigSession)
-        , meterStrip (audioEngine.getEngine())
+        , rigEditor (rigSession, audioEngine.getEngine())
         , gamepadView (gamepadInput.getState())
         , deadzoneSlider (yup::Slider::LinearHorizontal)
     {
@@ -89,7 +91,7 @@ public:
         loadButton.onClick = [this] { chooseRig(); };
         addAndMakeVisible (loadButton);
 
-        addAndMakeVisible (meterStrip);
+        addAndMakeVisible (rigEditor);
 
         deadzoneSlider.setRange (0.0, 0.5, 0.01);
         deadzoneSlider.setValue (static_cast<double> (gamepadView.getDeadzone()), yup::dontSendNotification);
@@ -104,6 +106,8 @@ public:
         startTimerHz (60);
     }
 
+    RigEditor& getRigEditor() noexcept { return rigEditor; }
+
     /** Live redraw at 60 Hz on or off (off = idle phase of just gamepad-rate). */
     void setRedrawing (bool shouldRedraw) { redrawing = shouldRedraw; }
 
@@ -115,8 +119,8 @@ public:
         toolbar.removeFromLeft (8.0f);
         loadButton.setBounds (toolbar.removeFromLeft (110.0f));
         deadzoneSlider.setBounds (toolbar.removeFromRight (180.0f));
-        meterStrip.setBounds (area.removeFromTop (stripHeight));
-        gamepadView.setBounds (area);
+        gamepadView.setBounds (area.removeFromRight (340.0f));
+        rigEditor.setBounds (area);
     }
 
     void paint (yup::Graphics& g) override
@@ -138,12 +142,11 @@ public:
         g.setStrokeWidth (1.0f);
         g.setStrokeColor (yup::Color (0xff000000));
         g.strokeLine (0.0f, toolbarHeight, getWidth(), toolbarHeight);
-        g.strokeLine (0.0f, toolbarHeight + stripHeight, getWidth(), toolbarHeight + stripHeight);
+        g.strokeLine (getWidth() - 340.5f, toolbarHeight, getWidth() - 340.5f, getHeight());
     }
 
 private:
     static constexpr float toolbarHeight = 40.0f;
-    static constexpr float stripHeight = 44.0f;
 
     yup::String rigStatus() const
     {
@@ -177,7 +180,8 @@ private:
     {
         gamepad.pollUi();
 
-        meterStrip.update();
+        if (redrawing)
+            rigEditor.update();
         audio.getEngine().collectGarbage();
 
         if (redrawing)
@@ -196,7 +200,7 @@ private:
     AudioEngine& audio;
     GamepadInput& gamepad;
     RigSession& rig;
-    BlockMeterStrip meterStrip;
+    RigEditor rigEditor;
     GamepadView gamepadView;
     yup::TextButton settingsButton, loadButton;
     yup::FileChooser::Ptr chooser;
@@ -316,6 +320,71 @@ private:
     Phase phase = Phase::ready;
     GamepadRateStats stats;
     GamepadRateStats idleStats;
+};
+
+//==============================================================================
+/** Drives just canvas-fps (PLAN.md Step 4a gate): a 20-box rig playing with meters, the
+    canvas redrawn at 60 Hz; counts the frames it actually paints. */
+class CanvasFpsRun final : private yup::Timer
+{
+public:
+    CanvasFpsRun (RigSession& rigSession, MainComponent& c, int phaseSeconds)
+        : content (c)
+        , seconds (phaseSeconds)
+    {
+        RigModel m;
+        const char* types[] = { "Gain", "EQ", "Overdrive", "Gain", "EQ", "Delay", "Gain", "EQ", "Reverb" };
+        std::vector<std::string> chain { edits::addBlock (m, "Input", {}, 0.0f, 0.0f) };
+        for (int i = 0; i < 18; ++i)
+        {
+            const int slot = i + 1;
+            const float x = slot < 10 ? 0.0f : 280.0f;
+            const float y = static_cast<float> (slot < 10 ? slot : 19 - slot) * 56.0f;
+            chain.push_back (edits::addBlock (m, types[i % 9], {}, x, y));
+        }
+        chain.push_back (edits::addBlock (m, "Output", {}, 280.0f, 0.0f));
+        for (std::size_t i = 0; i + 1 < chain.size(); ++i)
+            edits::connect (m, chain[i], 0, chain[i + 1], 0);
+
+        rigSession.setAutoSave (false);  // never replace the user's current rig
+        rigSession.loadJson (m.toJsonString());
+        std::printf ("canvas-fps: %d boxes, %zu cords; settling...\n", static_cast<int> (chain.size()), chain.size() - 1);
+        std::fflush (stdout);
+        startTimer (1500);
+    }
+
+private:
+    void timerCallback() override
+    {
+        auto& canvas = content.getRigEditor().getCanvas();
+        if (! measuring)
+        {
+            canvas.resetPaintStats();
+            start = yup::Time::getMillisecondCounterHiRes();
+            measuring = true;
+            startTimer (seconds * 1000);
+            return;
+        }
+
+        stopTimer();
+        const auto& s = canvas.getPaintStats();
+        const double elapsed = (yup::Time::getMillisecondCounterHiRes() - start) / 1000.0;
+        const double fps = s.frames / elapsed;
+        const double meanMs = s.frames > 0 ? s.totalMs / s.frames : 0.0;
+        std::printf ("canvas-fps: %d boxes on screen, %.1f frames/s over %.1f s (60 Hz requested); paint %.2f ms mean, %.2f ms max; longest gap %.1f ms\n",
+                     static_cast<int> (canvas.getBoxes().size()), fps, elapsed, meanMs, s.maxMs, s.maxGapMs);
+        const bool pass = canvas.getBoxes().size() >= 20 && fps >= 59.0 && meanMs < 8.0;
+        std::printf ("canvas-fps: %s\n", pass ? "PASS (>= 60 fps: every 60 Hz frame painted, paint under half a frame)" : "FAIL");
+        std::fflush (stdout);
+        auto* app = yup::YUPApplication::getInstance();
+        app->setApplicationReturnValue (pass ? 0 : 1);
+        yup::MessageManager::callAsync ([app] { app->systemRequestedQuit(); });
+    }
+
+    MainComponent& content;
+    int seconds;
+    bool measuring = false;
+    double start = 0.0;
 };
 
 //==============================================================================
@@ -482,7 +551,7 @@ public:
             yup::Logger::outputDebugString ("TubaRig: audio device error: " + error);
 
         window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *rig);
-        window->centreWithSize ({ 1100, 560 });
+        window->centreWithSize ({ 1280, 760 });
         window->setVisible (true);
 
         if (args.contains ("--gamepad-rate"))
@@ -490,11 +559,18 @@ public:
             const auto secs = argValue ("--gamepad-rate").getIntValue();
             rateRun = std::make_unique<tubarig::GamepadRateRun> (*gamepad, window->getContent(), secs >= 2 ? secs : 5);
         }
+
+        if (args.contains ("--canvas-fps"))
+        {
+            const auto secs = argValue ("--canvas-fps").getIntValue();
+            fpsRun = std::make_unique<tubarig::CanvasFpsRun> (*rig, window->getContent(), secs >= 2 ? secs : 5);
+        }
     }
 
     void shutdown() override
     {
         rateRun.reset();
+        fpsRun.reset();
 
         // A latency run changes the device temporarily; never save that
         if (audio != nullptr && latencyRun == nullptr)
@@ -515,6 +591,7 @@ private:
     std::unique_ptr<tubarig::RigSession> rig;
     std::unique_ptr<tubarig::MainWindow> window;
     std::unique_ptr<tubarig::GamepadRateRun> rateRun;
+    std::unique_ptr<tubarig::CanvasFpsRun> fpsRun;
     std::unique_ptr<tubarig::LatencyRun> latencyRun;
 };
 

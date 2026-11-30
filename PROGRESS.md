@@ -282,3 +282,53 @@ stop taking input and ring out, then it is the dry tuba), → `full_chain`. No c
 - Bypassing a ring-out block doesn't silence it at once (its tail rings, by design), and the
   mini-rig's drive is mild: the first bypass fixture (drive + reverb only) sounded unbypassed
   to the human. The engine was verified correct; the fixture now bypasses everything.
+
+## 4a. Canvas and Rig editor — 2026-11-30
+
+**Built.**
+- `app/canvas/Canvas`: the shared editor canvas in the Pd look (§5). White page, 1-px black
+  boxes with a JetBrains Mono label (`type variant`), inlets on top and outlets on the bottom
+  edge, straight cords (2 px audio, 1 px control), blue selection. Zoom/pan maths, port and
+  cord hit tests and the wire-drag state machine adapted from YUP's `AudioGraphComponent`
+  (ISC), decoupled from `AudioGraphModel`. One component paints everything (no child per box).
+  Click/shift-click/rubber-band select, drag boxes, drag outlet→inlet (or onto a box) to
+  connect, click a cord to select it, Delete/Backspace, Esc, two-finger scroll pans,
+  cmd+scroll zooms, space or middle-drag pans.
+- `engine/graph/RigEdits`: the editor's operations on `RigModel` (one undo transaction each):
+  `addBlock` (unique ids `delay`, `delay2`…), `deleteBlocks` (closes the gap: every
+  surviving block that fed a deleted chain is wired to every block it fed, unless already
+  wired or looping), `insertOnCord`, `connect` (refuses duplicates, bad ports, loops),
+  `disconnect`, `setVariant`, `moveBlock`; `blockCatalog()` (ports, policy per variant).
+- `app/editor/RigEditor`: palette of block types (drag onto the canvas; onto a cord to insert),
+  drag an unconnected box onto a cord to insert it, click the underlined variant for the
+  variant dropdown (hot-swap), right-click background for an Add menu, thin in/out peak bars
+  beside each box. Every edit → `RigSession::commit()` (recompile + save current.tubarig.json;
+  moves only save). Replaces the meter strip in the main window (gamepad view on the right).
+- **Swap fix found by the edit test:** a block that goes out (ghost) now keeps the old cord's
+  compensation delay on its input (and output) links. Before, replacing a ring-out block fed
+  by two latency-mismatched paths made its input jump by the compensation (5 samples behind
+  Overdrive) at the swap: +9.6 dB on the sweep.
+
+**Gates.** `just swap-test` now also runs `tubarig-render --edit-test` (14 editor operations
+on `full_chain` via `edits::` — variant dropdowns, palette drops onto cords, delete with gap
+closing, multi-delete, parallel send connect/disconnect, drag a box onto a cord, a refused
+loop — each 750 ms apart, same click/finite/load/fallback checks): PASS at 32/64/128, worst
++1.6 dB (+3.00 dB once at 128, see gotchas), hard-swap reference trips. `just canvas-fps`
+(new): 20 boxes, 60.0 frames/s at 60 Hz with audio and meters running, paint 1.2 ms mean in
+Debug. `just test`: 36 (+ RigEdits). `just rtsan`: clean.
+
+**Try.** `just run` (on `full_chain`), play, then: click `Simper` on the Overdrive box →
+Tape (drive changes, no click); drag `Delay` from the palette onto a cord (echoes fade in);
+click the Reverb box, Delete (tail rings out, the gap closes); drag from Gain's outlet to the
+Reverb inlet for a parallel send; click a cord and Delete it.
+
+**Gotchas for next session.**
+- `MeterSlot::take()` has one consumer, now the Rig editor. `app/ui/BlockMeterStrip` is no
+  longer shown; the Gain Strip (4b/5c) must share readings with the editor, not take() too.
+- Every edit is already an undo transaction on `RigModel::getUndoManager()`; 4b only needs to
+  wire undo/redo keys and call `RigSession::commit()` after undo().
+- Removing a dry cord while a chain fades in (Gain→Output → full chain) is an equal-power
+  crossfade of correlated dry signals: a +3 dB, 30 ms bump. It sits exactly at the click
+  margin at 128 (deterministic). A unity-sum fade for cords replaced by an insert would fix it.
+- Box widths assume a 0.6 em monospace advance; changing the font means changing `labelWidth`.
+- `RigSession::setAutoSave (false)` for test modes, so they never replace the user's rig.

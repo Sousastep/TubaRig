@@ -13,6 +13,8 @@
 namespace tubarig
 {
 
+class CompensationDelay;
+
 /** Samples since a transition started. Advanced only by the audio thread; read anywhere. */
 struct SwapClock
 {
@@ -88,8 +90,12 @@ struct Ghost
 {
     /** peer: the node at the other end went out in the same compile, so the old wiring
         between the two ghosts is kept (a rewire crossfades old subgraph -> new subgraph). */
-    struct InLink { std::string fromId; int fromPort = 0, toPort = 0; std::weak_ptr<Ghost> peer; bool hasPeer = false; };
-    struct OutLink { int fromPort = 0; std::string toId; int toPort = 0; std::weak_ptr<Ghost> peer; bool hasPeer = false; };
+    /** delay: the old cord's compensation delay, history and all. The ghost keeps it, so its
+        input doesn't jump in time when it goes out (the new cord gets a fresh one). */
+    struct InLink { std::string fromId; int fromPort = 0, toPort = 0; std::weak_ptr<Ghost> peer; bool hasPeer = false;
+                    std::shared_ptr<CompensationDelay> delay; };
+    struct OutLink { int fromPort = 0; std::string toId; int toPort = 0; std::weak_ptr<Ghost> peer; bool hasPeer = false;
+                     std::shared_ptr<CompensationDelay> delay; };
 
     EffectNodePtr node;
     std::string id;

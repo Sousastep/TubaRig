@@ -192,10 +192,14 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
             g->policy = old->getInfo().tailPolicy;
             for (const auto& oc : state.cords)
             {
+                std::shared_ptr<CompensationDelay> delay;
+                if (oc.delay > 0)
+                    if (auto it = state.delays.find (delayKey (oc.cord, oc.delay)); it != state.delays.end())
+                        delay = it->second;
                 if (oc.cord.to == id)
-                    g->inputs.push_back ({ oc.cord.from, oc.cord.fromPort, oc.cord.toPort, {}, false });
+                    g->inputs.push_back ({ oc.cord.from, oc.cord.fromPort, oc.cord.toPort, {}, false, delay });
                 if (oc.cord.from == id)
-                    g->outputs.push_back ({ oc.cord.fromPort, oc.cord.to, oc.cord.toPort, {}, false });
+                    g->outputs.push_back ({ oc.cord.fromPort, oc.cord.to, oc.cord.toPort, {}, false, delay });
             }
 
             if (g->policy == TailPolicy::ringOut)
@@ -297,27 +301,28 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
                     continue;
                 // Ring-out fades what live blocks feed in; a ghost feeding a ghost (a delay
                 // into a reverb, both deleted) passes at unity, so the chain rings out together
-                edges.push_back ({ from, l.fromPort, self, l.toPort, Kind::ghost, g.inEnv, nullptr, -1 });
+                edges.push_back ({ from, l.fromPort, self, l.toPort, Kind::ghost, g.inEnv, l.delay, -1 });
             }
             for (const auto& l : g.outputs)
             {
                 const int live = indexOf (l.toId);
                 const int peer = l.hasPeer ? ghostVertex (l.peer.lock()) : -1;
-                const auto link = [&] (int to) {
+                // Only the old cord's own target keeps its compensation delay (one reader per line)
+                const auto link = [&] (int to, std::shared_ptr<CompensationDelay> delay) {
                     if (portsOk (self, l.fromPort, to, l.toPort))
-                        edges.push_back ({ self, l.fromPort, to, l.toPort, Kind::ghost, {}, nullptr, -1 });
+                        edges.push_back ({ self, l.fromPort, to, l.toPort, Kind::ghost, {}, std::move (delay), -1 });
                 };
                 if (peer >= 0)
                 {
-                    link (peer);
+                    link (peer, l.delay);
                     // A tail must outlive a short crossfade: also send it to the replacement,
                     // which fades in as the peer fades out
                     if (g.policy == TailPolicy::ringOut && ghosts[static_cast<std::size_t> (peer - numNodes)]->policy != TailPolicy::ringOut)
-                        link (live);
+                        link (live, nullptr);
                 }
                 else if (live >= 0)
                 {
-                    link (live);
+                    link (live, l.delay);
                 }
                 else if (! l.hasPeer)
                 {
@@ -325,7 +330,7 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
                     for (int k = static_cast<int> (ghosts.size()); k-- > 0;)
                         if (ghosts[static_cast<std::size_t> (k)]->id == l.toId && numNodes + k != self)
                         {
-                            link (numNodes + k);
+                            link (numNodes + k, nullptr);
                             break;
                         }
                 }

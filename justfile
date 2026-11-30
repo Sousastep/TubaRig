@@ -35,6 +35,17 @@ swap-test:
     ./build-rtsan/tubarig-render --swap-test --block 32
     ./build-rtsan/tubarig-render --swap-test --block 64
     ./build-rtsan/tubarig-render --swap-test --block 128
+    ./build-rtsan/tubarig-render --edit-test --block 32
+    ./build-rtsan/tubarig-render --edit-test --block 64
+    ./build-rtsan/tubarig-render --edit-test --block 128
+
+# Rig editor canvas frame rate with 20 boxes and meters running (Step 4a gate)
+canvas-fps seconds="5": build
+    #!/usr/bin/env bash
+    out="$(mktemp -t tubarig-fps)"
+    open -W -n --stdout "$out" build/Debug/TubaRig.app --args --canvas-fps {{seconds}}
+    cat "$out"
+    grep -q "canvas-fps: PASS" "$out"
 
 # Gamepad update rate, idle and redrawing; keep both sticks moving (runs via the app bundle for its permissions)
 gamepad-rate seconds="5": build

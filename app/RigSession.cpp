@@ -44,13 +44,26 @@ yup::Result RigSession::loadFile (const yup::File& file)
     RigModel loaded;
     if (auto r = RigModel::loadFromFile (file, loaded); r.failed())
         return r;
+    return loadJson (loaded.toJsonString());
+}
 
-    RigModel::fromJsonString (loaded.toJsonString(), model);
-    apply();
+yup::Result RigSession::loadJson (const yup::String& json)
+{
+    if (auto r = RigModel::fromJsonString (json, model); r.failed())
+        return r;
+    commit();
+    return yup::Result::ok();
+}
 
+void RigSession::commit (bool recompile)
+{
+    ++revision;
+    if (recompile)
+        apply();
+    if (! autoSave)
+        return;
     getCurrentRigFile().getParentDirectory().createDirectory();
     model.saveToFile (getCurrentRigFile());
-    return yup::Result::ok();
 }
 
 yup::String RigSession::getName() const
@@ -60,6 +73,7 @@ yup::String RigSession::getName() const
 
 void RigSession::apply()
 {
+    ++revision;
     engine.setRig (RigDescription::fromModel (model));
 }
 

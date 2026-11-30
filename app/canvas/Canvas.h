@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include <yup_gui/yup_gui.h>
+
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace tubarig
+{
+
+/** One box on a Canvas. The canvas never owns the model: editors rebuild these from it. */
+struct CanvasBox
+{
+    std::string id;
+    yup::String label;    // e.g. "delay"
+    yup::String variant;  // shown after the label; clickable (onVariantClicked) when hasVariants
+    bool hasVariants = false;
+    yup::Point<float> pos;  // top-left, canvas units
+    int numInputs = 0, numOutputs = 0;
+};
+
+struct CanvasCord
+{
+    std::string from;
+    int fromPort = 0;
+    std::string to;
+    int toPort = 0;
+    bool thick = true;  // audio (thick) or control (thin)
+};
+
+/** The shared editor canvas in the Pure Data look (PLAN.md §5): white page, 1-px black
+    boxes with a monospace label, inlets on the top edge, outlets on the bottom, straight
+    cords (thick audio, thin control), blue selection. Pan by dragging the background with
+    space or the middle button (or two-finger scroll), zoom with cmd + scroll.
+
+    Interaction (zoom/pan maths, port and cord hit tests, the wire-drag state machine) is
+    adapted from YUP's AudioGraphComponent (ISC), restyled and decoupled from
+    AudioGraphModel. One component paints everything (no child per box), so 20+ boxes
+    with meters stay cheap. Edits are reported through the callbacks; the owner changes
+    its model and calls setContent() again. */
+class Canvas : public yup::Component
+{
+public:
+    Canvas();
+
+    void setContent (std::vector<CanvasBox> boxes, std::vector<CanvasCord> cords);
+    const std::vector<CanvasBox>& getBoxes() const noexcept { return boxes; }
+    const std::vector<CanvasCord>& getCords() const noexcept { return cords; }
+
+    const std::set<std::string>& getSelection() const noexcept { return selection; }
+    void clearSelection();
+
+    // Geometry (canvas units unless named screen)
+    static constexpr float boxHeight = 20.0f, portWidth = 9.0f, portHeight = 3.0f, fontHeight = 12.0f;
+    yup::Rectangle<float> boxBounds (const CanvasBox& box) const;
+    yup::Point<float> inletPos (const CanvasBox& box, int port) const;
+    yup::Point<float> outletPos (const CanvasBox& box, int port) const;
+    yup::Point<float> canvasToScreen (yup::Point<float> p) const { return p * zoom + offset; }
+    yup::Point<float> screenToCanvas (yup::Point<float> p) const { return (p - offset) / zoom; }
+    yup::Rectangle<float> boxScreenBounds (const CanvasBox& box) const;
+    float getZoom() const noexcept { return zoom; }
+
+    /** Frame statistics (just canvas-fps): paint() calls and the CPU time spent in them. */
+    struct PaintStats { int frames = 0; double totalMs = 0.0, maxMs = 0.0, maxGapMs = 0.0, lastAt = 0.0; };
+    const PaintStats& getPaintStats() const noexcept { return stats; }
+    void resetPaintStats() noexcept { stats = {}; }
+
+    /** Index of the cord under a screen point, or -1. */
+    int cordAt (yup::Point<float> screen) const;
+
+    /** Palette drag preview: a dashed box at a screen point (nullopt hides it). The cord
+        under it is highlighted, as a drop there inserts the block. */
+    void setDropPreview (std::optional<yup::String> label, yup::Point<float> screen);
+
+    /** Scrolls so the boxes' bounding box is centred, at zoom 1. */
+    void centreOnBoxes();
+
+    // Edits requested by the user
+    std::function<void (const std::string& from, int fromPort, const std::string& to, int toPort)> onConnect;
+    std::function<void (int cordIndex)> onDisconnect;
+    std::function<void (const std::vector<std::pair<std::string, yup::Point<float>>>& moved)> onMoved;
+    std::function<void (const std::string& id, int cordIndex)> onDroppedOnCord;
+    std::function<void (const std::vector<std::string>& ids)> onDelete;
+    std::function<void (const std::string& id, yup::Rectangle<float> screenArea)> onVariantClicked;
+    std::function<void (yup::Point<float> canvasPos, yup::Point<float> screen)> onBackgroundMenu;
+
+    /** Extra painting per box after it is drawn (meters beside it). */
+    std::function<void (yup::Graphics&, const CanvasBox&, yup::Rectangle<float> screen)> paintBoxExtras;
+
+    void paint (yup::Graphics& g) override;
+    void mouseDown (const yup::MouseEvent& e) override;
+    void mouseDrag (const yup::MouseEvent& e) override;
+    void mouseUp (const yup::MouseEvent& e) override;
+    bool mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel) override;
+    bool keyDown (const yup::KeyPress& key, const yup::Point<float>& position) override;
+    bool keyUp (const yup::KeyPress& key, const yup::Point<float>& position) override;
+
+private:
+    struct PortHit
+    {
+        int box = -1, port = 0;
+        bool isInput = false;
+    };
+
+    enum class Interaction { idle, panning, draggingBoxes, draggingWire, rubberBand };
+
+    int boxAt (yup::Point<float> screen) const;
+    std::optional<PortHit> portAt (yup::Point<float> screen) const;
+    yup::Point<float> portScreenPos (const PortHit& p) const;
+    bool boxHasCords (const std::string& id) const;
+    int findBox (const std::string& id) const;
+    float labelWidth (const CanvasBox& box) const;
+    void paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) const;
+
+    std::vector<CanvasBox> boxes;
+    std::vector<CanvasCord> cords;
+    std::set<std::string> selection;
+    int selectedCord = -1;
+
+    float zoom = 1.0f;
+    yup::Point<float> offset { 40.0f, 30.0f };
+    yup::Font font;
+
+    Interaction interaction = Interaction::idle;
+    bool spaceDown = false;
+    yup::Point<float> downScreen, lastScreen, panStart;
+    std::vector<std::pair<int, yup::Point<float>>> dragStart;  // box index, start pos
+    PortHit wireFrom;
+    int hoverCord = -1;  // drop target while dragging a box or a palette item
+
+    PaintStats stats;
+    void paintContent (yup::Graphics& g);
+
+    std::optional<yup::String> previewLabel;
+    yup::Point<float> previewScreen;
+};
+
+} // namespace tubarig

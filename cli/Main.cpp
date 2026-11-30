@@ -38,6 +38,7 @@ int usage()
 {
     std::fprintf (stderr, "usage: tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2]\n"
                           "       tubarig-render --swap-test [--block 64]\n"
+                          "       tubarig-render --edit-test [--block 64]\n"
                           "       tubarig-render --version\n");
     return 2;
 }
@@ -55,6 +56,9 @@ int main (int argc, char* argv[])
         std::printf ("tubarig-render 0.1.0\n");
         return 0;
     }
+
+    if (hasFlag (argc, argv, "--edit-test"))
+        return runEditTest (std::atoi (argValue (argc, argv, "--block", "64")));
 
     if (hasFlag (argc, argv, "--swap-test"))
     {

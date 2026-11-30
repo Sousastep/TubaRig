@@ -17,6 +17,7 @@
 #include "SwapTest.h"
 
 #include "engine/graph/Engine.h"
+#include "engine/graph/RigEdits.h"
 
 #include <yup_audio_formats/yup_audio_formats.h>
 
@@ -265,9 +266,23 @@ struct ClickResult
     int hardFallbacks = 0;
 };
 
-ClickResult clickTest (const Signal& in, int block, bool fades, int firstState, std::map<std::string, std::vector<float>>& baselines)
+struct State
 {
-    const auto cycle = script();
+    std::string key;
+    RigDescription rig;
+};
+
+std::vector<State> swapScript()
+{
+    std::vector<State> states;
+    for (const auto& c : script())
+        states.push_back ({ c.key(), makeRig (c) });
+    return states;
+}
+
+ClickResult clickTest (const Signal& in, int block, bool fades, int firstState, const std::vector<State>& cycle,
+                       std::map<std::string, std::vector<float>>& baselines)
+{
     const int length = static_cast<int> (in.size());
 
     std::vector<Swap> swaps;
@@ -277,19 +292,19 @@ ClickResult clickTest (const Signal& in, int block, bool fades, int firstState, 
     {
         const int at = (k * swapInterval + block - 1) / block * block;  // first block boundary at or after
         const int s = (firstState + k) % static_cast<int> (cycle.size());
-        swaps.push_back ({ at, makeRig (cycle[static_cast<std::size_t> (s)]) });
+        swaps.push_back ({ at, cycle[static_cast<std::size_t> (s)].rig });
         stateAt.push_back (s);
         segmentStart.push_back (at);
     }
 
     for (const int s : stateAt)
     {
-        const auto key = cycle[static_cast<std::size_t> (s)].key();
-        if (baselines.count (key) == 0)
-            baselines[key] = framePeaks (render (in, block, makeRig (cycle[static_cast<std::size_t> (s)]), {}, true));
+        const auto& state = cycle[static_cast<std::size_t> (s)];
+        if (baselines.count (state.key) == 0)
+            baselines[state.key] = framePeaks (render (in, block, state.rig, {}, true));
     }
 
-    const auto swapped = render (in, block, makeRig (cycle[static_cast<std::size_t> (firstState)]), swaps, fades);
+    const auto swapped = render (in, block, cycle[static_cast<std::size_t> (firstState)].rig, swaps, fades);
     const auto peaks = framePeaks (swapped);
 
     ClickResult res;
@@ -309,7 +324,7 @@ ClickResult clickTest (const Signal& in, int block, bool fades, int firstState, 
         // tails may still sound (the reverb's 2.5 s RT60 x 1.5 spans five segments)
         for (std::size_t k = seg > tailSegments ? seg - tailSegments : 0; k <= seg; ++k)
         {
-            const auto& b = baselines[cycle[static_cast<std::size_t> (stateAt[k])].key()];
+            const auto& b = baselines[cycle[static_cast<std::size_t> (stateAt[k])].key];
             for (int g = std::max (0, f - 1); g <= std::min (numFrames - 1, f + 1); ++g)
                 base = std::max (base, b[static_cast<std::size_t> (g)]);
         }
@@ -363,13 +378,12 @@ RigDescription simpleRig (const std::vector<Fx>& fx)
 }
 } // namespace
 
-int runSwapTest (int block)
+namespace
 {
-    std::printf ("swap-test at %d-sample blocks, %.0f Hz\n", block, sampleRate);
-    bool pass = true;
-
-    // Inputs: the two tuba fixtures and a sine sweep, each followed by 1 s of silence
-    std::vector<std::pair<const char*, Signal>> inputs (3);
+/** The two tuba fixtures and a sine sweep, each followed by 1 s of silence. */
+bool loadInputs (std::vector<std::pair<const char*, Signal>>& inputs)
+{
+    inputs.resize (3);
     inputs[0].first = "tuba_fmaj_scale_2oct";
     inputs[1].first = "tuba_low_chromatic";
     inputs[2].first = "sweep 30 Hz-2 kHz";
@@ -377,28 +391,34 @@ int runSwapTest (int block)
         || ! loadWav ("tests/fixtures/tuba_low_chromatic.wav", inputs[1].second))
     {
         std::fprintf (stderr, "swap-test: can't read the tuba fixtures (run from the repository root)\n");
-        return 1;
+        return false;
     }
     inputs[2].second = sweep (10.0, 30.0, 2000.0, 0.3f);
     for (auto& [name, s] : inputs)
         s.resize (s.size() + static_cast<std::size_t> (sampleRate), 0.0f);
+    return true;
+}
 
-    // 1-2. Clicks, NaN/Inf, load
+/** Clicks, NaN/Inf, load and hard fallbacks over a cycle of states; each input starts at a
+    different point in the cycle, so together they cover it. */
+bool clickSection (const std::vector<std::pair<const char*, Signal>>& inputs, const std::vector<State>& cycle, int block)
+{
+    bool pass = true;
     int hardBadFrames = 0;
+    const int stride = static_cast<int> (cycle.size()) / static_cast<int> (inputs.size());
     for (std::size_t i = 0; i < inputs.size(); ++i)
     {
-        // Each input starts at a different point in the cycle, so together they cover it
         const auto& [name, in] = inputs[i];
-        const int first = static_cast<int> (i) * 7 % static_cast<int> (script().size());
+        const int first = static_cast<int> (i) * std::max (1, stride) % static_cast<int> (cycle.size());
         std::map<std::string, std::vector<float>> baselines;
-        const auto r = clickTest (in, block, true, first, baselines);
+        const auto r = clickTest (in, block, true, first, cycle, baselines);
         const bool ok = r.badFrames == 0 && r.finite && r.worstLoad < 1.0 && r.hardFallbacks == 0;
         pass = pass && ok;
-        std::printf ("  %-22s clicks: %d frames over +%.0f dB (worst %+.1f dB at %.2f s)  finite: %s  worst block: %3.0f %% of budget  hard fallbacks: %d  %s\n",
+        std::printf ("  %-22s clicks: %d frames over +%.0f dB (worst %+.2f dB at %.2f s)  finite: %s  worst block: %3.0f %% of budget  hard fallbacks: %d  %s\n",
                      name, r.badFrames, marginDb, r.worstDb, r.worstFrame * frame / sampleRate, r.finite ? "yes" : "NO",
                      r.worstLoad * 100.0, r.hardFallbacks, ok ? "ok" : "FAIL");
 
-        const auto hard = clickTest (in, block, false, first, baselines);
+        const auto hard = clickTest (in, block, false, first, cycle, baselines);
         hardBadFrames += hard.badFrames;
         std::printf ("  %-22s   reference with hard swaps: %d frames over (worst %+.1f dB)\n", "", hard.badFrames, hard.worstDb);
     }
@@ -407,6 +427,21 @@ int runSwapTest (int block)
         std::printf ("  detector check FAIL: hard swaps raised no clicks\n");
         pass = false;
     }
+    return pass;
+}
+} // namespace
+
+int runSwapTest (int block)
+{
+    std::printf ("swap-test at %d-sample blocks, %.0f Hz\n", block, sampleRate);
+    bool pass = true;
+
+    std::vector<std::pair<const char*, Signal>> inputs;
+    if (! loadInputs (inputs))
+        return 1;
+
+    // 1-2. Clicks, NaN/Inf, load (the 21-state script: 0, 7 and 14 start the three inputs)
+    pass = clickSection (inputs, swapScript(), block) && pass;
 
     // 3. Ring-out: tuba for 1.5 s, then silence; swap 250 ms into the silence
     Signal ringIn (inputs[0].second.begin(), inputs[0].second.begin() + static_cast<long> (1.5 * sampleRate));
@@ -454,5 +489,83 @@ int runSwapTest (int block)
     }
 
     std::printf ("swap-test: %s\n", pass ? "PASS" : "FAIL");
+    return pass ? 0 : 1;
+}
+
+//==============================================================================
+// tubarig-render --edit-test: the same click checks over a script of Rig editor operations
+// (engine/graph/RigEdits.h, exactly what the canvas calls), applied one after another to
+// full_chain.tubarig.json while it plays (PLAN.md Step 4a gate).
+int runEditTest (int block)
+{
+    std::printf ("edit-test at %d-sample blocks, %.0f Hz\n", block, sampleRate);
+
+    using namespace tubarig;
+    RigModel model;
+    if (auto r = RigModel::loadFromFile (yup::File::getCurrentWorkingDirectory().getChildFile ("tests/fixtures/rigs/full_chain.tubarig.json"), model); r.failed())
+    {
+        std::fprintf (stderr, "edit-test: %s\n", r.getErrorMessage().toRawUTF8());
+        return 1;
+    }
+
+    std::vector<State> cycle;
+    bool scriptOk = true;
+    const auto step = [&] (const char* what, bool ok)
+    {
+        scriptOk = scriptOk && ok;
+        cycle.push_back ({ std::to_string (cycle.size()), RigDescription::fromModel (model) });
+        std::printf ("  %2zu %s%s\n", cycle.size() - 1, what, ok ? "" : "  (EDIT REFUSED)");
+    };
+    const auto cordIndex = [&] (const char* from, const char* to)
+    {
+        const auto all = edits::cords (model);
+        for (std::size_t i = 0; i < all.size(); ++i)
+            if (all[i].getProperty (ids::from).toString() == from && all[i].getProperty (ids::to).toString() == to)
+                return static_cast<int> (i);
+        return -1;
+    };
+    const auto paletteDrop = [&] (const char* type, const char* from, const char* to)
+    {
+        const auto id = edits::addBlock (model, type, {}, 120.0f, 0.0f);
+        return ! id.empty() && edits::insertOnCord (model, id, cordIndex (from, to));
+    };
+
+    step ("full chain", true);
+    edits::setVariant (model, "drive", "Tape");
+    step ("variant dropdown: Overdrive Simper -> Tape", true);
+    step ("palette drop: Delay onto the EQ -> Overdrive cord", paletteDrop ("Delay", "eq", "drive"));
+    edits::deleteBlocks (model, { "reverb" });
+    step ("delete Reverb (gap closes Delay -> Output)", cordIndex ("delay", "out") >= 0);
+    step ("palette drop: Reverb onto the Delay -> Output cord", paletteDrop ("Reverb", "delay", "out"));
+    step ("connect Gain -> Reverb (parallel send)", edits::connect (model, "gain", 0, "reverb", 0));
+    edits::setVariant (model, "reverb", "Freeverb");
+    step ("variant dropdown: Reverb Plate -> Freeverb", true);
+    edits::deleteBlocks (model, { "eq", "delay2" });
+    step ("multi-select delete EQ + Delay 2 (gap closes Gain -> Overdrive)", cordIndex ("gain", "drive") >= 0);
+    edits::disconnect (model, cordIndex ("gain", "reverb"));
+    step ("delete the Gain -> Reverb cord", true);
+    {
+        const auto id = edits::addBlock (model, "EQ", {}, 200.0f, 100.0f);
+        step ("palette drop: EQ on empty canvas (unconnected)", ! id.empty());
+        step ("drag the EQ box onto the Overdrive -> Delay cord", edits::insertOnCord (model, id, cordIndex ("drive", "delay")));
+    }
+    edits::deleteBlocks (model, { "delay" });
+    step ("delete Delay (gap closes EQ -> Reverb)", cordIndex ("eq", "reverb") >= 0);
+    step ("refused: connect Reverb -> Gain (would loop)", ! edits::connect (model, "reverb", 0, "gain", 0));
+    edits::deleteBlocks (model, { "drive", "eq", "reverb" });
+    step ("delete Overdrive + EQ + Reverb (Gain -> Output)", cordIndex ("gain", "out") >= 0);
+    // The cycle then wraps back to the full chain (a rig load)
+
+    if (! scriptOk)
+    {
+        std::printf ("edit-test: FAIL (an editor operation was refused)\n");
+        return 1;
+    }
+
+    std::vector<std::pair<const char*, Signal>> inputs;
+    if (! loadInputs (inputs))
+        return 1;
+    const bool pass = clickSection (inputs, cycle, block);
+    std::printf ("edit-test: %s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;
 }

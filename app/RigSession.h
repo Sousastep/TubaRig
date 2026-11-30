@@ -18,8 +18,21 @@ public:
     void loadStartupRig();
 
     yup::Result loadFile (const yup::File& file);
+    yup::Result loadJson (const yup::String& json);
+
+    /** Off: commits don't write current.tubarig.json (test modes). */
+    void setAutoSave (bool shouldSave) noexcept { autoSave = shouldSave; }
 
     const RigModel& getModel() const noexcept { return model; }
+
+    /** For the Rig editor: change the model, then commit(). */
+    RigModel& getModelForEdit() noexcept { return model; }
+
+    /** After an edit: saves current.tubarig.json and (if recompile) hands the rig to the engine. */
+    void commit (bool recompile = true);
+
+    /** Bumped on every load or commit, so views know to rebuild. */
+    int getRevision() const noexcept { return revision; }
     yup::String getName() const;
 
     static yup::File getCurrentRigFile();
@@ -30,6 +43,8 @@ private:
 
     Engine& engine;
     RigModel model;
+    int revision = 0;
+    bool autoSave = true;
 };
 
 } // namespace tubarig

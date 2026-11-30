@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "RigEdits.h"
+
+#include "engine/graph/BlockRegistry.h"
+
+#include <algorithm>
+#include <map>
+#include <set>
+
+namespace tubarig
+{
+
+const std::vector<CatalogEntry>& blockCatalog()
+{
+    static const std::vector<CatalogEntry> catalog = []
+    {
+        std::vector<CatalogEntry> c;
+        for (const auto& e : BlockRegistry::getInstance().getEntries())
+        {
+            const auto node = e.create();
+            const auto info = node->info();
+            c.push_back ({ e.type, e.variant, static_cast<int> (info.inputs.size()), static_cast<int> (info.outputs.size()), info.tailPolicy });
+        }
+        return c;
+    }();
+    return catalog;
+}
+
+const CatalogEntry* findCatalogEntry (const std::string& type, const std::string& variant)
+{
+    for (const auto& e : blockCatalog())
+        if (e.type == type && (variant.empty() || e.variant == variant))
+            return &e;
+    return nullptr;
+}
+
+std::vector<std::string> variantsOf (const std::string& type)
+{
+    std::vector<std::string> v;
+    for (const auto& e : blockCatalog())
+        if (e.type == type && ! e.variant.empty())
+            v.push_back (e.variant);
+    return v;
+}
+
+namespace edits
+{
+namespace
+{
+std::string str (const yup::DataTree& t, const yup::Identifier& p) { return t.getProperty (p).toString().toStdString(); }
+int num (const yup::DataTree& t, const yup::Identifier& p) { return static_cast<int> (t.getProperty (p)); }
+
+struct CordRef
+{
+    std::string from, to;
+    int fromPort = 0, toPort = 0;
+};
+
+CordRef cordOf (const yup::DataTree& c)
+{
+    return { str (c, ids::from), str (c, ids::to), num (c, ids::fromPort), num (c, ids::toPort) };
+}
+
+bool hasCord (const RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
+{
+    for (const auto& c : cords (model))
+    {
+        const auto r = cordOf (c);
+        if (r.from == from && r.fromPort == fromPort && r.to == to && r.toPort == toPort)
+            return true;
+    }
+    return false;
+}
+
+const CatalogEntry* entryFor (const RigModel& model, const std::string& id)
+{
+    const auto node = model.findNode (yup::String (id));
+    return node.isValid() ? findCatalogEntry (str (node, ids::type), str (node, ids::variant)) : nullptr;
+}
+
+void addCord (RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
+{
+    model.connect (yup::String (from), fromPort, yup::String (to), toPort);
+}
+} // namespace
+
+std::vector<yup::DataTree> cords (const RigModel& model)
+{
+    std::vector<yup::DataTree> result;
+    const auto& tree = model.getTree();
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+        if (tree.getChild (i).getType() == ids::Cord)
+            result.push_back (tree.getChild (i));
+    return result;
+}
+
+bool reaches (const RigModel& model, const std::string& from, const std::string& to)
+{
+    std::multimap<std::string, std::string> next;
+    for (const auto& c : cords (model))
+        next.emplace (str (c, ids::from), str (c, ids::to));
+
+    std::set<std::string> seen;
+    std::vector<std::string> stack { from };
+    while (! stack.empty())
+    {
+        const auto n = stack.back();
+        stack.pop_back();
+        if (n == to)
+            return true;
+        if (! seen.insert (n).second)
+            continue;
+        const auto [b, e] = next.equal_range (n);
+        for (auto it = b; it != e; ++it)
+            stack.push_back (it->second);
+    }
+    return false;
+}
+
+std::string uniqueId (const RigModel& model, const std::string& type)
+{
+    std::string base;
+    for (const char ch : type)
+        base += static_cast<char> (std::tolower (static_cast<unsigned char> (ch)));
+    if (! model.findNode (yup::String (base)).isValid())
+        return base;
+    for (int i = 2;; ++i)
+        if (const auto id = base + std::to_string (i); ! model.findNode (yup::String (id)).isValid())
+            return id;
+}
+
+std::string addBlock (RigModel& model, const std::string& type, const std::string& variant, float x, float y)
+{
+    const auto* entry = findCatalogEntry (type, variant);
+    if (entry == nullptr)
+        return {};
+    const auto id = uniqueId (model, type);
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Add block");
+    model.addNode (yup::String (id), yup::String (type), yup::String (entry->variant), x, y);
+    return id;
+}
+
+void deleteBlocks (RigModel& model, const std::vector<std::string>& ids)
+{
+    const std::set<std::string> gone (ids.begin(), ids.end());
+    const auto all = cords (model);
+
+    // Gap closing: walk through chains of deleted blocks to the surviving ends
+    std::vector<CordRef> bridges;
+    for (const auto& start : all)
+    {
+        const auto in = cordOf (start);
+        if (gone.count (in.from) != 0 || gone.count (in.to) == 0)
+            continue;
+
+        std::set<std::string> visited;
+        std::vector<std::string> stack { in.to };
+        while (! stack.empty())
+        {
+            const auto n = stack.back();
+            stack.pop_back();
+            if (! visited.insert (n).second)
+                continue;
+            for (const auto& c : all)
+            {
+                const auto out = cordOf (c);
+                if (out.from != n)
+                    continue;
+                if (gone.count (out.to) != 0)
+                    stack.push_back (out.to);
+                else
+                    bridges.push_back ({ in.from, out.to, in.fromPort, out.toPort });
+            }
+        }
+    }
+
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Delete");
+    for (const auto& id : ids)
+        model.removeNode (yup::String (id));
+    for (const auto& b : bridges)
+        if (! hasCord (model, b.from, b.fromPort, b.to, b.toPort) && ! reaches (model, b.to, b.from))
+            addCord (model, b.from, b.fromPort, b.to, b.toPort);
+}
+
+bool insertOnCord (RigModel& model, const std::string& id, int cordIndex)
+{
+    const auto all = cords (model);
+    const auto* entry = entryFor (model, id);
+    if (entry == nullptr || entry->numInputs == 0 || entry->numOutputs == 0 || cordIndex < 0 || cordIndex >= static_cast<int> (all.size()))
+        return false;
+    for (const auto& c : all)
+        if (str (c, ids::from) == id || str (c, ids::to) == id)
+            return false;
+
+    const auto cord = cordOf (all[static_cast<std::size_t> (cordIndex)]);
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Insert on cord");
+    {
+        auto tree = model.getTree();
+        auto tx = tree.beginTransaction (&model.getUndoManager());
+        tx.removeChild (all[static_cast<std::size_t> (cordIndex)]);
+    }
+    addCord (model, cord.from, cord.fromPort, id, 0);
+    addCord (model, id, 0, cord.to, cord.toPort);
+    return true;
+}
+
+bool connect (RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
+{
+    const auto* a = entryFor (model, from);
+    const auto* b = entryFor (model, to);
+    if (a == nullptr || b == nullptr || from == to || fromPort < 0 || fromPort >= a->numOutputs || toPort < 0 || toPort >= b->numInputs)
+        return false;
+    if (hasCord (model, from, fromPort, to, toPort) || reaches (model, to, from))
+        return false;
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Connect");
+    addCord (model, from, fromPort, to, toPort);
+    return true;
+}
+
+void disconnect (RigModel& model, int cordIndex)
+{
+    const auto all = cords (model);
+    if (cordIndex < 0 || cordIndex >= static_cast<int> (all.size()))
+        return;
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Disconnect");
+    auto tree = model.getTree();
+    auto tx = tree.beginTransaction (&model.getUndoManager());
+    tx.removeChild (all[static_cast<std::size_t> (cordIndex)]);
+}
+
+void setVariant (RigModel& model, const std::string& id, const std::string& variant)
+{
+    auto node = model.findNode (yup::String (id));
+    if (! node.isValid() || findCatalogEntry (str (node, ids::type), variant) == nullptr || str (node, ids::variant) == variant)
+        return;
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Change variant");
+    auto tx = node.beginTransaction (&model.getUndoManager());
+    tx.setProperty (ids::variant, yup::String (variant));
+}
+
+void moveBlock (RigModel& model, const std::string& id, float x, float y)
+{
+    auto node = model.findNode (yup::String (id));
+    if (! node.isValid())
+        return;
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Move");
+    auto tx = node.beginTransaction (&model.getUndoManager());
+    tx.setProperty (ids::x, static_cast<double> (x));
+    tx.setProperty (ids::y, static_cast<double> (y));
+}
+} // namespace edits
+
+} // namespace tubarig

@@ -1,0 +1,533 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Zoom/pan maths, hit tests and the wire-drag state machine are adapted from YUP's
+// AudioGraphComponent (modules/yup_audio_gui/graph, ISC licence, (c) kunitoki).
+#include "Canvas.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace tubarig
+{
+
+namespace
+{
+const yup::Color paper (0xffffffff), ink (0xff000000), blue (0xff0000ff), grey (0xff909090);
+constexpr float portHitRadius = 7.0f;  // screen px
+constexpr float cordHitDistance = 5.0f;
+constexpr float dragThreshold = 3.0f;
+
+float distanceToSegment (yup::Point<float> p, yup::Point<float> a, yup::Point<float> b) noexcept
+{
+    const auto ab = b - a;
+    const float len2 = ab.getX() * ab.getX() + ab.getY() * ab.getY();
+    if (len2 <= 0.0f)
+        return p.distanceTo (a);
+    const auto ap = p - a;
+    const float t = std::clamp ((ap.getX() * ab.getX() + ap.getY() * ab.getY()) / len2, 0.0f, 1.0f);
+    return p.distanceTo (a + ab * t);
+}
+} // namespace
+
+Canvas::Canvas()
+{
+    setOpaque (true);
+    setWantsKeyboardFocus (true);
+    font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont();
+}
+
+void Canvas::setContent (std::vector<CanvasBox> newBoxes, std::vector<CanvasCord> newCords)
+{
+    boxes = std::move (newBoxes);
+    cords = std::move (newCords);
+    for (auto it = selection.begin(); it != selection.end();)
+        it = findBox (*it) < 0 ? selection.erase (it) : std::next (it);
+    if (selectedCord >= static_cast<int> (cords.size()))
+        selectedCord = -1;
+    repaint();
+}
+
+void Canvas::clearSelection()
+{
+    selection.clear();
+    selectedCord = -1;
+    repaint();
+}
+
+//==============================================================================
+float Canvas::labelWidth (const CanvasBox& box) const
+{
+    const auto chars = box.label.length() + (box.variant.isEmpty() ? 0 : box.variant.length() + 1);
+    return static_cast<float> (chars) * fontHeight * 0.62f;  // JetBrains Mono advance (0.6 em) + slack
+}
+
+yup::Rectangle<float> Canvas::boxBounds (const CanvasBox& box) const
+{
+    const float ports = static_cast<float> (std::max (box.numInputs, box.numOutputs));
+    const float w = std::max ({ labelWidth (box) + 16.0f, ports * (portWidth + 6.0f), 40.0f });
+    return { box.pos.getX(), box.pos.getY(), std::ceil (w), boxHeight };
+}
+
+yup::Rectangle<float> Canvas::boxScreenBounds (const CanvasBox& box) const
+{
+    const auto b = boxBounds (box);
+    const auto tl = canvasToScreen (b.getPosition());
+    return { tl.getX(), tl.getY(), b.getWidth() * zoom, b.getHeight() * zoom };
+}
+
+// Pd places ports at the edges, spread evenly: first at the left, last at the right
+static float portX (const yup::Rectangle<float>& b, int port, int count)
+{
+    if (count <= 1)
+        return b.getX() + Canvas::portWidth * 0.5f;
+    const float span = b.getWidth() - Canvas::portWidth;
+    return b.getX() + Canvas::portWidth * 0.5f + span * static_cast<float> (port) / static_cast<float> (count - 1);
+}
+
+yup::Point<float> Canvas::inletPos (const CanvasBox& box, int port) const
+{
+    const auto b = boxBounds (box);
+    return { portX (b, port, box.numInputs), b.getY() };
+}
+
+yup::Point<float> Canvas::outletPos (const CanvasBox& box, int port) const
+{
+    const auto b = boxBounds (box);
+    return { portX (b, port, box.numOutputs), b.getBottom() };
+}
+
+int Canvas::findBox (const std::string& id) const
+{
+    for (std::size_t i = 0; i < boxes.size(); ++i)
+        if (boxes[i].id == id)
+            return static_cast<int> (i);
+    return -1;
+}
+
+bool Canvas::boxHasCords (const std::string& id) const
+{
+    return std::any_of (cords.begin(), cords.end(), [&] (const CanvasCord& c) { return c.from == id || c.to == id; });
+}
+
+int Canvas::boxAt (yup::Point<float> screen) const
+{
+    for (int i = static_cast<int> (boxes.size()); --i >= 0;)
+        if (boxScreenBounds (boxes[static_cast<std::size_t> (i)]).contains (screen))
+            return i;
+    return -1;
+}
+
+std::optional<Canvas::PortHit> Canvas::portAt (yup::Point<float> screen) const
+{
+    std::optional<PortHit> best;
+    float bestDist = portHitRadius;
+    for (std::size_t i = 0; i < boxes.size(); ++i)
+    {
+        const auto& b = boxes[i];
+        for (int dir = 0; dir < 2; ++dir)
+        {
+            const int count = dir == 0 ? b.numInputs : b.numOutputs;
+            for (int p = 0; p < count; ++p)
+            {
+                const auto pos = canvasToScreen (dir == 0 ? inletPos (b, p) : outletPos (b, p));
+                if (const float d = pos.distanceTo (screen); d < bestDist)
+                {
+                    bestDist = d;
+                    best = PortHit { static_cast<int> (i), p, dir == 0 };
+                }
+            }
+        }
+    }
+    return best;
+}
+
+yup::Point<float> Canvas::portScreenPos (const PortHit& p) const
+{
+    const auto& b = boxes[static_cast<std::size_t> (p.box)];
+    return canvasToScreen (p.isInput ? inletPos (b, p.port) : outletPos (b, p.port));
+}
+
+int Canvas::cordAt (yup::Point<float> screen) const
+{
+    int best = -1;
+    float bestDist = cordHitDistance;
+    for (std::size_t i = 0; i < cords.size(); ++i)
+    {
+        const int a = findBox (cords[i].from), b = findBox (cords[i].to);
+        if (a < 0 || b < 0)
+            continue;
+        const auto p0 = canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], cords[i].fromPort));
+        const auto p1 = canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], cords[i].toPort));
+        if (const float d = distanceToSegment (screen, p0, p1); d < bestDist)
+        {
+            bestDist = d;
+            best = static_cast<int> (i);
+        }
+    }
+    return best;
+}
+
+void Canvas::setDropPreview (std::optional<yup::String> label, yup::Point<float> screen)
+{
+    previewLabel = std::move (label);
+    previewScreen = screen;
+    hoverCord = previewLabel.has_value() ? cordAt (screen) : -1;
+    repaint();
+}
+
+void Canvas::centreOnBoxes()
+{
+    if (boxes.empty())
+        return;
+    auto bounds = boxBounds (boxes.front());
+    for (const auto& b : boxes)
+        bounds = bounds.unionWith (boxBounds (b));
+    zoom = 1.0f;
+    offset = getLocalBounds().getCenter() - bounds.getCenter();
+    repaint();
+}
+
+//==============================================================================
+void Canvas::paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) const
+{
+    const auto r = boxScreenBounds (box);
+    const auto colour = selected ? blue : ink;
+
+    g.setFillColor (paper);
+    g.fillRect (r);
+    g.setStrokeColor (colour);
+    g.setStrokeWidth (1.0f);
+    g.strokeRect (r.reduced (0.5f));
+
+    g.setFillColor (colour);
+    const auto f = font.withHeight (fontHeight * zoom);
+    auto text = r.reduced (5.0f * zoom, 0.0f);
+    if (box.variant.isEmpty())
+    {
+        g.fillFittedText (box.label, f, text, yup::Justification::centerLeft);
+    }
+    else
+    {
+        const float labelW = static_cast<float> (box.label.length() + 1) * fontHeight * 0.6f * zoom;
+        g.fillFittedText (box.label, f, text.removeFromLeft (labelW), yup::Justification::centerLeft);
+        // The variant reads like a Pd message argument; underlined when it opens a menu
+        g.fillFittedText (box.variant, f, text, yup::Justification::centerLeft);
+        if (box.hasVariants)
+        {
+            const float w = static_cast<float> (box.variant.length()) * fontHeight * 0.6f * zoom;
+            g.fillRect (text.getX(), r.getBottom() - 4.0f * zoom, w, 1.0f);
+        }
+    }
+
+    // Inlets and outlets: filled (signal) tabs on the edges
+    g.setFillColor (ink);
+    for (int p = 0; p < box.numInputs; ++p)
+    {
+        const auto c = canvasToScreen (inletPos (box, p));
+        g.fillRect (c.getX() - portWidth * 0.5f * zoom, c.getY(), portWidth * zoom, portHeight * zoom);
+    }
+    for (int p = 0; p < box.numOutputs; ++p)
+    {
+        const auto c = canvasToScreen (outletPos (box, p));
+        g.fillRect (c.getX() - portWidth * 0.5f * zoom, c.getY() - portHeight * zoom, portWidth * zoom, portHeight * zoom);
+    }
+}
+
+void Canvas::paint (yup::Graphics& g)
+{
+    const double t0 = yup::Time::getMillisecondCounterHiRes();
+    paintContent (g);
+    const double ms = yup::Time::getMillisecondCounterHiRes() - t0;
+    if (stats.lastAt > 0.0)
+        stats.maxGapMs = std::max (stats.maxGapMs, t0 - stats.lastAt);
+    stats.lastAt = t0;
+    ++stats.frames;
+    stats.totalMs += ms;
+    stats.maxMs = std::max (stats.maxMs, ms);
+}
+
+void Canvas::paintContent (yup::Graphics& g)
+{
+    g.setFillColor (paper);
+    g.fillAll();
+
+    // Cords under boxes
+    for (std::size_t i = 0; i < cords.size(); ++i)
+    {
+        const auto& c = cords[i];
+        const int a = findBox (c.from), b = findBox (c.to);
+        if (a < 0 || b < 0)
+            continue;
+        const bool lit = static_cast<int> (i) == selectedCord || static_cast<int> (i) == hoverCord;
+        g.setStrokeColor (lit ? blue : ink);
+        g.setStrokeWidth ((c.thick ? 2.0f : 1.0f) * std::max (1.0f, zoom) + (static_cast<int> (i) == hoverCord ? 1.0f : 0.0f));
+        g.strokeLine (canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], c.fromPort)),
+                      canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], c.toPort)));
+    }
+
+    for (const auto& box : boxes)
+    {
+        paintBox (g, box, selection.count (box.id) != 0);
+        if (paintBoxExtras)
+            paintBoxExtras (g, box, boxScreenBounds (box));
+    }
+
+    if (interaction == Interaction::draggingWire)
+    {
+        g.setStrokeColor (ink);
+        g.setStrokeWidth (1.0f);
+        g.strokeLine (portScreenPos (wireFrom), lastScreen);
+    }
+
+    if (interaction == Interaction::rubberBand)
+    {
+        g.setStrokeColor (blue);
+        g.setStrokeWidth (1.0f);
+        const auto x0 = std::min (downScreen.getX(), lastScreen.getX()), y0 = std::min (downScreen.getY(), lastScreen.getY());
+        g.strokeRect (x0, y0, std::abs (lastScreen.getX() - downScreen.getX()), std::abs (lastScreen.getY() - downScreen.getY()));
+    }
+
+    if (previewLabel.has_value())
+    {
+        const float w = (static_cast<float> (previewLabel->length()) * fontHeight * 0.6f + 10.0f) * zoom;
+        const yup::Rectangle<float> r (previewScreen.getX() - w * 0.5f, previewScreen.getY() - boxHeight * 0.5f * zoom, w, boxHeight * zoom);
+        g.setStrokeColor (grey);
+        g.setStrokeWidth (1.0f);
+        g.strokeRect (r);
+        g.setFillColor (grey);
+        g.fillFittedText (*previewLabel, font.withHeight (fontHeight * zoom), r.reduced (5.0f * zoom, 0.0f), yup::Justification::centerLeft);
+    }
+}
+
+//==============================================================================
+void Canvas::mouseDown (const yup::MouseEvent& e)
+{
+    takeKeyboardFocus();
+    const auto pos = e.getPosition();
+    downScreen = lastScreen = pos;
+
+    if (spaceDown || e.isMiddleButtonDown())
+    {
+        interaction = Interaction::panning;
+        panStart = offset;
+        return;
+    }
+
+    if (e.isRightButtonDown())
+    {
+        if (onBackgroundMenu && boxAt (pos) < 0)
+            onBackgroundMenu (screenToCanvas (pos), pos);
+        return;
+    }
+
+    if (auto port = portAt (pos))
+    {
+        wireFrom = *port;
+        interaction = Interaction::draggingWire;
+        repaint();
+        return;
+    }
+
+    if (const int i = boxAt (pos); i >= 0)
+    {
+        const auto& box = boxes[static_cast<std::size_t> (i)];
+        selectedCord = -1;
+
+        // Click on the variant: open the dropdown
+        if (box.hasVariants && ! e.getModifiers().isShiftDown() && onVariantClicked)
+        {
+            const auto r = boxScreenBounds (box);
+            const float x0 = r.getX() + (5.0f + static_cast<float> (box.label.length() + 1) * fontHeight * 0.6f) * zoom;
+            if (pos.getX() >= x0)
+            {
+                onVariantClicked (box.id, { x0, r.getY(), r.getRight() - x0, r.getHeight() });
+                return;
+            }
+        }
+
+        if (e.getModifiers().isShiftDown())
+        {
+            if (! selection.erase (box.id))
+                selection.insert (box.id);
+        }
+        else if (selection.count (box.id) == 0)
+        {
+            selection = { box.id };
+        }
+
+        dragStart.clear();
+        for (std::size_t k = 0; k < boxes.size(); ++k)
+            if (selection.count (boxes[k].id) != 0)
+                dragStart.emplace_back (static_cast<int> (k), boxes[k].pos);
+        interaction = Interaction::draggingBoxes;
+        repaint();
+        return;
+    }
+
+    if (const int c = cordAt (pos); c >= 0)
+    {
+        selection.clear();
+        selectedCord = c;
+        repaint();
+        return;
+    }
+
+    if (! e.getModifiers().isShiftDown())
+        selection.clear();
+    selectedCord = -1;
+    interaction = Interaction::rubberBand;
+    repaint();
+}
+
+void Canvas::mouseDrag (const yup::MouseEvent& e)
+{
+    const auto pos = e.getPosition();
+    lastScreen = pos;
+
+    switch (interaction)
+    {
+        case Interaction::panning:
+            offset = panStart + (pos - downScreen);
+            break;
+
+        case Interaction::draggingBoxes:
+        {
+            if (downScreen.distanceTo (pos) < dragThreshold)
+                return;
+            const auto delta = (pos - downScreen) / zoom;
+            for (const auto& [i, start] : dragStart)
+                boxes[static_cast<std::size_t> (i)].pos = { std::round (start.getX() + delta.getX()), std::round (start.getY() + delta.getY()) };
+
+            // A lone unconnected box over a cord: that's an insert on mouse-up
+            hoverCord = -1;
+            if (dragStart.size() == 1)
+            {
+                const auto& box = boxes[static_cast<std::size_t> (dragStart.front().first)];
+                if (! boxHasCords (box.id) && box.numInputs > 0 && box.numOutputs > 0)
+                    hoverCord = cordAt (boxScreenBounds (box).getCenter());
+            }
+            break;
+        }
+
+        case Interaction::rubberBand:
+        {
+            const auto a = screenToCanvas (downScreen), b = screenToCanvas (pos);
+            const yup::Rectangle<float> band (std::min (a.getX(), b.getX()), std::min (a.getY(), b.getY()),
+                                              std::abs (a.getX() - b.getX()), std::abs (a.getY() - b.getY()));
+            if (! e.getModifiers().isShiftDown())
+                selection.clear();
+            for (const auto& box : boxes)
+                if (band.intersects (boxBounds (box)))
+                    selection.insert (box.id);
+            break;
+        }
+
+        case Interaction::draggingWire:
+        case Interaction::idle:
+            break;
+    }
+    repaint();
+}
+
+void Canvas::mouseUp (const yup::MouseEvent& e)
+{
+    const auto pos = e.getPosition();
+    const auto was = interaction;
+    interaction = Interaction::idle;
+
+    if (was == Interaction::draggingWire)
+    {
+        // Drop on a port of the other kind, or anywhere on a box (its first free-ish port)
+        std::optional<PortHit> target = portAt (pos);
+        if (! target.has_value() || target->isInput == wireFrom.isInput)
+        {
+            target.reset();
+            if (const int i = boxAt (pos); i >= 0 && i != wireFrom.box)
+            {
+                const auto& b = boxes[static_cast<std::size_t> (i)];
+                if (wireFrom.isInput ? b.numOutputs > 0 : b.numInputs > 0)
+                    target = PortHit { i, 0, ! wireFrom.isInput };
+            }
+        }
+        if (target.has_value() && target->box != wireFrom.box && onConnect)
+        {
+            const auto& out = wireFrom.isInput ? *target : wireFrom;
+            const auto& in = wireFrom.isInput ? wireFrom : *target;
+            onConnect (boxes[static_cast<std::size_t> (out.box)].id, out.port, boxes[static_cast<std::size_t> (in.box)].id, in.port);
+        }
+    }
+    else if (was == Interaction::draggingBoxes)
+    {
+        std::vector<std::pair<std::string, yup::Point<float>>> moved;
+        for (const auto& [i, start] : dragStart)
+            if (boxes[static_cast<std::size_t> (i)].pos != start)
+                moved.emplace_back (boxes[static_cast<std::size_t> (i)].id, boxes[static_cast<std::size_t> (i)].pos);
+
+        const int cord = hoverCord;
+        const std::string id = dragStart.size() == 1 ? boxes[static_cast<std::size_t> (dragStart.front().first)].id : std::string();
+        hoverCord = -1;
+        if (! moved.empty() && onMoved)
+            onMoved (moved);
+        if (cord >= 0 && ! id.empty() && onDroppedOnCord)
+            onDroppedOnCord (id, cord);
+    }
+    repaint();
+}
+
+bool Canvas::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel)
+{
+    if (e.getModifiers().isCommandDown())
+    {
+        const auto pos = e.getPosition();
+        const auto anchor = screenToCanvas (pos);
+        zoom = std::clamp (zoom * std::pow (1.12f, wheel.getDeltaY()), 0.25f, 4.0f);
+        offset = pos - anchor * zoom;
+    }
+    else
+    {
+        offset = offset + yup::Point<float> (wheel.getDeltaX(), wheel.getDeltaY()) * 20.0f;
+    }
+    repaint();
+    return true;
+}
+
+bool Canvas::keyDown (const yup::KeyPress& key, const yup::Point<float>&)
+{
+    if (key.getKey() == yup::KeyPress::spaceKey)
+    {
+        spaceDown = true;
+        return true;
+    }
+    if (key.getKey() == yup::KeyPress::backspaceKey || key.getKey() == yup::KeyPress::deleteKey)
+    {
+        if (selectedCord >= 0 && onDisconnect)
+        {
+            const int c = selectedCord;
+            selectedCord = -1;
+            onDisconnect (c);
+        }
+        else if (! selection.empty() && onDelete)
+        {
+            const std::vector<std::string> ids (selection.begin(), selection.end());
+            selection.clear();
+            onDelete (ids);
+        }
+        return true;
+    }
+    if (key.getKey() == yup::KeyPress::escapeKey)
+    {
+        clearSelection();
+        return true;
+    }
+    return false;
+}
+
+bool Canvas::keyUp (const yup::KeyPress& key, const yup::Point<float>&)
+{
+    if (key.getKey() != yup::KeyPress::spaceKey)
+        return false;
+    spaceDown = false;
+    return true;
+}
+
+} // namespace tubarig
