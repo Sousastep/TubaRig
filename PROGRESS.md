@@ -584,7 +584,8 @@ refuse each other), `Bindings.TargetFallsBackToNodeType`, `Presets.FactoryPreset
 (each factory preset compiles with every Target resolved, plays above −30 dBFS RMS and below
 +6, stays finite, and left stick up + RT move at least two parameters)). `just rtsan`: clean
 (the factory presets tick under RTSan too); 5 repeats of Bindings/Presets/Power under RTSan
-pass. `just swap-test`: PASS ×6. `just canvas-fps`: 60.0 fps.
+pass. `just swap-test`: PASS ×6. `just canvas-fps`: 60.0 fps. Played live by the human: all
+three factory presets sound good and play right.
 
 **Try.** `just run`, **View** until "View: perform", **Load perf...** → `Dub Delay Solo`.
 Play; push the left stick up: the `delay.feedback` row turns black and its bar climbs, the
