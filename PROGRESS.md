@@ -180,3 +180,56 @@ human on the full chain: sounds good. CPU: 18 s rendered in 0.4 s (~2 % of a cor
   ~7 kHz at 48 kHz (yup::Reverb caps it at 0.4).
 - Variant changes and deletions still swap hard; ring-out arrives with SwapManager (3a).
   `tailEstimateSeconds()` is implemented for Delay (repeats to −80 dB, 12 s cap) and Reverb (decay_s).
+
+## 3a. Tail policies — 2026-11-30
+
+**Built.**
+- `engine/graph/Swap.h`: `SwapClock`, `SwapEnvelope` (equal-power or unity-sum fades on a
+  raised-cosine time base, so no slope corners), `Ghost` (an outgoing node that keeps
+  running, with its own clock and retire logic).
+- `RigCompiler` now diffs against the previous compile (`RigCompiler::State`, owned by the
+  Engine):
+  - A replaced (variant/type change) or deleted node becomes a **Ghost**, wired by id to
+    whatever has those ids now. `crossfade`: output equal-power out over 30 ms. `ringOut`:
+    what live blocks feed it fades over 20 ms (unity-sum), output stays at unity; retires
+    when RMS < −80 dBFS for 100 ms, or fades over 500 ms from min(tailEstimate × 1.5, 12 s).
+    `instant`: a 5 ms equal-power crossfade (so gains never jump). Ghost→ghost links pass
+    at unity, so deleting a delay and a reverb together rings out as a chain.
+  - New nodes fade in with the outgoing node's policy (else their own); cords that appear
+    or vanish between kept nodes (the gap a delete closes, the cord an insert replaces)
+    fade with the policy of the block next to them.
+  - Unnamed params on a replacement of the same family copy over **by role tag**.
+  - Compensation delays are shared across compiles while the cord and delay stay, so
+    recompiles no longer zero parallel-path delay lines (that was a small click before);
+    a changed delay crossfades old into new.
+- `Engine`: `setRig()` waits (≤ 250 ms) for the live plan's fade-ins before publishing the
+  next one; `setSwapFades(false)` for hard-swap references; `getNumGhosts()`.
+- `tubarig-render --swap-test --block N` (`cli/SwapTest.cpp`): an 11-state script over the
+  full chain (Overdrive Simper↔Tape, Reverb Plate↔Freeverb, delete/insert of Delay, EQ,
+  Reverb, Gain) every 750 ms over both tuba fixtures and a 30 Hz–2 kHz sweep; ring-out cases.
+- Fixture rigs `full_chain_swapped.tubarig.json` (Tape, Freeverb, no Delay) and
+  `dry.tubarig.json` (Input → Gain → Output).
+
+**Gates.** `just swap-test` (built in the optimised RTSan tree, so the swap path is also
+RT-checked) PASS at 32/64/128: 0 frames over the no-swap baseline + 3 dB (worst +1.6 dB);
+the same script with hard swaps trips 20–211 frames (up to +77 dB), proving the detector;
+finite; worst block 9 % of budget. Ring-out: after deleting Reverb / Delay / both, or Plate→
+Freeverb, the next 200 ms are within 2 dB of the no-swap tail (hard swaps: −25 to −50 dB);
+every tail retires by itself. `just test`: 31 tests. `just rtsan`: clean. Heard live by the
+human loading full_chain → full_chain_swapped → dry → full_chain while playing: sounds good.
+
+**Try.** `just run` on `full_chain.tubarig.json`, play and hold a note, then Load rig →
+`full_chain_swapped.tubarig.json` (drive changes character, delay echoes and plate tail
+keep ringing under the new Freeverb), → `dry.tubarig.json` (all effects go; echoes and
+reverb ring out naturally), → back to `full_chain` (effects fade in). No clicks anywhere.
+
+**Gotchas for next session.**
+- Click metric: per-10 ms-frame peak of the 2nd difference vs the max of no-swap renders of
+  the rigs before/after the swap **and the five before** (ghost tails still sound there).
+  Linear fades failed it (a slope corner on a 41 Hz sine reads +30 dB); keep fades smooth.
+- Ghosts never change port widths of live nodes; ports, latency and compensation come from
+  the rig's own cords. A ghost's latency is not compensated (comb for ≤ 30 ms at most).
+- Swaps from an empty rig don't fade (first load plays immediately).
+- Rewiring between kept nodes gets a plain 30 ms crossfade per cord here; the full subgraph
+  crossfade, bypass via the same path and the CPU guard are 3b.
+- If ghost links would form a cycle, the swap falls back to hard (with a warning).

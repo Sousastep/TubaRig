@@ -2,6 +2,7 @@
 #pragma once
 
 #include "engine/core/EffectNode.h"
+#include "engine/graph/Swap.h"
 
 #include <string>
 #include <vector>
@@ -24,13 +25,18 @@ private:
 };
 
 /** An immutable, compiled Rig: nodes in topological order with every buffer preallocated.
-    Built by RigCompiler on a worker thread; process() runs on the audio thread. */
+    Built by RigCompiler on a worker thread; process() runs on the audio thread.
+
+    After an edit the plan also carries the swap (PLAN.md §6): ghost steps for outgoing
+    nodes, and fade envelopes on new nodes and on cords that appeared or went away. The
+    plan-wide envelopes run on `clock`, which starts when the plan first plays. */
 struct RenderPlan
 {
     struct Source
     {
         int buffer = -1;  // index into outputBuffers
         int delay = -1;   // index into delays, or -1 for a direct cord
+        SwapEnvelope env; // fade for a cord that appeared or went away
     };
 
     struct InputPort
@@ -45,18 +51,30 @@ struct RenderPlan
         int firstInput = 0, numInputs = 0;    // into inputPorts
         int firstOutput = 0, numOutputs = 0;  // into outputBuffers
         int latency = 0;                      // samples from the device input to this node's output
+        SwapEnvelope inEnv, outEnv;           // swap fades (outEnv on the input if there are no outputs)
+        Ghost* ghost = nullptr;               // outgoing node still sounding
     };
 
     std::vector<Step> steps;
     std::vector<InputPort> inputPorts;
     std::vector<Source> sources;
     std::vector<ChannelBuffer> outputBuffers;
-    std::vector<CompensationDelay> delays;
+    std::vector<std::shared_ptr<CompensationDelay>> delays;  // shared with the next plan while the cord stays
 
     std::vector<EffectNodePtr> nodes;  // keeps the nodes alive; parallel to steps
     std::vector<std::string> nodeIds;  // parallel to steps
+    std::vector<GhostPtr> ghosts;      // keeps the ghosts alive
     int maxBlock = 0;
     double sampleRate = 0.0;
+
+    SwapClock clock;
+    int transitionLength = 0;  // samples until every plan-wide envelope is done
+
+    /** Scratch for enveloped cords and gains, sized by the compiler. */
+    ChannelBuffer scratch[maxPortChannels];
+    std::vector<float> gains;
+
+    bool transitionDone() const noexcept { return clock.now() >= transitionLength; }
 
     /** Audio thread. n <= maxBlock. Device outputs must already be cleared. */
     void process (DeviceIO& device, int n) noexcept;

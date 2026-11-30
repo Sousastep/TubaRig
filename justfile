@@ -28,9 +28,13 @@ rtsan:
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/eq_overdrive.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-eq-overdrive.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/full_chain.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-full-chain.wav --block 64 --tail 4
 
-# Swap/click test at 32, 64 and 128 samples (Step 3a)
-swap-test: build
-    @echo "swap-test: not implemented yet (Step 3a)" >&2; exit 1
+# Swap/click test at 32, 64 and 128 samples: optimised RTSan build, so timing is real and the swap path is checked for RT safety
+swap-test:
+    cmake --preset rtsan
+    cmake --build --preset rtsan --target tubarig-render
+    ./build-rtsan/tubarig-render --swap-test --block 32
+    ./build-rtsan/tubarig-render --swap-test --block 64
+    ./build-rtsan/tubarig-render --swap-test --block 128
 
 # Gamepad update rate, idle and redrawing; keep both sticks moving (runs via the app bundle for its permissions)
 gamepad-rate seconds="5": build

@@ -65,8 +65,15 @@ public:
     /** Compiles on the worker thread and publishes when done. The newest request wins. */
     void setRig (RigDescription rig);
 
-    /** Compiles on the calling thread and publishes (tools, tests). Empty string = ok. */
+    /** Compiles on the calling thread and publishes (tools, tests). Empty string = ok.
+        Unlike setRig(), it doesn't wait for the previous swap's fades to finish. */
     std::string setRigNow (RigDescription rig);
+
+    /** false: every change swaps hard, without fades or ring-out (swap-test reference). */
+    void setSwapFades (bool enabled);
+
+    /** Outgoing nodes still sounding (ring-out tails), as of the last compile. */
+    int getNumGhosts() const;
 
     /** Audio thread. Any n; split internally into chunks of at most maxBlockSize. */
     void process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n) noexcept TUBARIG_NONBLOCKING;
@@ -95,6 +102,7 @@ public:
 private:
     std::string compileAndPublish (const RigDescription& rig);
     void publish (std::unique_ptr<RenderPlan> plan);
+    void waitForTransition();
     void workerLoop();
 
     // Audio-thread hand-over
@@ -104,7 +112,8 @@ private:
 
     // Compile state (guarded by compileLock)
     mutable std::mutex compileLock;
-    RigCompiler::NodeCache nodeCache;
+    RigCompiler::State compileState;
+    const RenderPlan* livePlan = nullptr;  // the plan in `current` (owned by it; replaced only under compileLock)
     RigDescription currentRig;
     double sampleRate = 0.0;
     int maxBlock = 0;

@@ -4,6 +4,7 @@
 #include <yup_audio_basics/yup_audio_basics.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 
 namespace tubarig
@@ -83,7 +84,7 @@ void Engine::prepare (double newSampleRate, int maxBlockSize)
         const std::lock_guard<std::mutex> guard (compileLock);
         sampleRate = newSampleRate;
         maxBlock = std::max (1, maxBlockSize);
-        nodeCache.clear();  // fresh nodes: prepare() runs again at the new rate and size
+        compileState.clear();  // fresh nodes: prepare() runs again at the new rate and size
         rig = currentRig;
     }
     compileAndPublish (rig);
@@ -103,6 +104,36 @@ std::string Engine::setRigNow (RigDescription rig)
     return compileAndPublish (rig);
 }
 
+void Engine::setSwapFades (bool enabled)
+{
+    const std::lock_guard<std::mutex> guard (compileLock);
+    compileState.fades = enabled;
+}
+
+int Engine::getNumGhosts() const
+{
+    const std::lock_guard<std::mutex> guard (compileLock);
+    int live = 0;
+    for (const auto& g : compileState.ghosts)
+        live += g->finished.load (std::memory_order_relaxed) ? 0 : 1;
+    return live;
+}
+
+void Engine::waitForTransition()
+{
+    // A new plan would cut the current one's fade-ins short, so let them finish first
+    // (at most ~30 ms). Give up after 250 ms in case audio isn't running.
+    for (int i = 0; i < 250; ++i)
+    {
+        {
+            const std::lock_guard<std::mutex> guard (compileLock);
+            if (livePlan == nullptr || livePlan->transitionDone())
+                return;
+        }
+        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    }
+}
+
 void Engine::workerLoop()
 {
     for (;;)
@@ -115,6 +146,16 @@ void Engine::workerLoop()
                 return;
             rig = std::move (*pending);
             pending.reset();
+        }
+        waitForTransition();
+        {
+            // A newer request may have arrived while waiting: take it instead
+            const std::lock_guard<std::mutex> guard (queueLock);
+            if (pending.has_value())
+            {
+                rig = std::move (*pending);
+                pending.reset();
+            }
         }
         compileAndPublish (rig);
     }
@@ -133,7 +174,7 @@ std::string Engine::compileAndPublish (const RigDescription& rig)
         }
         else
         {
-            auto result = RigCompiler::compile (rig, nodeCache, sampleRate, maxBlock);
+            auto result = RigCompiler::compile (rig, compileState, sampleRate, maxBlock);
             lastWarnings = result.warnings;
             lastError = result.error;
             error = result.error;
@@ -142,7 +183,8 @@ std::string Engine::compileAndPublish (const RigDescription& rig)
             {
                 nodeViews.clear();
                 for (std::size_t i = 0; i < result.plan->steps.size(); ++i)
-                    nodeViews.push_back ({ result.plan->nodeIds[i], result.plan->nodes[i], result.plan->steps[i].latency });
+                    if (result.plan->steps[i].ghost == nullptr)
+                        nodeViews.push_back ({ result.plan->nodeIds[i], result.plan->nodes[i], result.plan->steps[i].latency });
                 publish (std::move (result.plan));
             }
         }
@@ -158,6 +200,7 @@ std::string Engine::compileAndPublish (const RigDescription& rig)
 
 void Engine::publish (std::unique_ptr<RenderPlan> plan)
 {
+    livePlan = plan.get();
     auto* snapshot = new EngineSnapshot { std::move (plan) };
     releasePool.retire (current.exchange (snapshot, std::memory_order_seq_cst));
 }

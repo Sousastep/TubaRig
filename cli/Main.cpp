@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // tubarig-render: renders a Rig (.tubarig.json) over a WAV, offline, through the same
-// Engine the app runs live. Prints each block's meters. --swap-test arrives in Step 3a.
+// Engine the app runs live. Prints each block's meters.
 //
 //   tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2]
+//   tubarig-render --swap-test [--block 64]     (run from the repository root; SwapTest.cpp)
 
+#include "SwapTest.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigModel.h"
 
@@ -35,6 +37,7 @@ bool hasFlag (int argc, char* argv[], const char* name)
 int usage()
 {
     std::fprintf (stderr, "usage: tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2]\n"
+                          "       tubarig-render --swap-test [--block 64]\n"
                           "       tubarig-render --version\n");
     return 2;
 }
@@ -55,8 +58,7 @@ int main (int argc, char* argv[])
 
     if (hasFlag (argc, argv, "--swap-test"))
     {
-        std::fprintf (stderr, "tubarig-render: --swap-test is not implemented yet (Step 3a)\n");
-        return 1;
+        return runSwapTest (std::atoi (argValue (argc, argv, "--block", "64")));
     }
 
     const char* rigPath = argValue (argc, argv, "--rig");

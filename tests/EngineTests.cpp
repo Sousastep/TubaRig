@@ -296,3 +296,36 @@ TEST (Meters, PeakRmsAndClipLatch)
     m.clearClip();
     EXPECT_FALSE (m.take().clipped);
 }
+
+//==============================================================================
+TEST (Swap, VariantSwapCarriesParamsByRoleAndGhostsRetire)
+{
+    Engine engine;
+    engine.prepare (48000.0, 64);
+    const auto chain = [] (const char* driveVariant, std::vector<std::pair<std::string, float>> driveParams, bool withReverb) {
+        RigDescription rig;
+        rig.nodes = { node ("in", "Input"), { "drive", "Overdrive", driveVariant, std::move (driveParams) } };
+        if (withReverb)
+            rig.nodes.push_back ({ "verb", "Reverb", "Plate", { { "decay_s", 1.0f } } });
+        rig.nodes.push_back (node ("out", "Output"));
+        for (std::size_t i = 0; i + 1 < rig.nodes.size(); ++i)
+            rig.cords.push_back ({ rig.nodes[i].id, rig.nodes[i + 1].id, 0, 0 });
+        return rig;
+    };
+    ASSERT_EQ (engine.setRigNow (chain ("Simper", { { "drive_db", 9.0f }, { "mix", 70.0f }, { "trim_out", -4.0f } }, true)), "");
+    render (engine, std::vector<float> (4800, 0.1f), 64);
+
+    // Simper -> Tape, Reverb deleted: values unnamed in the rig come across by role tag
+    ASSERT_EQ (engine.setRigNow (chain ("Tape", {}, false)), "");
+    const auto drive = engine.getNodes()[1].node;
+    EXPECT_STREQ (drive->getInfo().variant, "Tape");
+    EXPECT_FLOAT_EQ (drive->getParam (drive->findParam ("drive_db")), 9.0f);
+    EXPECT_FLOAT_EQ (drive->getParam (drive->findParam ("mix")), 70.0f);
+    EXPECT_FLOAT_EQ (drive->getParam (drive->findParam ("trim_out")), -4.0f);
+    EXPECT_EQ (engine.getNumGhosts(), 2);  // Simper crossfading out, Plate ringing out
+
+    render (engine, std::vector<float> (2400, 0.0f), 64);  // 50 ms: the crossfade is over
+    EXPECT_EQ (engine.getNumGhosts(), 1);
+    render (engine, std::vector<float> (48000 * 2, 0.0f), 64);  // the 1 s tail falls below -80 dBFS
+    EXPECT_EQ (engine.getNumGhosts(), 0);
+}
