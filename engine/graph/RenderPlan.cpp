@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "RenderPlan.h"
 
+#include <chrono>
+
 namespace tubarig
 {
 
@@ -155,7 +157,9 @@ void RenderPlan::process (DeviceIO& device, int n) noexcept
         for (int p = 0; p < step.numOutputs; ++p)
             ports.outputs[p] = &outputBuffers[static_cast<std::size_t> (step.firstOutput + p)];
 
+        const auto t0 = std::chrono::steady_clock::now();
         step.node->processNode (ports, control, n);
+        step.node->addCost (static_cast<double> (std::chrono::duration_cast<std::chrono::nanoseconds> (std::chrono::steady_clock::now() - t0).count()), n);
 
         for (int p = 0; p < step.numOutputs; ++p)
             applyEnvelope (step.outEnv, *ports.outputs[p], g, n);

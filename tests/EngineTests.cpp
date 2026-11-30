@@ -329,3 +329,102 @@ TEST (Swap, VariantSwapCarriesParamsByRoleAndGhostsRetire)
     render (engine, std::vector<float> (48000 * 2, 0.0f), 64);  // the 1 s tail falls below -80 dBFS
     EXPECT_EQ (engine.getNumGhosts(), 0);
 }
+
+namespace
+{
+RigDescription series (std::vector<RigDescription::Node> fx)
+{
+    RigDescription rig;
+    rig.nodes.push_back (node ("in", "Input"));
+    for (auto& f : fx)
+        rig.nodes.push_back (std::move (f));
+    rig.nodes.push_back (node ("out", "Output"));
+    for (std::size_t i = 0; i + 1 < rig.nodes.size(); ++i)
+        rig.cords.push_back ({ rig.nodes[i].id, rig.nodes[i + 1].id, 0, 0 });
+    return rig;
+}
+} // namespace
+
+TEST (Swap, ReorderRebuildsTheLoopAndFades)
+{
+    Engine engine;
+    engine.prepare (48000.0, 64);
+    const RigDescription::Node delay { "delay", "Delay", "Digital", {} }, verb { "verb", "Reverb", "Plate", {} }, gain = node ("gain", "Gain");
+    ASSERT_EQ (engine.setRigNow (series ({ gain, delay, verb })), "");
+    const auto before = engine.getNodes();
+
+    ASSERT_EQ (engine.setRigNow (series ({ gain, verb, delay })), "");  // delay <-> reverb
+    EXPECT_EQ (engine.getLastWarnings(), "");                          // faded, not a hard switch
+    const auto after = engine.getNodes();
+    EXPECT_EQ (after[1].node, before[1].node);  // gain kept
+    EXPECT_NE (after[2].node, before[3].node);  // reverb rebuilt
+    EXPECT_NE (after[3].node, before[2].node);  // delay rebuilt
+    EXPECT_EQ (engine.getNumGhosts(), 2);       // the old pair rings out on the old wiring
+}
+
+TEST (Swap, CpuGuardQueuesSwapsUntilTailsRetire)
+{
+    Engine engine;
+    engine.prepare (48000.0, 64);
+    const auto rig = [] (const char* variant) { return series ({ { "verb", "Reverb", variant, { { "decay_s", 1.0f } } } }); };
+    ASSERT_EQ (engine.setRigNow (rig ("Plate")), "");
+
+    std::atomic<bool> running { true }, paused { false };
+    std::thread audio ([&] {
+        std::vector<float> silence (64, 0.0f), l (64), r (64);
+        const float* in[] = { silence.data() };
+        float* out[] = { l.data(), r.data() };
+        while (running)
+            if (paused)
+                std::this_thread::yield();
+            else
+                engine.process (in, 1, out, 2, 64);  // faster than real time: tails retire quickly
+    });
+    while (engine.getNodes()[1].node->getCostNsPerSample() == 0.0f)
+        std::this_thread::yield();
+
+    engine.setCpuBudget (1.0e-6f);
+    paused = true;  // hold the tail until the guard has queued the next swap
+    ASSERT_EQ (engine.setRigNow (rig ("Freeverb")), "");  // Plate now rings out as a ghost
+    EXPECT_NE (engine.getLastWarnings().find ("budget"), std::string::npos);
+
+    engine.setRig (rig ("Plate"));  // over budget while the tail rings: queued
+    for (int i = 0; i < 2000 && engine.getCpuGuardWaits() == 0; ++i)
+        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    EXPECT_STREQ (engine.getNodes()[1].node->getInfo().variant, "Freeverb");  // not yet
+    paused = false;
+    for (int i = 0; i < 5000 && std::string (engine.getNodes()[1].node->getInfo().variant) != "Plate"; ++i)
+        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    running = false;
+    audio.join();
+
+    EXPECT_EQ (engine.getCpuGuardWaits(), 1);
+    EXPECT_STREQ (engine.getNodes()[1].node->getInfo().variant, "Plate");  // published once the tail retired
+}
+
+TEST (Swap, BypassByRigReloadBypasses)
+{
+    Engine engine;
+    engine.prepare (48000.0, 64);
+    const auto rig = [] (float bypass) {
+        return series ({ { "drive", "Overdrive", "Simper", { { "drive_db", 18.0f }, { "bypass", bypass } } } });
+    };
+    std::vector<float> tone (48000);
+    for (std::size_t i = 0; i < tone.size(); ++i)
+        tone[i] = 0.3f * std::sin (2.0f * 3.14159265f * 110.0f * static_cast<float> (i) / 48000.0f);
+
+    ASSERT_EQ (engine.setRigNow (rig (0.0f)), "");
+    render (engine, tone, 64);
+    ASSERT_EQ (engine.setRigNow (rig (1.0f)), "");
+    const auto out = render (engine, tone, 64);
+
+    // After the 30 ms crossfade the output is the dry chain (Input -> Output), delayed by the drive's latency
+    Engine dry;
+    dry.prepare (48000.0, 64);
+    ASSERT_EQ (dry.setRigNow (series ({})), "");
+    render (dry, tone, 64);
+    const auto ref = render (dry, tone, 64);
+    const int latency = engine.getNodes()[1].node->latencySamples();
+    for (std::size_t i = 4800; i < out.size(); ++i)
+        ASSERT_NEAR (out[i], ref[i - static_cast<std::size_t> (latency)], 1.0e-4f) << i;
+}

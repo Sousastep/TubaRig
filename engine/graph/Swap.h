@@ -72,7 +72,8 @@ struct SwapTimes
     static constexpr double crossfadeMs = 30.0;     // equal-power
     static constexpr double instantMs = 5.0;        // a short equal-power crossfade, so gains never jump
     static constexpr double ringOutInputMs = 20.0;  // unity-sum: the dry parts of old and new add back to 1
-    static constexpr double retireFadeMs = 500.0;
+    static constexpr double retireFadeMs = 500.0;   // at the time cap
+    static constexpr double quietFadeMs = 20.0;     // once below -80 dBFS (no step to zero)
     static constexpr double silenceHoldMs = 100.0;
     static constexpr double hardCapSeconds = 12.0;
     static constexpr float silenceMeanSquare = 1.0e-8f;  // -80 dBFS RMS
@@ -80,12 +81,15 @@ struct SwapTimes
 
 /** An outgoing node that keeps running after a swap or delete until its tail policy
     lets it go. Created by RigCompiler, carried from plan to plan until finished.
-    Links name nodes by id; each compile wires them to whatever has that id now (the
-    replacement after a variant swap, or another ghost when several blocks go at once). */
+    Links to live blocks name them by id; each compile wires them to whatever has that id
+    now (the replacement after a variant swap). Links between ghosts that went out together
+    point at each other, keeping the old wiring. */
 struct Ghost
 {
-    struct InLink { std::string fromId; int fromPort = 0, toPort = 0; };
-    struct OutLink { int fromPort = 0; std::string toId; int toPort = 0; };
+    /** peer: the node at the other end went out in the same compile, so the old wiring
+        between the two ghosts is kept (a rewire crossfades old subgraph -> new subgraph). */
+    struct InLink { std::string fromId; int fromPort = 0, toPort = 0; std::weak_ptr<Ghost> peer; bool hasPeer = false; };
+    struct OutLink { int fromPort = 0; std::string toId; int toPort = 0; std::weak_ptr<Ghost> peer; bool hasPeer = false; };
 
     EffectNodePtr node;
     std::string id;
@@ -96,10 +100,11 @@ struct Ghost
     SwapClock clock;
     SwapEnvelope inEnv, outEnv;  // inactive unless the policy uses them
     std::int64_t capAt = 0;      // ringOut: start the retire fade here
-    int retireFadeLength = 1, silenceHold = 1;
+    int retireFadeLength = 1, quietFadeLength = 1, silenceHold = 1;
 
     // Audio thread only
     std::int64_t retireFadeStart = -1;
+    int fadeLength = 1;
     int silentSamples = 0;
 
     std::atomic<bool> finished { false };
@@ -120,7 +125,7 @@ struct Ghost
                 {
                     if (retireFadeStart >= 0)
                     {
-                        const double u = std::min (1.0, static_cast<double> (t0 + i - retireFadeStart) / static_cast<double> (retireFadeLength));
+                        const double u = std::min (1.0, static_cast<double> (t0 + i - retireFadeStart) / static_cast<double> (fadeLength));
                         x[i] *= static_cast<float> (0.5 + 0.5 * std::cos (2.0 * SwapEnvelope::halfPi * u));
                     }
                     sum += static_cast<double> (x[i]) * static_cast<double> (x[i]);
@@ -143,12 +148,15 @@ struct Ghost
         silentSamples = quiet ? silentSamples + n : 0;
 
         const bool inputGone = ! inEnv.active() || t1 >= inEnv.length;
-        if (inputGone && silentSamples >= silenceHold)
-            finished.store (true, std::memory_order_relaxed);
-        else if (retireFadeStart < 0 && t1 >= capAt)
+        if (retireFadeStart < 0 && ((inputGone && silentSamples >= silenceHold) || t1 >= capAt))
+        {
             retireFadeStart = t1;
-        else if (retireFadeStart >= 0 && t1 >= retireFadeStart + retireFadeLength)
+            fadeLength = t1 >= capAt ? retireFadeLength : quietFadeLength;
+        }
+        else if (retireFadeStart >= 0 && t1 >= retireFadeStart + fadeLength)
+        {
             finished.store (true, std::memory_order_relaxed);
+        }
     }
 };
 

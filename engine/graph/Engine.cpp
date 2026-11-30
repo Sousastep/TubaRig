@@ -119,6 +119,81 @@ int Engine::getNumGhosts() const
     return live;
 }
 
+void Engine::setCpuBudget (float fraction)
+{
+    const std::lock_guard<std::mutex> guard (compileLock);
+    cpuBudget = fraction;
+}
+
+float Engine::getProjectedLoad (const RigDescription& rig) const
+{
+    const std::lock_guard<std::mutex> guard (compileLock);
+    return projectedLoadLocked (rig);
+}
+
+float Engine::projectedLoadLocked (const RigDescription& rig) const
+{
+    if (sampleRate <= 0.0)
+        return 0.0f;
+    const auto key = [] (const EffectNode& n) { return std::string (n.getInfo().type) + "/" + n.getInfo().variant; };
+
+    double ns = 0.0;
+    for (const auto& [id, node] : compileState.nodes)
+    {
+        ns += static_cast<double> (node->getCostNsPerSample());
+        typeCosts[key (*node)] = node->getCostNsPerSample();
+    }
+    for (const auto& g : compileState.ghosts)
+        if (! g->finished.load (std::memory_order_relaxed))
+            ns += static_cast<double> (g->node->getCostNsPerSample());
+
+    // Every block that will be a new instance adds itself (what it replaces becomes a ghost)
+    for (const auto& d : rig.nodes)
+    {
+        const auto it = compileState.nodes.find (d.id);
+        if (it != compileState.nodes.end() && d.type == it->second->getInfo().type
+            && (d.variant.empty() || d.variant == it->second->getInfo().variant))
+            continue;  // reused
+        float cost = 0.0f;
+        if (const auto t = typeCosts.find (d.type + "/" + d.variant); t != typeCosts.end())
+            cost = t->second;
+        else if (it != compileState.nodes.end())
+            cost = it->second->getCostNsPerSample();  // the variant it replaces
+        ns += static_cast<double> (cost);
+    }
+    return static_cast<float> (ns * sampleRate * 1.0e-9);  // fraction of real time
+}
+
+void Engine::waitForCpu (RigDescription& rig)
+{
+    bool counted = false;
+    for (int i = 0; i < 13000 / 5; ++i)
+    {
+        {
+            const std::lock_guard<std::mutex> guard (compileLock);
+            int ghosts = 0;
+            for (const auto& g : compileState.ghosts)
+                ghosts += g->finished.load (std::memory_order_relaxed) ? 0 : 1;
+            if (ghosts == 0 || projectedLoadLocked (rig) <= cpuBudget)
+                return;
+        }
+        if (! counted)
+        {
+            ++cpuGuardWaits;
+            counted = true;
+        }
+        std::this_thread::sleep_for (std::chrono::milliseconds (5));
+        const std::lock_guard<std::mutex> guard (queueLock);
+        if (pending.has_value())
+        {
+            rig = std::move (*pending);
+            pending.reset();
+        }
+        if (quit)
+            return;
+    }
+}
+
 void Engine::waitForTransition()
 {
     // A new plan would cut the current one's fade-ins short, so let them finish first
@@ -148,6 +223,7 @@ void Engine::workerLoop()
             pending.reset();
         }
         waitForTransition();
+        waitForCpu (rig);
         {
             // A newer request may have arrived while waiting: take it instead
             const std::lock_guard<std::mutex> guard (queueLock);
@@ -174,8 +250,12 @@ std::string Engine::compileAndPublish (const RigDescription& rig)
         }
         else
         {
+            const float load = projectedLoadLocked (rig);
             auto result = RigCompiler::compile (rig, compileState, sampleRate, maxBlock);
             lastWarnings = result.warnings;
+            if (load > cpuBudget)
+                lastWarnings += "projected DSP load " + std::to_string (static_cast<int> (load * 100.0f)) + " % exceeds the "
+                              + std::to_string (static_cast<int> (cpuBudget * 100.0f)) + " % budget\n";
             lastError = result.error;
             error = result.error;
 

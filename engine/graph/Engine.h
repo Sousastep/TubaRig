@@ -9,6 +9,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -75,6 +76,13 @@ public:
     /** Outgoing nodes still sounding (ring-out tails), as of the last compile. */
     int getNumGhosts() const;
 
+    /** CPU guard (PLAN_APPENDIX §A2.6): a swap whose projected DSP load (live blocks + tails
+        still ringing + new instances) exceeds this fraction of block time waits in setRig()
+        for tails to retire (up to 13 s); setRigNow() only warns. Default 0.7. */
+    void setCpuBudget (float fractionOfBlockTime);
+    float getProjectedLoad (const RigDescription& rig) const;
+    int getCpuGuardWaits() const noexcept { return cpuGuardWaits.load(); }
+
     /** Audio thread. Any n; split internally into chunks of at most maxBlockSize. */
     void process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n) noexcept TUBARIG_NONBLOCKING;
 
@@ -101,6 +109,8 @@ public:
 
 private:
     std::string compileAndPublish (const RigDescription& rig);
+    float projectedLoadLocked (const RigDescription& rig) const;
+    void waitForCpu (RigDescription& rig);
     void publish (std::unique_ptr<RenderPlan> plan);
     void waitForTransition();
     void workerLoop();
@@ -119,6 +129,9 @@ private:
     int maxBlock = 0;
     std::string lastError, lastWarnings;
     std::vector<NodeView> nodeViews;
+    float cpuBudget = 0.7f;
+    mutable std::map<std::string, float> typeCosts;  // "type/variant" -> last seen ns per sample
+    std::atomic<int> cpuGuardWaits { 0 };
 
     // Worker
     std::mutex queueLock;

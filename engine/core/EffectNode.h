@@ -5,6 +5,8 @@
 #include "engine/core/Meter.h"
 #include "engine/core/Params.h"
 
+#include <algorithm>
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -67,8 +69,15 @@ struct ControlPorts
     them at any time and they survive recompiles while the node is reused.
 
     Every block gets three common parameters, handled by EffectNode around process():
-    input trim, output trim (dB, smoothed) and bypass (smoothed crossfade to the dry
-    input), plus in/out meters. */
+    input trim, output trim (dB, smoothed) and bypass, plus in/out meters.
+
+    Bypass follows the block's tail policy (PLAN_APPENDIX §A2.7), with S-curve
+    (raised-cosine) unity-sum fades against the latency-aligned dry input:
+    - crossfade/instant: wet -> dry over 30 ms; once fully bypassed process() stops, and
+      the block is reset() before it fades back in (no stale state).
+    - ringOut: the block's input fades out over 20 ms while dry fades in; its output keeps
+      sounding, so the tail rings out. process() stops once it has been silent
+      (< -80 dBFS) for 100 ms. */
 class EffectNode
 {
 public:
@@ -103,6 +112,15 @@ public:
     void setParam (int index, float value) noexcept;
     float getParam (int index) const noexcept;
 
+    /** Average processing cost in nanoseconds per sample (the engine times every block). */
+    float getCostNsPerSample() const noexcept { return costNs.load (std::memory_order_relaxed); }
+    void addCost (double nanoseconds, int numSamples) noexcept
+    {
+        const auto v = static_cast<float> (nanoseconds / static_cast<double> (std::max (1, numSamples)));
+        const float c = costNs.load (std::memory_order_relaxed);
+        costNs.store (c == 0.0f ? v : c + (v - c) * 0.02f, std::memory_order_relaxed);
+    }
+
     MeterSlot& getInputMeter() noexcept { return inMeter; }
     MeterSlot& getOutputMeter() noexcept { return outMeter; }
 
@@ -120,10 +138,15 @@ private:
 
     double sampleRate = 48000.0;
     LinearSmoother trimInGain, trimOutGain, bypassMix;
+    std::vector<float> bypassGains;  // shaped bypass amount per sample, this block
+    bool idle = false;               // fully bypassed and not running process()
+    int bypassSilent = 0, silenceHold = 1;  // ring-out bypass: samples of silent tail so far
+    int quietFade = 1;                      // ...then the last of the tail fades over this
     ChannelBuffer dryBuffer;  // input copy, for bypass (delayed by latencySamples())
     std::vector<float> dryDelay[maxPortChannels];
     int dryDelayPos = 0;
     MeterSlot inMeter, outMeter;
+    std::atomic<float> costNs { 0.0f };
 };
 
 using EffectNodePtr = std::shared_ptr<EffectNode>;

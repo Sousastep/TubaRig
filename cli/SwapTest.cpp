@@ -2,10 +2,14 @@
 // tubarig-render --swap-test (PLAN_APPENDIX §A2): scripted swaps every 750 ms over the tuba
 // fixtures and a sine sweep, through the same Engine the app runs.
 //
+//  The script (21 states) swaps variants, deletes and inserts blocks, rewires (reorders and a
+//  series -> parallel split) and toggles bypass.
+//
 //  1. Clicks: per 10 ms frame, the peak of the second difference (a 2nd-order high-pass) of
 //     the swapping render must stay within +3 dB of the no-swap renders of the rigs before
 //     and after the swap (and of the rigs whose ring-out tails may still be sounding). The same script with fades off must trip it (detector check).
 //  2. No NaN/Inf, and no block slower than its real-time budget.
+//     TUBARIG_SWAP_VERBOSE=1 lists every frame over the margin.
 //  3. Ring-out: after deleting or swapping a delay or reverb, the level of the next 200 ms
 //     relative to the 200 ms before is within 3 dB of the same ratio with no swap (the
 //     tail carries on as if nothing happened), and every tail retires by itself.
@@ -40,41 +44,46 @@ constexpr float clickFloor = 1.0e-4f;  // second-difference peaks below this are
 struct Chain
 {
     bool gain = true, eq = true, delay = true, reverb = true, tape = false, freeverb = false;
+    bool driveFirst = false;    // rewire: Overdrive before EQ
+    bool reverbFirst = false;   // rewire: Reverb before Delay
+    bool parallel = false;      // rewire: Delay and Reverb side by side instead of in series
+    bool bypassDrive = false, bypassReverb = false;
 
     std::string key() const
     {
         return std::string (gain ? "G" : "-") + (eq ? "E" : "-") + (tape ? "T" : "S") + (delay ? "D" : "-")
-             + (reverb ? (freeverb ? "F" : "P") : "-");
+             + (reverb ? (freeverb ? "F" : "P") : "-") + (driveFirst ? "1" : "0") + (reverbFirst ? "1" : "0")
+             + (parallel ? "1" : "0") + (bypassDrive ? "b" : "-") + (bypassReverb ? "b" : "-");
     }
 };
 
-/** The scripted cycle: variant swaps, deletes and inserts of every block in the full chain. */
+/** The scripted cycle: variant swaps, deletes, inserts, rewires and bypass toggles. */
 std::vector<Chain> script()
 {
     std::vector<Chain> s;
     Chain c;
-    s.push_back (c);                 // 0  full chain, Simper, Plate
-    c.tape = true;                   // 1  Overdrive Simper -> Tape (crossfade)
-    s.push_back (c);
-    c.freeverb = true;               // 2  Reverb Plate -> Freeverb (ring-out)
-    s.push_back (c);
-    c.delay = false;                 // 3  delete Delay (ring-out)
-    s.push_back (c);
-    c.eq = false;                    // 4  delete EQ (crossfade)
-    s.push_back (c);
-    c.delay = true;                  // 5  insert Delay
-    s.push_back (c);
-    c.eq = true;                     // 6  insert EQ
-    s.push_back (c);
-    c.reverb = false;                // 7  delete Reverb (ring-out)
-    s.push_back (c);
-    c.reverb = true;                 // 8  insert Reverb (Freeverb)
-    c.freeverb = false;              //    ...as Plate
-    s.push_back (c);
-    c.gain = false;                  // 9  delete Gain (instant)
-    s.push_back (c);
-    c.gain = true;                   // 10 insert Gain; the cycle then returns to 0 (Tape -> Simper)
-    s.push_back (c);
+    const auto add = [&] { s.push_back (c); };
+    add();                                        // 0  full chain, Simper, Plate
+    c.tape = true; add();                         // 1  Overdrive Simper -> Tape (crossfade)
+    c.freeverb = true; add();                     // 2  Reverb Plate -> Freeverb (ring-out)
+    c.delay = false; add();                       // 3  delete Delay (ring-out)
+    c.eq = false; add();                          // 4  delete EQ (crossfade)
+    c.delay = true; add();                        // 5  insert Delay
+    c.eq = true; add();                           // 6  insert EQ
+    c.reverb = false; add();                      // 7  delete Reverb (ring-out)
+    c.reverb = true; c.freeverb = false; add();   // 8  insert Reverb (Plate)
+    c.gain = false; add();                        // 9  delete Gain (instant)
+    c.gain = true; add();                         // 10 insert Gain
+    c.bypassReverb = true; add();                 // 11 bypass Reverb (rings out)
+    c.bypassDrive = true; add();                  // 12 bypass Overdrive (crossfade to dry)
+    c.bypassReverb = false; add();                // 13 un-bypass Reverb
+    c.bypassDrive = false; add();                 // 14 un-bypass Overdrive
+    c.reverbFirst = true; add();                  // 15 rewire: Reverb before Delay (rebuilds both)
+    c.driveFirst = true; add();                   // 16 rewire: Overdrive before EQ
+    c.driveFirst = false; add();                  // 17 rewire back
+    c.reverbFirst = false; add();                 // 18 rewire back
+    c.parallel = true; add();                     // 19 rewire: Delay and Reverb in parallel
+    c.parallel = false; add();                    // 20 back in series; the cycle returns to 0 (Tape -> Simper)
     return s;
 }
 
@@ -86,21 +95,52 @@ RigDescription::Node node (std::string id, std::string type, std::string variant
 RigDescription makeRig (const Chain& c)
 {
     RigDescription rig;
-    rig.nodes.push_back (node ("in", "Input", "", {}));
-    if (c.gain)
-        rig.nodes.push_back (node ("gain", "Gain", "", { { "gain_db", -3.0f } }));
-    if (c.eq)
-        rig.nodes.push_back (node ("eq", "EQ", "", { { "hp_on", 1.0f }, { "hp_hz", 30.0f }, { "b2_hz", 700.0f }, { "b2_gain_db", 3.0f } }));
-    rig.nodes.push_back (node ("drive", "Overdrive", c.tape ? "Tape" : "Simper", { { "drive_db", 3.0f }, { "tight_hz", 300.0f }, { "mix", 50.0f } }));
-    if (c.delay)
-        rig.nodes.push_back (node ("delay", "Delay", "Digital",
-                                   { { "time_ms", 375.0f }, { "feedback", 45.0f }, { "hp_hz", 150.0f }, { "lp_hz", 3500.0f }, { "mix", 30.0f } }));
-    if (c.reverb)
-        rig.nodes.push_back (node ("reverb", "Reverb", c.freeverb ? "Freeverb" : "Plate", { { "decay_s", 2.5f }, { "mix", 25.0f } }));
-    rig.nodes.push_back (node ("out", "Output", "", {}));
+    std::vector<RigDescription::Node> series;
+    const auto eq = node ("eq", "EQ", "", { { "hp_on", 1.0f }, { "hp_hz", 30.0f }, { "b2_hz", 700.0f }, { "b2_gain_db", 3.0f } });
+    const auto drive = node ("drive", "Overdrive", c.tape ? "Tape" : "Simper",
+                             { { "drive_db", 3.0f }, { "tight_hz", 300.0f }, { "mix", 50.0f }, { "bypass", c.bypassDrive ? 1.0f : 0.0f } });
+    const auto delay = node ("delay", "Delay", "Digital",
+                             { { "time_ms", 375.0f }, { "feedback", 45.0f }, { "hp_hz", 150.0f }, { "lp_hz", 3500.0f }, { "mix", 30.0f } });
+    const auto reverb = node ("reverb", "Reverb", c.freeverb ? "Freeverb" : "Plate",
+                              { { "decay_s", 2.5f }, { "mix", 25.0f }, { "bypass", c.bypassReverb ? 1.0f : 0.0f } });
 
-    for (std::size_t i = 0; i + 1 < rig.nodes.size(); ++i)
-        rig.cords.push_back ({ rig.nodes[i].id, rig.nodes[i + 1].id, 0, 0 });
+    series.push_back (node ("in", "Input", "", {}));
+    if (c.gain)
+        series.push_back (node ("gain", "Gain", "", { { "gain_db", -3.0f } }));
+    if (c.driveFirst)
+        series.push_back (drive);
+    if (c.eq)
+        series.push_back (eq);
+    if (! c.driveFirst)
+        series.push_back (drive);
+
+    const auto out = node ("out", "Output", "", {});
+    if (c.parallel && c.delay && c.reverb)
+    {
+        rig.nodes = series;
+        for (std::size_t i = 0; i + 1 < series.size(); ++i)
+            rig.cords.push_back ({ series[i].id, series[i + 1].id, 0, 0 });
+        rig.nodes.push_back (delay);
+        rig.nodes.push_back (reverb);
+        rig.nodes.push_back (out);
+        for (const char* fx : { "delay", "reverb" })
+        {
+            rig.cords.push_back ({ series.back().id, fx, 0, 0 });
+            rig.cords.push_back ({ fx, "out", 0, 0 });
+        }
+        return rig;
+    }
+
+    const auto addTime = [&] (bool isReverb) {
+        if (isReverb ? c.reverb : c.delay)
+            series.push_back (isReverb ? reverb : delay);
+    };
+    addTime (c.reverbFirst);
+    addTime (! c.reverbFirst);
+    series.push_back (out);
+    rig.nodes = series;
+    for (std::size_t i = 0; i + 1 < series.size(); ++i)
+        rig.cords.push_back ({ series[i].id, series[i + 1].id, 0, 0 });
     return rig;
 }
 
@@ -111,6 +151,7 @@ struct Render
     double worstLoad = 0.0;  // slowest block / its real-time budget
     bool finite = true;
     int ghostsLeft = 0;
+    int hardFallbacks = 0;  // swaps that couldn't fade (swap links would loop)
 };
 
 struct Swap
@@ -136,7 +177,10 @@ Render render (const Signal& in, int block, const RigDescription& first, const s
     for (std::size_t pos = 0; pos < length; pos += static_cast<std::size_t> (block))
     {
         while (next < swaps.size() && static_cast<std::size_t> (swaps[next].at) <= pos)
+        {
             engine.setRigNow (swaps[next++].rig);
+            r.hardFallbacks += engine.getLastWarnings().find ("without fades") != std::string::npos ? 1 : 0;
+        }
 
         const int n = static_cast<int> (std::min<std::size_t> (static_cast<std::size_t> (block), length - pos));
         const float* ins[1] = { in.data() + pos };
@@ -218,20 +262,21 @@ struct ClickResult
     int worstFrame = 0;
     double worstLoad = 0.0;
     bool finite = true;
+    int hardFallbacks = 0;
 };
 
-ClickResult clickTest (const Signal& in, int block, bool fades, std::map<std::string, std::vector<float>>& baselines)
+ClickResult clickTest (const Signal& in, int block, bool fades, int firstState, std::map<std::string, std::vector<float>>& baselines)
 {
     const auto cycle = script();
     const int length = static_cast<int> (in.size());
 
     std::vector<Swap> swaps;
-    std::vector<int> stateAt { 0 };   // script state per segment
+    std::vector<int> stateAt { firstState };   // script state per segment
     std::vector<int> segmentStart { 0 };
     for (int k = 1; k * swapInterval < length; ++k)
     {
         const int at = (k * swapInterval + block - 1) / block * block;  // first block boundary at or after
-        const int s = k % static_cast<int> (cycle.size());
+        const int s = (firstState + k) % static_cast<int> (cycle.size());
         swaps.push_back ({ at, makeRig (cycle[static_cast<std::size_t> (s)]) });
         stateAt.push_back (s);
         segmentStart.push_back (at);
@@ -244,12 +289,13 @@ ClickResult clickTest (const Signal& in, int block, bool fades, std::map<std::st
             baselines[key] = framePeaks (render (in, block, makeRig (cycle[static_cast<std::size_t> (s)]), {}, true));
     }
 
-    const auto swapped = render (in, block, makeRig (cycle[0]), swaps, fades);
+    const auto swapped = render (in, block, makeRig (cycle[static_cast<std::size_t> (firstState)]), swaps, fades);
     const auto peaks = framePeaks (swapped);
 
     ClickResult res;
     res.worstLoad = swapped.worstLoad;
     res.finite = swapped.finite;
+    res.hardFallbacks = swapped.hardFallbacks;
 
     std::size_t seg = 0;
     const int numFrames = static_cast<int> (peaks.size());
@@ -339,17 +385,20 @@ int runSwapTest (int block)
 
     // 1-2. Clicks, NaN/Inf, load
     int hardBadFrames = 0;
-    for (auto& [name, in] : inputs)
+    for (std::size_t i = 0; i < inputs.size(); ++i)
     {
+        // Each input starts at a different point in the cycle, so together they cover it
+        const auto& [name, in] = inputs[i];
+        const int first = static_cast<int> (i) * 7 % static_cast<int> (script().size());
         std::map<std::string, std::vector<float>> baselines;
-        const auto r = clickTest (in, block, true, baselines);
-        const bool ok = r.badFrames == 0 && r.finite && r.worstLoad < 1.0;
+        const auto r = clickTest (in, block, true, first, baselines);
+        const bool ok = r.badFrames == 0 && r.finite && r.worstLoad < 1.0 && r.hardFallbacks == 0;
         pass = pass && ok;
-        std::printf ("  %-22s clicks: %d frames over +%.0f dB (worst %+.1f dB at %.2f s)  finite: %s  worst block: %3.0f %% of budget  %s\n",
+        std::printf ("  %-22s clicks: %d frames over +%.0f dB (worst %+.1f dB at %.2f s)  finite: %s  worst block: %3.0f %% of budget  hard fallbacks: %d  %s\n",
                      name, r.badFrames, marginDb, r.worstDb, r.worstFrame * frame / sampleRate, r.finite ? "yes" : "NO",
-                     r.worstLoad * 100.0, ok ? "ok" : "FAIL");
+                     r.worstLoad * 100.0, r.hardFallbacks, ok ? "ok" : "FAIL");
 
-        const auto hard = clickTest (in, block, false, baselines);
+        const auto hard = clickTest (in, block, false, first, baselines);
         hardBadFrames += hard.badFrames;
         std::printf ("  %-22s   reference with hard swaps: %d frames over (worst %+.1f dB)\n", "", hard.badFrames, hard.worstDb);
     }
@@ -374,6 +423,7 @@ int runSwapTest (int block)
         { "delete Reverb", simpleRig ({ reverb }), simpleRig ({}) },
         { "delete Delay", simpleRig ({ delay }), simpleRig ({}) },
         { "delete Delay + Reverb", simpleRig ({ delay, reverb }), simpleRig ({}) },  // one ghost feeds the other
+        { "delete Reverb after Delay", simpleRig ({ delay, reverb }), simpleRig ({ delay }) },  // the Delay's tail must not jump
         { "Reverb Plate->Freeverb", simpleRig ({ reverb }), simpleRig ({ { "Reverb", "Freeverb", plate } }) },
     };
     for (const auto& c : cases)
@@ -385,10 +435,22 @@ int runSwapTest (int block)
         const double hardRatio = rms (hard, swapAt, swapAt + window) / before;
         const auto still = render (ringIn, block, c.before, {}, true);
         const double stillRatio = rms (still, swapAt, swapAt + window) / rms (still, swapAt - window, swapAt);
-        const bool ok = db (ratio) >= db (stillRatio) - marginDb && soft.ghostsLeft == 0 && soft.finite;
+        // Clicks right at the swap, against both rigs played without swapping
+        const auto afterStill = render (ringIn, block, c.after, {}, true);
+        const auto pSoft = framePeaks (soft), pBefore = framePeaks (still), pAfter = framePeaks (afterStill);
+        double worst = -200.0;
+        for (int f = swapAt / frame - 1; f <= swapAt / frame + 5; ++f)
+        {
+            float base = 0.0f;
+            for (int g = f - 1; g <= f + 1; ++g)
+                base = std::max ({ base, pBefore[static_cast<std::size_t> (g)], pAfter[static_cast<std::size_t> (g)] });
+            if (pSoft[static_cast<std::size_t> (f)] >= clickFloor)
+                worst = std::max (worst, db (static_cast<double> (pSoft[static_cast<std::size_t> (f)])) - db (static_cast<double> (base)));
+        }
+        const bool ok = db (ratio) >= db (stillRatio) - marginDb && worst <= marginDb && soft.ghostsLeft == 0 && soft.finite;
         pass = pass && ok;
-        std::printf ("  ring-out %-22s 200 ms after/before: %+.1f dB (no swap %+.1f dB, hard swap %+.1f dB)  tails left at the end: %d  %s\n",
-                     c.name, db (ratio), db (stillRatio), db (hardRatio), soft.ghostsLeft, ok ? "ok" : "FAIL");
+        std::printf ("  ring-out %-26s 200 ms after/before: %+.1f dB (no swap %+.1f dB, hard swap %+.1f dB)  click %+.1f dB  tails left: %d  %s\n",
+                     c.name, db (ratio), db (stillRatio), db (hardRatio), worst, soft.ghostsLeft, ok ? "ok" : "FAIL");
     }
 
     std::printf ("swap-test: %s\n", pass ? "PASS" : "FAIL");

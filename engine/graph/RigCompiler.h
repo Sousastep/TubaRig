@@ -6,6 +6,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 
 namespace tubarig
@@ -60,6 +61,10 @@ public:
     };
 
     static Result compile (const RigDescription& rig, State& state, double sampleRate, int maxBlock);
+
+private:
+    static Result compileOnce (const RigDescription& rig, State& state, double sampleRate, int maxBlock,
+                               const std::set<std::string>& rebuild, std::set<std::string>* rebuildNext);
 };
 
 } // namespace tubarig

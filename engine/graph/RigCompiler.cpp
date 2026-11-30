@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <queue>
+#include <set>
 
 namespace tubarig
 {
@@ -54,6 +55,23 @@ std::string delayKey (const RigDescription::Cord& c, int delay)
 
 RigCompiler::Result RigCompiler::compile (const RigDescription& rig, State& state, double sampleRate, int maxBlock)
 {
+    // A rewire that reorders blocks (a -> b becomes b -> a) would loop old cords into new
+    // ones. The kept blocks on such a loop are then rebuilt as fresh instances: the old
+    // ones ghost out along the old wiring while the new ones fade in along the new.
+    std::set<std::string> rebuild;
+    for (int attempt = 0;; ++attempt)
+    {
+        std::set<std::string> more;
+        auto result = compileOnce (rig, state, sampleRate, maxBlock, rebuild, attempt < 4 ? &more : nullptr);
+        if (more.empty())
+            return result;
+        rebuild.insert (more.begin(), more.end());
+    }
+}
+
+RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& state, double sampleRate, int maxBlock,
+                                              const std::set<std::string>& rebuild, std::set<std::string>* rebuildNext)
+{
     Result result;
     const auto fail = [&result] (std::string message)
     {
@@ -86,7 +104,7 @@ RigCompiler::Result RigCompiler::compile (const RigDescription& rig, State& stat
         {
             previous = it->second;
             const auto& info = previous->getInfo();
-            if (desc.type == info.type && (desc.variant.empty() || desc.variant == info.variant))
+            if (desc.type == info.type && (desc.variant.empty() || desc.variant == info.variant) && rebuild.count (desc.id) == 0)
                 node = previous;
         }
 
@@ -175,9 +193,9 @@ RigCompiler::Result RigCompiler::compile (const RigDescription& rig, State& stat
             for (const auto& oc : state.cords)
             {
                 if (oc.cord.to == id)
-                    g->inputs.push_back ({ oc.cord.from, oc.cord.fromPort, oc.cord.toPort });
+                    g->inputs.push_back ({ oc.cord.from, oc.cord.fromPort, oc.cord.toPort, {}, false });
                 if (oc.cord.from == id)
-                    g->outputs.push_back ({ oc.cord.fromPort, oc.cord.to, oc.cord.toPort });
+                    g->outputs.push_back ({ oc.cord.fromPort, oc.cord.to, oc.cord.toPort, {}, false });
             }
 
             if (g->policy == TailPolicy::ringOut)
@@ -186,6 +204,7 @@ RigCompiler::Result RigCompiler::compile (const RigDescription& rig, State& stat
                 const double capSeconds = std::min (static_cast<double> (old->tailEstimateSeconds()) * 1.5, SwapTimes::hardCapSeconds);
                 g->capAt = std::max<std::int64_t> (g->inEnv.length, static_cast<std::int64_t> (capSeconds * sampleRate));
                 g->retireFadeLength = msToSamples (SwapTimes::retireFadeMs, sampleRate);
+                g->quietFadeLength = msToSamples (SwapTimes::quietFadeMs, sampleRate);
                 g->silenceHold = msToSamples (SwapTimes::silenceHoldMs, sampleRate);
             }
             else
@@ -195,6 +214,26 @@ RigCompiler::Result RigCompiler::compile (const RigDescription& rig, State& stat
             ghosts.push_back (g);
             newGhosts.push_back (g);
         }
+
+        // Ghosts that went out together keep their old wiring between them
+        for (const auto& g : newGhosts)
+            for (const auto& peer : newGhosts)
+            {
+                if (peer == g)
+                    continue;
+                for (auto& l : g->inputs)
+                    if (l.fromId == peer->id)
+                    {
+                        l.peer = peer;
+                        l.hasPeer = true;
+                    }
+                for (auto& l : g->outputs)
+                    if (l.toId == peer->id)
+                    {
+                        l.peer = peer;
+                        l.hasPeer = true;
+                    }
+            }
     }
 
     // Vertices: nodes [0, numNodes), then ghosts
@@ -202,13 +241,11 @@ RigCompiler::Result RigCompiler::compile (const RigDescription& rig, State& stat
         return v < numNodes ? nodes[static_cast<std::size_t> (v)]->getInfo()
                             : ghosts[static_cast<std::size_t> (v - numNodes)]->node->getInfo();
     };
-    const auto resolve = [&] (const std::string& id, int self)
+    const auto ghostVertex = [&] (const GhostPtr& g)
     {
-        if (const int i = indexOf (id); i >= 0)
-            return i;
-        for (int g = static_cast<int> (ghosts.size()); g-- > 0;)  // newest ghost of that id
-            if (ghosts[static_cast<std::size_t> (g)]->id == id && numNodes + g != self)
-                return numNodes + g;
+        for (std::size_t i = 0; i < ghosts.size(); ++i)
+            if (ghosts[i] == g)
+                return numNodes + static_cast<int> (i);
         return -1;
     };
     const auto portsOk = [&] (int from, int fromPort, int to, int toPort)
@@ -255,8 +292,8 @@ RigCompiler::Result RigCompiler::compile (const RigDescription& rig, State& stat
             const int self = numNodes + gi;
             for (const auto& l : g.inputs)
             {
-                const int from = resolve (l.fromId, self);
-                if (from >= numNodes || ! portsOk (from, l.fromPort, self, l.toPort))
+                const int from = l.hasPeer ? -1 : indexOf (l.fromId);
+                if (! portsOk (from, l.fromPort, self, l.toPort))
                     continue;
                 // Ring-out fades what live blocks feed in; a ghost feeding a ghost (a delay
                 // into a reverb, both deleted) passes at unity, so the chain rings out together
@@ -264,10 +301,34 @@ RigCompiler::Result RigCompiler::compile (const RigDescription& rig, State& stat
             }
             for (const auto& l : g.outputs)
             {
-                const int to = resolve (l.toId, self);
-                if (! portsOk (self, l.fromPort, to, l.toPort))
-                    continue;
-                edges.push_back ({ self, l.fromPort, to, l.toPort, Kind::ghost, {}, nullptr, -1 });
+                const int live = indexOf (l.toId);
+                const int peer = l.hasPeer ? ghostVertex (l.peer.lock()) : -1;
+                const auto link = [&] (int to) {
+                    if (portsOk (self, l.fromPort, to, l.toPort))
+                        edges.push_back ({ self, l.fromPort, to, l.toPort, Kind::ghost, {}, nullptr, -1 });
+                };
+                if (peer >= 0)
+                {
+                    link (peer);
+                    // A tail must outlive a short crossfade: also send it to the replacement,
+                    // which fades in as the peer fades out
+                    if (g.policy == TailPolicy::ringOut && ghosts[static_cast<std::size_t> (peer - numNodes)]->policy != TailPolicy::ringOut)
+                        link (live);
+                }
+                else if (live >= 0)
+                {
+                    link (live);
+                }
+                else if (! l.hasPeer)
+                {
+                    // Its block went away after this ghost was made: follow it into its ghost
+                    for (int k = static_cast<int> (ghosts.size()); k-- > 0;)
+                        if (ghosts[static_cast<std::size_t> (k)]->id == l.toId && numNodes + k != self)
+                        {
+                            link (numNodes + k);
+                            break;
+                        }
+                }
             }
         }
 
@@ -331,6 +392,55 @@ RigCompiler::Result RigCompiler::compile (const RigDescription& rig, State& stat
 
     if (! sortVertices (numNodes + static_cast<int> (ghosts.size())))
     {
+        // Kept nodes on a loop whose inputs changed: ask for them to be rebuilt
+        if (rebuildNext != nullptr)
+        {
+            std::vector<char> sorted (static_cast<std::size_t> (numNodes + static_cast<int> (ghosts.size())), 0);
+            for (const int v : order)
+                sorted[static_cast<std::size_t> (v)] = 1;
+            const auto inputsOf = [] (const std::vector<RigDescription::Cord>& cords, const std::string& id) {
+                std::vector<std::string> in;
+                for (const auto& c : cords)
+                    if (c.to == id)
+                        in.push_back (c.from + ":" + std::to_string (c.fromPort) + ">" + std::to_string (c.toPort));
+                std::sort (in.begin(), in.end());
+                return in;
+            };
+            std::vector<RigDescription::Cord> oldCords;
+            for (const auto& oc : state.cords)
+                oldCords.push_back (oc.cord);
+
+            for (int v = 0; v < numNodes; ++v)
+            {
+                if (sorted[static_cast<std::size_t> (v)] || isNew[static_cast<std::size_t> (v)]
+                    || inputsOf (oldCords, nodeIds[static_cast<std::size_t> (v)]) == inputsOf (rig.cords, nodeIds[static_cast<std::size_t> (v)]))
+                    continue;
+                // On a loop: v reaches itself through unsorted vertices
+                std::vector<char> seen (sorted.size(), 0);
+                std::vector<int> stack { v };
+                bool loops = false;
+                while (! stack.empty() && ! loops)
+                {
+                    const int u = stack.back();
+                    stack.pop_back();
+                    for (const auto& e : edges)
+                        if (e.from == u && ! sorted[static_cast<std::size_t> (e.to)])
+                        {
+                            loops = loops || e.to == v;
+                            if (! seen[static_cast<std::size_t> (e.to)])
+                            {
+                                seen[static_cast<std::size_t> (e.to)] = 1;
+                                stack.push_back (e.to);
+                            }
+                        }
+                }
+                if (loops)
+                    rebuildNext->insert (nodeIds[static_cast<std::size_t> (v)]);
+            }
+            if (! rebuildNext->empty())
+                return fail ("rebuild");  // compile() retries; state is untouched
+        }
+
         edges.erase (std::remove_if (edges.begin(), edges.end(), [] (const Edge& e) { return e.kind != Kind::graph; }), edges.end());
         if (! sortVertices (numNodes))
             return fail ("the rig has a feedback loop (cords form a cycle)");

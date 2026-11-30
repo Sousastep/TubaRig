@@ -233,3 +233,51 @@ reverb ring out naturally), → back to `full_chain` (effects fade in). No click
 - Rewiring between kept nodes gets a plain 30 ms crossfade per cord here; the full subgraph
   crossfade, bypass via the same path and the CPU guard are 3b.
 - If ghost links would form a cycle, the swap falls back to hard (with a warning).
+
+## 3b. Rewiring and bypass — 2026-11-30
+
+**Built.**
+- **Rewiring.** Cords added or removed between kept blocks crossfade (from 3a). A reorder
+  (a → b becomes b → a) would loop old cords into new ones; the compiler now finds the
+  kept blocks on such a loop whose inputs changed and **rebuilds** them as fresh instances
+  (retrying the compile; state untouched until it succeeds). The old instances ghost out on
+  the **old wiring** (ghosts that went out together link to each other, `Ghost::*Link::peer`),
+  the new ones fade in on the new — old subgraph → new subgraph. A ring-out ghost feeding a
+  short crossfade ghost also feeds the replacement, so tails survive. If a ghost's target
+  later disappears it follows it into that block's ghost.
+- **Bypass** (in `EffectNode`) follows the tail policy, with S-curve unity-sum fades against
+  the latency-aligned dry: crossfade/instant → wet→dry over 30 ms, process() stops when fully
+  bypassed and the block is `reset()` before it fades back in; ringOut → input fades out over
+  20 ms while dry fades in and the tail keeps ringing, then (silent 100 ms + 20 ms fade)
+  process() stops.
+- Retiring a tail on silence now fades its last 20 ms (ghosts and ring-out bypass) instead of
+  stepping to zero from −80 dBFS.
+- **CPU guard.** Every node's process time is metered on the audio thread (EMA, ns/sample;
+  `steady_clock`). `Engine` projects load = live blocks + live ghosts + new instances (costed
+  by type/variant, else what they replace); over `setCpuBudget()` (default 70 %) `setRig()`
+  waits for tails to retire (≤ 13 s, newest request wins), `setRigNow()` warns.
+- Swap-test script grows to 21 states: + bypass toggles (Reverb, Overdrive), reorders
+  (Reverb↔Delay, Overdrive↔EQ) and a series → parallel split; each input starts at a
+  different point in the cycle. Fails on any hard fallback. Ring-out cases + "delete Reverb
+  after Delay", each with a click check at the swap. Fixtures `full_chain_reordered` and
+  `full_chain_bypassed` (all four effects bypassed).
+
+**Gates.** `just swap-test` PASS at 32/64/128: 0 frames over baseline + 3 dB (worst
++1.6 dB), 0 hard fallbacks, hard-swap reference 20–323 frames over; worst block ≤ 8 % of
+budget (one 58 % outlier at 128, OS jitter). `just test`: 35 tests (+ ring-out bypass,
+reorder rebuild, CPU guard queueing, bypass toggled by a rig reload). `just rtsan`: clean.
+
+**Try.** `just run` on `full_chain`, play, then Load rig → `full_chain_reordered` (Overdrive
+before EQ, Reverb before Delay: echoes of a reverb now; the old order's tails ring out),
+→ `full_chain_bypassed` (EQ, drive, delay and reverb all bypassed: the echoes and reverb
+stop taking input and ring out, then it is the dry tuba), → `full_chain`. No clicks.
+
+**Gotchas for next session.**
+- The 1e-4 click floor equals −80 dBFS: anything that "stops" at that level must still fade.
+- Series rebuilds fade each block (sin × sin), so a reordered chain dips ~3 dB for 30 ms.
+- The CPU guard's costs come from Debug builds when running `just run`; numbers are high
+  there. The guard only waits while ghosts exist (waiting can't help otherwise).
+- Bypass is a param, not a recompile: bindings (Step 5) can toggle it directly.
+- Bypassing a ring-out block doesn't silence it at once (its tail rings, by design), and the
+  mini-rig's drive is mild: the first bypass fixture (drive + reverb only) sounded unbypassed
+  to the human. The engine was verified correct; the fixture now bypasses everything.

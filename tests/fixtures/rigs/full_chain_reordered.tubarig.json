@@ -1,0 +1,240 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Full chain, reordered"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "gain",
+          "type": "Gain",
+          "x": 0,
+          "y": 80
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "drive",
+          "type": "Overdrive",
+          "variant": "Simper",
+          "x": 0,
+          "y": 240
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "drive_db",
+              "value": 3.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "tight_hz",
+              "value": 300.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "eq",
+          "type": "EQ",
+          "x": 0,
+          "y": 160
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "hp_on",
+              "value": 1.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "hp_hz",
+              "value": 30.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "b2_hz",
+              "value": 700.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "b2_gain_db",
+              "value": 3.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "reverb",
+          "type": "Reverb",
+          "variant": "Plate",
+          "x": 0,
+          "y": 400
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "decay_s",
+              "value": 2.5
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 25.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "delay",
+          "type": "Delay",
+          "variant": "Digital",
+          "x": 0,
+          "y": 320
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "time_ms",
+              "value": 375.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "feedback",
+              "value": 45.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "hp_hz",
+              "value": 150.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "lp_hz",
+              "value": 3500.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 30.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 480
+        },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "gain",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "gain",
+          "fromPort": 0,
+          "to": "drive",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "drive",
+          "fromPort": 0,
+          "to": "eq",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "eq",
+          "fromPort": 0,
+          "to": "reverb",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "reverb",
+          "fromPort": 0,
+          "to": "delay",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "delay",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      }
+    ]
+  }
+}

@@ -194,3 +194,21 @@ TEST (TimeFx, SurviveRatesAndOddBlockSizes)
                         << type << " " << sr << " " << block;
             }
 }
+
+TEST (TimeFx, BypassRingsOutThenStops)
+{
+    NodeRunner r ("Reverb", "Plate", { { "mix", 50.0f }, { "decay_s", 1.0f } }, 48000.0, 64, 2);
+    r.run (noise (24000, 0.3f, 8));
+    r.set ("bypass", 1.0f);
+    const auto in = noise (48000 * 3, 0.3f, 9);
+    const auto out = r.run (in);
+
+    // 100 ms in: dry passes at unity and the tail still sounds on top of it
+    std::vector<float> tail (out.size());
+    for (std::size_t i = 0; i < out.size(); ++i)
+        tail[i] = out[i] - in[i];
+    EXPECT_GT (rmsOf (tail, 4800, 9600), 0.01);
+    // Seconds later the tail is gone and the block has stopped: output is exactly the dry input
+    for (std::size_t i = out.size() - 4800; i < out.size(); ++i)
+        ASSERT_EQ (out[i], in[i]);
+}

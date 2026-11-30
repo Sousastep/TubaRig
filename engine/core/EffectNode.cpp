@@ -2,6 +2,7 @@
 #include "EffectNode.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace tubarig
@@ -57,12 +58,18 @@ void EffectNode::prepareNode (double newSampleRate, int maxBlockSize)
     const int base = numBlockParams();
     trimInGain.prepare (sampleRate, 20.0f);
     trimOutGain.prepare (sampleRate, 20.0f);
-    bypassMix.prepare (sampleRate, 30.0f);
+    const bool ringOut = cachedInfo.tailPolicy == TailPolicy::ringOut;
+    bypassMix.prepare (sampleRate, ringOut ? 20.0f : 30.0f);
     trimInGain.reset (dbToGain (getParam (base + trimIn)));
     trimOutGain.reset (dbToGain (getParam (base + trimOut)));
     bypassMix.reset (getParam (base + bypass) >= 0.5f ? 1.0f : 0.0f);
 
     dryBuffer.allocate (maxPortChannels, maxBlockSize);
+    bypassGains.assign (static_cast<std::size_t> (std::max (1, maxBlockSize)), 0.0f);
+    idle = false;
+    bypassSilent = 0;
+    silenceHold = std::max (1, static_cast<int> (0.1 * sampleRate));
+    quietFade = std::max (1, static_cast<int> (0.02 * sampleRate));
 
     prepare (sampleRate, maxBlockSize);
 
@@ -98,7 +105,14 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
         inMeter.add (in->channels(), inChannels, n);
     }
 
+    const bool ringOut = cachedInfo.tailPolicy == TailPolicy::ringOut;
     const bool bypassActive = bypassMix.isSmoothing() || bypassMix.getCurrent() > 0.0f;
+    const bool fullyBypassed = ! bypassMix.isSmoothing() && bypassMix.getCurrent() >= 1.0f;
+    float* bg = bypassGains.data();
+    if (bypassActive)
+        for (int i = 0; i < n; ++i)
+            bg[i] = 0.5f - 0.5f * std::cos (3.14159265f * bypassMix.next());
+
     if (in != nullptr && ! dryDelay[0].empty())
     {
         // Latent block: keep the dry delay line running so bypass is always aligned
@@ -123,7 +137,23 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
             std::memcpy (dryBuffer.channel (ch), in->channel (ch), sizeof (float) * static_cast<std::size_t> (n));
     }
 
-    if (! bypassActive || bypassMix.isSmoothing() || bypassMix.getCurrent() < 1.0f)
+    // Ring-out bypass: the block hears less and less, but keeps sounding
+    if (ringOut && bypassActive && in != nullptr)
+        for (int ch = 0; ch < inChannels; ++ch)
+        {
+            float* x = in->channel (ch);
+            for (int i = 0; i < n; ++i)
+                x[i] *= 1.0f - bg[i];
+        }
+
+    if (! fullyBypassed)
+        bypassSilent = 0;
+    const bool run = ringOut ? ! (fullyBypassed && bypassSilent >= silenceHold + quietFade) : ! fullyBypassed;
+    if (run && idle && ! ringOut)
+        reset();  // coming back from bypass: start clean (it fades in from silence)
+    idle = ! run;
+
+    if (run)
         process (audio, control, n);
 
     if (audio.numOutputs == 0)
@@ -132,10 +162,15 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
     auto* out = audio.outputs[0];
     const int outChannels = out->getNumChannels();
 
+    if (! run)
+        for (int p = 0; p < audio.numOutputs; ++p)
+            audio.outputs[p]->clear (n);
+
+    double tailEnergy = 0.0;
     for (int i = 0; i < n; ++i)
     {
         const float g = trimOutGain.next();
-        const float b = bypassActive ? bypassMix.next() : 0.0f;
+        const float b = bypassActive ? bg[i] : 0.0f;
 
         for (int ch = 0; ch < outChannels; ++ch)
         {
@@ -143,10 +178,26 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
             if (bypassActive)
             {
                 const float dry = in != nullptr ? dryBuffer.channel (std::min (ch, inChannels - 1))[i] : 0.0f;
-                wet += (dry - wet) * b;
+                if (ringOut)
+                {
+                    tailEnergy += static_cast<double> (wet) * static_cast<double> (wet);
+                    if (fullyBypassed && bypassSilent >= silenceHold)  // quiet: fade the last of the tail
+                        wet *= std::max (0.0f, 1.0f - static_cast<float> (bypassSilent - silenceHold + i) / static_cast<float> (quietFade));
+                    wet += dry * b;
+                }
+                else
+                {
+                    wet += (dry - wet) * b;
+                }
             }
             out->channel (ch)[i] = wet;
         }
+    }
+
+    if (ringOut && fullyBypassed && run)
+    {
+        const bool quiet = tailEnergy / static_cast<double> (n * outChannels) < 1.0e-8;
+        bypassSilent = quiet || bypassSilent >= silenceHold ? bypassSilent + n : 0;  // once fading, finish
     }
 
     outMeter.add (out->channels(), outChannels, n);
