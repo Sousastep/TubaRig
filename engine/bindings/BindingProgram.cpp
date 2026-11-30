@@ -18,6 +18,18 @@ void BindingProgram::tick (const ControllerState& pad, float dt, GraphActionQueu
     for (auto& step : steps)
         step.block->tick (step.config, inputs.data() + step.firstInput, outputs.data() + step.firstOutput, ctx);
 
+    for (std::size_t i = 0; i < steps.size(); ++i)
+    {
+        const auto& step = steps[i];
+        const bool sink = monitorCount[i] > 0 && step.block->info().outputs.empty();
+        for (int k = 0; k < monitorCount[i]; ++k)
+        {
+            const Signal& v = sink ? *inputs[static_cast<std::size_t> (step.firstInput)] : outputs[static_cast<std::size_t> (step.firstOutput + k)];
+            monitor[static_cast<std::size_t> ((monitorFirst[i] + k) * 2)].store (v.x, std::memory_order_relaxed);
+            monitor[static_cast<std::size_t> ((monitorFirst[i] + k) * 2 + 1)].store (v.y, std::memory_order_relaxed);
+        }
+    }
+
     for (const auto& s : slots)
     {
         if (! s.written)
@@ -161,6 +173,18 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
         program->steps.push_back (std::move (step));
         program->ids.push_back (b.id);
     }
+
+    // Monitor slots: outputs, or input 0 for a sink
+    int total = 0;
+    for (const auto& step : program->steps)
+    {
+        const auto& info = step.block->info();
+        const int count = ! info.outputs.empty() ? static_cast<int> (info.outputs.size()) : (info.inputs.empty() ? 0 : 1);
+        program->monitorFirst.push_back (total);
+        program->monitorCount.push_back (count);
+        total += count;
+    }
+    program->monitor = std::make_unique<std::atomic<float>[]> (static_cast<std::size_t> (std::max (1, total * 2)));
 
     state = std::move (next);
     result.program = std::move (program);

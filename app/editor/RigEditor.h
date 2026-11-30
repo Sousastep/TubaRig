@@ -3,6 +3,7 @@
 
 #include "app/RigSession.h"
 #include "app/canvas/Canvas.h"
+#include "app/canvas/Palette.h"
 #include "app/editor/Inspector.h"
 #include "app/ui/MeterBank.h"
 #include "engine/graph/RigEdits.h"
@@ -24,7 +25,6 @@ class RigEditor final : public yup::Component
 {
 public:
     RigEditor (RigSession& session, Engine& engine, MeterBank& meters);
-    ~RigEditor() override;
 
     /** Main thread, 60 Hz (after MeterBank::update()): rebuilds the canvas if the rig changed. */
     void update();
@@ -33,13 +33,12 @@ public:
     void redo();
 
     Canvas& getCanvas() noexcept { return canvas; }
+    Inspector& getInspector() noexcept { return inspector; }
 
     void resized() override;
     void paint (yup::Graphics& g) override;
 
 private:
-    class Palette;
-
     void rebuild();
     void commit();
     void dropFromPalette (const std::string& type, yup::Point<float> canvasScreen);
@@ -52,7 +51,7 @@ private:
     MeterBank& meters;
     Canvas canvas;
     Inspector inspector;
-    std::unique_ptr<Palette> palette;
+    Palette palette;
     int shownRevision = -1;
     edits::Clip clipboard;
     int pastes = 0;

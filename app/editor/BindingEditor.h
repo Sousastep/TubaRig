@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "app/canvas/Canvas.h"
+#include "app/canvas/Palette.h"
+#include "app/editor/BindingSettingsPanel.h"
+#include "engine/bindings/BindingEdits.h"
+
+namespace tubarig
+{
+
+/** The Binding editor (PLAN.md §5, Step 5b), on the shared canvas: a palette of binding
+    blocks, the canvas (Value/Gate cords thin, Trigger dotted, Index dashed, Vec2 double;
+    a Target whose parameter is gone is red), live number boxes beside every block, and the
+    settings panel. Learn: with learning on, moving a gamepad control drops its Source block
+    and clicking a parameter in the Rig editor's inspector drops a Target for it. Same keys as
+    the Rig editor (Delete, cmd+Z / shift+cmd+Z, cmd+C/X/V, cmd+A). */
+class BindingEditor final : public yup::Component
+{
+public:
+    BindingEditor (RigSession& session, Engine& engine);
+
+    /** Main thread, 60 Hz. */
+    void update();
+
+    /** Learn (PLAN.md §5). */
+    void setLearning (bool shouldLearn);
+    bool isLearning() const noexcept { return learning; }
+    /** Call with the UI gamepad state every frame: drops a Source for a control that moved. */
+    void learnFromGamepad (const ControllerState& pad);
+    /** Drops a Target for this Rig parameter (normalized mode). */
+    void learnTarget (const std::string& node, const std::string& param);
+    /** Called after a Learn drop (e.g. to show a status line). */
+    std::function<void (const yup::String& what)> onLearned;
+
+    Canvas& getCanvas() noexcept { return canvas; }
+
+    void resized() override;
+    void paint (yup::Graphics& g) override;
+
+private:
+    void rebuild();
+    void commit();
+    bool handleKey (const yup::KeyPress& key);
+    void paintValues (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
+    void showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen);
+    yup::Point<float> learnSpot (bool source) const;
+    std::string add (const std::string& type, yup::Point<float> at, std::initializer_list<std::pair<const char*, yup::var>> blockSettings);
+
+    RigSession& session;
+    Engine& engine;
+    Canvas canvas;
+    BindingSettingsPanel settings;
+    Palette palette;
+    int shownRevision = -1;
+    std::vector<std::string> unresolved;
+    std::map<std::string, std::vector<Signal>> values;
+    bedits::Clip clipboard;
+    int pastes = 0;
+    yup::PopupMenu::Ptr menu;
+    bool learning = false, waitForRest = false;
+};
+
+} // namespace tubarig

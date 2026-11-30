@@ -12,6 +12,7 @@ namespace tubarig
 RigSession::RigSession (Engine& e)
     : engine (e)
     , backups (getBackupDirectory(), "current", ".tubarig.json")
+    , bindingBackups (getBackupDirectory(), "current", ".tubabind.json")
 {
 }
 
@@ -35,11 +36,10 @@ yup::Result RigSession::loadBindingsFile (const yup::File& file)
     BindingModel loaded;
     if (auto r = BindingModel::loadFromFile (file, loaded); r.failed())
         return r;
+    backUp();  // preset change: keep what it replaces
     if (auto r = BindingModel::fromJsonString (loaded.toJsonString(), bindings); r.failed())
         return r;
-    engine.setBindings (BindingDescription::fromModel (bindings));
-    if (autoSave)
-        bindings.saveToFile (getCurrentBindingsFile());
+    commitBindings();
     return yup::Result::ok();
 }
 
@@ -47,6 +47,7 @@ void RigSession::loadStartupBindings()
 {
     if (getCurrentBindingsFile().existsAsFile() && BindingModel::loadFromFile (getCurrentBindingsFile(), bindings).wasOk())
         engine.setBindings (BindingDescription::fromModel (bindings));
+    ++bindingRevision;
 }
 
 void RigSession::applyGraphAction (const GraphAction& action)
@@ -92,8 +93,35 @@ void RigSession::applyGraphAction (const GraphAction& action)
 
 void RigSession::backUp()
 {
+    if (! autoSave)
+        return;
+    backups.push (getCurrentRigFile());
+    bindingBackups.push (getCurrentBindingsFile());
+}
+
+void RigSession::commitBindings (bool recompile)
+{
+    ++bindingRevision;
+    if (recompile)
+        engine.setBindings (BindingDescription::fromModel (bindings));
     if (autoSave)
-        backups.push (getCurrentRigFile());
+    {
+        getCurrentBindingsFile().getParentDirectory().createDirectory();
+        bindings.saveToFile (getCurrentBindingsFile());
+    }
+}
+
+yup::Result RigSession::saveBindingsAs (const yup::File& file)
+{
+    {
+        auto tree = bindings.getTree();
+        auto tx = tree.beginTransaction();
+        tx.setProperty (bids::name, file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false));
+    }
+    if (auto r = bindings.saveToFile (file); r.failed())
+        return r;
+    commitBindings (false);
+    return yup::Result::ok();
 }
 
 yup::File RigSession::getCurrentRigFile()
@@ -175,6 +203,8 @@ void RigSession::saveOnQuit()
         return;
     getCurrentRigFile().getParentDirectory().createDirectory();
     model.saveToFile (getCurrentRigFile());
+    if (bindings.getTree().getNumChildren() > 0 || getCurrentBindingsFile().existsAsFile())
+        bindings.saveToFile (getCurrentBindingsFile());
     backUp();
 }
 

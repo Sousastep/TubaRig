@@ -180,6 +180,25 @@ std::vector<std::string> Engine::getUnresolvedTargets() const
     return unresolvedTargets;
 }
 
+std::map<std::string, std::vector<Signal>> Engine::getBindingValues() const
+{
+    // The current snapshot can't be retired while compileLock is held (publish takes it)
+    std::map<std::string, std::vector<Signal>> values;
+    const std::lock_guard<std::mutex> guard (compileLock);
+    const auto* snapshot = current.load (std::memory_order_acquire);
+    if (snapshot == nullptr || snapshot->bindings == nullptr)
+        return values;
+    const auto& p = *snapshot->bindings;
+    for (std::size_t i = 0; i < p.steps.size(); ++i)
+    {
+        auto& v = values[p.ids[i]];
+        for (int k = 0; k < p.monitorCount[i]; ++k)
+            v.push_back ({ p.monitor[static_cast<std::size_t> ((p.monitorFirst[i] + k) * 2)].load (std::memory_order_relaxed),
+                           p.monitor[static_cast<std::size_t> ((p.monitorFirst[i] + k) * 2 + 1)].load (std::memory_order_relaxed) });
+    }
+    return values;
+}
+
 void Engine::setSwapFades (bool enabled)
 {
     const std::lock_guard<std::mutex> guard (compileLock);

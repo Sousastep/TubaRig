@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "engine/bindings/BindingEdits.h"
 #include "engine/bindings/BindingModel.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigEdits.h"
@@ -6,7 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <chrono>
 #include <functional>
+#include <thread>
 
 using namespace tubarig;
 
@@ -453,4 +456,103 @@ TEST (Bindings, DemoFixtureResolves)
     ASSERT_EQ (e.setRigNow (RigDescription::fromModel (m)), "");
     EXPECT_EQ (e.getBindingError(), "");
     EXPECT_TRUE (e.getUnresolvedTargets().empty());
+}
+
+// Step 5b: the Binding editor's operations, each one undoable
+TEST (BindingEdits, OperationsAndUndo)
+{
+    BindingModel m;
+    std::vector<std::pair<const char*, std::function<void()>>> ops {
+        { "add stick", [&] { EXPECT_EQ (bedits::addBlock (m, "Stick", 0, 0), "stick"); } },
+        { "add deadzone", [&] { EXPECT_EQ (bedits::addBlock (m, "Deadzone", 0, 40), "deadzone"); } },
+        { "add target", [&] { EXPECT_EQ (bedits::addBlock (m, "Target", 0, 80), "target"); } },
+        { "connect", [&] { EXPECT_TRUE (bedits::connect (m, "stick", 0, "deadzone", 0)); } },
+        { "set", [&] { bedits::set (m, "target", "node", "delay"); } },
+        { "move", [&] { bedits::moveBlock (m, "target", 10, 90); } },
+        { "add split", [&] { bedits::addBlock (m, "SplitAxes", 0, 60); } },
+        { "connect split", [&] { EXPECT_TRUE (bedits::connect (m, "deadzone", 0, "splitaxes", 0)); } },
+        { "connect up", [&] { EXPECT_TRUE (bedits::connect (m, "splitaxes", 2, "target", 0)); } },
+        { "replace the wire into target", [&] { EXPECT_TRUE (bedits::connect (m, "splitaxes", 0, "target", 0)); } },
+        { "disconnect", [&] { bedits::disconnect (m, 0); } },
+        { "paste", [&] { EXPECT_EQ (bedits::pasteBlocks (m, bedits::copyBlocks (m, { "deadzone", "splitaxes" }), 50, 0).size(), 2u); } },
+        { "delete", [&] { bedits::deleteBlocks (m, { "deadzone" }); } },
+    };
+    for (const auto& [name, op] : ops)
+    {
+        SCOPED_TRACE (name);
+        const auto before = m.toJsonString();
+        op();
+        const auto after = m.toJsonString();
+        ASSERT_NE (before, after);
+        ASSERT_TRUE (m.getUndoManager().undo());
+        EXPECT_EQ (m.toJsonString(), before);
+        ASSERT_TRUE (m.getUndoManager().redo());
+        EXPECT_EQ (m.toJsonString(), after);
+        EXPECT_TRUE (m.validate().wasOk());
+    }
+    EXPECT_EQ (bedits::wires (m).size(), 2u);  // splitaxes -> target, and the pasted pair's inner wire
+}
+
+TEST (BindingEdits, RefusalsLabelsAndStyles)
+{
+    BindingModel m;
+    bedits::addBlock (m, "Stick", 0, 0);
+    bedits::addBlock (m, "Target", 0, 0);
+    bedits::addBlock (m, "Smooth", 0, 0);
+    bedits::addBlock (m, "Smooth", 0, 0);
+    bedits::addBlock (m, "Button", 0, 0);
+    bedits::addBlock (m, "Menu", 0, 0);
+    EXPECT_FALSE (bedits::connect (m, "stick", 0, "target", 0));   // Vec2 -> Value
+    EXPECT_FALSE (bedits::connect (m, "button", 0, "menu", 0));    // Gate -> Trigger
+    EXPECT_TRUE (bedits::connect (m, "button", 1, "menu", 0));     // Trigger -> Trigger
+    EXPECT_TRUE (bedits::connect (m, "button", 0, "smooth", 0));   // Gate -> Value
+    EXPECT_TRUE (bedits::connect (m, "smooth", 0, "smooth2", 0));
+    EXPECT_FALSE (bedits::connect (m, "smooth2", 0, "smooth", 0)); // loop
+    EXPECT_FALSE (bedits::connect (m, "menu", 5, "smooth", 0));    // no such port
+    EXPECT_EQ (bedits::addBlock (m, "Nope", 0, 0), "");
+
+    bedits::set (m, "target", "node", "delay");
+    bedits::set (m, "target", "param", "feedback");
+    EXPECT_EQ (bedits::summary (m.findBlock ("target")), "delay.feedback");
+    EXPECT_EQ (bedits::summary (m.findBlock ("button")), "a");  // the default choice
+    EXPECT_EQ (bedits::summary (m.findBlock ("smooth")), "");
+    EXPECT_EQ (bedits::outputType (m, "button", 1), PortType::trigger);
+    EXPECT_EQ (bedits::outputType (m, "stick", 0), PortType::vec2);
+
+    // Every block describes its settings, and the default of a choice is its first item
+    for (const auto& e : BindingRegistry::entries())
+    {
+        const auto* info = bedits::infoForType (e.type);
+        ASSERT_NE (info, nullptr);
+        EXPECT_STRNE (info->description, "") << e.type;
+        BlockConfig config;
+        EXPECT_EQ (e.create()->configure ({}, config).empty(), std::string (e.type) != "GraphAction") << e.type;  // GraphAction needs a node
+    }
+}
+
+TEST (Bindings, LiveValuesForNumberBoxes)
+{
+    Rig rig;
+    BindingModel b;
+    b.addBlock ("rt", "AnalogTrigger");
+    b.addBlock ("a", "Button");
+    b.addBlock ("fb", "Target");
+    b.set ("rt", "side", "right");
+    b.set ("fb", "node", "delay");
+    b.set ("fb", "param", "feedback");
+    b.connect ("rt", 0, "fb", 0);
+    ASSERT_EQ (rig.apply (b), "");
+    // setBindings also queued a background recompile: let it land, so the values read below
+    // come from the program that ran (a fresh program reads 0 until its first tick)
+    std::this_thread::sleep_for (std::chrono::milliseconds (100));
+    rig.pad.axes[static_cast<std::size_t> (GamepadAxis::rightTrigger)] = 0.75f;
+    rig.press (GamepadButton::south, true);
+    rig.run (0.01);
+    const auto values = rig.engine.getBindingValues();
+    ASSERT_EQ (values.size(), 3u);
+    EXPECT_FLOAT_EQ (values.at ("rt")[0].x, 0.75f);
+    EXPECT_EQ (values.at ("a").size(), 3u);
+    EXPECT_TRUE (values.at ("a")[0].on());   // held
+    EXPECT_FALSE (values.at ("a")[1].on());  // press was a tick ago
+    EXPECT_FLOAT_EQ (values.at ("fb")[0].x, 0.75f);  // a sink shows its input
 }

@@ -22,90 +22,21 @@ std::string prop (const yup::DataTree& t, const yup::Identifier& p) { return t.g
 } // namespace
 
 //==============================================================================
-/** Block types, one per row; drag one onto the canvas. */
-class RigEditor::Palette final : public yup::Component
-{
-public:
-    explicit Palette (RigEditor& o)
-        : owner (o)
-    {
-        for (const auto& e : blockCatalog())
-            if (types.empty() || types.back() != e.type)
-                types.push_back (e.type);
-    }
-
-    void paint (yup::Graphics& g) override
-    {
-        g.setFillColor (paper);
-        g.fillAll();
-        const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (12.0f);
-        g.setFillColor (ink);
-        g.fillFittedText ("blocks", font, { 8.0f, 4.0f, getWidth() - 16.0f, rowHeight }, yup::Justification::centerLeft);
-        for (std::size_t i = 0; i < types.size(); ++i)
-        {
-            const auto r = rowBounds (static_cast<int> (i));
-            g.setStrokeColor (ink);
-            g.setStrokeWidth (1.0f);
-            g.strokeRect (r.reduced (0.5f));
-            g.fillFittedText (yup::String (types[i]), font, r.reduced (6.0f, 0.0f), yup::Justification::centerLeft);
-        }
-        g.setStrokeColor (ink);
-        g.strokeLine (getWidth() - 0.5f, 0.0f, getWidth() - 0.5f, getHeight());
-    }
-
-    void mouseDown (const yup::MouseEvent& e) override
-    {
-        dragging = -1;
-        for (std::size_t i = 0; i < types.size(); ++i)
-            if (rowBounds (static_cast<int> (i)).contains (e.getPosition()))
-                dragging = static_cast<int> (i);
-    }
-
-    void mouseDrag (const yup::MouseEvent& e) override
-    {
-        if (dragging < 0)
-            return;
-        auto& cv = owner.canvas;
-        const auto p = cv.getLocalPoint (this, e.getPosition());
-        if (cv.getLocalBounds().contains (p))
-            cv.setDropPreview (yup::String (types[static_cast<std::size_t> (dragging)]), p);
-        else
-            cv.setDropPreview (std::nullopt, p);
-    }
-
-    void mouseUp (const yup::MouseEvent& e) override
-    {
-        if (dragging < 0)
-            return;
-        auto& cv = owner.canvas;
-        const auto p = cv.getLocalPoint (this, e.getPosition());
-        cv.setDropPreview (std::nullopt, p);
-        if (cv.getLocalBounds().contains (p))
-            owner.dropFromPalette (types[static_cast<std::size_t> (dragging)], p);
-        dragging = -1;
-    }
-
-private:
-    static constexpr float rowHeight = 22.0f;
-
-    yup::Rectangle<float> rowBounds (int i) const
-    {
-        return { 8.0f, 30.0f + static_cast<float> (i) * (rowHeight + 6.0f), getWidth() - 16.0f, rowHeight };
-    }
-
-    RigEditor& owner;
-    std::vector<std::string> types;
-    int dragging = -1;
-};
-
-//==============================================================================
 RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     : session (s)
     , meters (m)
     , inspector (s, e)
-    , palette (std::make_unique<Palette> (*this))
+    , palette (canvas, "blocks", []
+               {
+                   std::vector<std::string> types;
+                   for (const auto& e : blockCatalog())
+                       if (types.empty() || types.back() != e.type)
+                           types.push_back (e.type);
+                   return types;
+               }())
 {
-    addAndMakeVisible (*palette);
+    palette.onDrop = [this] (const std::string& type, yup::Point<float> p) { dropFromPalette (type, p); };
+    addAndMakeVisible (palette);
     addAndMakeVisible (canvas);
     addAndMakeVisible (inspector);
     inspector.onCommitted = [this] { rebuild(); canvas.takeKeyboardFocus(); };
@@ -143,12 +74,11 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintMeters (g, box, r); };
 }
 
-RigEditor::~RigEditor() = default;
 
 void RigEditor::resized()
 {
     auto area = getLocalBounds();
-    palette->setBounds (area.removeFromLeft (120.0f));
+    palette.setBounds (area.removeFromLeft (120.0f));
     inspector.setBounds (area.removeFromRight (240.0f));
     canvas.setBounds (area);
     if (shownRevision < 0)
@@ -195,7 +125,7 @@ void RigEditor::rebuild()
         else if (c.getType() == ids::Cord)
         {
             cords.push_back ({ prop (c, ids::from), static_cast<int> (c.getProperty (ids::fromPort)),
-                               prop (c, ids::to), static_cast<int> (c.getProperty (ids::toPort)), true });
+                               prop (c, ids::to), static_cast<int> (c.getProperty (ids::toPort)), CordStyle::audio });
         }
     }
     canvas.setContent (std::move (boxes), std::move (cords));

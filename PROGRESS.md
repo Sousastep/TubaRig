@@ -501,3 +501,49 @@ demo bindings on `full_chain`: feels good.
 - The CLI's sample-vector alias was renamed `Samples` (it clashed with `tubarig::Signal`).
 - Binding state is kept across power off/on and device restarts (it's controller state).
 - Variant swaps by a Graph Action go into the rig's undo history.
+
+## 5b. Binding editor — 2026-11-30
+
+**Built.**
+- `app/editor/BindingEditor` on the shared canvas: palette of the 16 binding blocks,
+  boxes labelled `type` + key settings (`Button a`, `Target delay.feedback`), cords by port
+  type — Value/Gate thin, **Trigger dotted, Index dashed, Vec2 double** — a Target whose
+  node/param isn't in the rig is **red**. **Live number boxes** beside every block (values;
+  filled squares for Gates/Triggers; sinks show their input), read from a lock-free monitor
+  in the live `BindingProgram` (`Engine::getBindingValues()`, under the compile lock so the
+  snapshot can't be retired). Status line: compile error, Learn hint, or unresolved count.
+- `app/editor/BindingSettingsPanel` (right): each setting from the block's new
+  `SettingSpec`s — menus for choices, Rig blocks, a block's parameters (from the catalog) and
+  Graph Action arguments (toggle/on/off, next/prev/variants, preset files); typed numbers
+  and names (`yup::InPlaceTextEditor`); inlets/outlets with their types; why a box is red.
+- `engine/bindings/BindingEdits` (`bedits::`): add, delete, connect (type check with the §A3
+  coercions, loop check, a new wire into a used inlet replaces it), disconnect, move, set,
+  copy/paste, `summary()`; each one undo transaction. Keys as in the Rig editor.
+- **Learn** (toolbar "Learn"): move a gamepad control → its Source block drops (Button with
+  its name, D-pad, Stick/AnalogTrigger with its side; waits for all controls to rest between
+  learns); in the Rig view, click a parameter in the inspector → a **normalized** Target for
+  it drops (the click doesn't edit while learning). Sources line up along the top, targets
+  along the bottom; each learn is one undo step.
+- Toolbar: **View: rig / bindings**; Load/Save follow the view (`.tubabind.json`);
+  bindings join the backup ring and the save on quit. `--view bindings` starts there.
+- Shared `app/canvas/Palette` (both editors); `CanvasCord::style`, `CanvasBox::error`.
+- Taper maths (`toNormalized`/`fromNormalized`) moved to `engine/core/Params.h`.
+- Demo fixture respaced into top-to-bottom chains.
+
+**Gates.** `just test`: 57 (+ `BindingEdits.OperationsAndUndo` — every editor operation
+undoes and redoes exactly; `BindingEdits.RefusalsLabelsAndStyles` — type/loop/port refusals,
+labels, port types, every block describes itself; `Bindings.LiveValuesForNumberBoxes`).
+`just rtsan`: clean. `just swap-test`: PASS ×6. `just canvas-fps`: PASS. The 2-minute build
+(left stick Y → delay feedback with deadzone, curve and smoothing) is the human's gate: see below.
+
+**Try.** `just run`, **View: rig**, select the Delay box, **Learn: on**, push the left
+stick up (a `Stick left` drops), click **Feedback** in the inspector (a `Target
+delay.feedback` drops), **Learn: off**, **View: bindings**. Drag Deadzone, SplitAxes, Curve
+and Smooth from the palette; wire Stick → Deadzone → SplitAxes (outlet 2, `up`) → Curve →
+Smooth → Target. Push the stick: the number boxes move and the echoes build.
+
+**Gotchas for next session.**
+- macOS re-asks for the microphone after every rebuild (the app's signature changes).
+- A fresh program's number boxes read 0 until its first tick (one audio block).
+- `BindingSettings` (engine, a block's settings map) vs `BindingSettingsPanel` (UI).
+- The inspector only shows Rig parameters; binding settings live in the settings panel.

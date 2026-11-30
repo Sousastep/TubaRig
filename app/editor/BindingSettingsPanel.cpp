@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "BindingSettingsPanel.h"
+
+#include "engine/bindings/BindingEdits.h"
+#include "engine/graph/RigEdits.h"
+
+#include <algorithm>
+
+namespace tubarig
+{
+
+namespace
+{
+const yup::Color ink (0xff000000), paper (0xffffffff), dim (0xff808080), red (0xffd02020);
+constexpr float rowHeight = 20.0f, headerHeight = 62.0f, keyWidth = 80.0f;
+
+std::vector<std::string> split (const char* choices)
+{
+    std::vector<std::string> v;
+    std::string cur;
+    for (const char* c = choices; *c != 0; ++c)
+    {
+        if (*c == '|')
+            v.push_back (cur), cur.clear();
+        else
+            cur += *c;
+    }
+    if (! cur.empty())
+        v.push_back (cur);
+    return v;
+}
+
+std::string prop (const yup::DataTree& t, const char* key) { return t.getProperty (yup::Identifier (key)).toString().toStdString(); }
+} // namespace
+
+BindingSettingsPanel::BindingSettingsPanel (RigSession& s, Engine& e)
+    : session (s)
+    , engine (e)
+{
+    addChildComponent (editAnchor);
+    textEditor.onCommit = [this] (const yup::String& text)
+    {
+        const auto* info = bedits::infoFor (session.getBindings(), id);
+        const int row = static_cast<int> ((editAnchor.getY() - headerHeight) / rowHeight);
+        if (info == nullptr || row < 0 || row >= static_cast<int> (info->settings.size()))
+            return;
+        const auto& spec = info->settings[static_cast<std::size_t> (row)];
+        if (spec.kind == SettingSpec::Kind::number)
+            set (spec, text.trim().isEmpty() ? yup::var() : yup::var (text.getDoubleValue()));
+        else
+            set (spec, text.trim());
+        editAnchor.setVisible (false);
+    };
+}
+
+void BindingSettingsPanel::show (const std::string& blockId)
+{
+    if (blockId != id || session.getBindingRevision() != shownRevision)
+    {
+        if (blockId != id)
+            textEditor.close();
+        id = blockId;
+        shownRevision = session.getBindingRevision();
+        repaint();
+    }
+}
+
+yup::Rectangle<float> BindingSettingsPanel::valueBounds (int row) const
+{
+    return { keyWidth, headerHeight + static_cast<float> (row) * rowHeight + 2.0f, getWidth() - keyWidth - 10.0f, rowHeight - 4.0f };
+}
+
+yup::String BindingSettingsPanel::valueOf (const SettingSpec& spec) const
+{
+    const auto v = prop (session.getBindings().findBlock (yup::String (id)), spec.key);
+    return yup::String (v);
+}
+
+void BindingSettingsPanel::paint (yup::Graphics& g)
+{
+    g.setFillColor (paper);
+    g.fillAll();
+    g.setStrokeColor (ink);
+    g.setStrokeWidth (1.0f);
+    g.strokeLine (0.5f, 0.0f, 0.5f, getHeight());
+
+    const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f);
+    const auto block = session.getBindings().findBlock (yup::String (id));
+    const auto* info = bedits::infoFor (session.getBindings(), id);
+    g.setFillColor (ink);
+    if (info == nullptr)
+    {
+        g.fillFittedText ("select one block", font, { 10.0f, 6.0f, getWidth() - 20.0f, 18.0f }, yup::Justification::centerLeft);
+        return;
+    }
+
+    g.fillFittedText (yup::String (id), font.withHeight (12.0f), { 10.0f, 4.0f, getWidth() - 20.0f, 18.0f }, yup::Justification::centerLeft);
+    g.setFillColor (dim);
+    g.fillFittedText (yup::String (info->type), font, { 10.0f, 22.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
+    g.fillFittedText (yup::String (info->description), font.withHeight (10.0f), { 10.0f, 38.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
+
+    for (std::size_t i = 0; i < info->settings.size(); ++i)
+    {
+        const auto& spec = info->settings[i];
+        const auto r = valueBounds (static_cast<int> (i));
+        g.setFillColor (ink);
+        g.fillFittedText (yup::String (spec.key), font, { 10.0f, r.getY(), keyWidth - 12.0f, r.getHeight() }, yup::Justification::centerLeft);
+        auto v = valueOf (spec);
+        bool isDefault = v.isEmpty();
+        if (isDefault)
+        {
+            if (spec.kind == SettingSpec::Kind::choice)
+                v = yup::String (split (spec.choices).front());
+            else if (spec.kind == SettingSpec::Kind::number)
+                v = yup::String (spec.def, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+            else
+                v = spec.kind == SettingSpec::Kind::text ? "" : "(choose)";
+        }
+        g.setStrokeColor (ink);
+        g.strokeRect (r);
+        g.setFillColor (isDefault ? dim : ink);
+        g.fillFittedText (v, font, r.reduced (4.0f, 0.0f), yup::Justification::centerLeft);
+    }
+
+    // Ports, so wiring is easy to read
+    float y = headerHeight + static_cast<float> (info->settings.size()) * rowHeight + 12.0f;
+    const auto ports = [&] (const char* title, const std::vector<BindingPort>& list)
+    {
+        if (list.empty())
+            return;
+        g.setFillColor (dim);
+        g.fillFittedText (title, font, { 10.0f, y, getWidth() - 20.0f, 14.0f }, yup::Justification::centerLeft);
+        y += 14.0f;
+        for (std::size_t i = 0; i < list.size(); ++i, y += 14.0f)
+            g.fillFittedText (yup::String (static_cast<int> (i)) + "  " + list[i].name + "  " + toString (list[i].type), font,
+                              { 18.0f, y, getWidth() - 28.0f, 14.0f }, yup::Justification::centerLeft);
+        y += 6.0f;
+    };
+    ports ("inlets", info->inputs);
+    ports ("outlets", info->outputs);
+
+    const auto unresolved = engine.getUnresolvedTargets();
+    if (std::find (unresolved.begin(), unresolved.end(), id) != unresolved.end())
+    {
+        g.setFillColor (red);
+        g.fillFittedText (yup::String ("no ") + prop (block, "node") + "." + prop (block, "param") + " in the rig: does nothing", font,
+                          { 10.0f, y + 4.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
+    }
+}
+
+void BindingSettingsPanel::mouseDown (const yup::MouseEvent& e)
+{
+    const auto* info = bedits::infoFor (session.getBindings(), id);
+    if (info == nullptr)
+        return;
+    for (std::size_t i = 0; i < info->settings.size(); ++i)
+    {
+        const auto r = valueBounds (static_cast<int> (i));
+        if (! r.contains (e.getPosition()))
+            continue;
+        const auto& spec = info->settings[i];
+        if (spec.kind == SettingSpec::Kind::number || spec.kind == SettingSpec::Kind::text)
+        {
+            editAnchor.setBounds (r);
+            editAnchor.setVisible (true);
+            auto v = valueOf (spec);
+            if (v.isEmpty() && spec.kind == SettingSpec::Kind::number)
+                v = yup::String (spec.def);
+            textEditor.open (editAnchor, v, this);
+        }
+        else
+        {
+            choose (spec, r);
+        }
+        return;
+    }
+}
+
+void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float> area)
+{
+    std::vector<std::pair<std::string, std::string>> items;  // value, label
+    const auto block = session.getBindings().findBlock (yup::String (id));
+    const auto& rig = session.getModel().getTree();
+    const auto rigNode = session.getModel().findNode (yup::String (prop (block, "node")));
+    switch (spec.kind)
+    {
+        case SettingSpec::Kind::choice:
+            for (const auto& c : split (spec.choices))
+                items.push_back ({ c, c });
+            break;
+        case SettingSpec::Kind::node:
+            for (int i = 0; i < rig.getNumChildren(); ++i)
+                if (rig.getChild (i).getType() == ids::Node)
+                {
+                    const auto nid = rig.getChild (i).getProperty (ids::id).toString().toStdString();
+                    items.push_back ({ nid, nid + "  (" + rig.getChild (i).getProperty (ids::type).toString().toStdString() + ")" });
+                }
+            break;
+        case SettingSpec::Kind::param:
+            if (const auto* entry = rigNode.isValid() ? findCatalogEntry (rigNode.getProperty (ids::type).toString().toStdString(),
+                                                                          rigNode.getProperty (ids::variant).toString().toStdString())
+                                                      : nullptr)
+                for (const auto& p : entry->params)
+                    items.push_back ({ p.id, std::string (p.id) + "  " + p.name });
+            break;
+        case SettingSpec::Kind::arg:
+        {
+            const auto action = prop (block, "action");
+            if (action.empty() || action == "bypass")
+                items = { { "toggle", "toggle" }, { "on", "on" }, { "off", "off" } };
+            else if (action == "variant")
+            {
+                items = { { "next", "next" }, { "prev", "prev" } };
+                if (rigNode.isValid())
+                    for (const auto& v : variantsOf (rigNode.getProperty (ids::type).toString().toStdString()))
+                        items.push_back ({ v, v });
+            }
+            else
+            {
+                for (const auto& f : RigSession::getPresetDirectory().findChildFiles (yup::File::findFiles, false, "*.tubarig.json"))
+                {
+                    const auto name = f.getFileName().upToFirstOccurrenceOf (".tubarig.json", false, true).toStdString();
+                    items.push_back ({ name, name });
+                }
+            }
+            break;
+        }
+        case SettingSpec::Kind::number:
+        case SettingSpec::Kind::text: break;
+    }
+    if (items.empty())
+        return;
+
+    const auto current = valueOf (spec).toStdString();
+    menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (area));
+    for (std::size_t i = 0; i < items.size(); ++i)
+        menu->addItem (yup::String (items[i].second), static_cast<int> (i) + 1, true, items[i].first == current);
+    menu->show ([this, spec, items] (int chosen)
+    {
+        if (chosen > 0)
+            set (spec, yup::String (items[static_cast<std::size_t> (chosen - 1)].first));
+    });
+}
+
+void BindingSettingsPanel::set (const SettingSpec& spec, const yup::var& value)
+{
+    bedits::set (session.getBindingsForEdit(), id, spec.key, value);
+    session.commitBindings();
+    if (onCommitted)
+        onCommitted();
+    repaint();
+}
+
+} // namespace tubarig

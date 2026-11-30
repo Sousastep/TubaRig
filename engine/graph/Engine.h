@@ -78,6 +78,8 @@ public:
     /** Blocks that failed to compile ("" = ok), and Targets whose node/param didn't resolve. */
     std::string getBindingError() const;
     std::vector<std::string> getUnresolvedTargets() const;
+    /** Main thread: the live program's last values per block id (outputs; input 0 for sinks). */
+    std::map<std::string, std::vector<Signal>> getBindingValues() const;
 
     /** Main thread: the next graph action a binding requested (bypass, variant, preset). */
     bool popGraphAction (GraphAction& action) noexcept { return graphActions.pop (action); }

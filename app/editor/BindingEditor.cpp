@@ -1,0 +1,423 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "BindingEditor.h"
+
+#include <cmath>
+
+namespace tubarig
+{
+
+namespace
+{
+const yup::Color ink (0xff000000), paper (0xffffffff), dim (0xff808080), red (0xffd02020), blue (0xff0000ff);
+constexpr float statusHeight = 20.0f;
+
+std::string prop (const yup::DataTree& t, const yup::Identifier& p) { return t.getProperty (p).toString().toStdString(); }
+
+std::vector<std::string> blockTypes()
+{
+    std::vector<std::string> types;
+    for (const auto& e : BindingRegistry::entries())
+        types.push_back (e.type);
+    return types;
+}
+
+CordStyle styleFor (PortType t)
+{
+    switch (t)
+    {
+        case PortType::trigger: return CordStyle::dotted;
+        case PortType::index: return CordStyle::dashed;
+        case PortType::vec2: return CordStyle::doubled;
+        case PortType::value:
+        case PortType::gate: break;
+    }
+    return CordStyle::control;
+}
+
+const char* buttonName (GamepadButton b)
+{
+    switch (b)
+    {
+        case GamepadButton::south: return "a";
+        case GamepadButton::east: return "b";
+        case GamepadButton::west: return "x";
+        case GamepadButton::north: return "y";
+        case GamepadButton::back: return "back";
+        case GamepadButton::guide: return "guide";
+        case GamepadButton::start: return "start";
+        case GamepadButton::leftStick: return "ls";
+        case GamepadButton::rightStick: return "rs";
+        case GamepadButton::leftShoulder: return "lb";
+        case GamepadButton::rightShoulder: return "rb";
+        case GamepadButton::misc1: return "share";
+        case GamepadButton::rightPaddle1: return "p1";
+        case GamepadButton::leftPaddle1: return "p2";
+        case GamepadButton::rightPaddle2: return "p3";
+        case GamepadButton::leftPaddle2: return "p4";
+        default: return nullptr;
+    }
+}
+
+bool atRest (const ControllerState& pad)
+{
+    const auto mag = [&] (GamepadAxis x, GamepadAxis y) { return std::hypot (pad.axis (x), pad.axis (y)); };
+    return pad.buttons == 0 && mag (GamepadAxis::leftX, GamepadAxis::leftY) < 0.3f && mag (GamepadAxis::rightX, GamepadAxis::rightY) < 0.3f
+        && pad.axis (GamepadAxis::leftTrigger) < 0.2f && pad.axis (GamepadAxis::rightTrigger) < 0.2f;
+}
+} // namespace
+
+BindingEditor::BindingEditor (RigSession& s, Engine& e)
+    : session (s)
+    , engine (e)
+    , settings (s, e)
+    , palette (canvas, "bindings", blockTypes())
+{
+    addAndMakeVisible (palette);
+    addAndMakeVisible (canvas);
+    addAndMakeVisible (settings);
+
+    palette.onDrop = [this] (const std::string& type, yup::Point<float> p)
+    {
+        const auto at = canvas.screenToCanvas (p);
+        add (type, { std::round (at.getX() - 40.0f), std::round (at.getY() - 10.0f) }, {});
+    };
+    settings.onCommitted = [this] { rebuild(); canvas.takeKeyboardFocus(); };
+
+    canvas.onConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
+    {
+        if (bedits::connect (session.getBindingsForEdit(), from, fp, to, tp))
+            commit();
+    };
+    canvas.onDisconnect = [this] (int wire)
+    {
+        bedits::disconnect (session.getBindingsForEdit(), wire);
+        commit();
+    };
+    canvas.onMoved = [this] (const std::vector<std::pair<std::string, yup::Point<float>>>& moved)
+    {
+        for (const auto& [id, pos] : moved)
+            bedits::moveBlock (session.getBindingsForEdit(), id, pos.getX(), pos.getY());
+        session.commitBindings (false);
+        shownRevision = session.getBindingRevision();
+    };
+    canvas.onDelete = [this] (const std::vector<std::string>& ids)
+    {
+        bedits::deleteBlocks (session.getBindingsForEdit(), ids);
+        commit();
+    };
+    canvas.onKey = [this] (const yup::KeyPress& key) { return handleKey (key); };
+    canvas.onBackgroundMenu = [this] (yup::Point<float> pos, yup::Point<float> screen) { showAddMenu (pos, screen); };
+    canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintValues (g, box, r); };
+}
+
+void BindingEditor::resized()
+{
+    auto area = getLocalBounds();
+    area.removeFromBottom (statusHeight);
+    palette.setBounds (area.removeFromLeft (140.0f));
+    settings.setBounds (area.removeFromRight (240.0f));
+    canvas.setBounds (area);
+    if (shownRevision < 0)
+        rebuild();
+}
+
+void BindingEditor::paint (yup::Graphics& g)
+{
+    g.setFillColor (paper);
+    g.fillAll();
+    const auto status = getLocalBounds().removeFromBottom (statusHeight);
+    g.setStrokeColor (ink);
+    g.setStrokeWidth (1.0f);
+    g.strokeLine (0.0f, status.getY() + 0.5f, getWidth(), status.getY() + 0.5f);
+
+    const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f);
+    const auto error = engine.getBindingError();
+    yup::String text;
+    yup::Color colour = dim;
+    if (! error.empty())
+        text = yup::String (error), colour = red;
+    else if (learning)
+        text = "LEARN: move a gamepad control to add its source, or click a parameter in the Rig view to add a target", colour = blue;
+    else if (! unresolved.empty())
+        text = yup::String (static_cast<int> (unresolved.size())) + " target(s) not found in the rig (red): they do nothing", colour = red;
+    else
+        text = "drag blocks from the palette; outlet -> inlet to wire; right-click for Add";
+    g.setFillColor (colour);
+    g.fillFittedText (text, font, status.reduced (8.0f, 0.0f), yup::Justification::centerLeft);
+}
+
+void BindingEditor::commit()
+{
+    session.commitBindings();
+    rebuild();
+}
+
+void BindingEditor::rebuild()
+{
+    const bool first = shownRevision < 0;
+    shownRevision = session.getBindingRevision();
+
+    const auto& model = session.getBindings();
+    std::vector<CanvasBox> boxes;
+    std::vector<CanvasCord> cords;
+    const auto& tree = model.getTree();
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+    {
+        const auto c = tree.getChild (i);
+        if (c.getType() == bids::Block)
+        {
+            CanvasBox b;
+            b.id = prop (c, bids::id);
+            const auto* info = bedits::infoForType (prop (c, bids::type));
+            b.label = yup::String (prop (c, bids::type));
+            b.variant = yup::String (bedits::summary (c));
+            b.pos = { static_cast<float> (static_cast<double> (c.getProperty (bids::x))), static_cast<float> (static_cast<double> (c.getProperty (bids::y))) };
+            b.numInputs = info != nullptr ? static_cast<int> (info->inputs.size()) : 0;
+            b.numOutputs = info != nullptr ? static_cast<int> (info->outputs.size()) : 0;
+            b.error = std::find (unresolved.begin(), unresolved.end(), b.id) != unresolved.end();
+            boxes.push_back (std::move (b));
+        }
+        else if (c.getType() == bids::Wire)
+        {
+            const auto from = prop (c, bids::from);
+            const int fromPort = static_cast<int> (c.getProperty (bids::fromPort));
+            cords.push_back ({ from, fromPort, prop (c, bids::to), static_cast<int> (c.getProperty (bids::toPort)),
+                               styleFor (bedits::outputType (model, from, fromPort)) });
+        }
+    }
+    canvas.setContent (std::move (boxes), std::move (cords));
+    if (first)
+        canvas.centreOnBoxes();
+}
+
+void BindingEditor::update()
+{
+    auto nowUnresolved = engine.getUnresolvedTargets();
+    if (session.getBindingRevision() != shownRevision || nowUnresolved != unresolved)
+    {
+        unresolved = std::move (nowUnresolved);
+        rebuild();
+        repaint();
+    }
+    values = engine.getBindingValues();
+    const auto& sel = canvas.getSelection();
+    settings.show (sel.size() == 1 ? *sel.begin() : std::string());
+    canvas.repaint();
+}
+
+void BindingEditor::paintValues (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r)
+{
+    const auto it = values.find (box.id);
+    const auto* info = bedits::infoFor (session.getBindings(), box.id);
+    if (it == values.end() || info == nullptr)
+        return;
+    const float z = canvas.getZoom();
+    const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (10.0f * z);
+    const auto& ports = info->outputs.empty() ? info->inputs : info->outputs;
+    float x = r.getRight() + 5.0f * z;
+    const float h = 14.0f * z, y = r.getCenterY() - h * 0.5f;
+    for (std::size_t k = 0; k < it->second.size() && k < ports.size(); ++k)
+    {
+        const auto v = it->second[k];
+        const auto type = ports[k].type;
+        if (type == PortType::gate || type == PortType::trigger)
+        {
+            const yup::Rectangle<float> t (x, y, h, h);
+            g.setStrokeColor (ink);
+            g.setStrokeWidth (1.0f);
+            g.strokeRect (t);
+            if (v.on())
+            {
+                g.setFillColor (ink);
+                g.fillRect (t.reduced (3.0f * z));
+            }
+            x += h + 3.0f * z;
+            continue;
+        }
+        yup::String text;
+        if (type == PortType::index)
+            text = yup::String (v.index());
+        else if (type == PortType::vec2)
+            text = yup::String (v.x, 2) + " " + yup::String (v.y, 2);
+        else
+            text = yup::String (v.x, 2);
+        const float w = (static_cast<float> (text.length()) * 10.0f * 0.6f + 8.0f) * z;
+        const yup::Rectangle<float> t (x, y, w, h);
+        g.setStrokeColor (dim);
+        g.setStrokeWidth (1.0f);
+        g.strokeRect (t);
+        g.setFillColor (ink);
+        g.fillFittedText (text, font, t.reduced (3.0f * z, 0.0f), yup::Justification::centerLeft);
+        x += w + 3.0f * z;
+    }
+}
+
+bool BindingEditor::handleKey (const yup::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    if (! mods.isCommandDown())
+        return false;
+    auto& model = session.getBindingsForEdit();
+    const int k = key.getKey();
+    if (k == yup::KeyPress::textZKey || k == yup::KeyPress::textYKey)
+    {
+        const bool redo = k == yup::KeyPress::textYKey || mods.isShiftDown();
+        if (redo ? model.getUndoManager().redo() : model.getUndoManager().undo())
+            commit();
+    }
+    else if (k == yup::KeyPress::textCKey || k == yup::KeyPress::textXKey)
+    {
+        const auto& sel = canvas.getSelection();
+        if (sel.empty())
+            return true;
+        const std::vector<std::string> chosen (sel.begin(), sel.end());
+        clipboard = bedits::copyBlocks (model, chosen);
+        pastes = 0;
+        if (k == yup::KeyPress::textXKey)
+        {
+            canvas.clearSelection();
+            bedits::deleteBlocks (model, chosen);
+            commit();
+        }
+    }
+    else if (k == yup::KeyPress::textVKey)
+    {
+        if (clipboard.empty())
+            return true;
+        const float d = 20.0f * static_cast<float> (++pastes);
+        const auto added = bedits::pasteBlocks (model, clipboard, d, d);
+        commit();
+        canvas.setSelection ({ added.begin(), added.end() });
+    }
+    else if (k == yup::KeyPress::textAKey)
+    {
+        std::set<std::string> all;
+        for (const auto& b : canvas.getBoxes())
+            all.insert (b.id);
+        canvas.setSelection (std::move (all));
+    }
+    else
+        return false;
+    return true;
+}
+
+void BindingEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen)
+{
+    const auto types = blockTypes();
+    menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
+    for (std::size_t i = 0; i < types.size(); ++i)
+        menu->addItem ("Add " + yup::String (types[i]), static_cast<int> (i) + 1);
+    menu->show ([this, types, canvasPos] (int chosen)
+    {
+        if (chosen > 0)
+            add (types[static_cast<std::size_t> (chosen - 1)], { std::round (canvasPos.getX()), std::round (canvasPos.getY()) }, {});
+    });
+}
+
+std::string BindingEditor::add (const std::string& type, yup::Point<float> at, std::initializer_list<std::pair<const char*, yup::var>> blockSettings)
+{
+    auto& model = session.getBindingsForEdit();
+    if (bedits::infoForType (type) == nullptr)
+        return {};
+    const auto id = bedits::uniqueId (model, type);
+    model.getUndoManager().beginNewTransaction ("Add " + yup::String (type));  // one undo step with its settings
+    model.addBlock (yup::String (id), yup::String (type), at.getX(), at.getY());
+    for (const auto& [key, value] : blockSettings)
+        model.set (yup::String (id), key, value);
+    model.getUndoManager().beginNewTransaction();
+    commit();
+    canvas.setSelection ({ id });
+    return id;
+}
+
+//==============================================================================
+void BindingEditor::setLearning (bool shouldLearn)
+{
+    learning = shouldLearn;
+    waitForRest = true;  // a control already held when learning starts isn't learnt
+    repaint();
+}
+
+yup::Point<float> BindingEditor::learnSpot (bool source) const
+{
+    const auto& boxes = canvas.getBoxes();
+    float left = 0.0f, top = 0.0f, bottom = 0.0f;
+    for (std::size_t i = 0; i < boxes.size(); ++i)
+    {
+        const auto b = canvas.boxBounds (boxes[i]);
+        left = i == 0 ? b.getX() : std::min (left, b.getX());
+        top = i == 0 ? b.getY() : std::min (top, b.getY());
+        bottom = i == 0 ? b.getBottom() : std::max (bottom, b.getBottom());
+    }
+    // Sources along the top, targets along the bottom, at the first free spot
+    const float y = boxes.empty() ? (source ? 0.0f : 200.0f) : (source ? top : bottom + 60.0f);
+    for (float x = left;; x += 30.0f)
+    {
+        const yup::Rectangle<float> spot (x, y, 160.0f, Canvas::boxHeight);
+        if (std::none_of (boxes.begin(), boxes.end(), [&] (const CanvasBox& b) { return canvas.boxBounds (b).enlarged (10.0f).intersects (spot); }))
+            return { x, y };
+    }
+}
+
+void BindingEditor::learnFromGamepad (const ControllerState& pad)
+{
+    if (! learning)
+        return;
+    if (waitForRest)
+    {
+        waitForRest = ! atRest (pad);
+        return;
+    }
+
+    yup::String what;
+    const auto dpadMask = (1u << static_cast<unsigned> (GamepadButton::dpadUp)) | (1u << static_cast<unsigned> (GamepadButton::dpadDown))
+                        | (1u << static_cast<unsigned> (GamepadButton::dpadLeft)) | (1u << static_cast<unsigned> (GamepadButton::dpadRight));
+    if ((pad.buttons & dpadMask) != 0)
+    {
+        add ("DPad", learnSpot (true), {});
+        what = "D-pad";
+    }
+    else if (pad.buttons != 0)
+    {
+        for (int b = 0; b < ControllerState::numButtons; ++b)
+            if (pad.button (static_cast<GamepadButton> (b)))
+                if (const char* name = buttonName (static_cast<GamepadButton> (b)))
+                {
+                    add ("Button", learnSpot (true), { { "button", yup::String (name) } });
+                    what = yup::String ("button ") + name;
+                    break;
+                }
+    }
+    else
+    {
+        for (const bool right : { false, true })
+        {
+            const float x = pad.axis (right ? GamepadAxis::rightX : GamepadAxis::leftX), y = pad.axis (right ? GamepadAxis::rightY : GamepadAxis::leftY);
+            if (std::hypot (x, y) > 0.6f && what.isEmpty())
+            {
+                add ("Stick", learnSpot (true), { { "side", right ? "right" : "left" } });
+                what = right ? "right stick" : "left stick";
+            }
+            if (pad.axis (right ? GamepadAxis::rightTrigger : GamepadAxis::leftTrigger) > 0.5f && what.isEmpty())
+            {
+                add ("AnalogTrigger", learnSpot (true), { { "side", right ? "right" : "left" } });
+                what = right ? "right trigger" : "left trigger";
+            }
+        }
+    }
+    if (what.isNotEmpty())
+    {
+        waitForRest = true;
+        if (onLearned)
+            onLearned ("learned " + what);
+    }
+}
+
+void BindingEditor::learnTarget (const std::string& node, const std::string& param)
+{
+    add ("Target", learnSpot (false), { { "node", yup::String (node) }, { "param", yup::String (param) }, { "mode", "normalized" } });
+    if (onLearned)
+        onLearned (yup::String ("learned ") + node + "." + param);
+}
+
+} // namespace tubarig

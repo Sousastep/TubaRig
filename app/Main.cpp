@@ -3,6 +3,7 @@
 // TubaRig app. Modes:
 //   TubaRig [--rig FILE] [--bindings FILE]
 //                                   the app (a .tubarig.json / .tubabind.json; default: the last ones)
+//   TubaRig --view bindings         start in the Binding editor
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
 //   TubaRig --canvas-fps [secs]     Rig editor frame rate with 20 boxes and meters (just canvas-fps)
 //   TubaRig --latency [--device NAME] [--buffer N] [--rate HZ]
@@ -12,6 +13,7 @@
 #include "app/RigSession.h"
 #include "app/audio/LatencyProbe.h"
 #include "app/io/GamepadInput.h"
+#include "app/editor/BindingEditor.h"
 #include "app/editor/RigEditor.h"
 #include "engine/graph/RigEdits.h"
 #include "app/ui/GainStrip.h"
@@ -83,6 +85,7 @@ public:
         , rig (rigSession)
         , meterBank (audioEngine.getEngine())
         , rigEditor (rigSession, audioEngine.getEngine(), meterBank)
+        , bindingEditor (rigSession, audioEngine.getEngine())
         , gainStrip (rigSession, meterBank)
         , gamepadView (gamepadInput.getState())
         , deadzoneSlider (yup::Slider::LinearHorizontal)
@@ -91,7 +94,22 @@ public:
         updatePowerButton();
         addAndMakeVisible (powerButton);
 
-        settingsButton.setButtonText ("Audio settings");
+        viewButton.onClick = [this] { showBindings (! bindingEditor.isVisible()); };
+        addAndMakeVisible (viewButton);
+        learnButton.onClick = [this] { setLearning (! bindingEditor.isLearning()); };
+        addAndMakeVisible (learnButton);
+        addChildComponent (bindingEditor);
+        bindingEditor.onLearned = [this] (const yup::String& what) { flash (what); };
+        rigEditor.getInspector().onParamClicked = [this] (const std::string& node, const std::string& param)
+        {
+            if (! bindingEditor.isLearning())
+                return false;
+            bindingEditor.learnTarget (node, param);
+            return true;
+        };
+        updateViewButtons();
+
+        settingsButton.setButtonText ("Audio...");
         settingsButton.onClick = [this] { showAudioSettings(); };
         addAndMakeVisible (settingsButton);
 
@@ -120,6 +138,7 @@ public:
     }
 
     RigEditor& getRigEditor() noexcept { return rigEditor; }
+    void showBindingsView() { showBindings (true); }
 
     /** Live redraw at 60 Hz on or off (off = idle phase of just gamepad-rate). */
     void setRedrawing (bool shouldRedraw) { redrawing = shouldRedraw; }
@@ -130,16 +149,21 @@ public:
         auto toolbar = area.removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
         powerButton.setBounds (toolbar.removeFromLeft (90.0f));
         toolbar.removeFromLeft (8.0f);
-        settingsButton.setBounds (toolbar.removeFromLeft (130.0f));
+        settingsButton.setBounds (toolbar.removeFromLeft (80.0f));
         toolbar.removeFromLeft (8.0f);
         loadButton.setBounds (toolbar.removeFromLeft (110.0f));
         toolbar.removeFromLeft (8.0f);
-        saveButton.setBounds (toolbar.removeFromLeft (100.0f));
+        saveButton.setBounds (toolbar.removeFromLeft (110.0f));
+        toolbar.removeFromLeft (16.0f);
+        viewButton.setBounds (toolbar.removeFromLeft (120.0f));
+        toolbar.removeFromLeft (8.0f);
+        learnButton.setBounds (toolbar.removeFromLeft (100.0f));
         deadzoneSlider.setBounds (toolbar.removeFromRight (180.0f));
         auto right = area.removeFromRight (340.0f);
         gainStrip.setBounds (right.removeFromBottom (230.0f));
         gamepadView.setBounds (right);
         rigEditor.setBounds (area);
+        bindingEditor.setBounds (area);
     }
 
     void paint (yup::Graphics& g) override
@@ -148,7 +172,7 @@ public:
         g.fillAll();
 
         auto toolbar = getLocalBounds().removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
-        toolbar.removeFromLeft (470.0f);
+        toolbar.removeFromLeft (90.0f + 80.0f + 110.0f + 110.0f + 120.0f + 100.0f + 8.0f * 4.0f + 16.0f + 8.0f);
         auto dzLabel = toolbar.removeFromRight (180.0f + 80.0f).removeFromLeft (76.0f);
 
         const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
@@ -156,7 +180,10 @@ public:
         g.fillFittedText ("deadzone", font, dzLabel, yup::Justification::centerRight);
 
         g.setFillColor (yup::Color (0xff000000));
-        g.fillFittedText ((audio.getEngine().isPowered() ? yup::String() : yup::String ("POWER OFF   ")) + deviceStatus() + "   rig: " + rig.getName() + rigStatus(), font, toolbar, yup::Justification::centerLeft);
+        auto status = (audio.getEngine().isPowered() ? yup::String() : yup::String ("POWER OFF   ")) + deviceStatus() + "   rig: " + rig.getName() + rigStatus();
+        if (yup::Time::getMillisecondCounterHiRes() < flashUntil)
+            status = flashText;
+        g.fillFittedText (status, font, toolbar, yup::Justification::centerLeft);
 
         g.setStrokeWidth (1.0f);
         g.setStrokeColor (yup::Color (0xff000000));
@@ -166,6 +193,34 @@ public:
 
 private:
     static constexpr float toolbarHeight = 40.0f;
+
+    void showBindings (bool bindings)
+    {
+        bindingEditor.setVisible (bindings);
+        rigEditor.setVisible (! bindings);
+        updateViewButtons();
+    }
+
+    void setLearning (bool learn)
+    {
+        bindingEditor.setLearning (learn);
+        updateViewButtons();
+    }
+
+    void updateViewButtons()
+    {
+        viewButton.setButtonText (bindingEditor.isVisible() ? "View: bindings" : "View: rig");
+        learnButton.setButtonText (bindingEditor.isLearning() ? "Learn: ON" : "Learn: off");
+        loadButton.setButtonText (bindingEditor.isVisible() ? "Load bind..." : "Load rig...");
+        saveButton.setButtonText (bindingEditor.isVisible() ? "Save bind..." : "Save rig...");
+    }
+
+    void flash (const yup::String& text)
+    {
+        flashText = text;
+        flashUntil = yup::Time::getMillisecondCounterHiRes() + 3000.0;
+        repaint();
+    }
 
     void togglePower()
     {
@@ -189,29 +244,36 @@ private:
 
     void chooseRig()
     {
-        chooser = yup::FileChooser::create ("Load a rig", yup::File::getSpecialLocation (yup::File::userDocumentsDirectory), "*.json");
-        chooser->browseForFileToOpen ([this] (bool success, const yup::Array<yup::File>& results)
+        const bool bindings = bindingEditor.isVisible();
+        chooser = yup::FileChooser::create (bindings ? "Load bindings" : "Load a rig", yup::File::getSpecialLocation (yup::File::userDocumentsDirectory),
+                                            bindings ? "*.tubabind.json" : "*.json");
+        chooser->browseForFileToOpen ([this, bindings] (bool success, const yup::Array<yup::File>& results)
         {
             if (! success || results.isEmpty())
                 return;
-            if (auto r = rig.loadFile (results[0]); r.failed())
-                yup::Logger::outputDebugString ("TubaRig: " + r.getErrorMessage());
+            const auto r = bindings ? rig.loadBindingsFile (results[0]) : rig.loadFile (results[0]);
+            if (r.failed())
+                flash (r.getErrorMessage());
         });
     }
 
     void saveRig()
     {
-        chooser = yup::FileChooser::create ("Save the rig", yup::File::getSpecialLocation (yup::File::userDocumentsDirectory)
-                                                                .getChildFile (rig.getName() + ".tubarig.json"), "*.json");
-        chooser->browseForFileToSave ([this] (bool success, const yup::Array<yup::File>& results)
+        const bool bindings = bindingEditor.isVisible();
+        const yup::String ext = bindings ? ".tubabind.json" : ".tubarig.json";
+        const auto name = bindings ? rig.getBindings().getTree().getProperty (bids::name, "Bindings").toString() : rig.getName();
+        chooser = yup::FileChooser::create (bindings ? "Save the bindings" : "Save the rig",
+                                            yup::File::getSpecialLocation (yup::File::userDocumentsDirectory).getChildFile (name + ext), "*.json");
+        chooser->browseForFileToSave ([this, bindings, ext] (bool success, const yup::Array<yup::File>& results)
         {
             if (! success || results.isEmpty())
                 return;
             auto file = results[0];
-            if (! file.getFileName().endsWithIgnoreCase (".tubarig.json"))
-                file = file.getSiblingFile (file.getFileNameWithoutExtension() + ".tubarig.json");
-            if (auto r = rig.saveAs (file); r.failed())
-                yup::Logger::outputDebugString ("TubaRig: " + r.getErrorMessage());
+            if (! file.getFileName().endsWithIgnoreCase (ext))
+                file = file.getSiblingFile (file.getFileNameWithoutExtension() + ext);
+            const auto r = bindings ? rig.saveBindingsAs (file) : rig.saveAs (file);
+            if (r.failed())
+                flash (r.getErrorMessage());
             repaint();
         }, true);
     }
@@ -229,11 +291,15 @@ private:
     void timerCallback() override
     {
         gamepad.pollUi();
+        bindingEditor.learnFromGamepad (gamepad.getState());
 
         if (redrawing)
         {
             meterBank.update();
-            rigEditor.update();
+            if (rigEditor.isVisible())
+                rigEditor.update();
+            if (bindingEditor.isVisible())
+                bindingEditor.update();
             gainStrip.repaint();
         }
         GraphAction action;
@@ -259,9 +325,12 @@ private:
     RigSession& rig;
     MeterBank meterBank;
     RigEditor rigEditor;
+    BindingEditor bindingEditor;
     GainStrip gainStrip;
     GamepadView gamepadView;
-    yup::TextButton powerButton, settingsButton, loadButton, saveButton;
+    yup::TextButton powerButton, settingsButton, loadButton, saveButton, viewButton, learnButton;
+    yup::String flashText;
+    double flashUntil = 0.0;
     yup::FileChooser::Ptr chooser;
     yup::Slider deadzoneSlider;
     std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
@@ -625,6 +694,9 @@ public:
         window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *rig);
         window->centreWithSize ({ 1280, 760 });
         window->setVisible (true);
+
+        if (argValue ("--view") == "bindings")
+            window->getContent().showBindingsView();
 
         if (args.contains ("--gamepad-rate"))
         {

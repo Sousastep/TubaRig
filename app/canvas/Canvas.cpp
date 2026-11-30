@@ -12,7 +12,30 @@ namespace tubarig
 
 namespace
 {
-const yup::Color paper (0xffffffff), ink (0xff000000), blue (0xff0000ff), grey (0xff909090);
+const yup::Color paper (0xffffffff), ink (0xff000000), blue (0xff0000ff), grey (0xff909090), red (0xffd02020);
+
+/** Dotted, dashed or doubled straight line (Pd-style control cords). */
+void strokeStyled (yup::Graphics& g, yup::Point<float> a, yup::Point<float> b, CordStyle style, float zoom)
+{
+    const auto d = b - a;
+    const float len = std::sqrt (d.getX() * d.getX() + d.getY() * d.getY());
+    if (len < 1.0f || style == CordStyle::audio || style == CordStyle::control)
+    {
+        g.strokeLine (a, b);
+        return;
+    }
+    const auto u = d / len;
+    if (style == CordStyle::doubled)
+    {
+        const yup::Point<float> n (-u.getY() * 1.5f * zoom, u.getX() * 1.5f * zoom);
+        g.strokeLine (a + n, b + n);
+        g.strokeLine (a - n, b - n);
+        return;
+    }
+    const float on = (style == CordStyle::dotted ? 2.0f : 6.0f) * zoom, off = (style == CordStyle::dotted ? 3.0f : 4.0f) * zoom;
+    for (float t = 0.0f; t < len; t += on + off)
+        g.strokeLine (a + u * t, a + u * std::min (len, t + on));
+}
 constexpr float portHitRadius = 7.0f;  // screen px
 constexpr float cordHitDistance = 5.0f;
 constexpr float dragThreshold = 3.0f;
@@ -191,7 +214,7 @@ void Canvas::centreOnBoxes()
 void Canvas::paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) const
 {
     const auto r = boxScreenBounds (box);
-    const auto colour = selected ? blue : ink;
+    const auto colour = selected ? blue : (box.error ? red : ink);
 
     g.setFillColor (paper);
     g.fillRect (r);
@@ -260,9 +283,9 @@ void Canvas::paintContent (yup::Graphics& g)
             continue;
         const bool lit = static_cast<int> (i) == selectedCord || static_cast<int> (i) == hoverCord;
         g.setStrokeColor (lit ? blue : ink);
-        g.setStrokeWidth ((c.thick ? 2.0f : 1.0f) * std::max (1.0f, zoom) + (static_cast<int> (i) == hoverCord ? 1.0f : 0.0f));
-        g.strokeLine (canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], c.fromPort)),
-                      canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], c.toPort)));
+        g.setStrokeWidth ((c.style == CordStyle::audio ? 2.0f : 1.0f) * std::max (1.0f, zoom) + (static_cast<int> (i) == hoverCord ? 1.0f : 0.0f));
+        strokeStyled (g, canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], c.fromPort)),
+                      canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], c.toPort)), c.style, zoom);
     }
 
     for (const auto& box : boxes)

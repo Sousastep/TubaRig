@@ -164,6 +164,11 @@ void Inspector::mouseDown (const yup::MouseEvent& e)
     if (dragRow < 0 || s == nullptr)
         return;
     const auto& spec = (*s)[static_cast<std::size_t> (dragRow)];
+    if (onParamClicked && onParamClicked (id, spec.id))
+    {
+        dragRow = -1;
+        return;
+    }
     if (spec.taper == Taper::toggle)
     {
         write (spec, valueOf (spec) >= 0.5f ? spec.min : spec.max, true);

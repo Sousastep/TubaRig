@@ -21,7 +21,11 @@ struct CanvasBox
     bool hasVariants = false;
     yup::Point<float> pos;  // top-left, canvas units
     int numInputs = 0, numOutputs = 0;
+    bool error = false;  // drawn red (e.g. a binding Target whose parameter is gone)
 };
+
+/** Thick for audio, thin for control; control types differ subtly (PLAN.md §5). */
+enum class CordStyle { audio, control, dotted, dashed, doubled };
 
 struct CanvasCord
 {
@@ -29,7 +33,7 @@ struct CanvasCord
     int fromPort = 0;
     std::string to;
     int toPort = 0;
-    bool thick = true;  // audio (thick) or control (thin)
+    CordStyle style = CordStyle::audio;
 };
 
 /** The shared editor canvas in the Pure Data look (PLAN.md §5): white page, 1-px black

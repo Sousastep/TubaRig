@@ -25,6 +25,10 @@ public:
     /** After an edit is committed (the editor rebuilds). */
     std::function<void()> onCommitted;
 
+    /** Learn: called when a parameter row is clicked; return true to take the click
+        (a Target is dropped in the Binding editor) instead of editing. */
+    std::function<bool (const std::string& blockId, const std::string& paramId)> onParamClicked;
+
     void paint (yup::Graphics& g) override;
     void mouseDown (const yup::MouseEvent& e) override;
     void mouseDrag (const yup::MouseEvent& e) override;

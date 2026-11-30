@@ -41,10 +41,24 @@ struct BindingPort
     PortType type;
 };
 
+/** One setting a block reads in configure(), for the Binding editor's settings panel. */
+struct SettingSpec
+{
+    enum class Kind { choice, number, node, param, arg, text };
+    const char* key;
+    Kind kind;
+    const char* choices = "";  // choice: "a|b|c" (first = default)
+    float def = 0.0f;          // number
+    const char* defText = "";  // text, node, param, arg
+    bool inLabel = false;      // shown on the box after the type ("Button a")
+};
+
 struct BindingBlockInfo
 {
     const char* type;
     std::vector<BindingPort> inputs, outputs;
+    std::vector<SettingSpec> settings;
+    const char* description = "";  // one line, for the palette and the settings panel
 };
 
 /** A request from the audio thread to change the Rig (PLAN.md §3): applied on the main

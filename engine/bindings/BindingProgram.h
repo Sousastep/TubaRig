@@ -4,6 +4,8 @@
 #include "engine/bindings/BindingModel.h"
 #include "engine/core/Realtime.h"
 
+#include <atomic>
+
 namespace tubarig
 {
 
@@ -31,6 +33,11 @@ public:
     std::vector<const Signal*> inputs;    // every input port: an output, or &unwired
     std::vector<ParamSlot> slots;         // parameters written by Targets
     Signal unwired;                       // what an unconnected input reads (0)
+
+    /** Live values for the editor's number boxes: each block's outputs (input 0 for sinks),
+        x and y, written at the end of every tick. */
+    std::unique_ptr<std::atomic<float>[]> monitor;
+    std::vector<int> monitorFirst, monitorCount;  // per step, in signals
 
     /** Last tick's value of a block's output (tests, the Perform view later). Main thread
         reads are racy but harmless for display. */

@@ -48,6 +48,13 @@ public:
     void loadStartupBindings();
     const BindingModel& getBindings() const noexcept { return bindings; }
 
+    /** For the Binding editor: change the bindings, then commitBindings(). */
+    BindingModel& getBindingsForEdit() noexcept { return bindings; }
+    /** Saves current.tubabind.json and (if recompile) hands the bindings to the engine. */
+    void commitBindings (bool recompile = true);
+    int getBindingRevision() const noexcept { return bindingRevision; }
+    yup::Result saveBindingsAs (const yup::File& file);
+
     /** Main thread: applies a binding's graph action (bypass, variant, preset) as an edit. */
     void applyGraphAction (const GraphAction& action);
 
@@ -71,7 +78,8 @@ private:
     BindingModel bindings;
     int revision = 0;
     bool autoSave = true;
-    presets::BackupRing backups;
+    presets::BackupRing backups, bindingBackups;
+    int bindingRevision = 0;
 };
 
 } // namespace tubarig

@@ -24,7 +24,7 @@
           "id": "dz",
           "type": "Deadzone",
           "x": 0,
-          "y": 40,
+          "y": 60,
           "mode": "scaled_radial",
           "inner": 0.15
         },
@@ -36,7 +36,7 @@
           "id": "axes",
           "type": "SplitAxes",
           "x": 0,
-          "y": 80
+          "y": 120
         },
         "children": []
       },
@@ -46,7 +46,7 @@
           "id": "curve",
           "type": "Curve",
           "x": 0,
-          "y": 120,
+          "y": 180,
           "shape": "power",
           "amount": 2
         },
@@ -58,7 +58,7 @@
           "id": "smooth",
           "type": "Smooth",
           "x": 0,
-          "y": 160,
+          "y": 240,
           "up_ms": 60,
           "down_ms": 250
         },
@@ -70,7 +70,7 @@
           "id": "fbscale",
           "type": "Scale",
           "x": 0,
-          "y": 200,
+          "y": 300,
           "out_min": 45,
           "out_max": 110
         },
@@ -82,7 +82,7 @@
           "id": "feedback",
           "type": "Target",
           "x": 0,
-          "y": 240,
+          "y": 360,
           "node": "delay",
           "param": "feedback"
         },
@@ -93,7 +93,7 @@
         "properties": {
           "id": "rt",
           "type": "AnalogTrigger",
-          "x": 200,
+          "x": 330,
           "y": 0,
           "side": "right"
         },
@@ -104,8 +104,8 @@
         "properties": {
           "id": "rtsmooth",
           "type": "Smooth",
-          "x": 200,
-          "y": 40,
+          "x": 330,
+          "y": 60,
           "up_ms": 30,
           "down_ms": 150
         },
@@ -116,8 +116,8 @@
         "properties": {
           "id": "mixscale",
           "type": "Scale",
-          "x": 200,
-          "y": 80,
+          "x": 330,
+          "y": 120,
           "out_min": 25,
           "out_max": 80
         },
@@ -128,8 +128,8 @@
         "properties": {
           "id": "revmix",
           "type": "Target",
-          "x": 200,
-          "y": 120,
+          "x": 330,
+          "y": 180,
           "node": "reverb",
           "param": "mix"
         },
@@ -140,7 +140,7 @@
         "properties": {
           "id": "a",
           "type": "Button",
-          "x": 400,
+          "x": 600,
           "y": 0,
           "button": "a"
         },
@@ -151,8 +151,8 @@
         "properties": {
           "id": "press",
           "type": "LongPress",
-          "x": 400,
-          "y": 40,
+          "x": 600,
+          "y": 60,
           "ms": 400
         },
         "children": []
@@ -162,8 +162,8 @@
         "properties": {
           "id": "bypass",
           "type": "GraphAction",
-          "x": 400,
-          "y": 80,
+          "x": 600,
+          "y": 140,
           "action": "bypass",
           "node": "reverb",
           "arg": "toggle"
@@ -175,8 +175,8 @@
         "properties": {
           "id": "swap",
           "type": "GraphAction",
-          "x": 500,
-          "y": 80,
+          "x": 600,
+          "y": 200,
           "action": "variant",
           "node": "drive",
           "arg": "next"
@@ -188,7 +188,7 @@
         "properties": {
           "id": "lb",
           "type": "Button",
-          "x": 600,
+          "x": 900,
           "y": 0,
           "button": "lb"
         },
@@ -199,8 +199,8 @@
         "properties": {
           "id": "freeze",
           "type": "Target",
-          "x": 600,
-          "y": 40,
+          "x": 900,
+          "y": 60,
           "node": "delay",
           "param": "freeze"
         },
