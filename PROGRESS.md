@@ -315,7 +315,8 @@ closing, multi-delete, parallel send connect/disconnect, drag a box onto a cord,
 loop — each 750 ms apart, same click/finite/load/fallback checks): PASS at 32/64/128, worst
 +1.6 dB (+3.00 dB once at 128, see gotchas), hard-swap reference trips. `just canvas-fps`
 (new): 20 boxes, 60.0 frames/s at 60 Hz with audio and meters running, paint 1.2 ms mean in
-Debug. `just test`: 36 (+ RigEdits). `just rtsan`: clean.
+Debug. `just test`: 36 (+ RigEdits). `just rtsan`: clean. Heard live by the human editing while
+playing (variant dropdown, palette inserts, deletes, cords): sounds good.
 
 **Try.** `just run` (on `full_chain`), play, then: click `Simper` on the Overdrive box →
 Tape (drive changes, no click); drag `Delay` from the palette onto a cord (echoes fade in);
