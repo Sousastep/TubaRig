@@ -478,7 +478,8 @@ no-op** (unresolved reported, the ghost isn't written, re-adding the node re-res
 compile errors (type mismatch, loop, bad settings) leave the rig playing; determinism;
 model round trip + deadzone modes; the demo fixture resolves). 20 repeats of the
 Bindings/Engine/Power tests: no failures. `just rtsan`: clean with every block type ticked
-through `Engine::process`. `just swap-test`: PASS ×6.
+through `Engine::process`. `just swap-test`: PASS ×6. Played live by the human with the
+demo bindings on `full_chain`: feels good.
 
 **Try.** `just run` (on `full_chain`; the demo bindings are already current, or pass
 `--bindings tests/fixtures/bindings/full_chain_demo.tubabind.json`), play and:
