@@ -1,0 +1,4 @@
+[submodule "third_party/yup"]
+	path = third_party/yup
+	url = https://github.com/kunitoki/yup.git
+	ignore = dirty

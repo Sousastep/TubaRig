@@ -1,0 +1,33 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 31, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "default",
+      "displayName": "Xcode (app, CLI, tests)",
+      "generator": "Xcode",
+      "binaryDir": "${sourceDir}/build"
+    },
+    {
+      "name": "rtsan",
+      "displayName": "RealtimeSanitizer (Ninja + Homebrew llvm; engine, CLI, tests)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-rtsan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "/opt/homebrew/opt/llvm/bin/clang",
+        "CMAKE_CXX_COMPILER": "/opt/homebrew/opt/llvm/bin/clang++",
+        "TUBARIG_BUILD_APP": "OFF",
+        "TUBARIG_RTSAN": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "default", "configurePreset": "default", "configuration": "Debug" },
+    { "name": "rtsan", "configurePreset": "rtsan" }
+  ],
+  "testPresets": [
+    { "name": "default", "configurePreset": "default", "configuration": "Debug", "output": { "outputOnFailure": true } },
+    { "name": "rtsan", "configurePreset": "rtsan", "output": { "outputOnFailure": true } }
+  ]
+}

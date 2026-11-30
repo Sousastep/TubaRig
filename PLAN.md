@@ -85,7 +85,7 @@ public:
 This repo *is* the project: the plan files stay at the root next to the code.
 
 ```
-TubaRig/                # repo root: github.com/Sousastep/TubaRig (private)
+TubaRig/                # repo root: github.com/Sousastep/TubaRig (public)
   PLAN.md, PLAN_APPENDIX.md
   archive/              # superseded plans; agents skip it (rule 12)
   .gitignore            # build/, build-*/, .DS_Store, Xcode user state

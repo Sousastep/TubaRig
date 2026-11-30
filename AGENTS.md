@@ -1,0 +1,34 @@
+# TubaRig agent rules
+
+TubaRig is an open multieffects rig for electronic tuba and low brass, built on
+[YUP](https://github.com/kunitoki/yup) + CMake. The plan is `PLAN.md` (core) and
+`PLAN_APPENDIX.md` (read sections on demand). Progress so far is in `PROGRESS.md`.
+
+Work in sub-steps (PLAN.md §8). A sub-step is done when its gates pass, it has appended a
+short entry to `PROGRESS.md` (what was built, what to try and what you should hear,
+gotchas for the next session) and its work is committed.
+
+## Rules (PLAN.md §9)
+
+1. **Never on the audio thread:** `new`/`malloc`, container growth, `yup::String`/`std::string`, locks, file I/O, logging (use a lock-free ring), ObjC/Cocoa or SDL calls, or compiling anything (`yup_expression` included).
+2. Smooth every parameter (linear for gains, one-pole multiplicative for frequencies). Smooth or crossfade delay-time changes.
+3. Use `ScopedNoDenormals` in the top-level callback; add DC offset or flush in feedback paths.
+4. Oversample nonlinear blocks (2–4×) or use ADAA.
+5. Every block survives `prepare()` at 44.1, 48 and 96 kHz and block sizes 1–2048, including odd sizes.
+6. Tuba content is mostly 30 Hz–2 kHz with transients to ~8 kHz. Watch sub-bass phase on parallel paths.
+7. **Never assume a JUCE API exists in YUP.** Open the header or `third_party/yup/docs/` first. YUP is JUCE 7-based with American spelling (`Color`), `.to<float>()` conversions, a different `Graphics`, fonts from `ApplicationTheme`, and no `juce_dsp` (no compressor, limiter, gate, chorus, phaser or ladder classes).
+8. `yup/AGENTS.md` governs only the vendored tree. In TubaRig, agents build and test with TubaRig's `justfile`/CMake.
+9. Never edit `third_party/yup` directly. Use `patches/yup/`. Copy YUP code you want to evolve into TubaRig's tree.
+10. Never bump the YUP submodule as part of another task. Upgrades are their own task: bump in a branch, re-apply patches, run all tests.
+11. **Log every YUP bug, missing feature and patch in `YUP_UPSTREAM.md`** (PLAN.md §9.1). Don't contact the YUP developer yourself.
+12. **Don't read `archive/` unless the human asks.** It holds superseded plans, the original prompt and the planning-interview answers, all already folded into the plan.
+13. **Verify with `just` targets** (PLAN.md §7.1), not ad-hoc commands, and don't call a sub-step done until its gates pass.
+14. `sousa_fx_generator` is on a network share (PLAN_APPENDIX.md §A1). If it isn't mounted, ask the human; never copy it locally (disk space is tight).
+
+## Build notes
+
+- `just configure` applies `patches/yup/*.patch` idempotently, then generates the Xcode project in `build/`.
+- The YUP submodule shows as dirty after configure (patches applied); `.gitmodules` sets `ignore = dirty`. Never commit inside it.
+- The engine (`engine/`) is a source list compiled into each target, because YUP modules are INTERFACE libraries. It must not use `yup_gui`.
+- Our sources build with strict warnings (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion ...`); YUP and third-party headers are treated as system headers.
+- `just rtsan` uses the `rtsan` preset (Ninja + Homebrew llvm, `build-rtsan/`) and builds only the engine, CLI and tests.

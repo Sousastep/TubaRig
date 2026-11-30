@@ -1,0 +1,149 @@
+cmake_minimum_required (VERSION 3.31)
+
+set (tubarig_version "0.1.0")
+project (TubaRig VERSION ${tubarig_version} LANGUAGES C CXX)
+if (APPLE)
+    enable_language (OBJC OBJCXX)
+endif()
+
+set (CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+option (TUBARIG_BUILD_APP "Build the TubaRig GUI app (off in the rtsan preset)" ON)
+option (TUBARIG_RTSAN "Build engine, CLI and tests with -fsanitize=realtime (needs clang >= 20)" OFF)
+
+# ==== YUP patches: applied idempotently at configure time (PLAN.md §1.1).
+# Already applied -> skip; applies cleanly -> apply; otherwise fail loudly.
+set (yup_dir "${CMAKE_CURRENT_LIST_DIR}/third_party/yup")
+if (NOT EXISTS "${yup_dir}/CMakeLists.txt")
+    message (FATAL_ERROR "No YUP at ${yup_dir}. Run: git submodule update --init")
+endif()
+
+find_package (Git REQUIRED)
+file (GLOB yup_patches "${CMAKE_CURRENT_LIST_DIR}/patches/yup/*.patch")
+list (SORT yup_patches)
+foreach (patch IN LISTS yup_patches)
+    cmake_path (GET patch FILENAME patch_name)
+    execute_process (COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${patch}"
+        WORKING_DIRECTORY "${yup_dir}" RESULT_VARIABLE already_applied OUTPUT_QUIET ERROR_QUIET)
+    if (already_applied EQUAL 0)
+        message (STATUS "YUP patch ${patch_name}: already applied")
+        continue()
+    endif()
+    execute_process (COMMAND "${GIT_EXECUTABLE}" apply --check "${patch}"
+        WORKING_DIRECTORY "${yup_dir}" RESULT_VARIABLE can_apply OUTPUT_QUIET ERROR_VARIABLE check_error)
+    if (NOT can_apply EQUAL 0)
+        message (FATAL_ERROR "YUP patch ${patch_name} neither applies nor is already applied:\n${check_error}")
+    endif()
+    execute_process (COMMAND "${GIT_EXECUTABLE}" apply "${patch}"
+        WORKING_DIRECTORY "${yup_dir}" RESULT_VARIABLE apply_result)
+    if (NOT apply_result EQUAL 0)
+        message (FATAL_ERROR "YUP patch ${patch_name} failed to apply")
+    endif()
+    message (STATUS "YUP patch ${patch_name}: applied")
+endforeach()
+
+# ==== YUP
+set (YUP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set (YUP_BUILD_PLUGINS OFF CACHE BOOL "" FORCE)
+set (YUP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set (YUP_ENABLE_SDL_JOYSTICK ON CACHE BOOL "" FORCE)   # patch 0001
+add_subdirectory ("${yup_dir}" yup)
+
+# ==== GoogleTest
+include (FetchContent)
+set (gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+set (INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+FetchContent_Declare (googletest
+    GIT_REPOSITORY https://github.com/google/googletest.git
+    GIT_TAG v1.17.0
+    GIT_SHALLOW ON)
+FetchContent_MakeAvailable (googletest)
+
+# ==== Strict warnings on our own files only; YUP and externals are system headers.
+if (MSVC)
+    set (strict_warnings "/W4;/external:anglebrackets;/external:W0")
+else()
+    set (strict_warnings "-Wall;-Wextra;-Wpedantic;-Wshadow;-Wconversion;-Wsign-conversion;-Wfloat-conversion;-Wdouble-promotion")
+    if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        list (PREPEND strict_warnings "--system-header-prefix=yup_;--system-header-prefix=xsimd/;--system-header-prefix=gtest/;--system-header-prefix=gmock/")
+    endif()
+endif()
+
+# ==== Engine: no yup_gui. YUP modules are INTERFACE libraries compiled into each
+# consumer, so the engine is a source list added to every target rather than a library.
+file (GLOB_RECURSE engine_sources CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/engine/*.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/engine/*.h")
+set (engine_modules
+    yup::yup_core
+    yup::yup_audio_basics
+    yup::yup_dsp
+    yup::yup_data_model)
+
+function (tubarig_add_sources target)
+    target_sources (${target} PRIVATE ${engine_sources} ${ARGN})
+    target_include_directories (${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+    set_source_files_properties (${engine_sources} ${ARGN} TARGET_DIRECTORY ${target}
+        PROPERTIES COMPILE_OPTIONS "${strict_warnings}")
+    set_target_properties (${target} PROPERTIES FOLDER "TubaRig")
+    if (TUBARIG_RTSAN)
+        target_compile_options (${target} PRIVATE -fsanitize=realtime)
+        target_link_options (${target} PRIVATE -fsanitize=realtime)
+        target_compile_definitions (${target} PRIVATE TUBARIG_RTSAN=1)
+    endif()
+endfunction()
+
+# ==== App
+if (TUBARIG_BUILD_APP)
+    yup_standalone_app (
+        TARGET_NAME TubaRig
+        TARGET_VERSION ${tubarig_version}
+        TARGET_IDE_GROUP "TubaRig"
+        TARGET_APP_NAMESPACE "quest.sousastep"
+        MICROPHONE_USAGE "TubaRig processes your microphone in real time."
+        MODULES
+            ${engine_modules}
+            yup::yup_events
+            yup::yup_audio_devices
+            yup::yup_graphics
+            yup::yup_gui)
+    file (GLOB_RECURSE app_sources CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_LIST_DIR}/app/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/app/*.h")
+    tubarig_add_sources (TubaRig ${app_sources})
+endif()
+
+# ==== CLI: offline render, used by the swap test
+yup_standalone_app (
+    TARGET_NAME tubarig-render
+    TARGET_VERSION ${tubarig_version}
+    TARGET_IDE_GROUP "TubaRig"
+    TARGET_APP_NAMESPACE "quest.sousastep"
+    TARGET_CONSOLE ON
+    MODULES
+        ${engine_modules}
+        yup::yup_audio_formats
+        yup::dr_libs)
+file (GLOB_RECURSE cli_sources CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/cli/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/cli/*.h")
+tubarig_add_sources (tubarig-render ${cli_sources})
+
+# ==== Tests
+yup_standalone_app (
+    TARGET_NAME tubarig-tests
+    TARGET_VERSION ${tubarig_version}
+    TARGET_IDE_GROUP "TubaRig"
+    TARGET_APP_NAMESPACE "quest.sousastep"
+    TARGET_CONSOLE ON
+    MODULES
+        ${engine_modules}
+        yup::yup_audio_formats
+        yup::dr_libs)
+file (GLOB_RECURSE test_sources CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/tests/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/tests/*.h")
+tubarig_add_sources (tubarig-tests ${test_sources})
+target_link_libraries (tubarig-tests PRIVATE GTest::gtest_main)
+target_compile_definitions (tubarig-tests PRIVATE
+    TUBARIG_FIXTURES_DIR="${CMAKE_CURRENT_LIST_DIR}/tests/fixtures")
+
+enable_testing()
+add_test (NAME tubarig-tests COMMAND tubarig-tests)
