@@ -144,5 +144,5 @@ that stays about as loud as the dry tuba, more bark on loud notes.
 - ToTape9's knobs depend on sample rate through `overallscale`; at 4× oversampling it runs at
   ~4.35 (ClipOnly spacing 4). Its flutter buffer is sized in `prepare()` for 10 ms.
 - The app has no parameter UI yet; tweak params in the rig JSON and reload.
-- A node's variant is part of its identity only through the registry lookup; changing variant
-  on an existing id while keeping the type will reuse the old instance (fix with SwapManager, 3a).
+- Changing a node's variant (Simper ↔ Tape) on the same id builds a new instance, so it swaps
+  hard until SwapManager (3a); param values carry over only through the rig file.
