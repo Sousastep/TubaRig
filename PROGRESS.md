@@ -367,7 +367,8 @@ no compile, 0 ghosts), 50 edits through `edits::` + `setRig`, power on: node lis
 fresh compile of the final rig, every node a fresh instance, worst click frame **+0.21 dB**
 vs the final rig playing all along (gate +3 dB), level within 3 dB after 1.5 s;
 `Power.IdempotentAndStoresRig`). `just rtsan`: clean. `just swap-test`: swap and edit PASS
-at 32/64/128 (worst +1.6 dB). `just canvas-fps`: 60.0 fps, paint 1.0 ms mean.
+at 32/64/128 (worst +1.6 dB). `just canvas-fps`: 60.0 fps, paint 1.0 ms mean. Heard and used live by the human: sounds
+good; inspector parameters work (after the catalog fix).
 
 **Try.** `just run`, play. Click the Delay box: the inspector shows its params; drag
 Feedback (echoes change at once), cmd+Z (back), shift+cmd+Z. Toggle Bypass on Reverb.
