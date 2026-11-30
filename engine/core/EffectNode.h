@@ -120,7 +120,9 @@ private:
 
     double sampleRate = 48000.0;
     LinearSmoother trimInGain, trimOutGain, bypassMix;
-    ChannelBuffer dryBuffer;  // input copy, for bypass
+    ChannelBuffer dryBuffer;  // input copy, for bypass (delayed by latencySamples())
+    std::vector<float> dryDelay[maxPortChannels];
+    int dryDelayPos = 0;
     MeterSlot inMeter, outMeter;
 };
 

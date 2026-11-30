@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": { "name": "EQ and overdrive" },
+    "children": [
+      { "type": "Node", "properties": { "id": "in", "type": "Input", "x": 0, "y": 0 }, "children": [] },
+      { "type": "Node", "properties": { "id": "eq", "type": "EQ", "x": 0, "y": 80 },
+        "children": [
+          { "type": "Param", "properties": { "id": "hp_on", "value": 1.0 } },
+          { "type": "Param", "properties": { "id": "hp_hz", "value": 35.0 } },
+          { "type": "Param", "properties": { "id": "b2_hz", "value": 700.0 } },
+          { "type": "Param", "properties": { "id": "b2_gain_db", "value": 4.0 } }
+        ] },
+      { "type": "Node", "properties": { "id": "simper", "type": "Overdrive", "variant": "Simper", "x": 0, "y": 160 },
+        "children": [
+          { "type": "Param", "properties": { "id": "drive_db", "value": 6.0 } },
+          { "type": "Param", "properties": { "id": "tight_hz", "value": 300.0 } },
+          { "type": "Param", "properties": { "id": "mix", "value": 70.0 } }
+        ] },
+      { "type": "Node", "properties": { "id": "tape", "type": "Overdrive", "variant": "Tape", "x": 0, "y": 240 },
+        "children": [ { "type": "Param", "properties": { "id": "flutter_ms", "value": 0.3 } } ] },
+      { "type": "Node", "properties": { "id": "dry", "type": "Gain", "x": 160, "y": 160 },
+        "children": [ { "type": "Param", "properties": { "id": "gain_db", "value": -12.0 } } ] },
+      { "type": "Node", "properties": { "id": "out", "type": "Output", "x": 0, "y": 320 },
+        "children": [ { "type": "Param", "properties": { "id": "trim_in", "value": -6.0 } } ] },
+      { "type": "Cord", "properties": { "from": "in", "fromPort": 0, "to": "eq", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "eq", "fromPort": 0, "to": "simper", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "simper", "fromPort": 0, "to": "tape", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "tape", "fromPort": 0, "to": "out", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "in", "fromPort": 0, "to": "dry", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "dry", "fromPort": 0, "to": "out", "toPort": 0 } }
+    ]
+  }
+}

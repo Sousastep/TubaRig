@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "EffectNode.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace tubarig
@@ -64,6 +65,12 @@ void EffectNode::prepareNode (double newSampleRate, int maxBlockSize)
     dryBuffer.allocate (maxPortChannels, maxBlockSize);
 
     prepare (sampleRate, maxBlockSize);
+
+    // Bypass must stay time-aligned with the processed path (latency known after prepare)
+    const int latency = std::max (0, latencySamples());
+    for (auto& ring : dryDelay)
+        ring.assign (latency > 0 ? static_cast<std::size_t> (latency + 1) : 0u, 0.0f);
+    dryDelayPos = 0;
 }
 
 void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) noexcept
@@ -92,9 +99,29 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
     }
 
     const bool bypassActive = bypassMix.isSmoothing() || bypassMix.getCurrent() > 0.0f;
-    if (bypassActive && in != nullptr)
+    if (in != nullptr && ! dryDelay[0].empty())
+    {
+        // Latent block: keep the dry delay line running so bypass is always aligned
+        const int size = static_cast<int> (dryDelay[0].size());
+        int pos = dryDelayPos;
+        for (int i = 0; i < n; ++i)
+        {
+            const int readPos = (pos + 1) % size;
+            for (int ch = 0; ch < inChannels; ++ch)
+            {
+                auto& ring = dryDelay[ch];
+                ring[static_cast<std::size_t> (pos)] = in->channel (ch)[i];
+                dryBuffer.channel (ch)[i] = ring[static_cast<std::size_t> (readPos)];
+            }
+            pos = readPos;
+        }
+        dryDelayPos = pos;
+    }
+    else if (bypassActive && in != nullptr)
+    {
         for (int ch = 0; ch < inChannels; ++ch)
             std::memcpy (dryBuffer.channel (ch), in->channel (ch), sizeof (float) * static_cast<std::size_t> (n));
+    }
 
     if (! bypassActive || bypassMix.isSmoothing() || bypassMix.getCurrent() < 1.0f)
         process (audio, control, n);

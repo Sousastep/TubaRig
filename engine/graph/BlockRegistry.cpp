@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BlockRegistry.h"
 
+#include "engine/blocks/EQ/EqBlock.h"
 #include "engine/blocks/Gain/GainBlock.h"
 #include "engine/blocks/IO/IOBlocks.h"
+#include "engine/blocks/Overdrive/OverdriveBlock.h"
 
 namespace tubarig
 {
@@ -28,6 +30,9 @@ BlockRegistry::BlockRegistry()
         { "Input", "", &make<InputBlock> },
         { "Output", "", &make<OutputBlock> },
         { "Gain", "", &make<GainBlock> },
+        { "EQ", "", &make<EqBlock> },
+        { "Overdrive", "Simper", &make<SimperOverdrive> },
+        { "Overdrive", "Tape", &make<TapeOverdrive> },
     };
 }
 

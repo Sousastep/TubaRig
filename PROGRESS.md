@@ -104,3 +104,45 @@ playing drops 6 dB with no click.
   must re-assert their targets each block.
 - `MeterSlot::take()` has one consumer: the UI strip (or the CLI report), not both.
 - The Output block has no output port, so its `trim_out`/`bypass` do nothing; use its input trim.
+
+## 2b. EQ and Overdrive — 2026-11-30
+
+**Built.**
+- `engine/dsp/RbjBand.h`: one yup_dsp RBJ biquad (TDF-II, double state) per channel with
+  smoothed freq/Q (one-pole on the log) and gain (one-pole, dB), redesigned per 16-sample
+  sub-block only while moving; 0 dB bells/shelves are skipped. `PassFilter`: Butterworth
+  HP/LP, 12 or 24 dB/oct, on/off and slope are 20 ms crossfades.
+- `EQ` block: HP, low shelf, 3 bells, high shelf, LP (21 params).
+- `Overdrive` family, variants `Simper` and `Tape`, sharing: pre-emphasis high shelf
+  (800 Hz, `emphasis_db`) → 4× polyphase-IIR halfband oversampling (yup_dsp) → core → tone
+  LP → down → exact inverse de-emphasis → mid trim bell → mix with latency-aligned dry.
+  Common params `drive_db, emphasis_db, mid_db, mid_hz, tone_hz, mix` (role-tagged); level is
+  `trim_out`. Latency 5 samples at 48 kHz, reported, so parallel paths line up.
+  - Simper: from `sousa_fx_generator` simper_overdrive (rated 5): diode feedback solved by
+    bracketed Newton, op-amp rails, level matching to the −12 dBFS/200 Hz reference.
+    Extras `gain_db, tight_hz, asym`.
+  - Tape: Airwindows ToTape9 (MIT, rated 5), ported from the original C++, per channel.
+    Extras `tilt, shape, flutter_ms, flutter_hz, bias, head_bump, head_hz, clip_db`.
+- `EffectNode` bypass now delays its dry copy by `latencySamples()`, so bypassing a latent
+  block stays time-aligned.
+- Rig fixture `tests/fixtures/rigs/eq_overdrive.tubarig.json` (EQ → Simper → Tape, plus a
+  parallel −12 dB dry path), rendered by `just rtsan`.
+
+**Gates.** `just test`: 24 tests; EQ vs the analytic curve (analog prototypes bilinear-mapped,
+computed independently of yup's designer) within ±0.1 dB for 4 settings × 15 freqs × 44.1/48/96
+kHz; EQ flat by default and HP toggle click-free; Overdrive mix 0 = dry delayed by exactly
+the reported latency; Simper level-matched (±1.5 dB at 0/12/24 dB drive) and distorting;
+Tape THD rises with drive; both survive 44.1/48/96 × blocks 1–2048. `just rtsan`: clean,
+including the new rig render. CPU: 14 s of audio through EQ + both overdrives in 0.5 s
+(RelWithDebInfo), ~4 % of a core.
+
+**Try.** `just run`, Load rig → `tests/fixtures/rigs/eq_overdrive.tubarig.json`: a 700 Hz lift,
+Simper at 70 % mix into Tape with slight flutter, under a quiet clean path. Expect warm grit
+that stays about as loud as the dry tuba, more bark on loud notes.
+
+**Gotchas for next session.**
+- ToTape9's knobs depend on sample rate through `overallscale`; at 4× oversampling it runs at
+  ~4.35 (ClipOnly spacing 4). Its flutter buffer is sized in `prepare()` for 10 ms.
+- The app has no parameter UI yet; tweak params in the rig JSON and reload.
+- A node's variant is part of its identity only through the registry lookup; changing variant
+  on an existing id while keeping the type will reuse the old instance (fix with SwapManager, 3a).
