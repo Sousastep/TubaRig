@@ -333,3 +333,57 @@ Reverb inlet for a parallel send; click a cord and Delete it.
   margin at 128 (deterministic). A unity-sum fade for cords replaced by an insert would fix it.
 - Box widths assume a 0.6 em monospace advance; changing the font means changing `labelWidth`.
 - `RigSession::setAutoSave (false)` for test modes, so they never replace the user's rig.
+
+## 4b. Inspector, undo, Gain Strip, power button — 2026-11-30
+
+**Built.**
+- **Power button** (toolbar, `Engine::setPower`). Off: the output fades out over 50 ms, then
+  `Engine::process` outputs silence and acquires nothing; `setRig()`/`setRigNow()`/`prepare()`
+  only store the rig; `collectGarbage()` drops the plan with every ghost and node. On: one
+  compile into fresh nodes (empty delay lines and reverbs), raised-cosine fade-in over 50 ms
+  applied to **both the device inputs and the outputs** (fading only the output let fresh
+  delays/reverbs see the input start mid-waveform; the echo replayed that step at full level,
+  +28 dB). The app starts on; power isn't saved. Toolbar shows "POWER OFF" while off.
+- **Undo/redo**: cmd+Z, shift+cmd+Z, cmd+Y → `UndoManager::undo/redo` + `RigSession::commit()`.
+  **Copy/cut/paste** (cmd+C/X/V; pastes offset 20 px each time, pasted blocks selected) and
+  cmd+A, via new `edits::copyBlocks/pasteBlocks` (params and inner cords come along, fresh ids).
+- **Inspector** (`app/editor/Inspector`, right of the canvas): every parameter of the single
+  selected block as Pd-style sliders (log/dB/integer/toggle tapers from `ParamSpec`, now in
+  `CatalogEntry::params`). Drag (shift = fine), double-click = default, click toggles (bypass).
+  A drag writes the live node immediately and the model in one undo transaction, then commits
+  on mouse-up (`edits::setParam (…, newTransaction)`).
+- **MeterBank** (`app/ui/MeterBank`): the single `MeterSlot::take()` reader, shared by the
+  canvas box meters and the **Gain Strip** (`app/ui/GainStrip`, bottom right): one meter per
+  block in signal order, main path (longest Input → Output chain) or "all", RMS bar in zones
+  (green/yellow/orange), 1.5 s peak-hold tick, red box latched above −1 dBFS (click clears),
+  ±dB stage deltas. Meters freeze while power is off. `BlockMeterStrip` removed.
+- `--rig` with a bad path now falls back to the startup rig instead of an empty one.
+
+**Gates.** `just test`: 40 (+ `RigEdits.UndoRedoEveryEditType` — add, insert, connect,
+disconnect, variant, move, param new/existing, bypass, delete with gap closing, paste: each
+undo restores the JSON exactly, redo re-applies, whole history unwinds to the loaded file;
+`RigEdits.CopyPaste`; `Power.OffFiftyEditsOn` — full chain playing, power off (exact silence,
+no compile, 0 ghosts), 50 edits through `edits::` + `setRig`, power on: node list equals a
+fresh compile of the final rig, every node a fresh instance, worst click frame **+0.21 dB**
+vs the final rig playing all along (gate +3 dB), level within 3 dB after 1.5 s;
+`Power.IdempotentAndStoresRig`). `just rtsan`: clean. `just swap-test`: swap and edit PASS
+at 32/64/128 (worst +1.6 dB). `just canvas-fps`: 60.0 fps, paint 1.0 ms mean.
+
+**Try.** `just run`, play. Click the Delay box: the inspector shows its params; drag
+Feedback (echoes change at once), cmd+Z (back), shift+cmd+Z. Toggle Bypass on Reverb.
+Select Overdrive + Delay, cmd+C, cmd+V, wire the copy in. Watch the Gain Strip's deltas
+(EQ/drive gain) and hit the red box with a loud note, click to clear. Press **Power: on** →
+off (fades out, silence), make lots of edits (instant, no DSP), Power on: the new chain
+fades in over 50 ms with no burst of old echoes.
+
+**Gotchas for next session.**
+- `setPower (true)` compiles on the calling (main) thread and may wait up to 200 ms for the
+  off-fade if audio isn't running.
+- While off, compile errors only appear at power on (`setPower` returns the error).
+- Inspector values come from the model (Param child else default); a param a binding moves
+  (Step 5) won't show there unless the inspector also reads the live node.
+- `UndoManager` groups actions into transactions on a 500 ms timer too; a slow inspector drag
+  with pauses can split into several undo steps.
+- The Gain Strip's "main path" picks the longest chain; per-path toggles (§A6) are just
+  main/all for now. Delta labels compare smoothed RMS of consecutive shown blocks.
+- `--rig` (and Load rig) replace `current.tubarig.json`, as before; backups arrive in 4c.

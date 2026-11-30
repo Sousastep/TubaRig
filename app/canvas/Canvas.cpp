@@ -519,7 +519,7 @@ bool Canvas::keyDown (const yup::KeyPress& key, const yup::Point<float>&)
         clearSelection();
         return true;
     }
-    return false;
+    return onKey != nullptr && onKey (key);
 }
 
 bool Canvas::keyUp (const yup::KeyPress& key, const yup::Point<float>&)

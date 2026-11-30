@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "GainStrip.h"
+
+#include "engine/graph/RigEdits.h"
+
+#include <cmath>
+#include <functional>
+#include <map>
+
+namespace tubarig
+{
+
+namespace
+{
+const yup::Color ink (0xff000000), paper (0xffffffff), dim (0xff909090), faint (0xfff0f0f0);
+const yup::Color green (0xff3aa845), yellow (0xffe0c020), orange (0xffeb8a1e), red (0xffd02020);
+constexpr float floorDb = -60.0f;
+
+float toDb (float v) noexcept { return v > 1.0e-6f ? 20.0f * std::log10 (v) : -120.0f; }
+std::string prop (const yup::DataTree& t, const yup::Identifier& p) { return t.getProperty (p).toString().toStdString(); }
+} // namespace
+
+GainStrip::GainStrip (RigSession& s, MeterBank& m)
+    : session (s)
+    , meters (m)
+{
+}
+
+std::set<std::string> GainStrip::mainPath (const RigModel& model)
+{
+    std::map<std::string, std::string> types;
+    std::multimap<std::string, std::string> preds;
+    const auto& tree = model.getTree();
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+        if (const auto c = tree.getChild (i); c.getType() == ids::Node)
+            types[prop (c, ids::id)] = prop (c, ids::type);
+    for (const auto& c : edits::cords (model))
+        preds.emplace (prop (c, ids::to), prop (c, ids::from));
+
+    // Longest chain from an Input to each block (memoised; the rig is acyclic)
+    std::map<std::string, std::pair<int, std::string>> best;  // id -> (length, previous)
+    std::function<int (const std::string&, int)> length = [&] (const std::string& id, int depth) -> int
+    {
+        if (const auto it = best.find (id); it != best.end())
+            return it->second.first;
+        if (depth > 1000)
+            return -1;
+        std::pair<int, std::string> b { types[id] == "Input" ? 1 : -1, {} };
+        const auto [from, to] = preds.equal_range (id);
+        for (auto it = from; it != to; ++it)
+            if (const int l = length (it->second, depth + 1); l > 0 && l + 1 > b.first)
+                b = { l + 1, it->second };
+        best[id] = b;
+        return b.first;
+    };
+
+    std::string end;
+    int longest = 0;
+    for (const auto& [id, type] : types)
+        if (type == "Output" && length (id, 0) > longest)
+            longest = best[id].first, end = id;
+
+    std::set<std::string> result;
+    for (auto id = end; ! id.empty(); id = best[id].second)
+        result.insert (id);
+    return result;
+}
+
+yup::Rectangle<float> GainStrip::toggleBounds() const
+{
+    return { getWidth() - 74.0f, 6.0f, 64.0f, 16.0f };
+}
+
+void GainStrip::paint (yup::Graphics& g)
+{
+    if (session.getRevision() != pathRevision)
+    {
+        path = mainPath (session.getModel());
+        pathRevision = session.getRevision();
+    }
+
+    g.setFillColor (paper);
+    g.fillAll();
+    g.setStrokeColor (ink);
+    g.setStrokeWidth (1.0f);
+    g.strokeLine (0.0f, 0.5f, getWidth(), 0.5f);
+
+    const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (10.0f);
+    g.setFillColor (ink);
+    g.fillFittedText ("gain strip", font.withHeight (12.0f), { 10.0f, 6.0f, 120.0f, 16.0f }, yup::Justification::centerLeft);
+    const auto tb = toggleBounds();
+    g.strokeRect (tb);
+    g.fillFittedText (showAll ? "all" : "main", font, tb, yup::Justification::center);
+
+    std::vector<std::pair<std::string, const MeterBank::Meter*>> shown;
+    for (const auto& id : meters.getOrder())
+        if (showAll || path.empty() || path.count (id) != 0)
+            if (const auto* m = meters.find (id))
+                shown.emplace_back (id, m);
+    if (shown.empty())
+        return;
+
+    const float top = 34.0f, labelH = 14.0f, deltaH = 14.0f;
+    const float bottom = getHeight() - labelH - deltaH - 4.0f;
+    const float slot = std::min (48.0f, (getWidth() - 20.0f) / static_cast<float> (shown.size()));
+    const float barW = std::min (12.0f, slot * 0.5f);
+    const auto yOf = [&] (float db) { return bottom - (bottom - top) * std::clamp ((db - floorDb) / -floorDb, 0.0f, 1.0f); };
+
+    float prevDb = 0.0f;
+    bool hasPrev = false;
+    for (std::size_t i = 0; i < shown.size(); ++i)
+    {
+        const auto& [id, m] = shown[i];
+        const float cx = 10.0f + slot * (static_cast<float> (i) + 0.5f);
+        const float x = cx - barW * 0.5f;
+
+        // Zone backdrop, then the RMS bar coloured by zone, then the peak-hold tick
+        g.setFillColor (faint);
+        g.fillRect (x, top, barW, bottom - top);
+        const float rmsDb = toDb (m->levelRms);
+        const std::pair<float, yup::Color> zones[] = { { -18.0f, green }, { -6.0f, yellow }, { -1.0f, orange }, { 0.0f, red } };
+        float lo = floorDb;
+        for (const auto& [hi, color] : zones)
+        {
+            const float to = std::min (hi, rmsDb);
+            if (to > lo)
+            {
+                g.setFillColor (color);
+                g.fillRect (x, yOf (to), barW, yOf (lo) - yOf (to));
+            }
+            lo = hi;
+        }
+        if (m->levelHold > 1.0e-4f)
+        {
+            g.setStrokeColor (ink);
+            g.strokeLine (x - 1.0f, yOf (toDb (m->levelHold)), x + barW + 1.0f, yOf (toDb (m->levelHold)));
+        }
+        g.setStrokeColor (ink);
+        g.strokeRect (x, top, barW, bottom - top);
+        if (m->hot || m->clipped)
+        {
+            g.setFillColor (red);
+            g.fillRect (x, top - 7.0f, barW, 5.0f);
+        }
+
+        g.setFillColor (ink);
+        g.fillFittedText (yup::String (id), font, { cx - slot * 0.5f, getHeight() - labelH - 2.0f, slot, labelH }, yup::Justification::center);
+
+        // Stage gain: this block's level minus the previous one's
+        if (hasPrev && rmsDb > -80.0f && prevDb > -80.0f)
+        {
+            const float d = rmsDb - prevDb;
+            g.setFillColor (std::abs (d) < 0.5f ? dim : ink);
+            g.fillFittedText ((d >= 0.0f ? "+" : "") + yup::String (d, 1), font, { cx - slot, bottom + 3.0f, slot, deltaH }, yup::Justification::center);
+        }
+        prevDb = rmsDb;
+        hasPrev = true;
+    }
+}
+
+void GainStrip::mouseDown (const yup::MouseEvent& e)
+{
+    if (toggleBounds().contains (e.getPosition()))
+        showAll = ! showAll;
+    else
+        meters.clearLatches();
+    repaint();
+}
+
+} // namespace tubarig

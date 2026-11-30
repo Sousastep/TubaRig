@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 
 namespace tubarig
@@ -86,12 +87,22 @@ void Engine::prepare (double newSampleRate, int maxBlockSize)
         maxBlock = std::max (1, maxBlockSize);
         compileState.clear();  // fresh nodes: prepare() runs again at the new rate and size
         rig = currentRig;
+        // Audio is stopped here
+        powerStep = 1.0 / std::max (1.0, powerFadeMs * 0.001 * newSampleRate);
+        powerGains.assign (static_cast<std::size_t> (maxBlock), 1.0f);
+        powerInputs.assign (static_cast<std::size_t> (maxDeviceChannels * maxBlock), 0.0f);
     }
     compileAndPublish (rig);
 }
 
 void Engine::setRig (RigDescription rig)
 {
+    if (! powered.load (std::memory_order_acquire))
+    {
+        const std::lock_guard<std::mutex> guard (compileLock);
+        currentRig = std::move (rig);  // compiled at power on
+        return;
+    }
     {
         const std::lock_guard<std::mutex> guard (queueLock);
         pending = std::move (rig);
@@ -102,6 +113,46 @@ void Engine::setRig (RigDescription rig)
 std::string Engine::setRigNow (RigDescription rig)
 {
     return compileAndPublish (rig);
+}
+
+std::string Engine::setPower (bool on)
+{
+    if (! on)
+    {
+        {
+            const std::lock_guard<std::mutex> guard (queueLock);
+            pending.reset();
+        }
+        powered.store (false, std::memory_order_release);
+        return {};  // the callback fades out; collectGarbage() or setPower (true) drops the plan
+    }
+
+    if (powered.load (std::memory_order_acquire))
+        return {};
+
+    // Let a power-off fade finish first (it is 50 ms; give up after 200 ms if audio isn't running)
+    for (int i = 0; i < 200 && ! silent.load (std::memory_order_acquire); ++i)
+        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+
+    RigDescription rig;
+    {
+        const std::lock_guard<std::mutex> guard (compileLock);
+        dropWhileOffLocked();
+        rig = currentRig;
+        // compileAndPublish checks it. The callback keeps the output at zero until the
+        // fresh plan is published, then fades it in.
+        powered.store (true, std::memory_order_release);
+    }
+    return compileAndPublish (rig);
+}
+
+void Engine::dropWhileOffLocked()
+{
+    // Off and silent: nothing runs, so drop the plan with its ghosts, and forget every
+    // node so the next compile builds fresh, reset() ones
+    releasePool.retire (current.exchange (nullptr, std::memory_order_seq_cst));
+    livePlan = nullptr;
+    compileState.clear();
 }
 
 void Engine::setSwapFades (bool enabled)
@@ -244,9 +295,9 @@ std::string Engine::compileAndPublish (const RigDescription& rig)
         const std::lock_guard<std::mutex> guard (compileLock);
         currentRig = rig;
 
-        if (sampleRate <= 0.0)
+        if (sampleRate <= 0.0 || ! powered.load (std::memory_order_acquire))
         {
-            error = "";  // not prepared yet: compiled on prepare()
+            error = "";  // not prepared yet (compiled on prepare()) or power off (compiled at power on)
         }
         else
         {
@@ -287,6 +338,12 @@ void Engine::publish (std::unique_ptr<RenderPlan> plan)
 
 void Engine::collectGarbage()
 {
+    if (! powered.load (std::memory_order_acquire) && silent.load (std::memory_order_acquire))
+    {
+        const std::lock_guard<std::mutex> guard (compileLock);
+        if (! powered.load (std::memory_order_acquire) && current.load() != nullptr)
+            dropWhileOffLocked();
+    }
     releasePool.collect();
 }
 
@@ -317,6 +374,16 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
         if (outputs[ch] != nullptr)
             std::memset (outputs[ch], 0, sizeof (float) * static_cast<std::size_t> (n));
 
+    // Power off and faded out: run nothing
+    const bool on = powered.load (std::memory_order_acquire);
+    if (! on && powerPhase <= 0.0)
+    {
+        silent.store (true, std::memory_order_release);
+        return;
+    }
+    if (on && silent.load (std::memory_order_relaxed))
+        silent.store (false, std::memory_order_release);
+
     // Acquire the current snapshot (see the class comment)
     EngineSnapshot* snapshot = current.load (std::memory_order_seq_cst);
     for (;;)
@@ -337,18 +404,56 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
         for (int offset = 0; offset < n;)
         {
             const int chunk = std::min (n - offset, plan.maxBlock);
+            const bool fading = computePowerGains (chunk);
             for (int ch = 0; ch < numInputs; ++ch)
+            {
                 inChunk[ch] = inputs[ch] != nullptr ? inputs[ch] + offset : nullptr;
+                if (fading && inChunk[ch] != nullptr)
+                {
+                    // Fade the input too, so fresh delay lines and reverbs never see a step
+                    // (their echoes would replay it at full level after the output fade)
+                    float* faded = powerInputs.data() + ch * plan.maxBlock;
+                    for (int i = 0; i < chunk; ++i)
+                        faded[i] = inChunk[ch][i] * powerGains[static_cast<std::size_t> (i)];
+                    inChunk[ch] = faded;
+                }
+            }
             for (int ch = 0; ch < numOutputs; ++ch)
                 outChunk[ch] = outputs[ch] != nullptr ? outputs[ch] + offset : nullptr;
 
             DeviceIO device { inChunk, numInputs, outChunk, numOutputs };
             plan.process (device, chunk);
+
+            if (fading)
+                for (int ch = 0; ch < numOutputs; ++ch)
+                    if (outChunk[ch] != nullptr)
+                        for (int i = 0; i < chunk; ++i)
+                            outChunk[ch][i] *= powerGains[static_cast<std::size_t> (i)];
             offset += chunk;
         }
     }
+    else if (on)
+    {
+        powerPhase = 0.0;  // nothing to play yet (powering up): fade in once a plan arrives
+    }
 
     acquired.store (nullptr, std::memory_order_release);
+}
+
+bool Engine::computePowerGains (int n) noexcept
+{
+    const double target = powered.load (std::memory_order_relaxed) ? 1.0 : 0.0;
+    if (powerPhase == target || powerGains.size() < static_cast<std::size_t> (n))
+        return false;
+
+    // Raised-cosine fade (no slope corners at either end)
+    const double step = target > powerPhase ? powerStep : -powerStep;
+    for (int i = 0; i < n; ++i)
+    {
+        powerPhase = std::clamp (powerPhase + step, 0.0, 1.0);
+        powerGains[static_cast<std::size_t> (i)] = static_cast<float> (0.5 - 0.5 * std::cos (yup::MathConstants<double>::pi * powerPhase));
+    }
+    return true;
 }
 
 } // namespace tubarig

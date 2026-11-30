@@ -3,8 +3,9 @@
 
 #include "app/RigSession.h"
 #include "app/canvas/Canvas.h"
-
-#include <map>
+#include "app/editor/Inspector.h"
+#include "app/ui/MeterBank.h"
+#include "engine/graph/RigEdits.h"
 
 namespace tubarig
 {
@@ -14,17 +15,22 @@ namespace tubarig
     unconnected box onto a cord to insert it; drag from an outlet to an inlet to connect;
     click a cord or box and press Delete (deleting a box closes the gap); click a box's
     underlined variant for the variant dropdown (a hot-swap). Right-click the background
-    for an Add menu. Every edit goes through edits:: (engine/graph/RigEdits.h) and
+    for an Add menu. The inspector on the right edits the selected block's parameters.
+    cmd+Z / shift+cmd+Z (or cmd+Y) undo and redo; cmd+C, cmd+X, cmd+V copy, cut and paste
+    blocks. Every edit goes through edits:: (engine/graph/RigEdits.h) and
     RigSession::commit(), so the engine crossfades it while playing. Thin in/out meter
     bars sit beside each box. */
 class RigEditor final : public yup::Component
 {
 public:
-    RigEditor (RigSession& session, Engine& engine);
+    RigEditor (RigSession& session, Engine& engine, MeterBank& meters);
     ~RigEditor() override;
 
-    /** Main thread, 60 Hz: rebuilds the canvas if the rig changed, reads the meters. */
+    /** Main thread, 60 Hz (after MeterBank::update()): rebuilds the canvas if the rig changed. */
     void update();
+
+    void undo();
+    void redo();
 
     Canvas& getCanvas() noexcept { return canvas; }
 
@@ -34,26 +40,22 @@ public:
 private:
     class Palette;
 
-    struct Meter
-    {
-        EffectNodePtr node;
-        float in = 0.0f, out = 0.0f;
-        bool clipped = false;
-    };
-
     void rebuild();
     void commit();
     void dropFromPalette (const std::string& type, yup::Point<float> canvasScreen);
     void showVariantMenu (const std::string& id, yup::Rectangle<float> area);
     void showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen);
+    bool handleKey (const yup::KeyPress& key);
     void paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
 
     RigSession& session;
-    Engine& engine;
+    MeterBank& meters;
     Canvas canvas;
+    Inspector inspector;
     std::unique_ptr<Palette> palette;
     int shownRevision = -1;
-    std::map<std::string, Meter> meters;
+    edits::Clip clipboard;
+    int pastes = 0;
     yup::PopupMenu::Ptr menu;
 };
 

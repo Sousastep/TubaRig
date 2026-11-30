@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
+
 using namespace tubarig;
 
 namespace
@@ -62,4 +64,61 @@ TEST (RigEdits, EditorOperations)
     edits::addBlock (m, "Gain", {}, 0, 0);
     EXPECT_EQ (edits::uniqueId (m, "Gain"), "gain2");
     EXPECT_TRUE (m.validate().wasOk());
+}
+
+// Step 4b gate: undo and redo of every edit type restore the rig exactly
+TEST (RigEdits, UndoRedoEveryEditType)
+{
+    RigModel m;
+    ASSERT_TRUE (RigModel::loadFromFile (yup::File (TUBARIG_FIXTURES_DIR).getChildFile ("rigs/full_chain.tubarig.json"), m).wasOk());
+    m.getUndoManager().clear();
+    edits::Clip clip;
+
+    const std::vector<std::pair<const char*, std::function<void()>>> ops {
+        { "add", [&] { edits::addBlock (m, "Gain", {}, 300, 40); } },
+        { "insert on cord", [&] { EXPECT_TRUE (edits::insertOnCord (m, "gain2", cordIndex (m, "reverb", "out"))); } },
+        { "connect", [&] { EXPECT_TRUE (edits::connect (m, "in", 0, "reverb", 0)); } },
+        { "disconnect", [&] { edits::disconnect (m, cordIndex (m, "in", "reverb")); } },
+        { "variant", [&] { edits::setVariant (m, "drive", "Tape"); } },
+        { "move", [&] { edits::moveBlock (m, "eq", 120, 90); } },
+        { "param (new)", [&] { edits::setParam (m, "gain", "trim_out", -6.0f); } },
+        { "param (existing)", [&] { edits::setParam (m, "delay", "feedback", 70.0f); } },
+        { "bypass", [&] { edits::setParam (m, "reverb", "bypass", 1.0f); } },
+        { "delete (gap closing)", [&] { edits::deleteBlocks (m, { "delay", "gain2" }); } },
+        { "paste", [&] { clip = edits::copyBlocks (m, { "eq", "drive" }); EXPECT_EQ (edits::pasteBlocks (m, clip, 200, 0).size(), 2u); } },
+    };
+
+    for (const auto& [name, op] : ops)
+    {
+        SCOPED_TRACE (name);
+        const auto before = m.toJsonString();
+        op();
+        const auto after = m.toJsonString();
+        ASSERT_NE (before, after);
+        ASSERT_TRUE (m.getUndoManager().undo());
+        EXPECT_EQ (m.toJsonString(), before);
+        ASSERT_TRUE (m.getUndoManager().redo());
+        EXPECT_EQ (m.toJsonString(), after);
+        EXPECT_TRUE (m.validate().wasOk());
+    }
+
+    // ...and the whole history unwinds to the loaded rig
+    const auto loaded = [] { RigModel f; RigModel::loadFromFile (yup::File (TUBARIG_FIXTURES_DIR).getChildFile ("rigs/full_chain.tubarig.json"), f); return f.toJsonString(); }();
+    while (m.getUndoManager().canUndo())
+        m.getUndoManager().undo();
+    EXPECT_EQ (m.toJsonString(), loaded);
+}
+
+TEST (RigEdits, CopyPaste)
+{
+    RigModel m;
+    edits::addBlock (m, "EQ", {}, 0, 0);
+    edits::addBlock (m, "Delay", {}, 0, 50);
+    edits::connect (m, "eq", 0, "delay", 0);
+    edits::setParam (m, "delay", "time_ms", 250.0f);
+    const auto pasted = edits::pasteBlocks (m, edits::copyBlocks (m, { "eq", "delay" }), 100, 0);
+    ASSERT_EQ (pasted, (std::vector<std::string> { "eq2", "delay2" }));
+    EXPECT_EQ (cordList (m), "eq>delay eq2>delay2 ");
+    EXPECT_DOUBLE_EQ (static_cast<double> (m.findNode ("delay2").getProperty (ids::x)), 100.0);
+    EXPECT_EQ (m.findNode ("delay2").getNumChildren(), 1);  // the time_ms param came along
 }

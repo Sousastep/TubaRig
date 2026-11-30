@@ -73,6 +73,17 @@ public:
     /** false: every change swaps hard, without fades or ring-out (swap-test reference). */
     void setSwapFades (bool enabled);
 
+    /** Power button (PLAN.md §5). Off: the output fades out over powerFadeMs, then the audio
+        callback outputs silence and runs nothing; setRig()/setRigNow() only store the rig (no
+        compiling, swapping or crossfades); every swap and ring-out tail is dropped. On: the
+        current rig is compiled once into fresh nodes (empty delay lines and reverbs) and the
+        output fades in over powerFadeMs. Main thread. Returns the compile error (on only). */
+    std::string setPower (bool on);
+    bool isPowered() const noexcept { return powered.load (std::memory_order_relaxed); }
+    /** True once a power-off fade has finished and the callback runs nothing. */
+    bool isSilent() const noexcept { return silent.load (std::memory_order_acquire); }
+    static constexpr double powerFadeMs = 50.0;
+
     /** Outgoing nodes still sounding (ring-out tails), as of the last compile. */
     int getNumGhosts() const;
 
@@ -114,6 +125,8 @@ private:
     void publish (std::unique_ptr<RenderPlan> plan);
     void waitForTransition();
     void workerLoop();
+    void dropWhileOffLocked();
+    bool computePowerGains (int n) noexcept;
 
     // Audio-thread hand-over
     std::atomic<EngineSnapshot*> current { nullptr };
@@ -139,6 +152,14 @@ private:
     std::optional<RigDescription> pending;
     bool quit = false;
     std::thread worker;
+
+    // Power (PLAN.md §5)
+    std::atomic<bool> powered { true };
+    std::atomic<bool> silent { false };  // audio thread: off and fully faded out
+    double powerPhase = 1.0;             // audio thread: 0 = silent, 1 = full level
+    double powerStep = 1.0;              // audio thread: phase change per sample
+    std::vector<float> powerGains;       // one chunk of fade gains (sized in prepare())
+    std::vector<float> powerInputs;      // faded input copies, maxDeviceChannels x maxBlock
 
     // Audio thread scratch for chunking
     static constexpr int maxDeviceChannels = 64;

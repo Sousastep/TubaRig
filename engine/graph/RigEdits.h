@@ -16,6 +16,7 @@ struct CatalogEntry
     std::string type, variant;
     int numInputs = 0, numOutputs = 0;
     TailPolicy tailPolicy = TailPolicy::crossfade;
+    std::vector<ParamSpec> params;  // block-specific first, then trim_in, trim_out, bypass
 };
 
 const std::vector<CatalogEntry>& blockCatalog();
@@ -55,6 +56,23 @@ void disconnect (RigModel& model, int cordIndex);
 void setVariant (RigModel& model, const std::string& id, const std::string& variant);
 
 void moveBlock (RigModel& model, const std::string& id, float x, float y);
+
+/** Inspector: sets a parameter. newTransaction false appends to the current undo
+    transaction (a knob drag: beginNewTransaction() on mouse-down, then one undo step). */
+void setParam (RigModel& model, const std::string& id, const std::string& param, float value, bool newTransaction = true);
+
+/** Copied blocks (with their parameters) and the cords between them. */
+struct Clip
+{
+    std::vector<yup::DataTree> nodes;
+    std::vector<yup::DataTree> cords;
+    bool empty() const noexcept { return nodes.empty(); }
+};
+Clip copyBlocks (const RigModel& model, const std::vector<std::string>& blockIds);
+
+/** Adds the clip's blocks under fresh ids, offset by (dx, dy), with their inner cords.
+    Returns the new ids. */
+std::vector<std::string> pasteBlocks (RigModel& model, const Clip& clip, float dx, float dy);
 
 /** True if a path of cords leads from -> to. */
 bool reaches (const RigModel& model, const std::string& from, const std::string& to);

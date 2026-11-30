@@ -19,7 +19,7 @@ const std::vector<CatalogEntry>& blockCatalog()
         {
             const auto node = e.create();
             const auto info = node->info();
-            c.push_back ({ e.type, e.variant, static_cast<int> (info.inputs.size()), static_cast<int> (info.outputs.size()), info.tailPolicy });
+            c.push_back ({ e.type, e.variant, static_cast<int> (info.inputs.size()), static_cast<int> (info.outputs.size()), info.tailPolicy, node->getParamSpecs() });
         }
         return c;
     }();
@@ -247,6 +247,66 @@ void moveBlock (RigModel& model, const std::string& id, float x, float y)
     auto tx = node.beginTransaction (&model.getUndoManager());
     tx.setProperty (ids::x, static_cast<double> (x));
     tx.setProperty (ids::y, static_cast<double> (y));
+}
+void setParam (RigModel& model, const std::string& id, const std::string& param, float value, bool newTransaction)
+{
+    if (! model.findNode (yup::String (id)).isValid())
+        return;
+    if (newTransaction)
+    {
+        yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Change parameter");
+        model.setParam (yup::String (id), yup::String (param), value);
+    }
+    else
+    {
+        model.setParam (yup::String (id), yup::String (param), value);
+    }
+}
+
+Clip copyBlocks (const RigModel& model, const std::vector<std::string>& blockIds)
+{
+    const std::set<std::string> chosen (blockIds.begin(), blockIds.end());
+    Clip clip;
+    const auto& tree = model.getTree();
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+        if (const auto c = tree.getChild (i); c.getType() == ids::Node && chosen.count (str (c, ids::id)) != 0)
+            clip.nodes.push_back (c.clone());
+    for (const auto& c : cords (model))
+        if (chosen.count (str (c, ids::from)) != 0 && chosen.count (str (c, ids::to)) != 0)
+            clip.cords.push_back (c.clone());
+    return clip;
+}
+
+std::vector<std::string> pasteBlocks (RigModel& model, const Clip& clip, float dx, float dy)
+{
+    std::vector<std::string> added;
+    if (clip.empty())
+        return added;
+
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Paste");
+    std::map<std::string, std::string> renamed;
+    for (const auto& n : clip.nodes)
+    {
+        const auto newId = uniqueId (model, str (n, ids::type));
+        renamed[str (n, ids::id)] = newId;
+        auto copy = n.clone();
+        {
+            auto tx = copy.beginTransaction();
+            tx.setProperty (ids::id, yup::String (newId));
+            tx.setProperty (ids::x, static_cast<double> (copy.getProperty (ids::x)) + static_cast<double> (dx));
+            tx.setProperty (ids::y, static_cast<double> (copy.getProperty (ids::y)) + static_cast<double> (dy));
+        }
+        auto tree = model.getTree();
+        auto tx = tree.beginTransaction (&model.getUndoManager());
+        tx.addChild (copy);
+        added.push_back (newId);
+    }
+    for (const auto& c : clip.cords)
+    {
+        const auto r = cordOf (c);
+        addCord (model, renamed[r.from], r.fromPort, renamed[r.to], r.toPort);
+    }
+    return added;
 }
 } // namespace edits
 

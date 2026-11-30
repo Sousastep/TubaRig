@@ -53,6 +53,7 @@ public:
 
     const std::set<std::string>& getSelection() const noexcept { return selection; }
     void clearSelection();
+    void setSelection (std::set<std::string> ids) { selection = std::move (ids); selectedCord = -1; repaint(); }
 
     // Geometry (canvas units unless named screen)
     static constexpr float boxHeight = 20.0f, portWidth = 9.0f, portHeight = 3.0f, fontHeight = 12.0f;
@@ -85,6 +86,8 @@ public:
     std::function<void (const std::vector<std::pair<std::string, yup::Point<float>>>& moved)> onMoved;
     std::function<void (const std::string& id, int cordIndex)> onDroppedOnCord;
     std::function<void (const std::vector<std::string>& ids)> onDelete;
+    /** Keys the canvas doesn't use itself (undo, copy...). Return true if handled. */
+    std::function<bool (const yup::KeyPress& key)> onKey;
     std::function<void (const std::string& id, yup::Rectangle<float> screenArea)> onVariantClicked;
     std::function<void (yup::Point<float> canvasPos, yup::Point<float> screen)> onBackgroundMenu;
 

@@ -13,6 +13,7 @@
 #include "app/io/GamepadInput.h"
 #include "app/editor/RigEditor.h"
 #include "engine/graph/RigEdits.h"
+#include "app/ui/GainStrip.h"
 #include "app/ui/GamepadView.h"
 
 #include <yup_audio_gui/yup_audio_gui.h>
@@ -79,10 +80,16 @@ public:
         : audio (audioEngine)
         , gamepad (gamepadInput)
         , rig (rigSession)
-        , rigEditor (rigSession, audioEngine.getEngine())
+        , meterBank (audioEngine.getEngine())
+        , rigEditor (rigSession, audioEngine.getEngine(), meterBank)
+        , gainStrip (rigSession, meterBank)
         , gamepadView (gamepadInput.getState())
         , deadzoneSlider (yup::Slider::LinearHorizontal)
     {
+        powerButton.onClick = [this] { togglePower(); };
+        updatePowerButton();
+        addAndMakeVisible (powerButton);
+
         settingsButton.setButtonText ("Audio settings");
         settingsButton.onClick = [this] { showAudioSettings(); };
         addAndMakeVisible (settingsButton);
@@ -99,6 +106,7 @@ public:
         addAndMakeVisible (deadzoneSlider);
 
         addAndMakeVisible (gamepadView);
+        addAndMakeVisible (gainStrip);
 
         gamepad.onActiveChanged = [this] { gamepadView.setControllerName (gamepad.getActiveName()); };
         gamepadView.setControllerName (gamepad.getActiveName());
@@ -115,11 +123,15 @@ public:
     {
         auto area = getLocalBounds();
         auto toolbar = area.removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
+        powerButton.setBounds (toolbar.removeFromLeft (90.0f));
+        toolbar.removeFromLeft (8.0f);
         settingsButton.setBounds (toolbar.removeFromLeft (130.0f));
         toolbar.removeFromLeft (8.0f);
         loadButton.setBounds (toolbar.removeFromLeft (110.0f));
         deadzoneSlider.setBounds (toolbar.removeFromRight (180.0f));
-        gamepadView.setBounds (area.removeFromRight (340.0f));
+        auto right = area.removeFromRight (340.0f);
+        gainStrip.setBounds (right.removeFromBottom (230.0f));
+        gamepadView.setBounds (right);
         rigEditor.setBounds (area);
     }
 
@@ -129,7 +141,7 @@ public:
         g.fillAll();
 
         auto toolbar = getLocalBounds().removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
-        toolbar.removeFromLeft (264.0f);
+        toolbar.removeFromLeft (362.0f);
         auto dzLabel = toolbar.removeFromRight (180.0f + 80.0f).removeFromLeft (76.0f);
 
         const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
@@ -137,7 +149,7 @@ public:
         g.fillFittedText ("deadzone", font, dzLabel, yup::Justification::centerRight);
 
         g.setFillColor (yup::Color (0xff000000));
-        g.fillFittedText (deviceStatus() + "   rig: " + rig.getName() + rigStatus(), font, toolbar, yup::Justification::centerLeft);
+        g.fillFittedText ((audio.getEngine().isPowered() ? yup::String() : yup::String ("POWER OFF   ")) + deviceStatus() + "   rig: " + rig.getName() + rigStatus(), font, toolbar, yup::Justification::centerLeft);
 
         g.setStrokeWidth (1.0f);
         g.setStrokeColor (yup::Color (0xff000000));
@@ -147,6 +159,20 @@ public:
 
 private:
     static constexpr float toolbarHeight = 40.0f;
+
+    void togglePower()
+    {
+        // Off: edits only touch the model; on: one fresh compile, faded in (PLAN.md §5)
+        auto& engine = audio.getEngine();
+        engine.setPower (! engine.isPowered());
+        updatePowerButton();
+        repaint();
+    }
+
+    void updatePowerButton()
+    {
+        powerButton.setButtonText (audio.getEngine().isPowered() ? "Power: on" : "Power: off");
+    }
 
     yup::String rigStatus() const
     {
@@ -181,7 +207,11 @@ private:
         gamepad.pollUi();
 
         if (redrawing)
+        {
+            meterBank.update();
             rigEditor.update();
+            gainStrip.repaint();
+        }
         audio.getEngine().collectGarbage();
 
         if (redrawing)
@@ -200,9 +230,11 @@ private:
     AudioEngine& audio;
     GamepadInput& gamepad;
     RigSession& rig;
+    MeterBank meterBank;
     RigEditor rigEditor;
+    GainStrip gainStrip;
     GamepadView gamepadView;
-    yup::TextButton settingsButton, loadButton;
+    yup::TextButton powerButton, settingsButton, loadButton;
     yup::FileChooser::Ptr chooser;
     yup::Slider deadzoneSlider;
     std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
@@ -539,7 +571,10 @@ public:
         if (const auto rigPath = argValue ("--rig"); rigPath.isNotEmpty())
         {
             if (auto r = rig->loadFile (yup::File::getCurrentWorkingDirectory().getChildFile (rigPath)); r.failed())
+            {
                 std::printf ("TubaRig: %s\n", r.getErrorMessage().toRawUTF8());
+                rig->loadStartupRig();
+            }
         }
         else
         {

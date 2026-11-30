@@ -99,13 +99,17 @@ private:
 };
 
 //==============================================================================
-RigEditor::RigEditor (RigSession& s, Engine& e)
+RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     : session (s)
-    , engine (e)
+    , meters (m)
+    , inspector (s, e)
     , palette (std::make_unique<Palette> (*this))
 {
     addAndMakeVisible (*palette);
     addAndMakeVisible (canvas);
+    addAndMakeVisible (inspector);
+    inspector.onCommitted = [this] { rebuild(); canvas.takeKeyboardFocus(); };
+    canvas.onKey = [this] (const yup::KeyPress& key) { return handleKey (key); };
 
     canvas.onConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
     {
@@ -145,6 +149,7 @@ void RigEditor::resized()
 {
     auto area = getLocalBounds();
     palette->setBounds (area.removeFromLeft (120.0f));
+    inspector.setBounds (area.removeFromRight (240.0f));
     canvas.setBounds (area);
     if (shownRevision < 0)
         rebuild();
@@ -202,35 +207,83 @@ void RigEditor::update()
 {
     if (session.getRevision() != shownRevision)
         rebuild();
-
-    std::map<std::string, Meter> next;
-    for (const auto& v : engine.getNodes())
-    {
-        auto m = meters.count (v.id) != 0 && meters[v.id].node == v.node ? meters[v.id] : Meter { v.node };
-        const auto in = v.node->getInputMeter().take();
-        const auto out = v.node->getOutputMeter().take();
-        m.in = std::max (in.peak, m.in * 0.85f);
-        m.out = std::max (out.peak, m.out * 0.85f);
-        m.clipped = in.clipped || out.clipped;
-        next[v.id] = m;
-    }
-    meters = std::move (next);
+    const auto& sel = canvas.getSelection();
+    inspector.show (sel.size() == 1 ? *sel.begin() : std::string());
     canvas.repaint();
+}
+
+void RigEditor::undo()
+{
+    if (session.getModelForEdit().getUndoManager().undo())
+        commit();
+}
+
+void RigEditor::redo()
+{
+    if (session.getModelForEdit().getUndoManager().redo())
+        commit();
+}
+
+bool RigEditor::handleKey (const yup::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    if (! mods.isCommandDown())
+        return false;
+    const int k = key.getKey();
+    if (k == yup::KeyPress::textZKey)
+        mods.isShiftDown() ? redo() : undo();
+    else if (k == yup::KeyPress::textYKey)
+        redo();
+    else if (k == yup::KeyPress::textCKey || k == yup::KeyPress::textXKey)
+    {
+        const auto& sel = canvas.getSelection();
+        if (sel.empty())
+            return true;
+        const std::vector<std::string> chosen (sel.begin(), sel.end());
+        clipboard = edits::copyBlocks (session.getModel(), chosen);
+        pastes = 0;
+        if (k == yup::KeyPress::textXKey)
+        {
+            canvas.clearSelection();
+            edits::deleteBlocks (session.getModelForEdit(), chosen);
+            commit();
+        }
+    }
+    else if (k == yup::KeyPress::textVKey)
+    {
+        if (clipboard.empty())
+            return true;
+        const float d = 20.0f * static_cast<float> (++pastes);
+        const auto added = edits::pasteBlocks (session.getModelForEdit(), clipboard, d, d);
+        commit();
+        canvas.setSelection ({ added.begin(), added.end() });
+    }
+    else if (k == yup::KeyPress::textAKey)
+    {
+        std::set<std::string> all;
+        const auto& tree = session.getModel().getTree();
+        for (int i = 0; i < tree.getNumChildren(); ++i)
+            if (tree.getChild (i).getType() == ids::Node)
+                all.insert (prop (tree.getChild (i), ids::id));
+        canvas.setSelection (std::move (all));
+    }
+    else
+        return false;
+    return true;
 }
 
 void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r)
 {
-    const auto it = meters.find (box.id);
-    if (it == meters.end())
+    const auto* m = meters.find (box.id);
+    if (m == nullptr)
         return;
-    const auto& m = it->second;
     const float z = canvas.getZoom();
     const float w = 3.0f * z, gap = 3.0f * z;
     float x = r.getRight() + gap;
-    for (const float v : { m.in, m.out })
+    for (const float v : { m->inPeak, m->outPeak })
     {
         const float h = r.getHeight() * meterFill (v);
-        g.setFillColor (m.clipped ? red : ink);
+        g.setFillColor (m->clipped ? red : ink);
         g.fillRect (x, r.getBottom() - h, w, h);
         x += w + 1.0f;
     }

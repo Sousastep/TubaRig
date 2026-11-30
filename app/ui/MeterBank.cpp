@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "MeterBank.h"
+
+#include <yup_core/yup_core.h>
+
+#include <algorithm>
+
+namespace tubarig
+{
+
+void MeterBank::update()
+{
+    if (! engine.isPowered())
+        return;  // frozen
+
+    const double now = yup::Time::getMillisecondCounterHiRes() * 0.001;
+    std::map<std::string, Meter> next;
+    order.clear();
+    for (const auto& v : engine.getNodes())
+    {
+        const auto it = meters.find (v.id);
+        auto m = it != meters.end() && it->second.node == v.node ? it->second : Meter { v.node };
+        m.latency = v.latency;
+        const auto in = v.node->getInputMeter().take();
+        const auto out = v.node->getOutputMeter().take();
+        m.inPeak = std::max (in.peak, m.inPeak * 0.85f);
+        m.outPeak = std::max (out.peak, m.outPeak * 0.85f);
+        const auto& level = v.node->getInfo().outputs.empty() ? in : out;
+        m.levelRms = level.rms > m.levelRms ? level.rms : m.levelRms + (level.rms - m.levelRms) * 0.15f;
+        if (level.peak >= m.levelHold || now > m.holdUntil)
+        {
+            m.levelHold = level.peak;
+            m.holdUntil = now + 1.5;
+        }
+        m.clipped = in.clipped || out.clipped;
+        m.hot = m.hot || out.peak > 0.891f || in.peak > 0.891f;  // -1 dBFS
+        order.push_back (v.id);
+        next[v.id] = m;
+    }
+    meters = std::move (next);
+}
+
+const MeterBank::Meter* MeterBank::find (const std::string& id) const
+{
+    const auto it = meters.find (id);
+    return it != meters.end() ? &it->second : nullptr;
+}
+
+void MeterBank::clearLatches()
+{
+    for (auto& [id, m] : meters)
+    {
+        m.hot = m.clipped = false;
+        m.node->getInputMeter().clearClip();
+        m.node->getOutputMeter().clearClip();
+    }
+}
+
+} // namespace tubarig
