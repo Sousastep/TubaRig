@@ -416,7 +416,9 @@ every fixture is v1, loads with its content untouched, saves as v2 with the kind
 round-trips identically; `Presets.RefusesWhatItCannotRead`; `Presets.BackupRingKeepsTwentyNewestFirst`).
 `just rtsan`: clean. `just swap-test`: swap and edit PASS at 32/64/128 (fixtures load via
 the migration). Checked live: launch + quit leaves the previous v1 rig as `current.02` and
-the session's v2 rig as `current.01`.
+the session's v2 rig as `current.01`. Checked by the human: Save rig, then a load, left the
+saved rig as `current.01`; backups work well. (`~/Library` is hidden in Finder: use
+shift+cmd+G. A "Backups..." button is deferred to a later UX pass, by the human's choice.)
 
 **Try.** `just run`, edit, **Save rig...** → `~/Documents/My Rig.tubarig.json` (the toolbar
 shows "rig: My Rig"). Load rig → a fixture, then look in `~/Library/Application Support/
