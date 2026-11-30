@@ -13,7 +13,7 @@ build: _configured
 
 # Launch the app
 run: build
-    open "$(find build -path '*Debug/TubaRig.app' -maxdepth 4 | head -1)"
+    open build/Debug/TubaRig.app
 
 # GoogleTest suite
 test: build
@@ -30,13 +30,17 @@ rtsan:
 swap-test: build
     @echo "swap-test: not implemented yet (Step 3a)" >&2; exit 1
 
-# Gamepad event rate, idle and redrawing; needs a controller (Step 1b)
-gamepad-rate: build
-    @echo "gamepad-rate: not implemented yet (Step 1b)" >&2; exit 1
+# Gamepad update rate, idle and redrawing; keep both sticks moving (runs via the app bundle for its permissions)
+gamepad-rate seconds="5": build
+    #!/usr/bin/env bash
+    out="$(mktemp -t tubarig-rate)"
+    open -W -n --stdout "$out" build/Debug/TubaRig.app --args --gamepad-rate {{seconds}}
+    cat "$out"
+    grep -q "gamepad-rate: PASS" "$out"
 
-# Round-trip latency through a loopback cable (Step 1b)
-latency: build
-    @echo "latency: not implemented yet (Step 1b)" >&2; exit 1
+# Round-trip latency through a loopback cable (output 1 -> input 1); device "" = the saved one
+latency device="" buffer="64" rate="": build
+    build/Debug/TubaRig.app/Contents/MacOS/TubaRig --latency --device "{{device}}" --buffer {{buffer}} --rate "{{rate}}"
 
 _configured:
     @test -f build/CMakeCache.txt || cmake --preset default

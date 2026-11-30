@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "engine/io/ControllerState.h"
+#include "engine/io/SpscQueue.h"
+
+#include <yup_core/yup_core.h>
+
+#include <SDL3/SDL.h>
+
+#include <atomic>
+#include <functional>
+#include <thread>
+#include <vector>
+
+namespace tubarig
+{
+
+using GamepadQueue = SpscQueue<GamepadEvent, 4096>;
+
+/** SDL3 gamepad input on a dedicated poll thread (PLAN.md §3 fallback).
+
+    YUP's macOS main loop pumps SDL at most ~60 Hz, too slow for smooth sticks, so a
+    poll thread owns every SDL gamepad call: it initialises SDL_INIT_GAMEPAD, calls
+    SDL_UpdateGamepads() about every millisecond (SDL_HINT_AUTO_UPDATE_JOYSTICKS is
+    off, so the main pump never touches joysticks) and handles hot-plug. An event
+    watch on that thread turns SDL events from the active gamepad into GamepadEvents
+    with SDL timestamps and pushes them into two SPSC queues: one drained by the audio
+    thread every block, one drained by the UI (pollUi(), main thread).
+
+    Hot-plug: the first gamepad becomes active; when it disconnects, the next open one
+    takes over, starting with a snapshot of its current state. */
+class GamepadInput
+{
+public:
+    explicit GamepadInput (GamepadQueue& audioQueue);
+    ~GamepadInput();
+
+    /** Main thread: applies pending events to getState(). Returns the number applied. */
+    int pollUi();
+
+    /** Main thread only. */
+    const ControllerState& getState() const noexcept { return uiState; }
+    yup::String getActiveName() const;
+
+    /** Main thread: called from pollUi() for every event, in order. */
+    std::function<void (const GamepadEvent&)> onEvent;
+
+    /** Main thread: called from pollUi() when the active gamepad changes or is lost. */
+    std::function<void()> onActiveChanged;
+
+private:
+    void run();
+    static bool SDLCALL eventWatch (void* userdata, SDL_Event* event);
+    void onSdlEvent (const SDL_Event& event);  // poll thread
+    void openGamepad (SDL_JoystickID id, std::uint64_t timestampNs);
+    void closeGamepad (SDL_JoystickID id, std::uint64_t timestampNs);
+    void activate (SDL_JoystickID id, std::uint64_t timestampNs);
+    void deliver (const GamepadEvent& e);
+
+    GamepadQueue& audioQueue;
+    GamepadQueue uiQueue;
+    ControllerState uiState;  // main thread
+
+    // poll thread
+    std::vector<SDL_Gamepad*> open;
+    std::vector<SDL_Event> pendingDeviceEvents;
+    std::atomic<SDL_JoystickID> activeId { 0 };
+
+    std::atomic<bool> stopRequested { false };
+    std::thread thread;
+};
+
+} // namespace tubarig

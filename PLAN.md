@@ -59,7 +59,7 @@ Audio thread, each block                                                      �
 ```
 
 - **RenderPlan and BindingProgram are published together** as one `EngineSnapshot`, swapped through a single atomic pointer. Bindings name targets by stable `(nodeId, paramId)`; the compiler resolves those to parameter slots in *that snapshot's* RenderPlan. Any change to either model (an effect added, deleted or reordered, or a binding edited) re-resolves the bindings and publishes a new snapshot, so the audio thread can never run bindings against a plan they weren't resolved for, or write into a retired node. Targets that no longer resolve compile to no-ops (and show red in the editor). Retired snapshots stay alive in the ReleasePool until the audio thread has moved past them.
-- No separate gamepad thread: SDL3 events carry nanosecond timestamps, so tap/hold timing doesn't depend on when the main thread handles them. Step 1 checks that the main-thread pump delivers stick updates at ≥ 250 Hz while the UI is idle and while it redraws. Fallback: a dedicated thread polling `SDL_UpdateGamepads()`.
+- **Gamepad poll thread** (decided in Step 1b): YUP's macOS main loop pumps SDL at ≤ 60 Hz, so a dedicated thread owns all SDL gamepad calls and runs `SDL_UpdateGamepads()` about every 1 ms (`SDL_HINT_AUTO_UPDATE_JOYSTICKS` off). It pushes timestamped events into two SPSC queues: one for the audio thread, one for the UI. Measured: the Xbox Elite 2 reports 125 Hz over USB and ~44 Hz over Bluetooth, and TubaRig delivers every report, idle or redrawing.
 - Core interface (sketch):
 
 ```cpp
@@ -198,7 +198,7 @@ Every gate is a command an agent can run itself:
 | `just test` | GoogleTest suite |
 | `just rtsan` | configure + build the `rtsan` preset and run the tests and a CLI render under RealtimeSanitizer |
 | `just swap-test` | swap/click test at 32, 64 and 128 samples; exits non-zero on any failed gate |
-| `just gamepad-rate` | prints gamepad event rate, idle and while the UI redraws (needs a controller connected) |
+| `just gamepad-rate` | prints gamepad update rate and max gap, idle and while the UI redraws (needs a controller connected and moving) |
 | `just latency` | round-trip latency via an impulse through a loopback cable from output to input (needs the human to patch the cable) |
 
 ## 8. Steps to the mini-rig
@@ -211,7 +211,7 @@ Five steps, split into sub-steps. **Run each sub-step in a fresh Claude Code ses
 - **1a. Scaffold** (Sonnet). CMake project, pinned YUP submodule, idempotent patch mechanism with patch 0001, CMake presets (default Xcode, `rtsan`), `justfile` with the §7.1 targets (stubs where the feature doesn't exist yet). Targets: `TubaRig`, `tubarig-render`, `tubarig-tests`. Create `AGENTS.md` (§9 rules), `CLAUDE.md`, `PROGRESS.md`, `YUP_UPSTREAM.md` (first entry: ask for an `SDL_JOYSTICK` CMake option, upstream: yes), `LICENSE`. Commit the test fixtures (§7).
   Gates: `just build` clean with `-Wall`; `just test` runs; `just rtsan` builds; re-running `just configure` doesn't fail on already-applied patches.
 - **1b. Audio and gamepad** (Sonnet). Pass-through with `AudioDeviceManagerPanel`. SDL3 gamepad: `SDL_INIT_GAMEPAD`, event watch, timestamps through the FIFO, hot-plug; choose main-thread watch or poll thread from `just gamepad-rate`. Gamepad visualizer (sticks, triggers, buttons, 8-way d-pad) with a live scaled-radial deadzone circle.
-  Gates: `just gamepad-rate` ≥ 250 Hz idle and redrawing; Xbox controller works over USB and Bluetooth; `just latency` < 6 ms at 64 samples **on your usual audio interface** (name it in `PROGRESS.md`). Latency is a hardware/driver sanity check: if it's over, report the number and the interface; don't try to fix it in code beyond buffer settings.
+  Gates: `just gamepad-rate` delivers the controller's full report rate (redrawing ≥ 95% of idle, max gap ≤ 2.5 report periods; the Elite 2 reports 125 Hz USB, ~44 Hz Bluetooth); Xbox controller works over USB and Bluetooth; `just latency` < 6 ms at 64 samples **on your usual audio interface** (name it in `PROGRESS.md`). Latency is a hardware/driver sanity check: if it's over, report the number and the interface; don't try to fix it in code beyond buffer settings.
 
 **Step 2: Engine and the five effects**
 - **2a. Engine core** (Opus). `EffectNode`, RigModel (DataTree + schema), compiler, `EngineSnapshot` atomic publish (§3), ReleasePool, latency compensation. Input, Output and Gain blocks; per-block meters; `tubarig-render` CLI (render a Rig JSON over a WAV). A JSON-loaded chain plays live.
@@ -301,7 +301,7 @@ When YUP fixes an item, the next submodule upgrade deletes the matching patch an
 | --- | --- |
 | YUP API churn and a bus factor of about one | Pin the commit; keep `engine/` free of `yup_gui`; ISC license lets us fork if needed. |
 | Agents write JUCE APIs that don't exist in YUP | Rule 7; compile errors catch most of it quickly. |
-| Main-thread SDL pump too slow for smooth sticks | Step 1 measures it; poll-thread fallback. |
+| Main-thread SDL pump too slow for smooth sticks | Confirmed in Step 1b (≤ 60 Hz on macOS); gamepads run on a poll thread. |
 | Pulling both editors into the first goal makes it large | Five playable steps in 12 sub-steps, one fresh session each; any step can stop and ship on its own. |
 | Bluetooth gamepad latency (4–12 ms) | Timestamps; recommend USB for stage use. |
 | Crossfades of parallel paths can comb-filter | Fade at a common latency-compensated point; keep inline fades short. |

@@ -1,48 +1,483 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//
+// TubaRig app. Modes:
+//   TubaRig                         the app
+//   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
+//   TubaRig --latency [--device NAME] [--buffer N] [--rate HZ]
+//                                   loopback round-trip latency (just latency)
+
+#include "app/audio/AudioEngine.h"
+#include "app/audio/LatencyProbe.h"
+#include "app/io/GamepadInput.h"
+#include "app/ui/GamepadView.h"
+
+#include <yup_audio_gui/yup_audio_gui.h>
 #include <yup_gui/yup_gui.h>
 
+#include <algorithm>
+#include <cstdio>
 #include <memory>
+#include <vector>
 
-namespace
+namespace tubarig
 {
 
+//==============================================================================
+/** Gamepad event statistics for just gamepad-rate. Main thread only. */
+struct GamepadRateStats
+{
+    std::uint64_t axisEvents = 0;
+    std::uint64_t reports = 0;  // distinct SDL timestamps among axis events = controller updates seen
+    std::uint64_t lastTimestamp = 0;
+    std::uint64_t maxGapNs = 0;
+
+    void add (const GamepadEvent& e)
+    {
+        if (e.kind != GamepadEvent::Kind::axis)
+            return;
+
+        ++axisEvents;
+
+        if (e.timestampNs != lastTimestamp)
+        {
+            if (lastTimestamp != 0)
+                maxGapNs = std::max (maxGapNs, e.timestampNs - lastTimestamp);
+            ++reports;
+            lastTimestamp = e.timestampNs;
+        }
+    }
+
+    double rate (double seconds) const { return static_cast<double> (reports) / seconds; }
+
+    double gapInPeriods (double seconds) const
+    {
+        return reports > 0 ? static_cast<double> (maxGapNs) / 1.0e9 * rate (seconds) : 0.0;
+    }
+
+    void print (const char* phase, double seconds) const
+    {
+        std::printf ("%-8s  %7.1f updates/s  (%llu axis events)  max gap %.1f ms (%.1f report periods)\n",
+                     phase,
+                     rate (seconds),
+                     static_cast<unsigned long long> (axisEvents),
+                     static_cast<double> (maxGapNs) / 1.0e6,
+                     gapInPeriods (seconds));
+        std::fflush (stdout);
+    }
+};
+
+//==============================================================================
+class MainComponent final : public yup::Component
+    , private yup::Timer
+{
+public:
+    MainComponent (AudioEngine& audioEngine, GamepadInput& gamepadInput)
+        : audio (audioEngine)
+        , gamepad (gamepadInput)
+        , gamepadView (gamepadInput.getState())
+        , deadzoneSlider (yup::Slider::LinearHorizontal)
+    {
+        settingsButton.setButtonText ("Audio settings");
+        settingsButton.onClick = [this] { showAudioSettings(); };
+        addAndMakeVisible (settingsButton);
+
+        deadzoneSlider.setRange (0.0, 0.5, 0.01);
+        deadzoneSlider.setValue (static_cast<double> (gamepadView.getDeadzone()), yup::dontSendNotification);
+        deadzoneSlider.onValueChanged = [this] (double v) { gamepadView.setDeadzone (static_cast<float> (v)); };
+        addAndMakeVisible (deadzoneSlider);
+
+        addAndMakeVisible (gamepadView);
+
+        gamepad.onActiveChanged = [this] { gamepadView.setControllerName (gamepad.getActiveName()); };
+        gamepadView.setControllerName (gamepad.getActiveName());
+
+        startTimerHz (60);
+    }
+
+    /** Live redraw at 60 Hz on or off (off = idle phase of just gamepad-rate). */
+    void setRedrawing (bool shouldRedraw) { redrawing = shouldRedraw; }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        auto toolbar = area.removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
+        settingsButton.setBounds (toolbar.removeFromLeft (130.0f));
+        toolbar.removeFromLeft (16.0f);
+        deadzoneSlider.setBounds (toolbar.removeFromRight (180.0f));
+        gamepadView.setBounds (area);
+    }
+
+    void paint (yup::Graphics& g) override
+    {
+        g.setFillColor (yup::Color (0xffffffff));
+        g.fillAll();
+
+        auto toolbar = getLocalBounds().removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
+        toolbar.removeFromLeft (146.0f);
+        auto dzLabel = toolbar.removeFromRight (180.0f + 80.0f).removeFromLeft (76.0f);
+
+        const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
+        g.setFillColor (yup::Color (0xff000000));
+        g.fillFittedText ("deadzone", font, dzLabel, yup::Justification::centerRight);
+
+        // Input meter: thin bar, Pd style
+        auto meter = toolbar.removeFromLeft (120.0f).reduced (0.0f, 8.0f);
+        const auto db = yup::Decibels::gainToDecibels (displayPeak, -60.0f);
+        const auto fill = std::clamp ((db + 60.0f) / 60.0f, 0.0f, 1.0f);
+        g.setFillColor (displayPeak >= 1.0f ? yup::Color (0xffd02020) : yup::Color (0xff000000));
+        g.fillRect (meter.getX(), meter.getY(), meter.getWidth() * fill, meter.getHeight());
+        g.setStrokeWidth (1.0f);
+        g.setStrokeColor (yup::Color (0xff000000));
+        g.strokeRect (meter);
+
+        toolbar.removeFromLeft (10.0f);
+        g.setFillColor (yup::Color (0xff000000));
+        g.fillFittedText (deviceStatus(), font, toolbar, yup::Justification::centerLeft);
+
+        g.strokeLine (0.0f, toolbarHeight, getWidth(), toolbarHeight);
+    }
+
+private:
+    static constexpr float toolbarHeight = 40.0f;
+
+    yup::String deviceStatus() const
+    {
+        auto* device = audio.getDeviceManager().getCurrentAudioDevice();
+        if (device == nullptr)
+            return "no audio device";
+
+        return device->getName()
+             + yup::String::formatted ("  %.0f Hz  %d samples", device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
+    }
+
+    void timerCallback() override
+    {
+        gamepad.pollUi();
+
+        // Peak hold with a 300 ms-ish release
+        displayPeak = std::max (audio.takeInputPeak(), displayPeak * 0.85f);
+
+        if (redrawing)
+            repaint();
+    }
+
+    void showAudioSettings()
+    {
+        if (settingsWindow == nullptr)
+            settingsWindow = std::make_unique<yup::AudioDeviceManagerWindow> (audio.getDeviceManager());
+
+        settingsWindow->setVisible (true);
+        settingsWindow->toFront (true);
+    }
+
+    AudioEngine& audio;
+    GamepadInput& gamepad;
+    GamepadView gamepadView;
+    yup::TextButton settingsButton;
+    yup::Slider deadzoneSlider;
+    std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
+    float displayPeak = 0.0f;
+    bool redrawing = true;
+};
+
+//==============================================================================
 class MainWindow final : public yup::DocumentWindow
 {
 public:
-    MainWindow()
-        : yup::DocumentWindow (yup::ComponentNative::Options(), yup::Color (0xffffffff))
+    MainWindow (AudioEngine& audio, GamepadInput& gamepad)
+        : yup::DocumentWindow (yup::ComponentNative::Options().withResizableWindow (true), yup::Color (0xffffffff))
+        , content (audio, gamepad)
     {
         setTitle ("TubaRig");
+        addAndMakeVisible (content);
     }
+
+    MainComponent& getContent() noexcept { return content; }
+
+    void resized() override { content.setBounds (getLocalBounds()); }
 
     void userTriedToCloseWindow() override
     {
         yup::YUPApplication::getInstance()->systemRequestedQuit();
     }
+
+private:
+    MainComponent content;
 };
 
-} // namespace
+//==============================================================================
+/** Drives just gamepad-rate: get ready, idle phase, redraw phase, then quit. */
+class GamepadRateRun final : private yup::Timer
+{
+public:
+    GamepadRateRun (GamepadInput& g, MainComponent& c, int phaseSeconds)
+        : gamepad (g)
+        , content (c)
+        , seconds (phaseSeconds)
+    {
+        gamepad.onEvent = [this] (const GamepadEvent& e)
+        {
+            if (phase == Phase::idle || phase == Phase::redraw)
+                stats.add (e);
+        };
 
+        std::printf ("Keep moving BOTH sticks in circles for the whole test (%d s idle, then %d s redrawing).\n", seconds, seconds);
+        std::printf ("Starting in 3 s...\n");
+        std::fflush (stdout);
+
+        content.setRedrawing (false);
+        startTimer (3000);
+    }
+
+private:
+    enum class Phase { ready, idle, redraw, done };
+
+    void timerCallback() override
+    {
+        switch (phase)
+        {
+            case Phase::ready:
+                std::printf ("gamepad-rate: %s\n", gamepad.getActiveName().isEmpty() ? "NO GAMEPAD CONNECTED" : gamepad.getActiveName().toRawUTF8());
+                if (const char* path = SDL_GetGamepadPathForID (gamepad.getState().deviceId))
+                    std::printf ("gamepad-rate: SDL path %s\n", path);
+                phase = Phase::idle;
+                stats = {};
+                std::printf ("idle phase (no redraws)...\n");
+                std::fflush (stdout);
+                startTimer (seconds * 1000);
+                break;
+
+            case Phase::idle:
+                stats.print ("idle", seconds);
+                idleStats = stats;
+                phase = Phase::redraw;
+                stats = {};
+                content.setRedrawing (true);
+                std::printf ("redraw phase (60 Hz)...\n");
+                std::fflush (stdout);
+                startTimer (seconds * 1000);
+                break;
+
+            case Phase::redraw:
+            {
+                stats.print ("redraw", seconds);
+
+                // Gate (PLAN.md Step 1b): the controller's full report rate gets through,
+                // whether or not the UI redraws
+                const auto idleRate = idleStats.rate (seconds);
+                const bool pass = idleRate > 0.0
+                               && stats.rate (seconds) >= 0.95 * idleRate
+                               && idleStats.gapInPeriods (seconds) <= 2.5
+                               && stats.gapInPeriods (seconds) <= 2.5;
+                std::printf ("gamepad-rate: %s\n", pass ? "PASS (full report rate, idle and redrawing)"
+                                                         : "FAIL (redraw < 95% of idle, gaps > 2.5 periods, or no stick movement)");
+                std::fflush (stdout);
+                yup::YUPApplication::getInstance()->setApplicationReturnValue (pass ? 0 : 1);
+                phase = Phase::done;
+                stopTimer();
+                gamepad.onEvent = nullptr;
+                yup::MessageManager::callAsync ([] { yup::YUPApplication::getInstance()->systemRequestedQuit(); });
+                break;
+            }
+
+            case Phase::done:
+                break;
+        }
+    }
+
+    GamepadInput& gamepad;
+    MainComponent& content;
+    int seconds;
+    Phase phase = Phase::ready;
+    GamepadRateStats stats;
+    GamepadRateStats idleStats;
+};
+
+//==============================================================================
+/** Drives just latency: configure the device, collect measurements, print, quit. */
+class LatencyRun final : private yup::Timer
+{
+public:
+    LatencyRun (AudioEngine& audioEngine, const yup::String& deviceName, int bufferSize, double sampleRate)
+        : audio (audioEngine)
+    {
+        auto& dm = audio.getDeviceManager();
+        auto setup = dm.getAudioDeviceSetup();
+
+        if (deviceName.isNotEmpty())
+            setup.inputDeviceName = setup.outputDeviceName = deviceName;
+        if (bufferSize > 0)
+            setup.bufferSize = bufferSize;
+        if (sampleRate > 0.0)
+            setup.sampleRate = sampleRate;
+
+        setup.useDefaultInputChannels = false;
+        setup.useDefaultOutputChannels = false;
+        setup.inputChannels.clear();
+        setup.inputChannels.setBit (0);
+        setup.outputChannels.clear();
+        setup.outputChannels.setBit (0);
+
+        const auto error = dm.setAudioDeviceSetup (setup, false);  // not saved as the chosen device
+        if (error.isNotEmpty() || dm.getCurrentAudioDevice() == nullptr)
+        {
+            std::printf ("latency: could not open the device: %s\n", error.toRawUTF8());
+            finish (2);
+            return;
+        }
+
+        auto* device = dm.getCurrentAudioDevice();
+        std::printf ("latency: %s, %.0f Hz, %d samples. Loopback: output 1 -> input 1.\n",
+                     device->getName().toRawUTF8(), device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
+
+        yup::String rates, sizes;
+        for (auto r : device->getAvailableSampleRates())
+            rates << yup::String (r, 0) << " ";
+        for (auto b : device->getAvailableBufferSizes())
+            sizes << b << " ";
+        std::printf ("latency: device offers rates [ %s] and buffers [ %s]\n", rates.toRawUTF8(), sizes.toRawUTF8());
+
+        if ((bufferSize > 0 && device->getCurrentBufferSizeSamples() != bufferSize)
+            || (sampleRate > 0.0 && std::abs (device->getCurrentSampleRate() - sampleRate) > 0.5))
+            std::printf ("latency: WARNING: the device did not accept the requested buffer/rate\n");
+
+        std::fflush (stdout);
+
+        probe = std::make_unique<LatencyProbe> (dm);
+        startTime = yup::Time::getMillisecondCounterHiRes();
+        startTimer (100);
+    }
+
+private:
+    void timerCallback() override
+    {
+        if (auto* d = audio.getDeviceManager().getCurrentAudioDevice(); d != nullptr && d->getCurrentBufferSizeSamples() != lastBufferSize)
+        {
+            if (lastBufferSize != 0)
+                std::printf ("latency: WARNING: buffer changed %d -> %d after %.0f ms\n", lastBufferSize,
+                             d->getCurrentBufferSizeSamples(), yup::Time::getMillisecondCounterHiRes() - startTime);
+            lastBufferSize = d->getCurrentBufferSizeSamples();
+        }
+
+        const auto n = probe->getNumMeasurements();
+        const bool timedOut = yup::Time::getMillisecondCounterHiRes() - startTime > 12000.0;
+
+        if (n < 10 && ! timedOut)
+            return;
+
+        stopTimer();
+
+        auto* device = audio.getDeviceManager().getCurrentAudioDevice();
+        if (n == 0 || device == nullptr)
+        {
+            std::printf ("latency: no impulse came back. Check the loopback cable (output 1 -> input 1) and the input gain.\n");
+            finish (1);
+            return;
+        }
+
+        std::vector<int> values;
+        for (int i = 0; i < n; ++i)
+            values.push_back (probe->getMeasurement (i));
+        std::sort (values.begin(), values.end());
+
+        const auto sr = device->getCurrentSampleRate();
+        const auto median = values[values.size() / 2];
+        const auto ms = median * 1000.0 / sr;
+
+        std::printf ("latency: %d measurements, min %d, median %d, max %d samples\n", n, values.front(), median, values.back());
+        std::printf ("latency: round trip %d samples = %.2f ms at %.0f Hz, %d-sample buffer (driver reports in %d + out %d)\n",
+                     median, ms, sr, device->getCurrentBufferSizeSamples(),
+                     device->getInputLatencyInSamples(), device->getOutputLatencyInSamples());
+        std::printf ("latency: %s\n", ms < 6.0 ? "PASS (< 6 ms)" : "FAIL (>= 6 ms)");
+        finish (ms < 6.0 ? 0 : 1);
+    }
+
+    void finish (int code)
+    {
+        std::fflush (stdout);
+        probe.reset();
+        auto* app = yup::YUPApplication::getInstance();
+        app->setApplicationReturnValue (code);
+        yup::MessageManager::callAsync ([app] { app->systemRequestedQuit(); });
+    }
+
+    AudioEngine& audio;
+    std::unique_ptr<LatencyProbe> probe;
+    double startTime = 0.0;
+    int lastBufferSize = 0;
+};
+
+} // namespace tubarig
+
+//==============================================================================
 class TubaRigApplication final : public yup::YUPApplication
 {
 public:
     yup::String getApplicationName() override { return "TubaRig"; }
     yup::String getApplicationVersion() override { return "0.1.0"; }
 
-    void initialise (const yup::String&) override
+    void initialise (const yup::String& commandLine) override
     {
-        window = std::make_unique<MainWindow>();
-        window->centreWithSize ({ 1200, 800 });
+        auto args = yup::StringArray::fromTokens (commandLine, true);
+        for (auto& a : args)
+            a = a.unquoted();
+
+        const auto argValue = [&args] (const char* name) -> yup::String
+        {
+            const auto i = args.indexOf (name);
+            return (i >= 0 && i + 1 < args.size()) ? args[i + 1] : yup::String();
+        };
+
+        if (args.contains ("--latency"))
+        {
+            audio = std::make_unique<tubarig::AudioEngine> (gamepadQueue);
+            audio->start (false);
+            latencyRun = std::make_unique<tubarig::LatencyRun> (*audio, argValue ("--device"),
+                                                                argValue ("--buffer").getIntValue(),
+                                                                argValue ("--rate").getDoubleValue());
+            return;
+        }
+
+        gamepad = std::make_unique<tubarig::GamepadInput> (gamepadQueue);
+        audio = std::make_unique<tubarig::AudioEngine> (gamepadQueue);
+
+        const auto error = audio->start();
+        if (error.isNotEmpty())
+            yup::Logger::outputDebugString ("TubaRig: audio device error: " + error);
+
+        window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad);
+        window->centreWithSize ({ 1100, 560 });
         window->setVisible (true);
+
+        if (args.contains ("--gamepad-rate"))
+        {
+            const auto secs = argValue ("--gamepad-rate").getIntValue();
+            rateRun = std::make_unique<tubarig::GamepadRateRun> (*gamepad, window->getContent(), secs >= 2 ? secs : 5);
+        }
     }
 
     void shutdown() override
     {
+        rateRun.reset();
+
+        // A latency run changes the device temporarily; never save that
+        if (audio != nullptr && latencyRun == nullptr)
+            audio->saveDeviceState();
+
+        latencyRun.reset();
+
         window.reset();
+        audio.reset();
+        gamepad.reset();
     }
 
 private:
-    std::unique_ptr<MainWindow> window;
+    tubarig::GamepadQueue gamepadQueue;
+    std::unique_ptr<tubarig::GamepadInput> gamepad;
+    std::unique_ptr<tubarig::AudioEngine> audio;
+    std::unique_ptr<tubarig::MainWindow> window;
+    std::unique_ptr<tubarig::GamepadRateRun> rateRun;
+    std::unique_ptr<tubarig::LatencyRun> latencyRun;
 };
 
 START_YUP_APPLICATION (TubaRigApplication)

@@ -106,7 +106,8 @@ if (TUBARIG_BUILD_APP)
             yup::yup_events
             yup::yup_audio_devices
             yup::yup_graphics
-            yup::yup_gui)
+            yup::yup_gui
+            yup::yup_audio_gui)
     file (GLOB_RECURSE app_sources CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_LIST_DIR}/app/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/app/*.h")
     tubarig_add_sources (TubaRig ${app_sources})
