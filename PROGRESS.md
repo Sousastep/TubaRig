@@ -134,7 +134,7 @@ kHz; EQ flat by default and HP toggle click-free; Overdrive mix 0 = dry delayed 
 the reported latency; Simper level-matched (±1.5 dB at 0/12/24 dB drive) and distorting;
 Tape THD rises with drive; both survive 44.1/48/96 × blocks 1–2048. `just rtsan`: clean,
 including the new rig render. CPU: 14 s of audio through EQ + both overdrives in 0.5 s
-(RelWithDebInfo), ~4 % of a core.
+(RelWithDebInfo), ~4 % of a core. Heard live by the human on the eq_overdrive rig: sounds good.
 
 **Try.** `just run`, Load rig → `tests/fixtures/rigs/eq_overdrive.tubarig.json`: a 700 Hz lift,
 Simper at 70 % mix into Tape with slight flutter, under a quiet clean path. Expect warm grit
