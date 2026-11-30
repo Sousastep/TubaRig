@@ -3,7 +3,7 @@
 // TubaRig app. Modes:
 //   TubaRig [--rig FILE] [--bindings FILE]
 //                                   the app (a .tubarig.json / .tubabind.json; default: the last ones)
-//   TubaRig --view bindings         start in the Binding editor
+//   TubaRig --view bindings         start in the Binding editor (or --view perform)
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
 //   TubaRig --canvas-fps [secs]     Rig editor frame rate with 20 boxes and meters (just canvas-fps)
 //   TubaRig --latency [--device NAME] [--buffer N] [--rate HZ]
@@ -17,6 +17,7 @@
 #include "app/editor/RigEditor.h"
 #include "engine/graph/RigEdits.h"
 #include "app/ui/GainStrip.h"
+#include "app/ui/ActiveBindings.h"
 #include "app/ui/GamepadView.h"
 
 #include <yup_audio_gui/yup_audio_gui.h>
@@ -87,6 +88,7 @@ public:
         , rigEditor (rigSession, audioEngine.getEngine(), meterBank)
         , bindingEditor (rigSession, audioEngine.getEngine())
         , gainStrip (rigSession, meterBank)
+        , activeBindings (rigSession, audioEngine.getEngine())
         , gamepadView (gamepadInput.getState())
         , deadzoneSlider (yup::Slider::LinearHorizontal)
     {
@@ -94,11 +96,12 @@ public:
         updatePowerButton();
         addAndMakeVisible (powerButton);
 
-        viewButton.onClick = [this] { showBindings (! bindingEditor.isVisible()); };
+        viewButton.onClick = [this] { showView (view == View::rig ? View::bindings : view == View::bindings ? View::perform : View::rig); };
         addAndMakeVisible (viewButton);
         learnButton.onClick = [this] { setLearning (! bindingEditor.isLearning()); };
         addAndMakeVisible (learnButton);
         addChildComponent (bindingEditor);
+        addChildComponent (activeBindings);
         bindingEditor.onLearned = [this] (const yup::String& what) { flash (what); };
         rigEditor.getInspector().onParamClicked = [this] (const std::string& node, const std::string& param)
         {
@@ -138,7 +141,13 @@ public:
     }
 
     RigEditor& getRigEditor() noexcept { return rigEditor; }
-    void showBindingsView() { showBindings (true); }
+    void showView (const yup::String& name)
+    {
+        if (name == "bindings")
+            showView (View::bindings);
+        else if (name == "perform")
+            showView (View::perform);
+    }
 
     /** Live redraw at 60 Hz on or off (off = idle phase of just gamepad-rate). */
     void setRedrawing (bool shouldRedraw) { redrawing = shouldRedraw; }
@@ -160,8 +169,18 @@ public:
         learnButton.setBounds (toolbar.removeFromLeft (100.0f));
         deadzoneSlider.setBounds (toolbar.removeFromRight (180.0f));
         auto right = area.removeFromRight (340.0f);
-        gainStrip.setBounds (right.removeFromBottom (230.0f));
-        gamepadView.setBounds (right);
+        if (view == View::perform)
+        {
+            // Perform view (PLAN.md §5): Active Bindings over a big Gain Strip; the controller on the right
+            gainStrip.setBounds (area.removeFromBottom (std::max (230.0f, area.getHeight() * 0.5f)));
+            activeBindings.setBounds (area);
+            gamepadView.setBounds (right);
+        }
+        else
+        {
+            gainStrip.setBounds (right.removeFromBottom (230.0f));
+            gamepadView.setBounds (right);
+        }
         rigEditor.setBounds (area);
         bindingEditor.setBounds (area);
     }
@@ -194,11 +213,17 @@ public:
 private:
     static constexpr float toolbarHeight = 40.0f;
 
-    void showBindings (bool bindings)
+    enum class View { rig, bindings, perform };
+
+    void showView (View v)
     {
-        bindingEditor.setVisible (bindings);
-        rigEditor.setVisible (! bindings);
+        view = v;
+        rigEditor.setVisible (v == View::rig);
+        bindingEditor.setVisible (v == View::bindings);
+        activeBindings.setVisible (v == View::perform);
         updateViewButtons();
+        resized();
+        repaint();
     }
 
     void setLearning (bool learn)
@@ -209,10 +234,11 @@ private:
 
     void updateViewButtons()
     {
-        viewButton.setButtonText (bindingEditor.isVisible() ? "View: bindings" : "View: rig");
+        const char* what = view == View::rig ? "rig" : view == View::bindings ? "bind" : "perf";
+        viewButton.setButtonText (view == View::rig ? "View: rig" : view == View::bindings ? "View: bindings" : "View: perform");
         learnButton.setButtonText (bindingEditor.isLearning() ? "Learn: ON" : "Learn: off");
-        loadButton.setButtonText (bindingEditor.isVisible() ? "Load bind..." : "Load rig...");
-        saveButton.setButtonText (bindingEditor.isVisible() ? "Save bind..." : "Save rig...");
+        loadButton.setButtonText (yup::String ("Load ") + what + "...");
+        saveButton.setButtonText (yup::String ("Save ") + what + "...");
     }
 
     void flash (const yup::String& text)
@@ -244,34 +270,44 @@ private:
 
     void chooseRig()
     {
-        const bool bindings = bindingEditor.isVisible();
-        chooser = yup::FileChooser::create (bindings ? "Load bindings" : "Load a rig", yup::File::getSpecialLocation (yup::File::userDocumentsDirectory),
-                                            bindings ? "*.tubabind.json" : "*.json");
-        chooser->browseForFileToOpen ([this, bindings] (bool success, const yup::Array<yup::File>& results)
+        const auto v = view;
+        const auto documents = yup::File::getSpecialLocation (yup::File::userDocumentsDirectory);
+        if (v == View::perform)
+            chooser = yup::FileChooser::create ("Load a performance", RigSession::getFactoryDirectory(), "*.tubaperf.json");
+        else if (v == View::bindings)
+            chooser = yup::FileChooser::create ("Load bindings", documents, "*.tubabind.json");
+        else
+            chooser = yup::FileChooser::create ("Load a rig", documents, "*.json");
+        chooser->browseForFileToOpen ([this, v] (bool success, const yup::Array<yup::File>& results)
         {
             if (! success || results.isEmpty())
                 return;
-            const auto r = bindings ? rig.loadBindingsFile (results[0]) : rig.loadFile (results[0]);
+            const auto r = v == View::perform ? rig.loadPerformanceFile (results[0])
+                         : v == View::bindings ? rig.loadBindingsFile (results[0])
+                                               : rig.loadFile (results[0]);
             if (r.failed())
                 flash (r.getErrorMessage());
+            repaint();
         });
     }
 
     void saveRig()
     {
-        const bool bindings = bindingEditor.isVisible();
-        const yup::String ext = bindings ? ".tubabind.json" : ".tubarig.json";
-        const auto name = bindings ? rig.getBindings().getTree().getProperty (bids::name, "Bindings").toString() : rig.getName();
-        chooser = yup::FileChooser::create (bindings ? "Save the bindings" : "Save the rig",
+        const auto v = view;
+        const yup::String ext = v == View::perform ? ".tubaperf.json" : v == View::bindings ? ".tubabind.json" : ".tubarig.json";
+        const auto name = v == View::perform ? (rig.getPerformanceName().isNotEmpty() ? rig.getPerformanceName() : rig.getName())
+                        : v == View::bindings ? rig.getBindings().getTree().getProperty (bids::name, "Bindings").toString()
+                                              : rig.getName();
+        chooser = yup::FileChooser::create (v == View::perform ? "Save the performance" : v == View::bindings ? "Save the bindings" : "Save the rig",
                                             yup::File::getSpecialLocation (yup::File::userDocumentsDirectory).getChildFile (name + ext), "*.json");
-        chooser->browseForFileToSave ([this, bindings, ext] (bool success, const yup::Array<yup::File>& results)
+        chooser->browseForFileToSave ([this, v, ext] (bool success, const yup::Array<yup::File>& results)
         {
             if (! success || results.isEmpty())
                 return;
             auto file = results[0];
             if (! file.getFileName().endsWithIgnoreCase (ext))
-                file = file.getSiblingFile (file.getFileNameWithoutExtension() + ext);
-            const auto r = bindings ? rig.saveBindingsAs (file) : rig.saveAs (file);
+                file = file.getSiblingFile (file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false) + ext);
+            const auto r = v == View::perform ? rig.savePerformanceAs (file) : v == View::bindings ? rig.saveBindingsAs (file) : rig.saveAs (file);
             if (r.failed())
                 flash (r.getErrorMessage());
             repaint();
@@ -300,6 +336,8 @@ private:
                 rigEditor.update();
             if (bindingEditor.isVisible())
                 bindingEditor.update();
+            if (activeBindings.isVisible())
+                activeBindings.update();
             gainStrip.repaint();
         }
         GraphAction action;
@@ -327,7 +365,9 @@ private:
     RigEditor rigEditor;
     BindingEditor bindingEditor;
     GainStrip gainStrip;
+    ActiveBindings activeBindings;
     GamepadView gamepadView;
+    View view = View::rig;
     yup::TextButton powerButton, settingsButton, loadButton, saveButton, viewButton, learnButton;
     yup::String flashText;
     double flashUntil = 0.0;
@@ -695,8 +735,7 @@ public:
         window->centreWithSize ({ 1280, 760 });
         window->setVisible (true);
 
-        if (argValue ("--view") == "bindings")
-            window->getContent().showBindingsView();
+        window->getContent().showView (argValue ("--view"));
 
         if (args.contains ("--gamepad-rate"))
         {

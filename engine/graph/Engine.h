@@ -81,6 +81,16 @@ public:
     /** Main thread: the live program's last values per block id (outputs; input 0 for sinks). */
     std::map<std::string, std::vector<Signal>> getBindingValues() const;
 
+    /** One Rig parameter that the live bindings write (Perform view, Active Bindings). */
+    struct BoundParam
+    {
+        std::string node, param, name, unit;
+        float value = 0.0f, normalized = 0.0f;
+    };
+    /** Main thread: every parameter a resolved Target writes, with its current value, in the
+        order the Targets run. */
+    std::vector<BoundParam> getBoundParams() const;
+
     /** Main thread: the next graph action a binding requested (bypass, variant, preset). */
     bool popGraphAction (GraphAction& action) noexcept { return graphActions.pop (action); }
 

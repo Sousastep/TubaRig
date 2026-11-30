@@ -506,8 +506,9 @@ public:
     TUBARIG_BINDING_INFO ("Target", { { "in", P::value } }, {},
                           { { "node", SettingSpec::Kind::node, "", 0, "", true }, { "param", SettingSpec::Kind::param, "", 0, "", true },
                             { "mode", SettingSpec::Kind::choice, "absolute|normalized|relative" }, { "combine", SettingSpec::Kind::choice, "last|add|multiply|max|min|priority" },
-                            { "priority", SettingSpec::Kind::number, "", 0.0f }, { "rate", SettingSpec::Kind::number, "", 1.0f } },
-                          "writes a Rig parameter")
+                            { "priority", SettingSpec::Kind::number, "", 0.0f }, { "rate", SettingSpec::Kind::number, "", 1.0f },
+                            { "node_type", SettingSpec::Kind::text } },
+                          "writes a Rig parameter (if its node is gone: the first block of `node_type` with that param)")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {

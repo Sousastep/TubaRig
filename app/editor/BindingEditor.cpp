@@ -415,7 +415,9 @@ void BindingEditor::learnFromGamepad (const ControllerState& pad)
 
 void BindingEditor::learnTarget (const std::string& node, const std::string& param)
 {
-    add ("Target", learnSpot (false), { { "node", yup::String (node) }, { "param", yup::String (param) }, { "mode", "normalized" } });
+    const auto rigNode = session.getModel().findNode (yup::String (node));
+    add ("Target", learnSpot (false), { { "node", yup::String (node) }, { "param", yup::String (param) }, { "mode", "normalized" },
+                                        { "node_type", rigNode.isValid() ? rigNode.getProperty (ids::type) : yup::var ("") } });
     if (onLearned)
         onLearned (yup::String ("learned ") + node + "." + param);
 }

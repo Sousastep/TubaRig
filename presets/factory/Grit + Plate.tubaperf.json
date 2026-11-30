@@ -1,0 +1,524 @@
+{
+  "schemaVersion": 1,
+  "kind": "performance",
+  "performance": {
+    "name": "Grit + Plate",
+    "notes": "Warm overdrive into a plate. Left stick up: more drive (12-30 dB). RT: more plate (25-70 %). Tap A: drive on/off; hold A: Simper <-> Tape. Tap B: plate on/off.",
+    "rig": {
+      "schemaVersion": 2,
+      "kind": "rig",
+      "rig": {
+        "type": "Rig",
+        "properties": {
+          "name": "Grit + Plate"
+        },
+        "children": [
+          {
+            "type": "Node",
+            "properties": {
+              "id": "in",
+              "type": "Input",
+              "x": 0,
+              "y": 0
+            },
+            "children": []
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "gain",
+              "type": "Gain",
+              "x": 0,
+              "y": 80
+            },
+            "children": []
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "eq",
+              "type": "EQ",
+              "x": 0,
+              "y": 160
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "hp_on",
+                  "value": 1.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "hp_hz",
+                  "value": 40.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "b2_hz",
+                  "value": 700.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "b2_gain_db",
+                  "value": 3.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "drive",
+              "type": "Overdrive",
+              "variant": "Simper",
+              "x": 0,
+              "y": 240
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "drive_db",
+                  "value": 12.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "tight_hz",
+                  "value": 200.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "mix",
+                  "value": 80.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "reverb",
+              "type": "Reverb",
+              "variant": "Plate",
+              "x": 0,
+              "y": 320
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "decay_s",
+                  "value": 2.2
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "mix",
+                  "value": 25.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "out",
+              "type": "Output",
+              "x": 0,
+              "y": 400
+            },
+            "children": []
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "in",
+              "fromPort": 0,
+              "to": "gain",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "gain",
+              "fromPort": 0,
+              "to": "eq",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "eq",
+              "fromPort": 0,
+              "to": "drive",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "drive",
+              "fromPort": 0,
+              "to": "reverb",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "reverb",
+              "fromPort": 0,
+              "to": "out",
+              "toPort": 0
+            }
+          }
+        ]
+      }
+    },
+    "bindings": {
+      "schemaVersion": 1,
+      "kind": "bindings",
+      "bindings": {
+        "type": "Bindings",
+        "properties": {
+          "name": "Grit + Plate"
+        },
+        "children": [
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsstick",
+              "type": "Stick",
+              "x": 0,
+              "y": 0,
+              "side": "left"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsdz",
+              "type": "Deadzone",
+              "x": 0,
+              "y": 60,
+              "mode": "scaled_radial",
+              "inner": 0.15
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsaxes",
+              "type": "SplitAxes",
+              "x": 0,
+              "y": 120
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lscurve",
+              "type": "Curve",
+              "x": 0,
+              "y": 180,
+              "shape": "power",
+              "amount": 1.5
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lssmooth",
+              "type": "Smooth",
+              "x": 0,
+              "y": 240,
+              "up_ms": 60,
+              "down_ms": 250
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsscale",
+              "type": "Scale",
+              "x": 0,
+              "y": 300,
+              "out_min": 12,
+              "out_max": 30
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lstarget",
+              "type": "Target",
+              "x": 0,
+              "y": 360,
+              "node": "drive",
+              "param": "drive_db",
+              "node_type": "Overdrive"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rttrig",
+              "type": "AnalogTrigger",
+              "x": 240,
+              "y": 0,
+              "side": "right"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rtsmooth",
+              "type": "Smooth",
+              "x": 240,
+              "y": 60,
+              "up_ms": 30,
+              "down_ms": 150
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rtscale",
+              "type": "Scale",
+              "x": 240,
+              "y": 120,
+              "out_min": 25,
+              "out_max": 70
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rttarget",
+              "type": "Target",
+              "x": 240,
+              "y": 180,
+              "node": "reverb",
+              "param": "mix",
+              "node_type": "Reverb"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "a",
+              "type": "Button",
+              "x": 480,
+              "y": 0,
+              "button": "a"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "apress",
+              "type": "LongPress",
+              "x": 480,
+              "y": 60,
+              "ms": 400
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "abypass",
+              "type": "GraphAction",
+              "x": 480,
+              "y": 120,
+              "action": "bypass",
+              "node": "drive",
+              "arg": "toggle"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "aswap",
+              "type": "GraphAction",
+              "x": 480,
+              "y": 180,
+              "action": "variant",
+              "node": "drive",
+              "arg": "next"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "b",
+              "type": "Button",
+              "x": 720,
+              "y": 0,
+              "button": "b"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "bbypass",
+              "type": "GraphAction",
+              "x": 720,
+              "y": 60,
+              "action": "bypass",
+              "node": "reverb",
+              "arg": "toggle"
+            },
+            "children": []
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsstick",
+              "fromPort": 0,
+              "to": "lsdz",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsdz",
+              "fromPort": 0,
+              "to": "lsaxes",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsaxes",
+              "fromPort": 2,
+              "to": "lscurve",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lscurve",
+              "fromPort": 0,
+              "to": "lssmooth",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lssmooth",
+              "fromPort": 0,
+              "to": "lsscale",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsscale",
+              "fromPort": 0,
+              "to": "lstarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rttrig",
+              "fromPort": 0,
+              "to": "rtsmooth",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rtsmooth",
+              "fromPort": 0,
+              "to": "rtscale",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rtscale",
+              "fromPort": 0,
+              "to": "rttarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "a",
+              "fromPort": 0,
+              "to": "apress",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "apress",
+              "fromPort": 1,
+              "to": "abypass",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "apress",
+              "fromPort": 0,
+              "to": "aswap",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "b",
+              "fromPort": 1,
+              "to": "bbypass",
+              "toPort": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}

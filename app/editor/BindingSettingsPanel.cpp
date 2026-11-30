@@ -244,7 +244,17 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
 
 void BindingSettingsPanel::set (const SettingSpec& spec, const yup::var& value)
 {
-    bedits::set (session.getBindingsForEdit(), id, spec.key, value);
+    if (spec.kind == SettingSpec::Kind::node)
+    {
+        // Record the node's type too, so the Target can fall back to it (§A7)
+        const auto node = session.getModel().findNode (value.toString());
+        bedits::set (session.getBindingsForEdit(), id,
+                     { { spec.key, value }, { "node_type", node.isValid() ? node.getProperty (ids::type) : yup::var ("") } });
+    }
+    else
+    {
+        bedits::set (session.getBindingsForEdit(), id, spec.key, value);
+    }
     session.commitBindings();
     if (onCommitted)
         onCommitted();

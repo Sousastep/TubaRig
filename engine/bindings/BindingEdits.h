@@ -18,6 +18,8 @@ bool connect (BindingModel& model, const std::string& from, int fromPort, const 
 void disconnect (BindingModel& model, int wireIndex);
 void moveBlock (BindingModel& model, const std::string& id, float x, float y);
 void set (BindingModel& model, const std::string& id, const std::string& key, const yup::var& value);
+/** Several settings in one undo step. */
+void set (BindingModel& model, const std::string& id, const std::vector<std::pair<std::string, yup::var>>& settings);
 
 std::vector<yup::DataTree> wires (const BindingModel& model);
 const BindingBlockInfo* infoFor (const BindingModel& model, const std::string& id);

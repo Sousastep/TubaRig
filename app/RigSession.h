@@ -5,6 +5,7 @@
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigModel.h"
 #include "engine/presets/BackupRing.h"
+#include "engine/presets/Performance.h"
 
 namespace tubarig
 {
@@ -55,6 +56,17 @@ public:
     int getBindingRevision() const noexcept { return bindingRevision; }
     yup::Result saveBindingsAs (const yup::File& file);
 
+    /** Performance presets (PLAN.md §4.3): a rig + bindings + notes. Loading one replaces
+        both (backed up first) through the hot-swap path; saving names it after the file. */
+    yup::Result loadPerformanceFile (const yup::File& file);
+    yup::Result savePerformanceAs (const yup::File& file);
+    /** The last loaded or saved performance ("" if the rig or bindings came from elsewhere). */
+    const yup::String& getPerformanceName() const noexcept { return performanceName; }
+    const yup::String& getPerformanceNotes() const noexcept { return performanceNotes; }
+
+    /** The factory presets shipped with TubaRig (presets/factory). */
+    static yup::File getFactoryDirectory();
+
     /** Main thread: applies a binding's graph action (bypass, variant, preset) as an edit. */
     void applyGraphAction (const GraphAction& action);
 
@@ -80,6 +92,7 @@ private:
     bool autoSave = true;
     presets::BackupRing backups, bindingBackups;
     int bindingRevision = 0;
+    yup::String performanceName, performanceNotes;
 };
 
 } // namespace tubarig

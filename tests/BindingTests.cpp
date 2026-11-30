@@ -37,6 +37,9 @@ struct Rig
     std::string apply (const BindingModel& b)
     {
         engine.setBindings (BindingDescription::fromModel (b));
+        // setBindings queues a background recompile; let it land first, so it can't publish
+        // in the middle of a test's trace (a race in the test, seen under RTSan)
+        std::this_thread::sleep_for (std::chrono::milliseconds (50));
         return engine.setRigNow (RigDescription::fromModel (model));
     }
 

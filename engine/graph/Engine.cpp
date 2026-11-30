@@ -199,6 +199,31 @@ std::map<std::string, std::vector<Signal>> Engine::getBindingValues() const
     return values;
 }
 
+std::vector<Engine::BoundParam> Engine::getBoundParams() const
+{
+    std::vector<BoundParam> bound;
+    const std::lock_guard<std::mutex> guard (compileLock);
+    const auto* snapshot = current.load (std::memory_order_acquire);
+    if (snapshot == nullptr || snapshot->bindings == nullptr || snapshot->plan == nullptr)
+        return bound;
+    const auto& plan = *snapshot->plan;
+    for (const auto& slot : snapshot->bindings->slots)
+    {
+        BoundParam b;
+        for (std::size_t i = 0; i < plan.nodes.size(); ++i)
+            if (plan.nodes[i].get() == slot.node)
+                b.node = plan.nodeIds[i];
+        const auto& spec = slot.node->getParamSpecs()[static_cast<std::size_t> (slot.param)];
+        b.param = spec.id;
+        b.name = spec.name;
+        b.unit = spec.unit;
+        b.value = slot.node->getParam (slot.param);
+        b.normalized = toNormalized (spec, b.value);
+        bound.push_back (std::move (b));
+    }
+    return bound;
+}
+
 void Engine::setSwapFades (bool enabled)
 {
     const std::lock_guard<std::mutex> guard (compileLock);

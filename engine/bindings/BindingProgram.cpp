@@ -47,6 +47,37 @@ Signal BindingProgram::getOutput (const std::string& id, int port) const
     return {};
 }
 
+namespace
+{
+/** PLAN_APPENDIX §A7: a Target finds its parameter by node id + param id; if that node is gone
+    (or lacks the param), by node type (the Target's `node_type` setting) + role tag: the first live
+    node of that type, in signal order, with a param whose id or role is `paramId`. */
+std::pair<EffectNode*, int> resolveTarget (const std::vector<std::pair<std::string, EffectNode*>>& nodes, const std::string& nodeId,
+                                           const std::string& paramId, const std::string& type)
+{
+    const auto byRole = [&paramId] (EffectNode* n)
+    {
+        if (const int p = n->findParam (paramId.c_str()); p >= 0)
+            return p;
+        const auto& specs = n->getParamSpecs();
+        for (std::size_t i = 0; i < specs.size(); ++i)
+            if (paramId == specs[i].role)
+                return static_cast<int> (i);
+        return -1;
+    };
+    for (const auto& [id, n] : nodes)
+        if (id == nodeId)
+            if (const int p = n->findParam (paramId.c_str()); p >= 0)
+                return { n, p };
+    if (! type.empty())
+        for (const auto& [id, n] : nodes)
+            if (type == n->info().type)
+                if (const int p = byRole (n); p >= 0)
+                    return { n, p };
+    return { nullptr, -1 };
+}
+} // namespace
+
 BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, State& state, const RenderPlan& plan)
 {
     Result result;
@@ -114,10 +145,10 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
         return fail ("the wires form a loop");
 
     // Live Rig nodes by id (not ghosts)
-    std::map<std::string, EffectNode*> nodes;
+    std::vector<std::pair<std::string, EffectNode*>> nodes;
     for (std::size_t i = 0; i < plan.steps.size(); ++i)
         if (plan.steps[i].ghost == nullptr)
-            nodes[plan.nodeIds[i]] = plan.nodes[i].get();
+            nodes.emplace_back (plan.nodeIds[i], plan.nodes[i].get());
 
     auto program = std::make_unique<BindingProgram>();
     std::map<std::size_t, int> firstOutput;
@@ -154,8 +185,9 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
         if (b.type == "Target")
         {
             const auto nodeId = b.settings.str ("node", ""), paramId = b.settings.str ("param", "");
-            const auto n = nodes.find (nodeId);
-            const int param = n != nodes.end() ? n->second->findParam (paramId.c_str()) : -1;
+            const auto resolved = resolveTarget (nodes, nodeId, paramId, b.settings.str ("node_type", ""));
+            EffectNode* const node = resolved.first;
+            const int param = resolved.second;
             if (param < 0)
             {
                 result.unresolved.push_back (b.id);
@@ -164,10 +196,10 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
             else
             {
                 auto& slots = program->slots;
-                const auto it = std::find_if (slots.begin(), slots.end(), [&] (const ParamSlot& s) { return s.node == n->second && s.param == param; });
+                const auto it = std::find_if (slots.begin(), slots.end(), [&] (const ParamSlot& s) { return s.node == node && s.param == param; });
                 step.config.slot = static_cast<int> (it - slots.begin());
                 if (it == slots.end())
-                    slots.push_back ({ n->second, param });
+                    slots.push_back ({ node, param });
             }
         }
         program->steps.push_back (std::move (step));

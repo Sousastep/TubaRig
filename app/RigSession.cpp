@@ -39,6 +39,7 @@ yup::Result RigSession::loadBindingsFile (const yup::File& file)
     backUp();  // preset change: keep what it replaces
     if (auto r = BindingModel::fromJsonString (loaded.toJsonString(), bindings); r.failed())
         return r;
+    performanceName = {};
     commitBindings();
     return yup::Result::ok();
 }
@@ -48,6 +49,35 @@ void RigSession::loadStartupBindings()
     if (getCurrentBindingsFile().existsAsFile() && BindingModel::loadFromFile (getCurrentBindingsFile(), bindings).wasOk())
         engine.setBindings (BindingDescription::fromModel (bindings));
     ++bindingRevision;
+}
+
+yup::File RigSession::getFactoryDirectory()
+{
+    return yup::File (TUBARIG_FACTORY_DIR);  // the source tree until packaging
+}
+
+yup::Result RigSession::loadPerformanceFile (const yup::File& file)
+{
+    Performance loaded;
+    if (auto r = Performance::loadFromFile (file, loaded); r.failed())
+        return r;
+    backUp();  // preset change: keep the rig and bindings it replaces
+    RigModel::fromJsonString (loaded.rig.toJsonString(), model);
+    BindingModel::fromJsonString (loaded.bindings.toJsonString(), bindings);
+    performanceName = loaded.name.isNotEmpty() ? loaded.name : file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false);
+    performanceNotes = loaded.notes;
+    commit();
+    commitBindings();
+    return yup::Result::ok();
+}
+
+yup::Result RigSession::savePerformanceAs (const yup::File& file)
+{
+    const auto name = file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false);
+    if (! file.replaceWithText (Performance::toJsonString (model, bindings, name, performanceNotes)))
+        return yup::Result::fail ("could not write " + file.getFullPathName());
+    performanceName = name;
+    return yup::Result::ok();
 }
 
 void RigSession::applyGraphAction (const GraphAction& action)
@@ -169,6 +199,7 @@ yup::Result RigSession::loadJson (const yup::String& json)
     backUp();  // preset change: keep the rig it replaces
     if (auto r = RigModel::fromJsonString (loaded.toJsonString(), model); r.failed())
         return r;
+    performanceName = {};
     commit();
     return yup::Result::ok();
 }

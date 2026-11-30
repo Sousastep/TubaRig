@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Step 5c: Binding and Performance presets, Target fallback, factory presets.
+#include "engine/graph/Engine.h"
+#include "engine/graph/RigEdits.h"
+#include "engine/presets/Performance.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <chrono>
+#include <set>
+#include <thread>
+
+using namespace tubarig;
+
+namespace
+{
+constexpr double rate = 48000.0;
+constexpr int block = 64;
+
+yup::File fixture (const char* path) { return yup::File (TUBARIG_FIXTURES_DIR).getChildFile (path); }
+
+/** Plays the engine over a low two-partial tone with this pad; returns output channel 0. */
+std::vector<float> play (Engine& engine, const ControllerState& pad, double seconds)
+{
+    std::vector<float> out;
+    float in[block], l[block], r[block];
+    const float* ins[] = { in };
+    float* outs[] = { l, r };
+    static long t = 0;
+    for (int b = 0; b < static_cast<int> (seconds * rate / block); ++b)
+    {
+        for (int i = 0; i < block; ++i, ++t)
+        {
+            const double s = static_cast<double> (t) / rate;
+            in[i] = static_cast<float> (0.3 * std::sin (2.0 * 3.14159265358979 * 55.0 * s) + 0.15 * std::sin (2.0 * 3.14159265358979 * 330.0 * s));
+        }
+        engine.process (ins, 1, outs, 2, block, &pad);
+        out.insert (out.end(), l, l + block);
+    }
+    return out;
+}
+
+float rmsDb (const std::vector<float>& x, std::size_t from)
+{
+    double s = 0.0;
+    for (std::size_t i = from; i < x.size(); ++i)
+        s += static_cast<double> (x[i]) * static_cast<double> (x[i]);
+    return 10.0f * std::log10 (static_cast<float> (s / static_cast<double> (x.size() - from)) + 1.0e-20f);
+}
+
+bool finite (const std::vector<float>& x)
+{
+    return std::all_of (x.begin(), x.end(), [] (float v) { return std::isfinite (v); });
+}
+} // namespace
+
+// Gate: a bindings preset round-trips identically (memory and file), and refuses a rig file
+TEST (Presets, BindingsRoundTripIsIdentical)
+{
+    BindingModel a, b;
+    ASSERT_TRUE (BindingModel::loadFromFile (fixture ("bindings/full_chain_demo.tubabind.json"), a).wasOk());
+    {
+        auto tree = a.getTree();
+        auto tx = tree.beginTransaction();
+        tx.setProperty (bids::name, yup::String (yup::CharPointer_UTF8 ("Dub \xc3\xa9t\xc3\xa9 \xe2\x99\xab")));
+    }
+    a.set ("smooth", "up_ms", 61.25);
+    const auto first = a.toJsonString();
+    ASSERT_TRUE (BindingModel::fromJsonString (first, b).wasOk());
+    EXPECT_EQ (first, b.toJsonString());
+
+    const auto file = yup::File::getSpecialLocation (yup::File::tempDirectory).getChildFile ("tubarig-test.tubabind.json");
+    ASSERT_TRUE (b.saveToFile (file).wasOk());
+    BindingModel c;
+    ASSERT_TRUE (BindingModel::loadFromFile (file, c).wasOk());
+    EXPECT_EQ (first, c.toJsonString());
+    file.deleteFile();
+
+    BindingModel wrong;
+    const auto r = BindingModel::loadFromFile (fixture ("rigs/full_chain.tubarig.json"), wrong);
+    EXPECT_TRUE (r.failed());  // an old rig file has no kind tag, but no "bindings" either
+}
+
+// Gate: a performance (rig + bindings + notes) round-trips identically; parts keep their kinds
+TEST (Presets, PerformanceRoundTripIsIdentical)
+{
+    RigModel rig;
+    BindingModel bindings;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/full_chain.tubarig.json"), rig).wasOk());  // v1: migrates on the way in
+    ASSERT_TRUE (BindingModel::loadFromFile (fixture ("bindings/full_chain_demo.tubabind.json"), bindings).wasOk());
+    const yup::String notes (yup::CharPointer_UTF8 ("Left stick up: feedback.\nRT \xe2\x86\x92 reverb, \"quoted\""));
+    const auto first = Performance::toJsonString (rig, bindings, "Demo", notes);
+
+    Performance p;
+    ASSERT_TRUE (Performance::fromJsonString (first, p).wasOk());
+    EXPECT_EQ (p.name, "Demo");
+    EXPECT_EQ (p.notes, notes);
+    EXPECT_EQ (p.rig.toJsonString(), rig.toJsonString());
+    EXPECT_EQ (p.bindings.toJsonString(), bindings.toJsonString());
+    EXPECT_EQ (first, p.toJsonString());
+
+    const auto file = yup::File::getSpecialLocation (yup::File::tempDirectory).getChildFile ("tubarig-test.tubaperf.json");
+    ASSERT_TRUE (file.replaceWithText (first));
+    Performance q;
+    ASSERT_TRUE (Performance::loadFromFile (file, q).wasOk());
+    EXPECT_EQ (first, q.toJsonString());
+    file.deleteFile();
+
+    // A performance isn't a rig, and a rig isn't a performance
+    RigModel notRig;
+    EXPECT_TRUE (RigModel::fromJsonString (first, notRig).failed());
+    Performance notPerf;
+    EXPECT_TRUE (Performance::fromJsonString (rig.toJsonString(), notPerf).failed());
+}
+
+// §A7: a Target whose node id is gone resolves by node type + role tag; without a type it stays a no-op
+TEST (Bindings, TargetFallsBackToNodeType)
+{
+    RigModel rig;
+    edits::addBlock (rig, "Input", {}, 0, 0);
+    edits::addBlock (rig, "Reverb", "Freeverb", 0, 50);
+    edits::addBlock (rig, "Output", {}, 0, 100);
+    edits::connect (rig, "input", 0, "reverb", 0);
+    edits::connect (rig, "reverb", 0, "output", 0);
+    // Rename the reverb, as a preset written for another rig would see it
+    RigModel renamed;
+    ASSERT_TRUE (RigModel::fromJsonString (rig.toJsonString().replace ("\"reverb\"", "\"room\""), renamed).wasOk());
+
+    BindingModel b;
+    b.addBlock ("one", "Button");
+    b.set ("one", "button", "a");
+    b.addBlock ("typed", "Target");
+    b.set ("typed", "node", "verb");
+    b.set ("typed", "param", "mix");
+    b.set ("typed", "node_type", "Reverb");
+    b.addBlock ("untyped", "Target");
+    b.set ("untyped", "node", "verb");
+    b.set ("untyped", "param", "decay_s");
+    b.connect ("one", 0, "typed", 0);
+    b.connect ("one", 0, "untyped", 0);
+
+    Engine engine;
+    engine.prepare (rate, block);
+    engine.setBindings (BindingDescription::fromModel (b));
+    std::this_thread::sleep_for (std::chrono::milliseconds (50));  // let its queued recompile land
+    ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (renamed)), "");
+    EXPECT_EQ (engine.getBindingError(), "");
+    EXPECT_EQ (engine.getUnresolvedTargets(), std::vector<std::string> { "untyped" });
+
+    ControllerState pad;
+    pad.buttons |= 1u << static_cast<unsigned> (GamepadButton::south);
+    play (engine, pad, 0.05);
+    const auto bound = engine.getBoundParams();
+    ASSERT_EQ (bound.size(), 1u);
+    EXPECT_EQ (bound[0].node, "room");
+    EXPECT_EQ (bound[0].param, "mix");
+    EXPECT_FLOAT_EQ (bound[0].value, 1.0f);  // absolute: the gate's 1
+}
+
+// Gate: each factory preset loads and plays: compiles with every Target resolved, sounds, stays
+// finite, and its controls move what they say
+TEST (Presets, FactoryPresetsLoadAndPlay)
+{
+    const auto files = yup::File (TUBARIG_FACTORY_DIR).findChildFiles (yup::File::findFiles, false, "*.tubaperf.json");
+    std::set<yup::String> names;
+    for (const auto& f : files)
+        names.insert (f.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false));
+    EXPECT_EQ (names, (std::set<yup::String> { "Clean Tuba", "Dub Delay Solo", "Grit + Plate" }));
+
+    for (const auto& file : files)
+    {
+        SCOPED_TRACE (file.getFileName().toStdString());
+        Performance p;
+        const auto loaded = Performance::loadFromFile (file, p);
+        ASSERT_TRUE (loaded.wasOk()) << loaded.getErrorMessage();
+        EXPECT_TRUE (p.notes.isNotEmpty());
+        EXPECT_EQ (p.name + ".tubaperf.json", file.getFileName());
+
+        Engine engine;
+        engine.prepare (rate, block);
+        engine.setBindings (BindingDescription::fromModel (p.bindings));
+        std::this_thread::sleep_for (std::chrono::milliseconds (50));
+        ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (p.rig)), "");
+        EXPECT_EQ (engine.getBindingError(), "");
+        EXPECT_TRUE (engine.getUnresolvedTargets().empty());
+
+        ControllerState rest;
+        const auto idle = play (engine, rest, 1.5);
+        const auto before = engine.getBoundParams();
+        ASSERT_FALSE (before.empty());
+
+        ControllerState pushed;
+        pushed.axes[static_cast<std::size_t> (GamepadAxis::leftY)] = 1.0f;  // up
+        pushed.axes[static_cast<std::size_t> (GamepadAxis::rightTrigger)] = 1.0f;
+        const auto loud = play (engine, pushed, 1.5);
+        const auto after = engine.getBoundParams();
+        ASSERT_EQ (before.size(), after.size());
+        int moved = 0;
+        for (std::size_t i = 0; i < before.size(); ++i)
+            moved += std::abs (after[i].normalized - before[i].normalized) > 0.05f ? 1 : 0;
+        EXPECT_GE (moved, 2) << "left stick up and RT should each move a parameter";
+
+        EXPECT_TRUE (finite (idle) && finite (loud));
+        EXPECT_GT (rmsDb (idle, idle.size() / 2), -30.0f);
+        EXPECT_GT (rmsDb (loud, loud.size() / 2), -30.0f);
+        EXPECT_LT (rmsDb (loud, loud.size() / 2), 6.0f);
+    }
+}

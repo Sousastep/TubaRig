@@ -148,6 +148,15 @@ void set (BindingModel& model, const std::string& id, const std::string& key, co
     model.set (yup::String (id), yup::String (key), value);
 }
 
+void set (BindingModel& model, const std::string& id, const std::vector<std::pair<std::string, yup::var>>& settings)
+{
+    if (! model.findBlock (yup::String (id)).isValid())
+        return;
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Change setting");
+    for (const auto& [key, value] : settings)
+        model.set (yup::String (id), yup::String (key), value);
+}
+
 std::string summary (const yup::DataTree& block)
 {
     const auto* info = infoForType (str (block, bids::type));

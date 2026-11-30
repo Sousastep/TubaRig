@@ -111,6 +111,8 @@ if (TUBARIG_BUILD_APP)
     file (GLOB_RECURSE app_sources CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_LIST_DIR}/app/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/app/*.h")
     tubarig_add_sources (TubaRig ${app_sources})
+    # Factory presets load from the source tree until packaging (young-tubist release)
+    target_compile_definitions (TubaRig PRIVATE TUBARIG_FACTORY_DIR="${CMAKE_CURRENT_LIST_DIR}/presets/factory")
 endif()
 
 # ==== CLI: offline render, used by the swap test
@@ -144,7 +146,8 @@ file (GLOB_RECURSE test_sources CONFIGURE_DEPENDS
 tubarig_add_sources (tubarig-tests ${test_sources})
 target_link_libraries (tubarig-tests PRIVATE GTest::gtest_main)
 target_compile_definitions (tubarig-tests PRIVATE
-    TUBARIG_FIXTURES_DIR="${CMAKE_CURRENT_LIST_DIR}/tests/fixtures")
+    TUBARIG_FIXTURES_DIR="${CMAKE_CURRENT_LIST_DIR}/tests/fixtures"
+    TUBARIG_FACTORY_DIR="${CMAKE_CURRENT_LIST_DIR}/presets/factory")
 
 enable_testing()
 add_test (NAME tubarig-tests COMMAND tubarig-tests)
