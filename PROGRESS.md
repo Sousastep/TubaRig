@@ -387,3 +387,6 @@ fades in over 50 ms with no burst of old echoes.
 - The Gain Strip's "main path" picks the longest chain; per-path toggles (§A6) are just
   main/all for now. Delta labels compare smoothed RMS of consecutive shown blocks.
 - `--rig` (and Load rig) replace `current.tubarig.json`, as before; backups arrive in 4c.
+- Nodes made with a registry entry's raw `create()` have no params until `initialise()`;
+  use `BlockRegistry::create()`. (The catalog missed this at first: the inspector showed
+  only the block name, found by the human.)

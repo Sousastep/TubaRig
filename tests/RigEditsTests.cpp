@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <functional>
 
 using namespace tubarig;
@@ -64,6 +65,13 @@ TEST (RigEdits, EditorOperations)
     edits::addBlock (m, "Gain", {}, 0, 0);
     EXPECT_EQ (edits::uniqueId (m, "Gain"), "gain2");
     EXPECT_TRUE (m.validate().wasOk());
+
+    // The inspector lists params from the catalog: block-specific ones, then the common three
+    const auto* delay = findCatalogEntry ("Delay", {});
+    ASSERT_NE (delay, nullptr);
+    ASSERT_GT (delay->params.size(), 3u);
+    EXPECT_TRUE (std::any_of (delay->params.begin(), delay->params.end(), [] (const ParamSpec& p) { return std::string (p.id) == "feedback"; }));
+    EXPECT_EQ (std::string (delay->params.back().id), "bypass");
 }
 
 // Step 4b gate: undo and redo of every edit type restore the rig exactly

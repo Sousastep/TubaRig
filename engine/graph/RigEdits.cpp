@@ -18,6 +18,7 @@ const std::vector<CatalogEntry>& blockCatalog()
         for (const auto& e : BlockRegistry::getInstance().getEntries())
         {
             const auto node = e.create();
+            node->initialise();  // builds the parameter table (BlockRegistry::create does this too)
             const auto info = node->info();
             c.push_back ({ e.type, e.variant, static_cast<int> (info.inputs.size()), static_cast<int> (info.outputs.size()), info.tailPolicy, node->getParamSpecs() });
         }
