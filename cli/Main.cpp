@@ -1,29 +1,154 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// tubarig-render: offline render of a Rig over a WAV. Stub until Step 2a;
-// --swap-test arrives in Step 3a.
-#include <yup_core/yup_core.h>
+// tubarig-render: renders a Rig (.tubarig.json) over a WAV, offline, through the same
+// Engine the app runs live. Prints each block's meters. --swap-test arrives in Step 3a.
+//
+//   tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2]
+
+#include "engine/graph/Engine.h"
+#include "engine/graph/RigModel.h"
+
+#include <yup_audio_formats/yup_audio_formats.h>
 
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
+
+namespace
+{
+const char* argValue (int argc, char* argv[], const char* name, const char* fallback = nullptr)
+{
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::strcmp (argv[i], name) == 0)
+            return argv[i + 1];
+    return fallback;
+}
+
+bool hasFlag (int argc, char* argv[], const char* name)
+{
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp (argv[i], name) == 0)
+            return true;
+    return false;
+}
+
+int usage()
+{
+    std::fprintf (stderr, "usage: tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2]\n"
+                          "       tubarig-render --version\n");
+    return 2;
+}
+
+double toDb (float v)
+{
+    return v > 1.0e-6f ? 20.0 * std::log10 (static_cast<double> (v)) : -120.0;
+}
+} // namespace
 
 int main (int argc, char* argv[])
 {
-    for (int i = 1; i < argc; ++i)
+    if (hasFlag (argc, argv, "--version"))
     {
-        if (std::strcmp (argv[i], "--version") == 0)
-        {
-            std::printf ("tubarig-render 0.1.0\n");
-            return 0;
-        }
-
-        if (std::strcmp (argv[i], "--swap-test") == 0)
-        {
-            std::fprintf (stderr, "tubarig-render: --swap-test is not implemented yet (Step 3a)\n");
-            return 1;
-        }
+        std::printf ("tubarig-render 0.1.0\n");
+        return 0;
     }
 
-    std::fprintf (stderr, "usage: tubarig-render --version | --swap-test\n"
-                          "(rendering a Rig JSON over a WAV arrives in Step 2a)\n");
-    return 2;
+    if (hasFlag (argc, argv, "--swap-test"))
+    {
+        std::fprintf (stderr, "tubarig-render: --swap-test is not implemented yet (Step 3a)\n");
+        return 1;
+    }
+
+    const char* rigPath = argValue (argc, argv, "--rig");
+    const char* inPath = argValue (argc, argv, "--in");
+    const char* outPath = argValue (argc, argv, "--out");
+    const int block = std::atoi (argValue (argc, argv, "--block", "64"));
+    const double tailSeconds = std::atof (argValue (argc, argv, "--tail", "0"));
+
+    if (rigPath == nullptr || inPath == nullptr || outPath == nullptr || block < 1)
+        return usage();
+
+    const auto cwd = yup::File::getCurrentWorkingDirectory();
+
+    tubarig::RigModel rig;
+    if (auto r = tubarig::RigModel::loadFromFile (cwd.getChildFile (rigPath), rig); r.failed())
+    {
+        std::fprintf (stderr, "tubarig-render: %s\n", r.getErrorMessage().toRawUTF8());
+        return 1;
+    }
+
+    yup::WaveAudioFormat wav;
+    const auto inFile = cwd.getChildFile (inPath);
+    auto reader = wav.createReaderFor (inFile.createInputStream().release());
+    if (reader == nullptr)
+    {
+        std::fprintf (stderr, "tubarig-render: can't read %s as WAV\n", inPath);
+        return 1;
+    }
+
+    const double sampleRate = reader->sampleRate;
+    const int inChannels = reader->numChannels;
+    const auto inLength = static_cast<int> (reader->lengthInSamples);
+    const int totalLength = inLength + static_cast<int> (tailSeconds * sampleRate);
+    constexpr int outChannels = 2;
+
+    // Whole file in memory: fixtures are short
+    std::vector<std::vector<float>> in (static_cast<std::size_t> (inChannels), std::vector<float> (static_cast<std::size_t> (totalLength), 0.0f));
+    std::vector<std::vector<float>> out (outChannels, std::vector<float> (static_cast<std::size_t> (totalLength), 0.0f));
+    {
+        std::vector<float*> ptrs;
+        for (auto& c : in)
+            ptrs.push_back (c.data());
+        reader->read (ptrs.data(), inChannels, 0, inLength);
+    }
+
+    tubarig::Engine engine;
+    engine.prepare (sampleRate, block);
+    if (const auto error = engine.setRigNow (tubarig::RigDescription::fromModel (rig)); ! error.empty())
+    {
+        std::fprintf (stderr, "tubarig-render: rig doesn't compile: %s\n", error.c_str());
+        return 1;
+    }
+    if (const auto warnings = engine.getLastWarnings(); ! warnings.empty())
+        std::fprintf (stderr, "tubarig-render: %s", warnings.c_str());
+
+    std::vector<const float*> inPtrs (static_cast<std::size_t> (inChannels));
+    std::vector<float*> outPtrs (outChannels);
+
+    for (int pos = 0; pos < totalLength; pos += block)
+    {
+        const int n = std::min (block, totalLength - pos);
+        for (int ch = 0; ch < inChannels; ++ch)
+            inPtrs[static_cast<std::size_t> (ch)] = in[static_cast<std::size_t> (ch)].data() + pos;
+        for (int ch = 0; ch < outChannels; ++ch)
+            outPtrs[static_cast<std::size_t> (ch)] = out[static_cast<std::size_t> (ch)].data() + pos;
+        engine.process (inPtrs.data(), inChannels, outPtrs.data(), outChannels, n);
+    }
+
+    // Write
+    const auto outFile = cwd.getChildFile (outPath);
+    outFile.deleteFile();
+    auto writer = wav.createWriterFor (outFile.createOutputStream().release(), sampleRate, outChannels, 24, {}, 0);
+    if (writer == nullptr)
+    {
+        std::fprintf (stderr, "tubarig-render: can't write %s\n", outPath);
+        return 1;
+    }
+    std::vector<const float*> writePtrs { out[0].data(), out[1].data() };
+    writer->write (writePtrs.data(), totalLength);
+    writer->flush();
+
+    // Report
+    std::printf ("rendered %s -> %s: %.2f s at %.0f Hz, %d-sample blocks\n", inPath, outPath,
+                 totalLength / sampleRate, sampleRate, block);
+    for (const auto& view : engine.getNodes())
+    {
+        const auto inR = view.node->getInputMeter().take();
+        const auto outR = view.node->getOutputMeter().take();
+        std::printf ("  %-12s %-8s in peak %6.1f rms %6.1f   out peak %6.1f rms %6.1f dBFS   latency %d\n",
+                     view.id.c_str(), view.node->getInfo().type,
+                     toDb (inR.peak), toDb (inR.rms), toDb (outR.peak), toDb (outR.rms), view.latency);
+    }
+
+    return 0;
 }

@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "engine/core/Realtime.h"
+#include "engine/graph/RenderPlan.h"
+#include "engine/graph/RigCompiler.h"
+#include "engine/graph/RigDescription.h"
+
+#include <atomic>
+#include <condition_variable>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace tubarig
+{
+
+/** Everything the audio thread runs, published together through one atomic pointer
+    (PLAN.md §3). BindingProgram joins the RenderPlan here in Step 5. */
+struct EngineSnapshot
+{
+    std::unique_ptr<RenderPlan> plan;
+};
+
+/** Frees retired snapshots once the audio thread can no longer be using them.
+    Non-audio threads only (mutex inside). */
+class ReleasePool
+{
+public:
+    explicit ReleasePool (const std::atomic<EngineSnapshot*>& audioAcquired);
+    ~ReleasePool();
+
+    void retire (EngineSnapshot* snapshot);
+    /** Deletes every retired snapshot the audio thread isn't holding. Returns how many are left. */
+    int collect();
+
+private:
+    const std::atomic<EngineSnapshot*>& acquired;
+    std::mutex lock;
+    std::vector<EngineSnapshot*> retired;
+};
+
+/** The audio engine: compiles Rigs into snapshots on a worker thread, publishes them
+    atomically and runs the current one on the audio thread.
+
+    Snapshot hand-over: the audio thread loads the current pointer, stores it in
+    `acquired`, and re-checks that it is still current (retrying if not), then clears
+    `acquired` at the end of the block. A retired snapshot is freed only while
+    `acquired` doesn't point at it, so the audio thread never touches freed memory and
+    never blocks, allocates or frees. */
+class Engine
+{
+public:
+    Engine();
+    ~Engine();
+
+    /** Audio stopped (e.g. audioDeviceAboutToStart). Recompiles the current Rig with
+        fresh nodes for the new rate and block size, synchronously. */
+    void prepare (double sampleRate, int maxBlockSize);
+
+    /** Compiles on the worker thread and publishes when done. The newest request wins. */
+    void setRig (RigDescription rig);
+
+    /** Compiles on the calling thread and publishes (tools, tests). Empty string = ok. */
+    std::string setRigNow (RigDescription rig);
+
+    /** Audio thread. Any n; split internally into chunks of at most maxBlockSize. */
+    void process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n) noexcept TUBARIG_NONBLOCKING;
+
+    /** Non-audio thread: free retired snapshots (call from a UI timer). */
+    void collectGarbage();
+
+    /** Main thread view of the current plan, in signal order. */
+    struct NodeView
+    {
+        std::string id;
+        EffectNodePtr node;
+        int latency = 0;
+    };
+    std::vector<NodeView> getNodes() const;
+
+    std::string getLastError() const;
+    std::string getLastWarnings() const;
+
+    /** Called on the compiling thread after each compile (error empty on success). */
+    std::function<void (const std::string& error)> onCompiled;
+
+    double getSampleRate() const noexcept { return sampleRate; }
+    int getMaxBlockSize() const noexcept { return maxBlock; }
+
+private:
+    std::string compileAndPublish (const RigDescription& rig);
+    void publish (std::unique_ptr<RenderPlan> plan);
+    void workerLoop();
+
+    // Audio-thread hand-over
+    std::atomic<EngineSnapshot*> current { nullptr };
+    std::atomic<EngineSnapshot*> acquired { nullptr };
+    ReleasePool releasePool { acquired };
+
+    // Compile state (guarded by compileLock)
+    mutable std::mutex compileLock;
+    RigCompiler::NodeCache nodeCache;
+    RigDescription currentRig;
+    double sampleRate = 0.0;
+    int maxBlock = 0;
+    std::string lastError, lastWarnings;
+    std::vector<NodeView> nodeViews;
+
+    // Worker
+    std::mutex queueLock;
+    std::condition_variable queueSignal;
+    std::optional<RigDescription> pending;
+    bool quit = false;
+    std::thread worker;
+
+    // Audio thread scratch for chunking
+    static constexpr int maxDeviceChannels = 64;
+    const float* inChunk[maxDeviceChannels] {};
+    float* outChunk[maxDeviceChannels] {};
+};
+
+} // namespace tubarig

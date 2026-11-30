@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // TubaRig app. Modes:
-//   TubaRig                         the app
+//   TubaRig [--rig FILE]            the app (FILE: a .tubarig.json; default: the last rig)
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
 //   TubaRig --latency [--device NAME] [--buffer N] [--rate HZ]
 //                                   loopback round-trip latency (just latency)
 
 #include "app/audio/AudioEngine.h"
+#include "app/RigSession.h"
 #include "app/audio/LatencyProbe.h"
 #include "app/io/GamepadInput.h"
+#include "app/ui/BlockMeterStrip.h"
 #include "app/ui/GamepadView.h"
 
 #include <yup_audio_gui/yup_audio_gui.h>
@@ -71,15 +73,23 @@ class MainComponent final : public yup::Component
     , private yup::Timer
 {
 public:
-    MainComponent (AudioEngine& audioEngine, GamepadInput& gamepadInput)
+    MainComponent (AudioEngine& audioEngine, GamepadInput& gamepadInput, RigSession& rigSession)
         : audio (audioEngine)
         , gamepad (gamepadInput)
+        , rig (rigSession)
+        , meterStrip (audioEngine.getEngine())
         , gamepadView (gamepadInput.getState())
         , deadzoneSlider (yup::Slider::LinearHorizontal)
     {
         settingsButton.setButtonText ("Audio settings");
         settingsButton.onClick = [this] { showAudioSettings(); };
         addAndMakeVisible (settingsButton);
+
+        loadButton.setButtonText ("Load rig...");
+        loadButton.onClick = [this] { chooseRig(); };
+        addAndMakeVisible (loadButton);
+
+        addAndMakeVisible (meterStrip);
 
         deadzoneSlider.setRange (0.0, 0.5, 0.01);
         deadzoneSlider.setValue (static_cast<double> (gamepadView.getDeadzone()), yup::dontSendNotification);
@@ -102,8 +112,10 @@ public:
         auto area = getLocalBounds();
         auto toolbar = area.removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
         settingsButton.setBounds (toolbar.removeFromLeft (130.0f));
-        toolbar.removeFromLeft (16.0f);
+        toolbar.removeFromLeft (8.0f);
+        loadButton.setBounds (toolbar.removeFromLeft (110.0f));
         deadzoneSlider.setBounds (toolbar.removeFromRight (180.0f));
+        meterStrip.setBounds (area.removeFromTop (stripHeight));
         gamepadView.setBounds (area);
     }
 
@@ -113,32 +125,43 @@ public:
         g.fillAll();
 
         auto toolbar = getLocalBounds().removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
-        toolbar.removeFromLeft (146.0f);
+        toolbar.removeFromLeft (264.0f);
         auto dzLabel = toolbar.removeFromRight (180.0f + 80.0f).removeFromLeft (76.0f);
 
         const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
         g.setFillColor (yup::Color (0xff000000));
         g.fillFittedText ("deadzone", font, dzLabel, yup::Justification::centerRight);
 
-        // Input meter: thin bar, Pd style
-        auto meter = toolbar.removeFromLeft (120.0f).reduced (0.0f, 8.0f);
-        const auto db = yup::Decibels::gainToDecibels (displayPeak, -60.0f);
-        const auto fill = std::clamp ((db + 60.0f) / 60.0f, 0.0f, 1.0f);
-        g.setFillColor (displayPeak >= 1.0f ? yup::Color (0xffd02020) : yup::Color (0xff000000));
-        g.fillRect (meter.getX(), meter.getY(), meter.getWidth() * fill, meter.getHeight());
+        g.setFillColor (yup::Color (0xff000000));
+        g.fillFittedText (deviceStatus() + "   rig: " + rig.getName() + rigStatus(), font, toolbar, yup::Justification::centerLeft);
+
         g.setStrokeWidth (1.0f);
         g.setStrokeColor (yup::Color (0xff000000));
-        g.strokeRect (meter);
-
-        toolbar.removeFromLeft (10.0f);
-        g.setFillColor (yup::Color (0xff000000));
-        g.fillFittedText (deviceStatus(), font, toolbar, yup::Justification::centerLeft);
-
         g.strokeLine (0.0f, toolbarHeight, getWidth(), toolbarHeight);
+        g.strokeLine (0.0f, toolbarHeight + stripHeight, getWidth(), toolbarHeight + stripHeight);
     }
 
 private:
     static constexpr float toolbarHeight = 40.0f;
+    static constexpr float stripHeight = 44.0f;
+
+    yup::String rigStatus() const
+    {
+        const auto error = audio.getEngine().getLastError();
+        return error.empty() ? yup::String() : yup::String ("  (error: ") + error + ")";
+    }
+
+    void chooseRig()
+    {
+        chooser = yup::FileChooser::create ("Load a rig", yup::File::getSpecialLocation (yup::File::userDocumentsDirectory), "*.json");
+        chooser->browseForFileToOpen ([this] (bool success, const yup::Array<yup::File>& results)
+        {
+            if (! success || results.isEmpty())
+                return;
+            if (auto r = rig.loadFile (results[0]); r.failed())
+                yup::Logger::outputDebugString ("TubaRig: " + r.getErrorMessage());
+        });
+    }
 
     yup::String deviceStatus() const
     {
@@ -154,8 +177,8 @@ private:
     {
         gamepad.pollUi();
 
-        // Peak hold with a 300 ms-ish release
-        displayPeak = std::max (audio.takeInputPeak(), displayPeak * 0.85f);
+        meterStrip.update();
+        audio.getEngine().collectGarbage();
 
         if (redrawing)
             repaint();
@@ -172,11 +195,13 @@ private:
 
     AudioEngine& audio;
     GamepadInput& gamepad;
+    RigSession& rig;
+    BlockMeterStrip meterStrip;
     GamepadView gamepadView;
-    yup::TextButton settingsButton;
+    yup::TextButton settingsButton, loadButton;
+    yup::FileChooser::Ptr chooser;
     yup::Slider deadzoneSlider;
     std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
-    float displayPeak = 0.0f;
     bool redrawing = true;
 };
 
@@ -184,9 +209,9 @@ private:
 class MainWindow final : public yup::DocumentWindow
 {
 public:
-    MainWindow (AudioEngine& audio, GamepadInput& gamepad)
+    MainWindow (AudioEngine& audio, GamepadInput& gamepad, RigSession& rig)
         : yup::DocumentWindow (yup::ComponentNative::Options().withResizableWindow (true), yup::Color (0xffffffff))
-        , content (audio, gamepad)
+        , content (audio, gamepad, rig)
     {
         setTitle ("TubaRig");
         addAndMakeVisible (content);
@@ -441,11 +466,22 @@ public:
         gamepad = std::make_unique<tubarig::GamepadInput> (gamepadQueue);
         audio = std::make_unique<tubarig::AudioEngine> (gamepadQueue);
 
+        rig = std::make_unique<tubarig::RigSession> (audio->getEngine());
+        if (const auto rigPath = argValue ("--rig"); rigPath.isNotEmpty())
+        {
+            if (auto r = rig->loadFile (yup::File::getCurrentWorkingDirectory().getChildFile (rigPath)); r.failed())
+                std::printf ("TubaRig: %s\n", r.getErrorMessage().toRawUTF8());
+        }
+        else
+        {
+            rig->loadStartupRig();
+        }
+
         const auto error = audio->start();
         if (error.isNotEmpty())
             yup::Logger::outputDebugString ("TubaRig: audio device error: " + error);
 
-        window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad);
+        window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *rig);
         window->centreWithSize ({ 1100, 560 });
         window->setVisible (true);
 
@@ -468,6 +504,7 @@ public:
 
         window.reset();
         audio.reset();
+        rig.reset();
         gamepad.reset();
     }
 
@@ -475,6 +512,7 @@ private:
     tubarig::GamepadQueue gamepadQueue;
     std::unique_ptr<tubarig::GamepadInput> gamepad;
     std::unique_ptr<tubarig::AudioEngine> audio;
+    std::unique_ptr<tubarig::RigSession> rig;
     std::unique_ptr<tubarig::MainWindow> window;
     std::unique_ptr<tubarig::GamepadRateRun> rateRun;
     std::unique_ptr<tubarig::LatencyRun> latencyRun;

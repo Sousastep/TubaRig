@@ -31,4 +31,5 @@ gotchas for the next session) and its work is committed.
 - The YUP submodule shows as dirty after configure (patches applied); `.gitmodules` sets `ignore = dirty`. Never commit inside it.
 - The engine (`engine/`) is a source list compiled into each target, because YUP modules are INTERFACE libraries. It must not use `yup_gui`.
 - Our sources build with strict warnings (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion ...`); YUP and third-party headers are treated as system headers.
-- `just rtsan` uses the `rtsan` preset (Ninja + Homebrew llvm, `build-rtsan/`) and builds only the engine, CLI and tests.
+- `just rtsan` uses the `rtsan` preset (Ninja + Homebrew llvm, `build-rtsan/`) and builds only the engine, CLI and tests. Audio-thread entry points carry `TUBARIG_NONBLOCKING` (`engine/core/Realtime.h`, `[[clang::nonblocking]]` in that build), so RTSan checks everything they call at runtime. `Engine::process` has it; give it to any new audio-thread entry point.
+- After adding a source file, the first Xcode build may not see it (glob re-check); build again.

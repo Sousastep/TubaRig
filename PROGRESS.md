@@ -64,3 +64,43 @@ grey deadzone circle and reaches the edge at full throw.
 - `yup::File::userApplicationDataDirectory` is `~/Library` on macOS; add `Application Support`.
 - In zsh, `$args` isn't word-split: use `${=args}` when scripting app flags.
 - A new source file is picked up only on the second Xcode build after adding it (glob re-check).
+
+## 2a. Engine core — 2026-11-30
+
+**Built.**
+- `engine/core/`: `EffectNode` (per PLAN §3) with atomic params that survive recompiles,
+  common `trim_in`/`trim_out`/`bypass` (smoothed linear crossfade to dry) and in/out
+  `MeterSlot`s (peak, RMS, clip latch); `ParamSpec`, `LinearSmoother`, `ChannelBuffer`.
+- `engine/graph/`: `RigModel` (DataTree + schema; `*.tubarig.json` =
+  `{ schemaVersion: 1, rig: <DataTree JSON> }`; Node/Param/Cord children); `RigDescription`
+  (plain copy for the worker thread); `BlockRegistry`; `RigCompiler` (node reuse by id+type,
+  Kahn topological order with cycle detection, auto channel widths, mono↔stereo mixing at the
+  wire, latency compensation with per-cord delays, every buffer preallocated); `RenderPlan`;
+  `Engine` (compile worker, single atomic `EngineSnapshot*`, verify-after-store acquire,
+  `ReleasePool` frees retired snapshots off the audio thread; chunks device blocks to maxBlock).
+- Blocks: Input (device channel, DC block, HPF 20 Hz default; input meter = raw device signal),
+  Output (two device channels from `first_channel`, DC block, optional HPF; input trim = master),
+  Gain.
+- `tubarig-render --rig R --in IN.wav --out OUT.wav [--block N] [--tail S]` prints per-block meters.
+- App: plays the current rig live (last session's `current.tubarig.json` in Application Support,
+  else Input → Gain → Output); "Load rig..." button and `--rig FILE`; per-block meter strip
+  (click clears clip latches).
+
+**Gates.** `just test`: 18 tests (model round trip and rejection, gain accuracy, compile
+errors, node reuse, latency-compensated parallel paths, 44.1/48/96 kHz × blocks 1–2048, 300
+publishes while an audio thread runs, meters). `just rtsan`: clean, including the CLI render of
+the tuba fixture, and two death tests proving RTSan catches an allocation inside a block run
+through `Engine::process`. Heard live by the human: loading `gain_chain.tubarig.json` while
+playing drops 6 dB with no click.
+
+**Try.** `just run`, play, watch the meter strip; Load rig → `tests/fixtures/rigs/gain_chain.tubarig.json`.
+
+**Gotchas for next session.**
+- Click-free rig loads today come only from node reuse (same id and type → same instance,
+  params smoothed). A changed type or new id swaps hard until SwapManager (3a).
+- RTSan: this clang has no public `ScopedSanitizeRealtime`; use `TUBARIG_NONBLOCKING`. Test
+  allocations must survive the optimiser (call `malloc` through a volatile pointer).
+- Rig param values the model doesn't mention reset to defaults on recompile; bindings (Step 5)
+  must re-assert their targets each block.
+- `MeterSlot::take()` has one consumer: the UI strip (or the CLI report), not both.
+- The Output block has no output port, so its `trim_out`/`bypass` do nothing; use its input trim.

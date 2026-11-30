@@ -3,31 +3,9 @@
 
 #include <yup_audio_basics/yup_audio_basics.h>
 
-#include <algorithm>
-#include <cmath>
-#include <cstring>
 
 namespace tubarig
 {
-
-namespace
-{
-float peakOf (const float* data, int n) noexcept
-{
-    float peak = 0.0f;
-    for (int i = 0; i < n; ++i)
-        peak = std::max (peak, std::abs (data[i]));
-    return peak;
-}
-
-void storeMax (std::atomic<float>& slot, float value) noexcept
-{
-    auto current = slot.load (std::memory_order_relaxed);
-    while (value > current && ! slot.compare_exchange_weak (current, value, std::memory_order_relaxed))
-    {
-    }
-}
-} // namespace
 
 AudioEngine::AudioEngine (GamepadQueue& queue)
     : gamepadQueue (queue)
@@ -79,9 +57,10 @@ void AudioEngine::saveDeviceState() const
     }
 }
 
-void AudioEngine::audioDeviceAboutToStart (yup::AudioIODevice*)
+void AudioEngine::audioDeviceAboutToStart (yup::AudioIODevice* device)
 {
     audioControllerState = {};
+    engine.prepare (device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
 }
 
 void AudioEngine::audioDeviceStopped()
@@ -108,29 +87,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputCha
     if (drained > 0)
         eventsDrained.fetch_add (drained, std::memory_order_relaxed);
 
-    // 2. Pass-through: first input to the first two outputs
-    const float* mic = (numInputChannels > 0) ? inputChannelData[0] : nullptr;
-    const auto bytes = sizeof (float) * static_cast<std::size_t> (numSamples);
-
-    for (int ch = 0; ch < numOutputChannels; ++ch)
-    {
-        if (outputChannelData[ch] == nullptr)
-            continue;
-
-        if (mic != nullptr && ch < 2)
-            std::memcpy (outputChannelData[ch], mic, bytes);
-        else
-            std::memset (outputChannelData[ch], 0, bytes);
-    }
-
-    // 3. Meters
-    if (mic != nullptr)
-    {
-        const auto peak = peakOf (mic, numSamples);
-        storeMax (inputPeak, peak);
-        if (numOutputChannels > 0)
-            storeMax (outputPeak, peak);
-    }
+    // 2. The compiled Rig
+    engine.process (inputChannelData, numInputChannels, outputChannelData, numOutputChannels, numSamples);
 }
 
 } // namespace tubarig

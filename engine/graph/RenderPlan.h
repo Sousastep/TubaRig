@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "engine/core/EffectNode.h"
+
+#include <string>
+#include <vector>
+
+namespace tubarig
+{
+
+/** Fixed delay on one cord, for latency compensation of parallel paths. */
+class CompensationDelay
+{
+public:
+    void allocate (int channels, int delaySamples, int maxBlock);
+    /** Writes src in, adds the signal from delaySamples ago into dest (mixed to dest's channels). */
+    void process (const ChannelBuffer& src, ChannelBuffer& dest, int n) noexcept;
+    int getDelay() const noexcept { return delay; }
+
+private:
+    ChannelBuffer ring;
+    int delay = 0, size = 1, writePos = 0;
+};
+
+/** An immutable, compiled Rig: nodes in topological order with every buffer preallocated.
+    Built by RigCompiler on a worker thread; process() runs on the audio thread. */
+struct RenderPlan
+{
+    struct Source
+    {
+        int buffer = -1;  // index into outputBuffers
+        int delay = -1;   // index into delays, or -1 for a direct cord
+    };
+
+    struct InputPort
+    {
+        ChannelBuffer mix;
+        int firstSource = 0, numSources = 0;
+    };
+
+    struct Step
+    {
+        EffectNode* node = nullptr;
+        int firstInput = 0, numInputs = 0;    // into inputPorts
+        int firstOutput = 0, numOutputs = 0;  // into outputBuffers
+        int latency = 0;                      // samples from the device input to this node's output
+    };
+
+    std::vector<Step> steps;
+    std::vector<InputPort> inputPorts;
+    std::vector<Source> sources;
+    std::vector<ChannelBuffer> outputBuffers;
+    std::vector<CompensationDelay> delays;
+
+    std::vector<EffectNodePtr> nodes;  // keeps the nodes alive; parallel to steps
+    std::vector<std::string> nodeIds;  // parallel to steps
+    int maxBlock = 0;
+    double sampleRate = 0.0;
+
+    /** Audio thread. n <= maxBlock. Device outputs must already be cleared. */
+    void process (DeviceIO& device, int n) noexcept;
+};
+
+/** Adds src into dest, up/down-mixing mono <-> stereo at the wire (PLAN.md §3). */
+void mixInto (const ChannelBuffer& src, ChannelBuffer& dest, int n) noexcept;
+
+} // namespace tubarig

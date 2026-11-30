@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+
+namespace tubarig
+{
+
+/** How the UI maps a parameter's range (the audio side always sees plain values). */
+enum class Taper { linear, logarithmic, decibels, integer, toggle };
+
+/** How the block smooths the parameter (PLAN.md rule 2). */
+enum class SmoothMode { none, linear, multiplicative };
+
+/** Static description of one parameter. Strings are literals: specs live for the program. */
+struct ParamSpec
+{
+    const char* id;        // stable, used by bindings and presets: "gain_db"
+    const char* name;      // UI label
+    float min, max, def;
+    Taper taper = Taper::linear;
+    const char* unit = "";
+    SmoothMode smooth = SmoothMode::linear;
+    float smoothMs = 20.0f;
+    const char* role = "";  // role tag: variants of a family share values by role
+};
+
+/** A parameter's live target value. Written by the UI or bindings, read by the audio thread. */
+struct ParamState
+{
+    std::atomic<float> target { 0.0f };
+};
+
+inline float dbToGain (float db) noexcept { return db <= -100.0f ? 0.0f : std::pow (10.0f, db * 0.05f); }
+inline float gainToDb (float gain) noexcept { return gain <= 1.0e-5f ? -100.0f : 20.0f * std::log10 (gain); }
+
+/** Linear ramp to a target over a fixed time. Real-time safe. */
+class LinearSmoother
+{
+public:
+    void prepare (double sampleRate, float timeMs) noexcept
+    {
+        rampSamples = std::max (1, static_cast<int> (sampleRate * static_cast<double> (timeMs) * 0.001));
+    }
+
+    void reset (float value) noexcept
+    {
+        current = targetValue = value;
+        remaining = 0;
+    }
+
+    void setTarget (float value) noexcept
+    {
+        if (value == targetValue)
+            return;
+        targetValue = value;
+        remaining = rampSamples;
+        step = (targetValue - current) / static_cast<float> (rampSamples);
+    }
+
+    float next() noexcept
+    {
+        if (remaining <= 0)
+            return current;
+        current = (--remaining == 0) ? targetValue : current + step;
+        return current;
+    }
+
+    bool isSmoothing() const noexcept { return remaining > 0; }
+    float getCurrent() const noexcept { return current; }
+    float getTarget() const noexcept { return targetValue; }
+
+private:
+    float current = 0.0f, targetValue = 0.0f, step = 0.0f;
+    int rampSamples = 1, remaining = 0;
+};
+
+} // namespace tubarig

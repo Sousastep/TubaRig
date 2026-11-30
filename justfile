@@ -24,7 +24,7 @@ rtsan:
     cmake --preset rtsan
     cmake --build --preset rtsan
     ctest --preset rtsan
-    ./build-rtsan/tubarig-render --version
+    ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/gain_chain.tubarig.json --in tests/fixtures/tuba_low_chromatic.wav --out build-rtsan/render-gain-chain.wav --block 64
 
 # Swap/click test at 32, 64 and 128 samples (Step 3a)
 swap-test: build

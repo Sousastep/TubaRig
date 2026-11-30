@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "engine/blocks/Gain/GainBlock.h"
+#include "engine/graph/BlockRegistry.h"
+#include "engine/graph/Engine.h"
+#include "engine/graph/RigModel.h"
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <cmath>
+#include <thread>
+#include <vector>
+
+using namespace tubarig;
+
+namespace
+{
+/** Test-only block: delays its input by a fixed latency and reports it. */
+class TestDelayBlock final : public EffectNode
+{
+public:
+    static constexpr int delaySamples = 10;
+
+    BlockInfo info() const override
+    {
+        BlockInfo b;
+        b.type = "TestDelay";
+        b.inputs = { { "in", 1 } };
+        b.outputs = { { "out", 1 } };
+        return b;
+    }
+    void prepare (double, int) override { ring.assign (delaySamples, 0.0f); pos = 0; }
+    void reset() noexcept override { std::fill (ring.begin(), ring.end(), 0.0f); }
+    int latencySamples() const override { return delaySamples; }
+    void process (AudioPorts& a, ControlPorts&, int n) noexcept override
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            const float x = a.inputs[0]->channel (0)[i];
+            a.outputs[0]->channel (0)[i] = ring[static_cast<std::size_t> (pos)];
+            ring[static_cast<std::size_t> (pos)] = x;
+            pos = (pos + 1) % delaySamples;
+        }
+    }
+
+private:
+    std::vector<float> ring;
+    int pos = 0;
+};
+
+void registerTestBlocks()
+{
+    static const bool once = []
+    {
+        BlockRegistry::getInstance().add ({ "TestDelay", "", [] { return EffectNodePtr (std::make_shared<TestDelayBlock>()); } });
+        return true;
+    }();
+    (void) once;
+}
+
+RigDescription::Node node (std::string id, std::string type, std::vector<std::pair<std::string, float>> params = {})
+{
+    return { std::move (id), std::move (type), "", std::move (params) };
+}
+
+RigDescription gainChain (float gainDb)
+{
+    RigDescription rig;
+    rig.nodes = { node ("in", "Input", { { "hpf_hz", 0.0f } }), node ("gain", "Gain", { { "gain_db", gainDb } }), node ("out", "Output") };
+    rig.cords = { { "in", "gain", 0, 0 }, { "gain", "out", 0, 0 } };
+    return rig;
+}
+
+/** Renders a mono input through the engine; returns output channel 0. */
+std::vector<float> render (Engine& engine, const std::vector<float>& input, int block)
+{
+    std::vector<float> outL (input.size()), outR (input.size());
+    for (std::size_t pos = 0; pos < input.size(); pos += static_cast<std::size_t> (block))
+    {
+        const int n = static_cast<int> (std::min<std::size_t> (static_cast<std::size_t> (block), input.size() - pos));
+        const float* in[] = { input.data() + pos };
+        float* out[] = { outL.data() + pos, outR.data() + pos };
+        engine.process (in, 1, out, 2, n);
+    }
+    return outL;
+}
+
+std::vector<float> sine (double freq, double sr, int length, float amp = 0.5f)
+{
+    std::vector<float> v (static_cast<std::size_t> (length));
+    for (int i = 0; i < length; ++i)
+        v[static_cast<std::size_t> (i)] = amp * static_cast<float> (std::sin (2.0 * 3.141592653589793 * freq * i / sr));
+    return v;
+}
+
+float rms (const std::vector<float>& v, std::size_t from)
+{
+    double s = 0.0;
+    for (std::size_t i = from; i < v.size(); ++i)
+        s += static_cast<double> (v[i]) * static_cast<double> (v[i]);
+    return static_cast<float> (std::sqrt (s / static_cast<double> (v.size() - from)));
+}
+} // namespace
+
+//==============================================================================
+TEST (RigModel, JsonRoundTripAndValidation)
+{
+    RigModel model;
+    model.addNode ("in", "Input");
+    model.addNode ("g", "Gain");
+    model.addNode ("out", "Output");
+    model.connect ("in", 0, "g", 0);
+    model.connect ("g", 0, "out", 0);
+    model.setParam ("g", "gain_db", -3.5f);
+    ASSERT_TRUE (model.validate().wasOk()) << model.validate().getErrorMessage();
+
+    RigModel loaded;
+    ASSERT_TRUE (RigModel::fromJsonString (model.toJsonString(), loaded).wasOk());
+    EXPECT_TRUE (loaded.getTree().isEquivalentTo (model.getTree()));
+    EXPECT_EQ (loaded.toJsonString(), model.toJsonString());
+
+    const auto d = RigDescription::fromModel (loaded);
+    ASSERT_EQ (d.nodes.size(), 3u);
+    ASSERT_EQ (d.nodes[1].params.size(), 1u);
+    EXPECT_FLOAT_EQ (d.nodes[1].params[0].second, -3.5f);
+}
+
+TEST (RigModel, RejectsBadDocuments)
+{
+    RigModel m;
+    EXPECT_TRUE (RigModel::fromJsonString ("not json", m).failed());
+    EXPECT_TRUE (RigModel::fromJsonString (R"({"rig":{"type":"Rig","properties":{},"children":[]}})", m).failed());  // no schemaVersion
+    EXPECT_TRUE (RigModel::fromJsonString (R"({"schemaVersion":99,"rig":{"type":"Rig","properties":{},"children":[]}})", m).failed());
+
+    RigModel dup;
+    dup.addNode ("a", "Gain");
+    dup.addNode ("a", "Gain");
+    EXPECT_TRUE (dup.validate().failed());
+
+    RigModel dangling;
+    dangling.addNode ("a", "Gain");
+    dangling.connect ("a", 0, "nowhere", 0);
+    EXPECT_TRUE (dangling.validate().failed());
+}
+
+TEST (RigModel, FixtureRigLoads)
+{
+    RigModel m;
+    const auto r = RigModel::loadFromFile (yup::File (TUBARIG_FIXTURES_DIR).getChildFile ("rigs/gain_chain.tubarig.json"), m);
+    EXPECT_TRUE (r.wasOk()) << r.getErrorMessage();
+}
+
+//==============================================================================
+TEST (Engine, GainChainAppliesGain)
+{
+    Engine engine;
+    engine.prepare (48000.0, 64);
+    ASSERT_EQ (engine.setRigNow (gainChain (-6.0f)), "");
+
+    const auto in = sine (1000.0, 48000.0, 9600);
+    const auto out = render (engine, in, 64);
+    EXPECT_NEAR (rms (out, 4800) / rms (in, 4800), dbToGain (-6.0f), 0.005f);
+}
+
+TEST (Engine, CompileErrors)
+{
+    Engine engine;
+    engine.prepare (48000.0, 64);
+
+    auto cycle = gainChain (0.0f);
+    cycle.nodes.push_back (node ("g2", "Gain"));
+    cycle.cords.push_back ({ "gain", "g2", 0, 0 });
+    cycle.cords.push_back ({ "g2", "gain", 0, 0 });
+    EXPECT_NE (engine.setRigNow (cycle).find ("cycle"), std::string::npos);
+
+    auto unknown = gainChain (0.0f);
+    unknown.nodes.push_back (node ("x", "NoSuchBlock"));
+    EXPECT_EQ (engine.setRigNow (unknown), "");
+    EXPECT_NE (engine.getLastWarnings().find ("NoSuchBlock"), std::string::npos);
+}
+
+TEST (Engine, ReusesNodesAcrossRecompiles)
+{
+    Engine engine;
+    engine.prepare (48000.0, 64);
+    engine.setRigNow (gainChain (0.0f));
+    const auto before = engine.getNodes();
+
+    engine.setRigNow (gainChain (-12.0f));
+    const auto after = engine.getNodes();
+    ASSERT_EQ (before.size(), after.size());
+    EXPECT_EQ (before[1].node, after[1].node);  // same Gain instance, new value
+    EXPECT_FLOAT_EQ (after[1].node->getParam (GainBlock::gainDb), -12.0f);
+
+    engine.prepare (96000.0, 128);  // new rate: fresh nodes
+    EXPECT_NE (engine.getNodes()[1].node, after[1].node);
+}
+
+TEST (Engine, LatencyCompensationAlignsParallelPaths)
+{
+    registerTestBlocks();
+    Engine engine;
+    engine.prepare (48000.0, 32);
+
+    RigDescription rig;
+    rig.nodes = { node ("in", "Input", { { "hpf_hz", 0.0f } }), node ("slow", "TestDelay"), node ("fast", "Gain"), node ("out", "Output") };
+    rig.cords = { { "in", "slow", 0, 0 }, { "in", "fast", 0, 0 }, { "slow", "out", 0, 0 }, { "fast", "out", 0, 0 } };
+    ASSERT_EQ (engine.setRigNow (rig), "");
+
+    std::vector<float> impulse (256, 0.0f);
+    impulse[0] = 1.0f;
+    const auto out = render (engine, impulse, 32);
+
+    // Both paths arrive together at sample 10, summed; nothing at sample 0
+    EXPECT_NEAR (out[0], 0.0f, 1.0e-4f);
+    EXPECT_NEAR (out[TestDelayBlock::delaySamples], 2.0f, 0.01f);
+}
+
+TEST (Engine, SurvivesRatesAndOddBlockSizes)
+{
+    for (const double sr : { 44100.0, 48000.0, 96000.0 })
+    {
+        for (const int maxBlock : { 1, 7, 64, 333, 2048 })
+        {
+            Engine engine;
+            engine.prepare (sr, maxBlock);
+            ASSERT_EQ (engine.setRigNow (gainChain (3.0f)), "");
+
+            // Device blocks larger and smaller than maxBlock
+            const auto in = sine (110.0, sr, 5000);
+            const auto out = render (engine, in, maxBlock * 3 + 1);
+            for (const float v : out)
+                ASSERT_TRUE (std::isfinite (v));
+            EXPECT_GT (rms (out, 2500), 0.1f) << "sr " << sr << " block " << maxBlock;
+        }
+    }
+}
+
+TEST (Engine, PublishesWhileAudioRuns)
+{
+    Engine engine;
+    engine.prepare (48000.0, 64);
+    engine.setRigNow (gainChain (0.0f));
+
+    std::atomic<bool> stop { false };
+    std::atomic<int> blocks { 0 };
+    std::thread audio ([&]
+    {
+        std::vector<float> in (64, 0.25f), l (64), r (64);
+        const float* ins[] = { in.data() };
+        float* outs[] = { l.data(), r.data() };
+        while (! stop.load())
+        {
+            engine.process (ins, 1, outs, 2, 64);
+            blocks.fetch_add (1);
+        }
+    });
+
+    while (blocks.load() < 10)
+        std::this_thread::yield();
+
+    for (int i = 0; i < 300; ++i)
+    {
+        auto rig = gainChain (static_cast<float> (-(i % 24)));
+        if (i % 3 == 0)
+            rig.nodes[1].id = "gain" + std::to_string (i);  // new node: exercises create + retire
+        if (i % 3 == 0)
+            rig.cords = { { "in", rig.nodes[1].id, 0, 0 }, { rig.nodes[1].id, "out", 0, 0 } };
+        ASSERT_EQ (engine.setRigNow (rig), "");
+        engine.collectGarbage();
+    }
+
+    const int target = blocks.load() + 50;
+    while (blocks.load() < target)
+        std::this_thread::yield();
+    stop.store (true);
+    audio.join();
+
+    engine.collectGarbage();
+    SUCCEED() << blocks.load() << " audio blocks";
+}
+
+TEST (Meters, PeakRmsAndClipLatch)
+{
+    MeterSlot m;
+    std::vector<float> d (100, 0.5f);
+    d[10] = -1.2f;
+    const float* ch[] = { d.data() };
+    m.add (ch, 1, 100);
+    const auto r = m.take();
+    EXPECT_FLOAT_EQ (r.peak, 1.2f);
+    EXPECT_NEAR (r.rms, std::sqrt ((99 * 0.25 + 1.44) / 100.0), 1e-5);
+    EXPECT_TRUE (r.clipped);
+    EXPECT_FLOAT_EQ (m.take().peak, 0.0f);
+    EXPECT_TRUE (m.take().clipped);  // latched
+    m.clearClip();
+    EXPECT_FALSE (m.take().clipped);
+}

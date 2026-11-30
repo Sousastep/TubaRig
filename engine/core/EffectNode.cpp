@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "EffectNode.h"
+
+#include <cstring>
+
+namespace tubarig
+{
+
+namespace
+{
+const ParamSpec commonSpecs[EffectNode::numCommonParams] = {
+    { "trim_in", "In trim", -24.0f, 24.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "trim_in" },
+    { "trim_out", "Out trim", -24.0f, 24.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "trim_out" },
+    { "bypass", "Bypass", 0.0f, 1.0f, 0.0f, Taper::toggle, "", SmoothMode::linear, 30.0f, "bypass" },
+};
+} // namespace
+
+void EffectNode::initialise()
+{
+    cachedInfo = info();
+    specs = cachedInfo.params;
+    specs.insert (specs.end(), std::begin (commonSpecs), std::end (commonSpecs));
+
+    params = std::make_unique<ParamState[]> (specs.size());
+    for (std::size_t i = 0; i < specs.size(); ++i)
+        params[i].target.store (specs[i].def, std::memory_order_relaxed);
+}
+
+int EffectNode::findParam (const char* paramId) const noexcept
+{
+    for (std::size_t i = 0; i < specs.size(); ++i)
+        if (std::strcmp (specs[i].id, paramId) == 0)
+            return static_cast<int> (i);
+    return -1;
+}
+
+void EffectNode::setParam (int index, float value) noexcept
+{
+    if (index < 0 || index >= getNumParams())
+        return;
+    const auto& s = specs[static_cast<std::size_t> (index)];
+    params[static_cast<std::size_t> (index)].target.store (std::clamp (value, s.min, s.max), std::memory_order_relaxed);
+}
+
+float EffectNode::getParam (int index) const noexcept
+{
+    if (index < 0 || index >= getNumParams())
+        return 0.0f;
+    return params[static_cast<std::size_t> (index)].target.load (std::memory_order_relaxed);
+}
+
+void EffectNode::prepareNode (double newSampleRate, int maxBlockSize)
+{
+    sampleRate = newSampleRate;
+
+    const int base = numBlockParams();
+    trimInGain.prepare (sampleRate, 20.0f);
+    trimOutGain.prepare (sampleRate, 20.0f);
+    bypassMix.prepare (sampleRate, 30.0f);
+    trimInGain.reset (dbToGain (getParam (base + trimIn)));
+    trimOutGain.reset (dbToGain (getParam (base + trimOut)));
+    bypassMix.reset (getParam (base + bypass) >= 0.5f ? 1.0f : 0.0f);
+
+    dryBuffer.allocate (maxPortChannels, maxBlockSize);
+
+    prepare (sampleRate, maxBlockSize);
+}
+
+void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) noexcept
+{
+    const int base = numBlockParams();
+    trimInGain.setTarget (dbToGain (getParam (base + trimIn)));
+    trimOutGain.setTarget (dbToGain (getParam (base + trimOut)));
+    bypassMix.setTarget (getParam (base + bypass) >= 0.5f ? 1.0f : 0.0f);
+
+    // Input trim, applied in place to the (engine-owned, per-node) input mix buffer
+    auto* in = audio.numInputs > 0 ? const_cast<ChannelBuffer*> (audio.inputs[0]) : nullptr;
+    const int inChannels = in != nullptr ? in->getNumChannels() : 0;
+
+    if (in != nullptr)
+    {
+        if (trimInGain.isSmoothing() || trimInGain.getCurrent() != 1.0f)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                const float g = trimInGain.next();
+                for (int ch = 0; ch < inChannels; ++ch)
+                    in->channel (ch)[i] *= g;
+            }
+        }
+        inMeter.add (in->channels(), inChannels, n);
+    }
+
+    const bool bypassActive = bypassMix.isSmoothing() || bypassMix.getCurrent() > 0.0f;
+    if (bypassActive && in != nullptr)
+        for (int ch = 0; ch < inChannels; ++ch)
+            std::memcpy (dryBuffer.channel (ch), in->channel (ch), sizeof (float) * static_cast<std::size_t> (n));
+
+    if (! bypassActive || bypassMix.isSmoothing() || bypassMix.getCurrent() < 1.0f)
+        process (audio, control, n);
+
+    if (audio.numOutputs == 0)
+        return;
+
+    auto* out = audio.outputs[0];
+    const int outChannels = out->getNumChannels();
+
+    for (int i = 0; i < n; ++i)
+    {
+        const float g = trimOutGain.next();
+        const float b = bypassActive ? bypassMix.next() : 0.0f;
+
+        for (int ch = 0; ch < outChannels; ++ch)
+        {
+            float wet = out->channel (ch)[i] * g;
+            if (bypassActive)
+            {
+                const float dry = in != nullptr ? dryBuffer.channel (std::min (ch, inChannels - 1))[i] : 0.0f;
+                wet += (dry - wet) * b;
+            }
+            out->channel (ch)[i] = wet;
+        }
+    }
+
+    outMeter.add (out->channels(), outChannels, n);
+}
+
+} // namespace tubarig

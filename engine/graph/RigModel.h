@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include <yup_data_model/yup_data_model.h>
+
+namespace tubarig
+{
+
+/** The Rig: blocks and audio cords, as a yup::DataTree (PLAN.md §1.7, §A7).
+
+        Rig { name }
+          Node { id, type, variant, x, y }
+            Param { id, value }        one per non-default parameter
+          Cord { from, fromPort, to, toPort }
+
+    Saved as *.tubarig.json: { "schemaVersion": 1, "rig": <DataTree JSON> }.
+    Main thread only. */
+class RigModel
+{
+public:
+    static constexpr int schemaVersion = 1;
+
+    RigModel();
+    explicit RigModel (yup::DataTree tree);
+
+    const yup::DataTree& getTree() const noexcept { return tree; }
+    yup::UndoManager& getUndoManager() noexcept { return undoManager; }
+
+    //==============================================================================
+    /** Parses and validates a .tubarig.json document. */
+    static yup::Result fromJsonString (const yup::String& json, RigModel& result);
+    static yup::Result loadFromFile (const yup::File& file, RigModel& result);
+
+    yup::String toJsonString() const;
+    yup::Result saveToFile (const yup::File& file) const;
+
+    /** Schema validation of the current tree. */
+    yup::Result validate() const;
+
+    //==============================================================================
+    // Edits (undoable). Editors arrive in Step 4; these keep tests and tools simple.
+    yup::DataTree addNode (const yup::String& id, const yup::String& type, const yup::String& variant = {},
+                           float x = 0.0f, float y = 0.0f);
+    void removeNode (const yup::String& id);
+    void connect (const yup::String& from, int fromPort, const yup::String& to, int toPort);
+    void setParam (const yup::String& nodeId, const yup::String& paramId, float value);
+
+    yup::DataTree findNode (const yup::String& id) const;
+
+    static const yup::DataTreeSchema::Ptr& getSchema();
+
+private:
+    yup::DataTree tree;
+    yup::UndoManager undoManager;
+};
+
+namespace ids
+{
+inline const yup::Identifier Rig ("Rig"), Node ("Node"), Param ("Param"), Cord ("Cord");
+inline const yup::Identifier name ("name"), id ("id"), type ("type"), variant ("variant"), x ("x"), y ("y"),
+    value ("value"), from ("from"), fromPort ("fromPort"), to ("to"), toPort ("toPort");
+} // namespace ids
+
+} // namespace tubarig
