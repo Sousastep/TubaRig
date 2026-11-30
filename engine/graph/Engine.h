@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "engine/bindings/BindingProgram.h"
 #include "engine/core/Realtime.h"
 #include "engine/graph/RenderPlan.h"
 #include "engine/graph/RigCompiler.h"
@@ -21,10 +22,11 @@ namespace tubarig
 {
 
 /** Everything the audio thread runs, published together through one atomic pointer
-    (PLAN.md §3). BindingProgram joins the RenderPlan here in Step 5. */
+    (PLAN.md §3): the bindings are always resolved against this snapshot's plan. */
 struct EngineSnapshot
 {
     std::unique_ptr<RenderPlan> plan;
+    std::unique_ptr<BindingProgram> bindings;  // may be null (no bindings, or they failed to compile)
 };
 
 /** Frees retired snapshots once the audio thread can no longer be using them.
@@ -70,6 +72,16 @@ public:
         Unlike setRig(), it doesn't wait for the previous swap's fades to finish. */
     std::string setRigNow (RigDescription rig);
 
+    /** Bindings (PLAN.md §4.2): compiled with the current rig and published with it. Any
+        change to either re-resolves the targets. Same queueing as setRig(). */
+    void setBindings (BindingDescription bindings);
+    /** Blocks that failed to compile ("" = ok), and Targets whose node/param didn't resolve. */
+    std::string getBindingError() const;
+    std::vector<std::string> getUnresolvedTargets() const;
+
+    /** Main thread: the next graph action a binding requested (bypass, variant, preset). */
+    bool popGraphAction (GraphAction& action) noexcept { return graphActions.pop (action); }
+
     /** false: every change swaps hard, without fades or ring-out (swap-test reference). */
     void setSwapFades (bool enabled);
 
@@ -94,8 +106,10 @@ public:
     float getProjectedLoad (const RigDescription& rig) const;
     int getCpuGuardWaits() const noexcept { return cpuGuardWaits.load(); }
 
-    /** Audio thread. Any n; split internally into chunks of at most maxBlockSize. */
-    void process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n) noexcept TUBARIG_NONBLOCKING;
+    /** Audio thread. Any n; split internally into chunks of at most maxBlockSize. Runs the
+        bindings once (reading pad, if given) before the plan. */
+    void process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n,
+                  const ControllerState* pad = nullptr) noexcept TUBARIG_NONBLOCKING;
 
     /** Non-audio thread: free retired snapshots (call from a UI timer). */
     void collectGarbage();
@@ -119,10 +133,11 @@ public:
     int getMaxBlockSize() const noexcept { return maxBlock; }
 
 private:
-    std::string compileAndPublish (const RigDescription& rig);
+    /** rig null: recompile the current rig (bindings changed). */
+    std::string compileAndPublish (const RigDescription* rig);
     float projectedLoadLocked (const RigDescription& rig) const;
     void waitForCpu (RigDescription& rig);
-    void publish (std::unique_ptr<RenderPlan> plan);
+    void publish (std::unique_ptr<RenderPlan> plan, std::unique_ptr<BindingProgram> bindings);
     void waitForTransition();
     void workerLoop();
     void dropWhileOffLocked();
@@ -138,6 +153,10 @@ private:
     RigCompiler::State compileState;
     const RenderPlan* livePlan = nullptr;  // the plan in `current` (owned by it; replaced only under compileLock)
     RigDescription currentRig;
+    BindingDescription currentBindings;
+    BindingCompiler::State bindingState;
+    std::string bindingError;
+    std::vector<std::string> unresolvedTargets;
     double sampleRate = 0.0;
     int maxBlock = 0;
     std::string lastError, lastWarnings;
@@ -150,8 +169,12 @@ private:
     std::mutex queueLock;
     std::condition_variable queueSignal;
     std::optional<RigDescription> pending;
+    bool recompilePending = false;  // bindings changed: recompile whatever rig is current then
     bool quit = false;
     std::thread worker;
+
+    GraphActionQueue graphActions;  // audio -> main
+    const ControllerState idlePad {};
 
     // Power (PLAN.md §5)
     std::atomic<bool> powered { true };

@@ -1,0 +1,456 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "engine/bindings/BindingModel.h"
+#include "engine/graph/Engine.h"
+#include "engine/graph/RigEdits.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <functional>
+
+using namespace tubarig;
+
+namespace
+{
+constexpr double rate = 48000.0;
+constexpr int block = 64;
+
+/** Input -> Gain -> Delay -> Output, an engine to run it, and a gamepad to press. */
+struct Rig
+{
+    Rig()
+    {
+        edits::addBlock (model, "Input", {}, 0, 0);
+        edits::addBlock (model, "Gain", {}, 0, 50);
+        edits::addBlock (model, "Delay", {}, 0, 100);
+        edits::addBlock (model, "Output", {}, 0, 150);
+        edits::connect (model, "input", 0, "gain", 0);
+        edits::connect (model, "gain", 0, "delay", 0);
+        edits::connect (model, "delay", 0, "output", 0);
+        engine.prepare (rate, block);
+    }
+
+    /** Compiles the rig with these bindings now (setRigNow uses the current bindings). */
+    std::string apply (const BindingModel& b)
+    {
+        engine.setBindings (BindingDescription::fromModel (b));
+        return engine.setRigNow (RigDescription::fromModel (model));
+    }
+
+    void run (double seconds)
+    {
+        float in[block] {}, l[block], r[block];
+        const float* ins[] = { in };
+        float* outs[] = { l, r };
+        for (int i = 0; i < static_cast<int> (seconds * rate / block); ++i)
+            engine.process (ins, 1, outs, 2, block, &pad);
+    }
+
+    float param (const char* node, const char* id) const
+    {
+        for (const auto& n : engine.getNodes())
+            if (n.id == node)
+                return n.node->getParam (n.node->findParam (id));
+        return -1.0f;
+    }
+
+    void press (GamepadButton b, bool down)
+    {
+        if (down)
+            pad.buttons |= 1u << static_cast<unsigned> (b);
+        else
+            pad.buttons &= ~(1u << static_cast<unsigned> (b));
+    }
+
+    RigModel model;
+    Engine engine;
+    ControllerState pad;
+};
+
+int popActions (Engine& e, GraphAction* last = nullptr)
+{
+    int n = 0;
+    GraphAction a;
+    while (e.popGraphAction (a))
+    {
+        ++n;
+        if (last != nullptr)
+            *last = a;
+    }
+    return n;
+}
+} // namespace
+
+// The 5b scenario, headless: left stick Y -> delay feedback, with deadzone, curve and smoothing
+TEST (Bindings, StickToDelayFeedback)
+{
+    Rig rig;
+    BindingModel b;
+    b.addBlock ("stick", "Stick");
+    b.addBlock ("dz", "Deadzone");
+    b.set ("dz", "inner", 0.2);
+    b.addBlock ("axes", "SplitAxes");
+    b.addBlock ("curve", "Curve");
+    b.addBlock ("smooth", "Smooth");
+    b.addBlock ("scale", "Scale");
+    b.addBlock ("fb", "Target");
+    b.set ("smooth", "up_ms", 100);
+    b.set ("scale", "out_max", 100);
+    b.set ("fb", "node", "delay");
+    b.set ("fb", "param", "feedback");
+    b.connect ("stick", 0, "dz", 0);
+    b.connect ("dz", 0, "axes", 0);
+    b.connect ("axes", 2, "curve", 0);  // up
+    b.connect ("curve", 0, "smooth", 0);
+    b.connect ("smooth", 0, "scale", 0);
+    b.connect ("scale", 0, "fb", 0);
+    ASSERT_EQ (rig.apply (b), "");
+    EXPECT_EQ (rig.engine.getBindingError(), "");
+
+    rig.pad.axes[static_cast<std::size_t> (GamepadAxis::leftY)] = 0.15f;  // inside the deadzone
+    rig.run (0.1);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "feedback"), 0.0f);
+
+    rig.pad.axes[static_cast<std::size_t> (GamepadAxis::leftY)] = 0.6f;  // (0.6-0.2)/0.8 = 0.5, squared = 0.25
+    rig.run (0.02);
+    EXPECT_GT (rig.param ("delay", "feedback"), 0.5f);
+    EXPECT_LT (rig.param ("delay", "feedback"), 20.0f);  // smoothing: not there yet
+    rig.run (1.0);
+    EXPECT_NEAR (rig.param ("delay", "feedback"), 25.0f, 0.1f);
+
+    rig.pad.axes[static_cast<std::size_t> (GamepadAxis::leftY)] = -1.0f;  // down: "up" half-axis is 0
+    rig.run (2.0);
+    EXPECT_NEAR (rig.param ("delay", "feedback"), 0.0f, 0.1f);
+}
+
+TEST (Bindings, ButtonsToggleLongPressAndGraphActions)
+{
+    Rig rig;
+    BindingModel b;
+    b.addBlock ("a", "Button");
+    b.addBlock ("toggle", "Toggle");
+    b.addBlock ("long", "LongPress");
+    b.addBlock ("bypass", "GraphAction");
+    b.addBlock ("swap", "GraphAction");
+    b.set ("long", "ms", 300);
+    b.set ("bypass", "node", "delay");
+    b.set ("swap", "action", "variant");
+    b.set ("swap", "node", "delay");
+    b.connect ("a", 1, "toggle", 0);  // press -> toggle
+    b.connect ("a", 0, "long", 0);    // held -> long press
+    b.connect ("long", 1, "bypass", 0);  // short press -> bypass toggle
+    b.connect ("long", 0, "swap", 0);    // long press -> next variant
+    ASSERT_EQ (rig.apply (b), "");
+
+    // Tap (100 ms): toggle on, one bypass request on release, no swap
+    rig.press (GamepadButton::south, true);
+    rig.run (0.1);
+    rig.press (GamepadButton::south, false);
+    rig.run (0.05);
+    GraphAction a;
+    EXPECT_EQ (popActions (rig.engine, &a), 1);
+    EXPECT_EQ (a.kind, GraphAction::Kind::bypass);
+    EXPECT_STREQ (a.node.data(), "delay");
+    EXPECT_STREQ (a.arg.data(), "toggle");
+
+    // Hold (500 ms): toggle off again, one variant request at 300 ms, nothing on release
+    rig.press (GamepadButton::south, true);
+    rig.run (0.5);
+    EXPECT_EQ (popActions (rig.engine, &a), 1);
+    EXPECT_EQ (a.kind, GraphAction::Kind::variant);
+    EXPECT_STREQ (a.arg.data(), "next");
+    rig.press (GamepadButton::south, false);
+    rig.run (0.05);
+    EXPECT_EQ (popActions (rig.engine), 0);
+}
+
+TEST (Bindings, MenuSelectLogicAndCombine)
+{
+    Rig rig;
+    BindingModel b;
+    b.addBlock ("up", "Button");
+    b.addBlock ("lb", "Button");
+    b.addBlock ("rb", "Button");
+    b.addBlock ("menu", "Menu");
+    b.addBlock ("pick", "Select");
+    b.addBlock ("both", "Logic");
+    b.addBlock ("either", "Logic");
+    b.addBlock ("mix", "Target");
+    b.addBlock ("t1", "Target");
+    b.addBlock ("t2", "Target");
+    b.set ("up", "button", "up");
+    b.set ("lb", "button", "lb");
+    b.set ("rb", "button", "rb");
+    b.set ("menu", "names", "dry,half,full");
+    b.set ("either", "op", "or");
+    b.set ("mix", "node", "delay");
+    b.set ("mix", "param", "mix");
+    b.set ("mix", "mode", "normalized");
+    for (const char* t : { "t1", "t2" })
+    {
+        b.set (t, "node", "gain");
+        b.set (t, "param", "trim_out");
+        b.set (t, "combine", "add");
+    }
+    b.connect ("up", 1, "menu", 0);
+    b.connect ("menu", 0, "pick", 0);
+    b.connect ("lb", 0, "both", 0);
+    b.connect ("rb", 0, "both", 1);
+    b.connect ("lb", 0, "either", 0);
+    b.connect ("rb", 0, "either", 1);
+    b.connect ("both", 0, "pick", 2);    // Gate -> Value: menu 1 = both held (0/1)
+    b.connect ("either", 0, "pick", 3);  // menu 2 = either held
+    b.connect ("pick", 0, "mix", 0);
+    b.addBlock ("dpad", "DPad");  // ticks every block type through Engine::process (RTSan build)
+    b.addBlock ("dir", "Target");
+    b.set ("dir", "node", "delay");
+    b.set ("dir", "param", "lp_hz");
+    b.set ("dir", "mode", "normalized");
+    b.connect ("dpad", 0, "dir", 0);  // Index -> Value
+    b.connect ("either", 0, "t1", 0);    // Gate -> Value, 0/1 dB each, combined by add
+    b.connect ("both", 0, "t2", 0);
+    ASSERT_EQ (rig.apply (b), "");
+
+    rig.press (GamepadButton::leftShoulder, true);
+    rig.run (0.01);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "mix"), 0.0f);  // menu 0: in0 unwired = 0
+    EXPECT_FLOAT_EQ (rig.param ("gain", "trim_out"), 1.0f);  // either 1 + both 0
+
+    const auto step = [&]
+    {
+        rig.press (GamepadButton::dpadUp, true);
+        rig.run (0.01);
+        rig.press (GamepadButton::dpadUp, false);
+        rig.run (0.01);
+    };
+    step();  // menu 1: both (lb only) = 0
+    EXPECT_FLOAT_EQ (rig.param ("delay", "mix"), 0.0f);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "lp_hz"), 500.0f);  // D-pad released: 0 -> its minimum
+    step();  // menu 2: either = 1 -> mix 100 %
+    EXPECT_FLOAT_EQ (rig.param ("delay", "mix"), 100.0f);
+    step();  // wraps to 0
+    EXPECT_FLOAT_EQ (rig.param ("delay", "mix"), 0.0f);
+    step();  // 1, then hold both shoulders
+    rig.press (GamepadButton::rightShoulder, true);
+    rig.run (0.01);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "mix"), 100.0f);
+    EXPECT_FLOAT_EQ (rig.param ("gain", "trim_out"), 2.0f);
+}
+
+TEST (Bindings, TargetModes)
+{
+    Rig rig;
+    BindingModel b;
+    b.addBlock ("rt", "AnalogTrigger");
+    b.addBlock ("time", "Target");
+    b.addBlock ("fb", "Target");
+    b.addBlock ("hi", "Target");
+    b.set ("rt", "side", "right");
+    b.set ("time", "node", "delay");
+    b.set ("time", "param", "time_ms");
+    b.set ("time", "mode", "normalized");
+    b.set ("fb", "node", "delay");
+    b.set ("fb", "param", "feedback");
+    b.set ("fb", "mode", "relative");
+    b.set ("fb", "rate", 0.5);
+    b.set ("hi", "node", "delay");  // a second writer with higher priority wins
+    b.set ("hi", "param", "time_ms");
+    b.set ("hi", "combine", "priority");
+    b.set ("hi", "priority", 1);
+    b.connect ("rt", 0, "time", 0);
+    b.connect ("rt", 0, "fb", 0);
+    ASSERT_EQ (rig.apply (b), "");
+
+    rig.pad.axes[static_cast<std::size_t> (GamepadAxis::rightTrigger)] = 0.5f;
+    rig.run (1.0);
+    // time_ms: log taper, halfway between its min and max geometrically
+    const auto* delay = findCatalogEntry ("Delay", {});
+    const auto& spec = delay->params[0];
+    EXPECT_NEAR (rig.param ("delay", "time_ms"), std::sqrt (spec.min * spec.max), 0.01f * spec.max);
+    // feedback: starts at its default 40 % (normalized 1/3), + 0.5 x 0.5/s x 1 s = +0.25
+    EXPECT_NEAR (rig.param ("delay", "feedback"), (40.0f / 120.0f + 0.25f) * 120.0f, 1.0f);
+
+    b.connect ("rt", 0, "hi", 0);  // absolute 0.5 ms -> clamped to the minimum, and it wins
+    ASSERT_EQ (rig.apply (b), "");
+    rig.run (0.01);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "time_ms"), spec.min);
+}
+
+TEST (Bindings, StateSurvivesRecompile)
+{
+    Rig rig;
+    BindingModel b;
+    b.addBlock ("a", "Button");
+    b.addBlock ("toggle", "Toggle");
+    b.addBlock ("bypass", "Target");
+    b.set ("bypass", "node", "delay");
+    b.set ("bypass", "param", "bypass");
+    b.connect ("a", 1, "toggle", 0);
+    b.connect ("toggle", 0, "bypass", 0);
+    ASSERT_EQ (rig.apply (b), "");
+    rig.press (GamepadButton::south, true);
+    rig.run (0.01);
+    rig.press (GamepadButton::south, false);
+    rig.run (0.01);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "bypass"), 1.0f);
+
+    // Edit the bindings and the rig: the latch holds (and re-asserts over the model's 0)
+    b.addBlock ("other", "Smooth");
+    edits::setParam (rig.model, "delay", "mix", 50.0f);
+    ASSERT_EQ (rig.apply (b), "");
+    rig.run (0.01);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "bypass"), 1.0f);
+
+    // A block whose type changes starts fresh
+    b.removeBlock ("toggle");
+    b.addBlock ("toggle", "LongPress");
+    ASSERT_EQ (rig.apply (b), "");
+    EXPECT_EQ (rig.engine.getBindingError(), "");  // (removeBlock took its wires with it)
+}
+
+// Step 5a gate: deleting a targeted node turns the binding into a no-op
+TEST (Bindings, DeletedTargetIsANoOp)
+{
+    Rig rig;
+    BindingModel b;
+    b.addBlock ("rt", "AnalogTrigger");
+    b.addBlock ("fb", "Target");
+    b.set ("fb", "node", "delay");
+    b.set ("fb", "param", "feedback");
+    b.set ("fb", "mode", "normalized");
+    b.connect ("rt", 0, "fb", 0);
+    ASSERT_EQ (rig.apply (b), "");
+    rig.pad.axes[static_cast<std::size_t> (GamepadAxis::leftTrigger)] = 0.25f;
+    rig.run (0.05);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "feedback"), 30.0f);
+    const auto oldDelay = rig.engine.getNodes()[2].node;
+
+    edits::deleteBlocks (rig.model, { "delay" });
+    ASSERT_EQ (rig.engine.setRigNow (RigDescription::fromModel (rig.model)), "");
+    EXPECT_EQ (rig.engine.getUnresolvedTargets(), std::vector<std::string> { "fb" });
+    EXPECT_NE (rig.engine.getLastWarnings().find ("delay.feedback"), std::string::npos);
+    rig.pad.axes[static_cast<std::size_t> (GamepadAxis::leftTrigger)] = 1.0f;
+    rig.run (1.0);  // the old delay rings out as a ghost; nothing writes to it
+    EXPECT_FLOAT_EQ (oldDelay->getParam (oldDelay->findParam ("feedback")), 30.0f);
+    EXPECT_EQ (rig.param ("gain", "trim_out"), 0.0f);
+
+    // Put a delay back: the binding finds it again
+    edits::addBlock (rig.model, "Delay", {}, 0, 100);
+    edits::insertOnCord (rig.model, "delay", 1);
+    ASSERT_EQ (rig.engine.setRigNow (RigDescription::fromModel (rig.model)), "");
+    EXPECT_TRUE (rig.engine.getUnresolvedTargets().empty());
+    rig.run (0.05);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "feedback"), 120.0f);
+}
+
+TEST (Bindings, CompileErrors)
+{
+    Rig rig;
+    const auto error = [&] (const std::function<void (BindingModel&)>& build)
+    {
+        BindingModel b;
+        build (b);
+        rig.apply (b);
+        return rig.engine.getBindingError();
+    };
+    EXPECT_NE (error ([] (BindingModel& b) { b.addBlock ("s", "Stick"); b.addBlock ("t", "Target"); b.connect ("s", 0, "t", 0); }).find ("Vec2 can't feed Value"), std::string::npos);
+    EXPECT_NE (error ([] (BindingModel& b) { b.addBlock ("d", "DPad"); b.addBlock ("m", "Menu"); b.connect ("d", 1, "m", 0); }).find ("Gate can't feed Trigger"), std::string::npos);
+    EXPECT_NE (error ([] (BindingModel& b) {
+        b.addBlock ("x", "Smooth"); b.addBlock ("y", "Smooth"); b.connect ("x", 0, "y", 0); b.connect ("y", 0, "x", 0);
+    }).find ("loop"), std::string::npos);
+    EXPECT_NE (error ([] (BindingModel& b) { b.addBlock ("b", "Button"); b.set ("b", "button", "z9"); }).find ("unknown 'z9'"), std::string::npos);
+    EXPECT_NE (error ([] (BindingModel& b) { b.addBlock ("c", "Curve"); b.set ("c", "shape", "wiggly"); }).find ("wiggly"), std::string::npos);
+    // The rig still plays with failed bindings
+    EXPECT_EQ (rig.engine.getNodes().size(), 4u);
+}
+
+TEST (Bindings, Deterministic)
+{
+    const auto trace = []
+    {
+        Rig rig;
+        BindingModel b;
+        b.addBlock ("stick", "Stick");
+        b.addBlock ("dz", "Deadzone");
+        b.addBlock ("axes", "SplitAxes");
+        b.addBlock ("smooth", "Smooth");
+        b.addBlock ("fb", "Target");
+        b.set ("fb", "node", "delay");
+        b.set ("fb", "param", "feedback");
+        b.set ("fb", "mode", "normalized");
+        b.connect ("stick", 0, "dz", 0);
+        b.connect ("dz", 0, "axes", 0);
+        b.connect ("axes", 0, "smooth", 0);
+        b.connect ("smooth", 0, "fb", 0);
+        rig.apply (b);
+        std::vector<float> t;
+        for (int i = 0; i < 200; ++i)
+        {
+            rig.pad.axes[0] = std::sin (static_cast<float> (i) * 0.1f);
+            rig.run (0.005);
+            t.push_back (rig.param ("delay", "feedback"));
+        }
+        return t;
+    };
+    EXPECT_EQ (trace(), trace());
+}
+
+TEST (Bindings, ModelRoundTripAndDeadzoneModes)
+{
+    BindingModel b;
+    b.addBlock ("stick", "Stick", 10, 20);
+    b.addBlock ("dz", "Deadzone");
+    b.set ("dz", "mode", "axial");
+    b.set ("dz", "inner", 0.25);
+    b.connect ("stick", 0, "dz", 0);
+    const auto json = b.toJsonString();
+    BindingModel loaded;
+    ASSERT_TRUE (BindingModel::fromJsonString (json, loaded).wasOk());
+    EXPECT_EQ (loaded.toJsonString(), json);
+    EXPECT_NE (json.indexOf ("\"kind\": \"bindings\""), -1);
+    EXPECT_TRUE (BindingModel::fromJsonString (RigModel().toJsonString(), loaded).getErrorMessage().contains ("rig preset, not a bindings"));
+    b.addBlock ("bad", "Nope");
+    EXPECT_TRUE (b.validate().failed());
+
+    // Deadzone modes, through a tiny program
+    const auto run = [] (const char* mode, float x, float y)
+    {
+        BindingDescription d;
+        d.blocks.push_back ({ "dz", "Deadzone", {} });
+        d.blocks[0].settings.values = { { "mode", mode }, { "inner", "0.2" } };
+        RenderPlan plan;
+        BindingCompiler::State state;
+        auto r = BindingCompiler::compile (d, state, plan);
+        r.program->unwired = { x, y };
+        ControllerState pad;
+        r.program->tick (pad, 0.001f, nullptr);
+        return std::pair { r.program->getOutput ("dz", 0), r.program->getOutput ("dz", 1).on() };
+    };
+    auto [v, in] = run ("scaled_radial", 0.6f, 0.0f);
+    EXPECT_FLOAT_EQ (v.x, 0.5f);
+    EXPECT_FALSE (in);
+    std::tie (v, in) = run ("scaled_radial", 0.1f, 0.1f);
+    EXPECT_TRUE (in);
+    EXPECT_FLOAT_EQ (v.x, 0.0f);
+    std::tie (v, in) = run ("radial", 0.6f, 0.0f);
+    EXPECT_FLOAT_EQ (v.x, 0.6f);
+    std::tie (v, in) = run ("axial", 0.6f, 0.1f);
+    EXPECT_FLOAT_EQ (v.x, 0.5f);
+    EXPECT_FLOAT_EQ (v.y, 0.0f);
+    EXPECT_FALSE (in);
+}
+
+// The demo fixture compiles against full_chain with every target resolved
+TEST (Bindings, DemoFixtureResolves)
+{
+    RigModel m;
+    ASSERT_TRUE (RigModel::loadFromFile (yup::File (TUBARIG_FIXTURES_DIR).getChildFile ("rigs/full_chain.tubarig.json"), m).wasOk());
+    BindingModel b;
+    ASSERT_TRUE (BindingModel::loadFromFile (yup::File (TUBARIG_FIXTURES_DIR).getChildFile ("bindings/full_chain_demo.tubabind.json"), b).wasOk());
+    Engine e;
+    e.prepare (rate, block);
+    e.setBindings (BindingDescription::fromModel (b));
+    ASSERT_EQ (e.setRigNow (RigDescription::fromModel (m)), "");
+    EXPECT_EQ (e.getBindingError(), "");
+    EXPECT_TRUE (e.getUnresolvedTargets().empty());
+}

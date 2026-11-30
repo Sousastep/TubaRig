@@ -80,19 +80,17 @@ Engine::~Engine()
 
 void Engine::prepare (double newSampleRate, int maxBlockSize)
 {
-    RigDescription rig;
     {
         const std::lock_guard<std::mutex> guard (compileLock);
         sampleRate = newSampleRate;
         maxBlock = std::max (1, maxBlockSize);
         compileState.clear();  // fresh nodes: prepare() runs again at the new rate and size
-        rig = currentRig;
         // Audio is stopped here
         powerStep = 1.0 / std::max (1.0, powerFadeMs * 0.001 * newSampleRate);
         powerGains.assign (static_cast<std::size_t> (maxBlock), 1.0f);
         powerInputs.assign (static_cast<std::size_t> (maxDeviceChannels * maxBlock), 0.0f);
     }
-    compileAndPublish (rig);
+    compileAndPublish (nullptr);
 }
 
 void Engine::setRig (RigDescription rig)
@@ -112,7 +110,7 @@ void Engine::setRig (RigDescription rig)
 
 std::string Engine::setRigNow (RigDescription rig)
 {
-    return compileAndPublish (rig);
+    return compileAndPublish (&rig);
 }
 
 std::string Engine::setPower (bool on)
@@ -134,16 +132,14 @@ std::string Engine::setPower (bool on)
     for (int i = 0; i < 200 && ! silent.load (std::memory_order_acquire); ++i)
         std::this_thread::sleep_for (std::chrono::milliseconds (1));
 
-    RigDescription rig;
     {
         const std::lock_guard<std::mutex> guard (compileLock);
         dropWhileOffLocked();
-        rig = currentRig;
         // compileAndPublish checks it. The callback keeps the output at zero until the
         // fresh plan is published, then fades it in.
         powered.store (true, std::memory_order_release);
     }
-    return compileAndPublish (rig);
+    return compileAndPublish (nullptr);
 }
 
 void Engine::dropWhileOffLocked()
@@ -153,6 +149,35 @@ void Engine::dropWhileOffLocked()
     releasePool.retire (current.exchange (nullptr, std::memory_order_seq_cst));
     livePlan = nullptr;
     compileState.clear();
+}
+
+void Engine::setBindings (BindingDescription bindings)
+{
+    bool queue = false;
+    {
+        const std::lock_guard<std::mutex> guard (compileLock);
+        currentBindings = std::move (bindings);
+        queue = powered.load (std::memory_order_acquire);
+    }
+    if (! queue)
+        return;  // compiled at power on
+    {
+        const std::lock_guard<std::mutex> guard (queueLock);
+        recompilePending = true;  // the current rig, read when it compiles (nodes are reused)
+    }
+    queueSignal.notify_one();
+}
+
+std::string Engine::getBindingError() const
+{
+    const std::lock_guard<std::mutex> guard (compileLock);
+    return bindingError;
+}
+
+std::vector<std::string> Engine::getUnresolvedTargets() const
+{
+    const std::lock_guard<std::mutex> guard (compileLock);
+    return unresolvedTargets;
 }
 
 void Engine::setSwapFades (bool enabled)
@@ -264,36 +289,44 @@ void Engine::workerLoop()
 {
     for (;;)
     {
-        RigDescription rig;
+        std::optional<RigDescription> rig;
         {
             std::unique_lock<std::mutex> guard (queueLock);
-            queueSignal.wait (guard, [this] { return quit || pending.has_value(); });
+            queueSignal.wait (guard, [this] { return quit || pending.has_value() || recompilePending; });
             if (quit)
                 return;
-            rig = std::move (*pending);
+            rig = std::move (pending);
             pending.reset();
+            recompilePending = false;  // a rig compile picks up the current bindings too
         }
         waitForTransition();
-        waitForCpu (rig);
+        if (! rig.has_value())
+        {
+            compileAndPublish (nullptr);  // bindings changed
+            continue;
+        }
+        waitForCpu (*rig);
         {
             // A newer request may have arrived while waiting: take it instead
             const std::lock_guard<std::mutex> guard (queueLock);
             if (pending.has_value())
             {
-                rig = std::move (*pending);
+                rig = std::move (pending);
                 pending.reset();
             }
         }
-        compileAndPublish (rig);
+        compileAndPublish (&*rig);
     }
 }
 
-std::string Engine::compileAndPublish (const RigDescription& rig)
+std::string Engine::compileAndPublish (const RigDescription* newRig)
 {
     std::string error;
     {
         const std::lock_guard<std::mutex> guard (compileLock);
-        currentRig = rig;
+        if (newRig != nullptr)
+            currentRig = *newRig;
+        const auto& rig = currentRig;
 
         if (sampleRate <= 0.0 || ! powered.load (std::memory_order_acquire))
         {
@@ -312,11 +345,23 @@ std::string Engine::compileAndPublish (const RigDescription& rig)
 
             if (result.plan != nullptr)
             {
+                std::unique_ptr<BindingProgram> program;
+                bindingError.clear();
+                unresolvedTargets.clear();
+                if (! currentBindings.blocks.empty())
+                {
+                    auto b = BindingCompiler::compile (currentBindings, bindingState, *result.plan);
+                    bindingError = b.error;
+                    unresolvedTargets = b.unresolved;
+                    lastWarnings += b.warnings + (b.error.empty() ? "" : b.error + "\n");
+                    program = std::move (b.program);
+                }
+
                 nodeViews.clear();
                 for (std::size_t i = 0; i < result.plan->steps.size(); ++i)
                     if (result.plan->steps[i].ghost == nullptr)
                         nodeViews.push_back ({ result.plan->nodeIds[i], result.plan->nodes[i], result.plan->steps[i].latency });
-                publish (std::move (result.plan));
+                publish (std::move (result.plan), std::move (program));
             }
         }
     }
@@ -329,10 +374,10 @@ std::string Engine::compileAndPublish (const RigDescription& rig)
     return error;
 }
 
-void Engine::publish (std::unique_ptr<RenderPlan> plan)
+void Engine::publish (std::unique_ptr<RenderPlan> plan, std::unique_ptr<BindingProgram> bindings)
 {
     livePlan = plan.get();
-    auto* snapshot = new EngineSnapshot { std::move (plan) };
+    auto* snapshot = new EngineSnapshot { std::move (plan), std::move (bindings) };
     releasePool.retire (current.exchange (snapshot, std::memory_order_seq_cst));
 }
 
@@ -366,7 +411,8 @@ std::string Engine::getLastWarnings() const
 }
 
 //==============================================================================
-void Engine::process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n) noexcept TUBARIG_NONBLOCKING
+void Engine::process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n,
+                      const ControllerState* pad) noexcept TUBARIG_NONBLOCKING
 {
     const yup::ScopedNoDenormals noDenormals;
 
@@ -398,6 +444,8 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
     if (snapshot != nullptr && snapshot->plan != nullptr && snapshot->plan->maxBlock > 0)
     {
         auto& plan = *snapshot->plan;
+        if (snapshot->bindings != nullptr)
+            snapshot->bindings->tick (pad != nullptr ? *pad : idlePad, static_cast<float> (n / plan.sampleRate), &graphActions);
         numInputs = std::min (numInputs, maxDeviceChannels);
         numOutputs = std::min (numOutputs, maxDeviceChannels);
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // TubaRig app. Modes:
-//   TubaRig [--rig FILE]            the app (FILE: a .tubarig.json; default: the last rig)
+//   TubaRig [--rig FILE] [--bindings FILE]
+//                                   the app (a .tubarig.json / .tubabind.json; default: the last ones)
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
 //   TubaRig --canvas-fps [secs]     Rig editor frame rate with 20 boxes and meters (just canvas-fps)
 //   TubaRig --latency [--device NAME] [--buffer N] [--rate HZ]
@@ -235,6 +236,9 @@ private:
             rigEditor.update();
             gainStrip.repaint();
         }
+        GraphAction action;
+        while (audio.getEngine().popGraphAction (action))
+            rig.applyGraphAction (action);
         audio.getEngine().collectGarbage();
 
         if (redrawing)
@@ -602,6 +606,16 @@ public:
         else
         {
             rig->loadStartupRig();
+        }
+
+        if (const auto bindingsPath = argValue ("--bindings"); bindingsPath.isNotEmpty())
+        {
+            if (auto r = rig->loadBindingsFile (yup::File::getCurrentWorkingDirectory().getChildFile (bindingsPath)); r.failed())
+                std::printf ("TubaRig: %s\n", r.getErrorMessage().toRawUTF8());
+        }
+        else
+        {
+            rig->loadStartupBindings();
         }
 
         const auto error = audio->start();

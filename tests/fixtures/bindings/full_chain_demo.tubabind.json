@@ -1,0 +1,341 @@
+{
+  "schemaVersion": 1,
+  "kind": "bindings",
+  "bindings": {
+    "type": "Bindings",
+    "properties": {
+      "name": "Full chain demo"
+    },
+    "children": [
+      {
+        "type": "Block",
+        "properties": {
+          "id": "lstick",
+          "type": "Stick",
+          "x": 0,
+          "y": 0,
+          "side": "left"
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "dz",
+          "type": "Deadzone",
+          "x": 0,
+          "y": 40,
+          "mode": "scaled_radial",
+          "inner": 0.15
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "axes",
+          "type": "SplitAxes",
+          "x": 0,
+          "y": 80
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "curve",
+          "type": "Curve",
+          "x": 0,
+          "y": 120,
+          "shape": "power",
+          "amount": 2
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "smooth",
+          "type": "Smooth",
+          "x": 0,
+          "y": 160,
+          "up_ms": 60,
+          "down_ms": 250
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "fbscale",
+          "type": "Scale",
+          "x": 0,
+          "y": 200,
+          "out_min": 45,
+          "out_max": 110
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "feedback",
+          "type": "Target",
+          "x": 0,
+          "y": 240,
+          "node": "delay",
+          "param": "feedback"
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "rt",
+          "type": "AnalogTrigger",
+          "x": 200,
+          "y": 0,
+          "side": "right"
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "rtsmooth",
+          "type": "Smooth",
+          "x": 200,
+          "y": 40,
+          "up_ms": 30,
+          "down_ms": 150
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "mixscale",
+          "type": "Scale",
+          "x": 200,
+          "y": 80,
+          "out_min": 25,
+          "out_max": 80
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "revmix",
+          "type": "Target",
+          "x": 200,
+          "y": 120,
+          "node": "reverb",
+          "param": "mix"
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "a",
+          "type": "Button",
+          "x": 400,
+          "y": 0,
+          "button": "a"
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "press",
+          "type": "LongPress",
+          "x": 400,
+          "y": 40,
+          "ms": 400
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "bypass",
+          "type": "GraphAction",
+          "x": 400,
+          "y": 80,
+          "action": "bypass",
+          "node": "reverb",
+          "arg": "toggle"
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "swap",
+          "type": "GraphAction",
+          "x": 500,
+          "y": 80,
+          "action": "variant",
+          "node": "drive",
+          "arg": "next"
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "lb",
+          "type": "Button",
+          "x": 600,
+          "y": 0,
+          "button": "lb"
+        },
+        "children": []
+      },
+      {
+        "type": "Block",
+        "properties": {
+          "id": "freeze",
+          "type": "Target",
+          "x": 600,
+          "y": 40,
+          "node": "delay",
+          "param": "freeze"
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "lstick",
+          "fromPort": 0,
+          "to": "dz",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "dz",
+          "fromPort": 0,
+          "to": "axes",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "axes",
+          "fromPort": 2,
+          "to": "curve",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "curve",
+          "fromPort": 0,
+          "to": "smooth",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "smooth",
+          "fromPort": 0,
+          "to": "fbscale",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "fbscale",
+          "fromPort": 0,
+          "to": "feedback",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "rt",
+          "fromPort": 0,
+          "to": "rtsmooth",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "rtsmooth",
+          "fromPort": 0,
+          "to": "mixscale",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "mixscale",
+          "fromPort": 0,
+          "to": "revmix",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "a",
+          "fromPort": 0,
+          "to": "press",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "press",
+          "fromPort": 1,
+          "to": "bypass",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "press",
+          "fromPort": 0,
+          "to": "swap",
+          "toPort": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Wire",
+        "properties": {
+          "from": "lb",
+          "fromPort": 0,
+          "to": "freeze",
+          "toPort": 0
+        },
+        "children": []
+      }
+    ]
+  }
+}

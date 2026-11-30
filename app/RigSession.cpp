@@ -2,6 +2,9 @@
 #include "RigSession.h"
 
 #include "app/audio/AudioEngine.h"
+#include "engine/graph/RigEdits.h"
+
+#include <algorithm>
 
 namespace tubarig
 {
@@ -15,6 +18,76 @@ RigSession::RigSession (Engine& e)
 yup::File RigSession::getBackupDirectory()
 {
     return AudioEngine::getSettingsDirectory().getChildFile ("backups");
+}
+
+yup::File RigSession::getCurrentBindingsFile()
+{
+    return AudioEngine::getSettingsDirectory().getChildFile ("current.tubabind.json");
+}
+
+yup::File RigSession::getPresetDirectory()
+{
+    return AudioEngine::getSettingsDirectory().getChildFile ("presets");
+}
+
+yup::Result RigSession::loadBindingsFile (const yup::File& file)
+{
+    BindingModel loaded;
+    if (auto r = BindingModel::loadFromFile (file, loaded); r.failed())
+        return r;
+    if (auto r = BindingModel::fromJsonString (loaded.toJsonString(), bindings); r.failed())
+        return r;
+    engine.setBindings (BindingDescription::fromModel (bindings));
+    if (autoSave)
+        bindings.saveToFile (getCurrentBindingsFile());
+    return yup::Result::ok();
+}
+
+void RigSession::loadStartupBindings()
+{
+    if (getCurrentBindingsFile().existsAsFile() && BindingModel::loadFromFile (getCurrentBindingsFile(), bindings).wasOk())
+        engine.setBindings (BindingDescription::fromModel (bindings));
+}
+
+void RigSession::applyGraphAction (const GraphAction& action)
+{
+    const std::string node (action.node.data()), arg (action.arg.data());
+    switch (action.kind)
+    {
+        case GraphAction::Kind::bypass:
+        {
+            const auto n = model.findNode (yup::String (node));
+            if (! n.isValid())
+                return;
+            const auto p = n.findChild ([] (const yup::DataTree& c) { return c.getProperty (ids::id).toString() == "bypass"; });
+            const bool on = p.isValid() && static_cast<double> (p.getProperty (ids::value)) > 0.5;
+            edits::setParam (model, node, "bypass", (arg == "on" || (arg == "toggle" && ! on)) ? 1.0f : 0.0f);
+            commit();
+            return;
+        }
+        case GraphAction::Kind::variant:
+        {
+            const auto n = model.findNode (yup::String (node));
+            if (! n.isValid())
+                return;
+            const auto variants = variantsOf (n.getProperty (ids::type).toString().toStdString());
+            if (variants.empty())
+                return;
+            const auto current = std::find (variants.begin(), variants.end(), n.getProperty (ids::variant).toString().toStdString());
+            const auto at = static_cast<int> (current == variants.end() ? 0 : current - variants.begin());
+            const int count = static_cast<int> (variants.size());
+            std::string chosen = arg;
+            if (arg == "next" || arg == "prev")
+                chosen = variants[static_cast<std::size_t> (((at + (arg == "next" ? 1 : -1)) % count + count) % count)];
+            edits::setVariant (model, node, chosen);
+            commit();
+            return;
+        }
+        case GraphAction::Kind::preset:
+            if (auto r = loadFile (getPresetDirectory().getChildFile (yup::String (arg) + ".tubarig.json")); r.failed())
+                yup::Logger::outputDebugString ("TubaRig: preset action: " + r.getErrorMessage());
+            return;
+    }
 }
 
 void RigSession::backUp()

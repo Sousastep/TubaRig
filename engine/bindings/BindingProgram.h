@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "engine/bindings/BindingModel.h"
+#include "engine/core/Realtime.h"
+
+namespace tubarig
+{
+
+struct RenderPlan;
+
+/** Compiled bindings, published with the RenderPlan they were resolved against in one
+    EngineSnapshot (PLAN.md §3). Every buffer is preallocated. */
+class BindingProgram
+{
+public:
+    struct Step
+    {
+        BindingBlockPtr block;  // shared with the next program while id and type stay
+        BlockConfig config;
+        int firstInput = 0, firstOutput = 0;
+    };
+
+    /** Audio thread, once per device block, before the RenderPlan runs: evaluates every
+        block in order, then writes the combined parameter values. */
+    void tick (const ControllerState& pad, float dt, GraphActionQueue* actions) noexcept TUBARIG_NONBLOCKING;
+
+    std::vector<Step> steps;
+    std::vector<std::string> ids;         // parallel to steps
+    std::vector<Signal> outputs;          // every output port, by step
+    std::vector<const Signal*> inputs;    // every input port: an output, or &unwired
+    std::vector<ParamSlot> slots;         // parameters written by Targets
+    Signal unwired;                       // what an unconnected input reads (0)
+
+    /** Last tick's value of a block's output (tests, the Perform view later). Main thread
+        reads are racy but harmless for display. */
+    Signal getOutput (const std::string& id, int port) const;
+};
+
+/** Compiles a BindingDescription against a RenderPlan. Compiling thread (never audio). */
+class BindingCompiler
+{
+public:
+    /** Instances by block id, carried from compile to compile (state survives). */
+    struct State
+    {
+        std::map<std::string, std::pair<std::string, BindingBlockPtr>> blocks;  // id -> (type, instance)
+    };
+
+    struct Result
+    {
+        std::unique_ptr<BindingProgram> program;  // null on error
+        std::string error;
+        std::string warnings;           // unresolved targets, one per line
+        std::vector<std::string> unresolved;  // ids of Targets that compile to no-ops
+    };
+
+    static Result compile (const BindingDescription& bindings, State& state, const RenderPlan& plan);
+};
+
+} // namespace tubarig

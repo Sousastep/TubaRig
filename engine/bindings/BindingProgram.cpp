@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "BindingProgram.h"
+
+#include "engine/graph/RenderPlan.h"
+
+#include <algorithm>
+#include <set>
+
+namespace tubarig
+{
+
+void BindingProgram::tick (const ControllerState& pad, float dt, GraphActionQueue* actions) noexcept TUBARIG_NONBLOCKING
+{
+    for (auto& s : slots)
+        s.written = false;
+
+    const TickContext ctx { pad, dt, slots.data(), actions };
+    for (auto& step : steps)
+        step.block->tick (step.config, inputs.data() + step.firstInput, outputs.data() + step.firstOutput, ctx);
+
+    for (const auto& s : slots)
+    {
+        if (! s.written)
+            continue;
+        const auto& spec = s.node->getParamSpecs()[static_cast<std::size_t> (s.param)];
+        s.node->setParam (s.param, std::clamp (s.value, spec.min, spec.max));
+    }
+}
+
+Signal BindingProgram::getOutput (const std::string& id, int port) const
+{
+    for (std::size_t i = 0; i < steps.size(); ++i)
+        if (ids[i] == id && port >= 0 && port < static_cast<int> (steps[i].block->info().outputs.size()))
+            return outputs[static_cast<std::size_t> (steps[i].firstOutput + port)];
+    return {};
+}
+
+BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, State& state, const RenderPlan& plan)
+{
+    Result result;
+    const auto fail = [&result] (std::string message)
+    {
+        result.error = "bindings: " + std::move (message);
+        return std::move (result);
+    };
+
+    // Instances: reuse by id + type, so state carries over
+    State next;
+    std::map<std::string, std::size_t> index;
+    for (std::size_t i = 0; i < d.blocks.size(); ++i)
+    {
+        const auto& b = d.blocks[i];
+        if (! index.emplace (b.id, i).second)
+            return fail ("duplicate block id '" + b.id + "'");
+        const auto old = state.blocks.find (b.id);
+        auto instance = old != state.blocks.end() && old->second.first == b.type ? old->second.second : BindingRegistry::create (b.type);
+        if (instance == nullptr)
+            return fail ("unknown block type '" + b.type + "' (" + b.id + ")");
+        next.blocks[b.id] = { b.type, instance };
+    }
+
+    // Wires: ports in range, types compatible, one wire per input
+    std::vector<std::vector<const BindingDescription::Wire*>> feeds (d.blocks.size());
+    std::set<std::pair<std::string, int>> wiredInputs;
+    for (const auto& w : d.wires)
+    {
+        const auto f = index.find (w.from), t = index.find (w.to);
+        if (f == index.end() || t == index.end())
+            return fail ("wire " + w.from + " -> " + w.to + " refers to an unknown block");
+        const auto& out = next.blocks[w.from].second->info().outputs;
+        const auto& in = next.blocks[w.to].second->info().inputs;
+        if (w.fromPort < 0 || w.fromPort >= static_cast<int> (out.size()) || w.toPort < 0 || w.toPort >= static_cast<int> (in.size()))
+            return fail ("wire " + w.from + " -> " + w.to + ": no such port");
+        const auto from = out[static_cast<std::size_t> (w.fromPort)].type, to = in[static_cast<std::size_t> (w.toPort)].type;
+        if (! canConnect (from, to))
+            return fail ("wire " + w.from + "." + out[static_cast<std::size_t> (w.fromPort)].name + " -> " + w.to + "."
+                         + in[static_cast<std::size_t> (w.toPort)].name + ": " + toString (from) + " can't feed " + toString (to));
+        if (! wiredInputs.insert ({ w.to, w.toPort }).second)
+            return fail ("input " + w.to + "." + in[static_cast<std::size_t> (w.toPort)].name + " has two wires");
+        feeds[t->second].push_back (&w);
+    }
+
+    // Topological order (Kahn); a loop is an error (no Previous block yet)
+    std::vector<int> pending (d.blocks.size(), 0);
+    for (std::size_t i = 0; i < d.blocks.size(); ++i)
+        pending[i] = static_cast<int> (feeds[i].size());
+    std::vector<std::size_t> order, ready;
+    for (std::size_t i = d.blocks.size(); i-- > 0;)
+        if (pending[i] == 0)
+            ready.push_back (i);
+    while (! ready.empty())
+    {
+        const auto i = ready.back();
+        ready.pop_back();
+        order.push_back (i);
+        for (std::size_t j = 0; j < d.blocks.size(); ++j)
+            for (const auto* w : feeds[j])
+                if (w->from == d.blocks[i].id && --pending[j] == 0)
+                    ready.push_back (j);
+    }
+    if (order.size() != d.blocks.size())
+        return fail ("the wires form a loop");
+
+    // Live Rig nodes by id (not ghosts)
+    std::map<std::string, EffectNode*> nodes;
+    for (std::size_t i = 0; i < plan.steps.size(); ++i)
+        if (plan.steps[i].ghost == nullptr)
+            nodes[plan.nodeIds[i]] = plan.nodes[i].get();
+
+    auto program = std::make_unique<BindingProgram>();
+    std::map<std::size_t, int> firstOutput;
+    int outputCount = 0;
+    for (const auto i : order)
+    {
+        firstOutput[i] = outputCount;
+        outputCount += static_cast<int> (next.blocks[d.blocks[i].id].second->info().outputs.size());
+    }
+    program->outputs.assign (static_cast<std::size_t> (outputCount), Signal {});
+
+    for (const auto i : order)
+    {
+        const auto& b = d.blocks[i];
+        auto& block = next.blocks[b.id].second;
+        BindingProgram::Step step;
+        step.block = block;
+        if (auto e = block->configure (b.settings, step.config); ! e.empty())
+            return fail (b.id + ": " + e);
+
+        // Inputs point at their source's output, else at `unwired`
+        step.firstInput = static_cast<int> (program->inputs.size());
+        step.firstOutput = firstOutput[i];
+        const auto numInputs = block->info().inputs.size();
+        for (std::size_t p = 0; p < numInputs; ++p)
+            program->inputs.push_back (&program->unwired);
+        for (const auto* w : feeds[i])
+        {
+            const auto src = index[w->from];
+            program->inputs[static_cast<std::size_t> (step.firstInput + w->toPort)] = &program->outputs[static_cast<std::size_t> (firstOutput[src] + w->fromPort)];
+            step.config.connected |= 1u << static_cast<unsigned> (w->toPort);
+        }
+
+        if (b.type == "Target")
+        {
+            const auto nodeId = b.settings.str ("node", ""), paramId = b.settings.str ("param", "");
+            const auto n = nodes.find (nodeId);
+            const int param = n != nodes.end() ? n->second->findParam (paramId.c_str()) : -1;
+            if (param < 0)
+            {
+                result.unresolved.push_back (b.id);
+                result.warnings += "bindings: target " + b.id + " (" + nodeId + "." + paramId + ") not found; it does nothing\n";
+            }
+            else
+            {
+                auto& slots = program->slots;
+                const auto it = std::find_if (slots.begin(), slots.end(), [&] (const ParamSlot& s) { return s.node == n->second && s.param == param; });
+                step.config.slot = static_cast<int> (it - slots.begin());
+                if (it == slots.end())
+                    slots.push_back ({ n->second, param });
+            }
+        }
+        program->steps.push_back (std::move (step));
+        program->ids.push_back (b.id);
+    }
+
+    state = std::move (next);
+    result.program = std::move (program);
+    return result;
+}
+
+} // namespace tubarig

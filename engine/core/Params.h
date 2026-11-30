@@ -33,6 +33,31 @@ struct ParamState
     std::atomic<float> target { 0.0f };
 };
 
+/** A parameter value as a 0..1 position along its taper (log for logarithmic), and back.
+    Used by the inspector and by normalized/relative binding targets. */
+inline float toNormalized (const ParamSpec& s, float v) noexcept
+{
+    if (s.max <= s.min)
+        return 0.0f;
+    if (s.taper == Taper::logarithmic && s.min > 0.0f)
+        return std::clamp (std::log (std::max (v, s.min) / s.min) / std::log (s.max / s.min), 0.0f, 1.0f);
+    return std::clamp ((v - s.min) / (s.max - s.min), 0.0f, 1.0f);
+}
+
+inline float fromNormalized (const ParamSpec& s, float t) noexcept
+{
+    t = std::clamp (t, 0.0f, 1.0f);
+    switch (s.taper)
+    {
+        case Taper::logarithmic: return s.min > 0.0f ? s.min * std::pow (s.max / s.min, t) : s.min + t * (s.max - s.min);
+        case Taper::integer: return std::round (s.min + t * (s.max - s.min));
+        case Taper::toggle: return t >= 0.5f ? s.max : s.min;
+        case Taper::linear:
+        case Taper::decibels: break;
+    }
+    return s.min + t * (s.max - s.min);
+}
+
 inline float dbToGain (float db) noexcept { return db <= -100.0f ? 0.0f : std::pow (10.0f, db * 0.05f); }
 inline float gainToDb (float gain) noexcept { return gain <= 1.0e-5f ? -100.0f : 20.0f * std::log10 (gain); }
 

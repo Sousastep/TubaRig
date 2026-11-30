@@ -15,28 +15,8 @@ constexpr float rowHeight = 20.0f, headerHeight = 44.0f, labelWidth = 92.0f;
 
 std::string prop (const yup::DataTree& t, const yup::Identifier& p) { return t.getProperty (p).toString().toStdString(); }
 
-float toNorm (const ParamSpec& s, float v)
-{
-    if (s.max <= s.min)
-        return 0.0f;
-    if (s.taper == Taper::logarithmic && s.min > 0.0f)
-        return std::log (v / s.min) / std::log (s.max / s.min);
-    return (v - s.min) / (s.max - s.min);
-}
-
-float fromNorm (const ParamSpec& s, float t)
-{
-    t = std::clamp (t, 0.0f, 1.0f);
-    switch (s.taper)
-    {
-        case Taper::logarithmic: return s.min > 0.0f ? s.min * std::pow (s.max / s.min, t) : s.min + t * (s.max - s.min);
-        case Taper::integer: return std::round (s.min + t * (s.max - s.min));
-        case Taper::toggle: return t >= 0.5f ? s.max : s.min;
-        case Taper::linear:
-        case Taper::decibels: break;
-    }
-    return s.min + t * (s.max - s.min);
-}
+float toNorm (const ParamSpec& s, float v) { return toNormalized (s, v); }
+float fromNorm (const ParamSpec& s, float t) { return fromNormalized (s, t); }
 
 yup::String format (const ParamSpec& s, float v)
 {

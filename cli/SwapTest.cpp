@@ -32,7 +32,7 @@
 namespace
 {
 using tubarig::RigDescription;
-using Signal = std::vector<float>;
+using Samples = std::vector<float>;
 
 constexpr double sampleRate = 48000.0;
 constexpr int swapInterval = 36000;  // 750 ms
@@ -148,7 +148,7 @@ RigDescription makeRig (const Chain& c)
 //==============================================================================
 struct Render
 {
-    Signal left, right;
+    Samples left, right;
     double worstLoad = 0.0;  // slowest block / its real-time budget
     bool finite = true;
     int ghostsLeft = 0;
@@ -161,7 +161,7 @@ struct Swap
     RigDescription rig;
 };
 
-Render render (const Signal& in, int block, const RigDescription& first, const std::vector<Swap>& swaps, bool fades)
+Render render (const Samples& in, int block, const RigDescription& first, const std::vector<Swap>& swaps, bool fades)
 {
     tubarig::Engine engine;
     engine.setSwapFades (fades);
@@ -203,7 +203,7 @@ Render render (const Signal& in, int block, const RigDescription& first, const s
 std::vector<float> framePeaks (const Render& r)
 {
     std::vector<float> peaks ((r.left.size() + frame - 1) / frame, 0.0f);
-    for (const Signal* s : { &r.left, &r.right })
+    for (const Samples* s : { &r.left, &r.right })
         for (std::size_t i = 2; i < s->size(); ++i)
         {
             const float d = std::abs ((*s)[i] - 2.0f * (*s)[i - 1] + (*s)[i - 2]);
@@ -226,7 +226,7 @@ double rms (const Render& r, int from, int to)
     return std::sqrt (s / static_cast<double> (to - from));
 }
 
-bool loadWav (const char* path, Signal& out)
+bool loadWav (const char* path, Samples& out)
 {
     yup::WaveAudioFormat wav;
     const auto file = yup::File::getCurrentWorkingDirectory().getChildFile (path);
@@ -239,11 +239,11 @@ bool loadWav (const char* path, Signal& out)
     return true;
 }
 
-Signal sweep (double seconds, double f0, double f1, float amp)
+Samples sweep (double seconds, double f0, double f1, float amp)
 {
     const auto n = static_cast<std::size_t> (seconds * sampleRate);
     const auto fade = static_cast<std::size_t> (0.02 * sampleRate);
-    Signal s (n);
+    Samples s (n);
     const double k = std::log (f1 / f0);
     for (std::size_t i = 0; i < n; ++i)
     {
@@ -280,7 +280,7 @@ std::vector<State> swapScript()
     return states;
 }
 
-ClickResult clickTest (const Signal& in, int block, bool fades, int firstState, const std::vector<State>& cycle,
+ClickResult clickTest (const Samples& in, int block, bool fades, int firstState, const std::vector<State>& cycle,
                        std::map<std::string, std::vector<float>>& baselines)
 {
     const int length = static_cast<int> (in.size());
@@ -381,7 +381,7 @@ RigDescription simpleRig (const std::vector<Fx>& fx)
 namespace
 {
 /** The two tuba fixtures and a sine sweep, each followed by 1 s of silence. */
-bool loadInputs (std::vector<std::pair<const char*, Signal>>& inputs)
+bool loadInputs (std::vector<std::pair<const char*, Samples>>& inputs)
 {
     inputs.resize (3);
     inputs[0].first = "tuba_fmaj_scale_2oct";
@@ -401,7 +401,7 @@ bool loadInputs (std::vector<std::pair<const char*, Signal>>& inputs)
 
 /** Clicks, NaN/Inf, load and hard fallbacks over a cycle of states; each input starts at a
     different point in the cycle, so together they cover it. */
-bool clickSection (const std::vector<std::pair<const char*, Signal>>& inputs, const std::vector<State>& cycle, int block)
+bool clickSection (const std::vector<std::pair<const char*, Samples>>& inputs, const std::vector<State>& cycle, int block)
 {
     bool pass = true;
     int hardBadFrames = 0;
@@ -436,7 +436,7 @@ int runSwapTest (int block)
     std::printf ("swap-test at %d-sample blocks, %.0f Hz\n", block, sampleRate);
     bool pass = true;
 
-    std::vector<std::pair<const char*, Signal>> inputs;
+    std::vector<std::pair<const char*, Samples>> inputs;
     if (! loadInputs (inputs))
         return 1;
 
@@ -444,7 +444,7 @@ int runSwapTest (int block)
     pass = clickSection (inputs, swapScript(), block) && pass;
 
     // 3. Ring-out: tuba for 1.5 s, then silence; swap 250 ms into the silence
-    Signal ringIn (inputs[0].second.begin(), inputs[0].second.begin() + static_cast<long> (1.5 * sampleRate));
+    Samples ringIn (inputs[0].second.begin(), inputs[0].second.begin() + static_cast<long> (1.5 * sampleRate));
     for (int i = 0; i < 480; ++i)
         ringIn[ringIn.size() - 1 - static_cast<std::size_t> (i)] *= static_cast<float> (i) / 480.0f;
     ringIn.resize (ringIn.size() + static_cast<std::size_t> (5.5 * sampleRate), 0.0f);
@@ -562,7 +562,7 @@ int runEditTest (int block)
         return 1;
     }
 
-    std::vector<std::pair<const char*, Signal>> inputs;
+    std::vector<std::pair<const char*, Samples>> inputs;
     if (! loadInputs (inputs))
         return 1;
     const bool pass = clickSection (inputs, cycle, block);

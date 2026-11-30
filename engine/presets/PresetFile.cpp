@@ -16,12 +16,12 @@ yup::Result read (const yup::String& json, const Kind& kind, yup::var& payload, 
     int version = root->getProperty ("schemaVersion");
     if (loadedVersion != nullptr)
         *loadedVersion = version;
+    if (const auto tag = root->getProperty ("kind").toString(); tag.isNotEmpty() && tag != kind.name)
+        return yup::Result::fail ("this is a " + tag + " preset, not a " + kind.name);
     if (version < 1)
         return yup::Result::fail ("missing schemaVersion");
     if (version > kind.currentVersion)
         return yup::Result::fail ("file is from a newer TubaRig (schemaVersion " + yup::String (version) + ")");
-    if (const auto tag = root->getProperty ("kind").toString(); tag.isNotEmpty() && tag != kind.name)
-        return yup::Result::fail ("this is a " + tag + " preset, not a " + kind.name);
 
     while (version < kind.currentVersion)
     {

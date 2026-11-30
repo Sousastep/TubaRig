@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "engine/bindings/BindingModel.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigModel.h"
 #include "engine/presets/BackupRing.h"
@@ -41,12 +42,24 @@ public:
     /** After an edit: saves current.tubarig.json and (if recompile) hands the rig to the engine. */
     void commit (bool recompile = true);
 
+    /** Bindings (headless until the Binding editor, Step 5b): the last session's
+        current.tubabind.json, or a file. Loading one saves it as current. */
+    yup::Result loadBindingsFile (const yup::File& file);
+    void loadStartupBindings();
+    const BindingModel& getBindings() const noexcept { return bindings; }
+
+    /** Main thread: applies a binding's graph action (bypass, variant, preset) as an edit. */
+    void applyGraphAction (const GraphAction& action);
+
     /** Bumped on every load or commit, so views know to rebuild. */
     int getRevision() const noexcept { return revision; }
     yup::String getName() const;
 
     static yup::File getCurrentRigFile();
     static yup::File getBackupDirectory();
+    static yup::File getCurrentBindingsFile();
+    /** Graph Action "preset" loads <name>.tubarig.json from here. */
+    static yup::File getPresetDirectory();
     static yup::String defaultRigJson();
 
 private:
@@ -55,6 +68,7 @@ private:
 
     Engine& engine;
     RigModel model;
+    BindingModel bindings;
     int revision = 0;
     bool autoSave = true;
     presets::BackupRing backups;

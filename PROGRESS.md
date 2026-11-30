@@ -431,3 +431,72 @@ TubaRig/backups/`: the rig you had is `current.01.tubarig.json`; load it back to
   `RigModel::schemaVersion`, and keep a vN fixture. Bindings (5a/5c) gets its own `Kind` and list.
 - Backups go by content, not time: relaunching without changes adds none.
 - Loading a preset clears undo history (as before); the backup ring is the way back.
+
+## 5a. Binding engine, headless — 2026-11-30
+
+**Built.**
+- `engine/bindings/BindingModel`: DataTree `Bindings { Block { id, type, x, y, <settings> },
+  Wire { from, fromPort, to, toPort } }`, saved as `*.tubabind.json` through the 4c preset
+  reader (`"kind": "bindings"`, schemaVersion 1); `BindingDescription` is the plain copy
+  for the compiling thread. Settings are the block's other properties (strings or numbers).
+- `engine/bindings/BindingBlock.h`: port types Value/Gate/Trigger/Index/Vec2 (one `Signal
+  {x, y}` carries all; the §A3 coercions are allowed, anything else is a compile error),
+  `BindingBlock` (const `configure()` on the compiling thread, `tick()` on the audio thread),
+  `GraphAction` (trivially copyable), combine modes.
+- 16 blocks (`engine/bindings/blocks/BindingBlocks.cpp`, every §4.2 row): Button,
+  AnalogTrigger, Stick, DPad; Deadzone (scaled_radial default, radial, axial; inner/outer;
+  `inDeadzone`), SplitAxes; Toggle, LongPress; Logic (and/or/xor/not over wired inputs),
+  Select; Scale, Curve (power/exp/log/scurve/audio, bipolar); Smooth (up/down ms); Menu
+  (next/prev/set, wrap, names); Target (absolute/normalized/relative; combine
+  last/add/multiply/max/min/priority — a higher `priority` always wins, equal ones combine);
+  GraphAction (bypass toggle/on/off, variant next/prev/name, preset name).
+- `BindingCompiler` / `BindingProgram`: checks ports, types and one wire per input; Kahn
+  order (a loop is an error; no Previous block yet); resolves each Target's `node.param` to a
+  parameter slot in **that snapshot's** plan (live nodes only, never ghosts); unresolved →
+  no-op + warning + `Engine::getUnresolvedTargets()`. **State carry-over:** block instances
+  are shared by successive programs while id and type stay (only the audio thread touches
+  state; config is per program), so latches, menus and smoothing survive any recompile.
+- `Engine`: `EngineSnapshot { plan, bindings }`; `setBindings()` recompiles the current rig
+  with the new bindings (nodes reused); `process (…, const ControllerState* pad)` ticks the
+  bindings once per device block before the plan, then writes combined params (clamped);
+  graph actions go audio → main through an SPSC queue (`popGraphAction()`).
+- App: `AudioEngine` passes its ControllerState; the main timer applies graph actions as
+  Rig edits (`RigSession::applyGraphAction`: bypass/variant via `edits::`, preset loads
+  `Application Support/TubaRig/presets/<name>.tubarig.json`). Bindings load from
+  `current.tubabind.json` or `--bindings FILE` (which becomes current).
+- Fixture `tests/fixtures/bindings/full_chain_demo.tubabind.json` for `full_chain`.
+- Fixed on the way: `presets::read` checks the kind before the version (a rig file loaded
+  as bindings said "newer TubaRig"); the engine's "recompile current" request reads the rig
+  at compile time (queuing a copy could publish an empty rig over a `setRigNow`).
+
+**Gates.** `just test`: 54 (+10 Bindings: stick → deadzone → split → curve → smooth →
+scale → delay feedback (the 5b scenario, headless); buttons/toggle/long press/graph actions
+(one request per gesture); menu/select/logic/D-pad and add-combine; target modes (log-taper
+normalized, relative accumulation, priority over order); state survives a bindings + rig
+recompile, a type change starts fresh; **deleting the targeted node makes the binding a
+no-op** (unresolved reported, the ghost isn't written, re-adding the node re-resolves);
+compile errors (type mismatch, loop, bad settings) leave the rig playing; determinism;
+model round trip + deadzone modes; the demo fixture resolves). 20 repeats of the
+Bindings/Engine/Power tests: no failures. `just rtsan`: clean with every block type ticked
+through `Engine::process`. `just swap-test`: PASS ×6.
+
+**Try.** `just run` (on `full_chain`; the demo bindings are already current, or pass
+`--bindings tests/fixtures/bindings/full_chain_demo.tubabind.json`), play and:
+- push the **left stick up**: delay feedback rises from 45 % to 110 % (squared curve,
+  smoothed) — long, building echoes; let go and it eases back;
+- squeeze the **right trigger**: reverb mix 25 → 80 %;
+- **tap A**: reverb bypass toggles (tail rings out / fades in); **hold A** 0.4 s: Overdrive
+  switches Simper ↔ Tape;
+- **hold LB**: delay freeze (the echoes hold until you release).
+
+**Gotchas for next session.**
+- A wired Target writes every tick, so the inspector can't move a bound parameter (the
+  binding re-asserts it); that's the intended "bound" behavior but may surprise.
+- Bindings tick once per device block (64 samples ≈ 1.3 ms): a press shorter than one block
+  is missed (the pad reports every 8 ms, so it can't happen with the Elite 2).
+- A bindings-only change recompiles the rig too (no swaps, nodes reused) — cheap, but it
+  goes through the transition wait like any setRig.
+- `Engine::process` gained a `pad` argument (defaults to null = idle pad).
+- The CLI's sample-vector alias was renamed `Samples` (it clashed with `tubarig::Signal`).
+- Binding state is kept across power off/on and device restarts (it's controller state).
+- Variant swaps by a Graph Action go into the rig's undo history.

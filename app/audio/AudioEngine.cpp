@@ -76,7 +76,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputCha
 {
     const yup::ScopedNoDenormals noDenormals;
 
-    // 1. Gamepad events -> ControllerState (bindings will read this in Step 5)
+    // 1. Gamepad events -> ControllerState (the bindings read it)
     GamepadEvent event;
     std::uint64_t drained = 0;
     while (gamepadQueue.pop (event))
@@ -87,8 +87,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputCha
     if (drained > 0)
         eventsDrained.fetch_add (drained, std::memory_order_relaxed);
 
-    // 2. The compiled Rig
-    engine.process (inputChannelData, numInputChannels, outputChannelData, numOutputChannels, numSamples);
+    // 2. Bindings, then the compiled Rig
+    engine.process (inputChannelData, numInputChannels, outputChannelData, numOutputChannels, numSamples, &audioControllerState);
 }
 
 } // namespace tubarig
