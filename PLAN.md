@@ -244,7 +244,7 @@ Five steps, split into sub-steps. **Run each sub-step in a fresh Claude Code ses
 - **5c. Perform view and presets** (Sonnet). Perform view (Gain Strip, controller visualizer, Active Bindings), Binding and Performance presets, the three factory presets.
   Gates: `just test` round trips for both preset kinds; each factory preset loads and plays.
 
-**After the mini-rig** (details in §A8): more binding blocks (multi-tap, chords, layers, latches, macros), the effect library from `sousa_fx_generator` (wobble, filter, octaver, pitch, dynamics, chorus…), tempo and sync (including Ableton Link), looper, a SousaFX-lite factory Performance, and a young-tubist release (onboarding, docs for a 14-year-old, signed macOS build, Windows).
+**After the mini-rig** (details in §A8; the effect library's plan is `PLAN_EFFECTS.md`): more binding blocks (multi-tap, chords, layers, latches, macros), the effect library from `sousa_fx_generator` (wobble, filter, octaver, pitch, dynamics, chorus…), tempo and sync (including Ableton Link), looper, a SousaFX-lite factory Performance, and a young-tubist release (onboarding, docs for a 14-year-old, signed macOS build, Windows).
 
 ## 9. Rules for every agent
 
