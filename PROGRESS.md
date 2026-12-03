@@ -640,3 +640,36 @@ cord from Reverb's outlet to Input (red: it would loop) and to Output (green).
 - YUP drops SDL's natural-scrolling flag (YUP_UPSTREAM), so the scroll direction is
   hard-coded for natural scrolling on.
 - Dragging a box doesn't auto-scroll at the view's edge; drop it, scroll, drag again.
+
+## 6b. UX pass: look — 2026-12-03
+
+**Built.**
+- **Theme: light / dark** (toolbar, right). `app/ui/Theme` holds one colour set; every file's
+  colour constants are now references into it (`const yup::Color& ink = theme::colors.ink`),
+  so a switch recolours the whole app on the next repaint. It also sets YUP's
+  `ThemePalette` (light or dark, built from page/ink/blue), so the toolbar buttons, menus
+  and the Audio settings window follow; in light mode the buttons are now light, not YUP's
+  default dark. Saved in `Application Support/TubaRig/appearance.txt` (`light`/`dark`),
+  applied at startup before any window paints. Meter zone colours are the same in both.
+  PLAN §5 notes dark mode as the human's choice.
+- **Gamepad view laid out like the controller:** LT/RT as horizontal bars with LB/RB
+  between, two large sticks, a D-pad cross (diagonals light two arms; no overlap) beside a
+  Y/X/B/A diamond, then View/Xbox/Menu/Share and LS/RS/P3/P4/P1/P2 in two even rows (labels
+  no longer squashed). Sticks show the raw position only (red while clicked); deadzones
+  are Deadzone binding blocks.
+- **Toolbar deadzone slider removed** (and `GamepadView::setDeadzone`).
+
+**Gates.** `just test`, `just rtsan` clean, `just canvas-fps` 60.0 fps (paint 1.2 ms mean).
+Not yet looked at by the human: both themes and the new gamepad layout (no screenshots taken
+this session).
+
+**Try.** `just run`, click **Theme: light** → dark and back; quit and relaunch (the choice
+stays). Open Audio... in each theme. With the Elite 2 connected, press the D-pad diagonals,
+the face buttons and the paddles; each lights its own shape.
+
+**Gotchas for next session.**
+- New colours go in `theme::Colors` (both sets), never as literals in a file.
+- YUP derives widget colours from the palette (WCAG contrast rules), so buttons may not match
+  the canvas exactly; override roles with `ThemePalette::setColor` if needed.
+- The canvas colours update on repaint only; anything cached in a texture would need a
+  repaint hook (nothing is today).

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Palette.h"
+#include "app/ui/Theme.h"
 
 namespace tubarig
 {
 
 namespace
 {
-const yup::Color ink (0xff000000), paper (0xffffffff);
+const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper;
 constexpr float rowHeight = 20.0f, rowGap = 5.0f;
 } // namespace
 

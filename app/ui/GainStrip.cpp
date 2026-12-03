@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "GainStrip.h"
+#include "app/ui/Theme.h"
 
 #include "engine/graph/RigEdits.h"
 
@@ -12,7 +13,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color ink (0xff000000), paper (0xffffffff), dim (0xff909090), faint (0xfff0f0f0);
+const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &dim = theme::colors.grey, &faint = theme::colors.faint;
 const yup::Color green (0xff3aa845), yellow (0xffe0c020), orange (0xffeb8a1e), red (0xffd02020);
 constexpr float floorDb = -60.0f;
 

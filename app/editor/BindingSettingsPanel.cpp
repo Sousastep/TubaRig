@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingSettingsPanel.h"
+#include "app/ui/Theme.h"
 
 #include "engine/bindings/BindingEdits.h"
 #include "engine/graph/RigEdits.h"
@@ -11,7 +12,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color ink (0xff000000), paper (0xffffffff), dim (0xff808080), red (0xffd02020);
+const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &dim = theme::colors.dim, &red = theme::colors.red;
 constexpr float rowHeight = 20.0f, headerHeight = 62.0f, keyWidth = 80.0f;
 
 std::vector<std::string> split (const char* choices)

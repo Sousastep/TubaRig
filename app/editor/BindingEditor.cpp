@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingEditor.h"
+#include "app/ui/Theme.h"
 
 #include <cmath>
 
@@ -8,7 +9,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color ink (0xff000000), paper (0xffffffff), dim (0xff808080), red (0xffd02020), blue (0xff0000ff);
+const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &dim = theme::colors.dim, &red = theme::colors.red, &blue = theme::colors.blue;
 constexpr float statusHeight = 20.0f;
 
 std::string prop (const yup::DataTree& t, const yup::Identifier& p) { return t.getProperty (p).toString().toStdString(); }

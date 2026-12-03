@@ -19,6 +19,7 @@
 #include "app/ui/GainStrip.h"
 #include "app/ui/ActiveBindings.h"
 #include "app/ui/GamepadView.h"
+#include "app/ui/Theme.h"
 
 #include <yup_audio_gui/yup_audio_gui.h>
 #include <yup_gui/yup_gui.h>
@@ -90,7 +91,6 @@ public:
         , gainStrip (rigSession, meterBank)
         , activeBindings (rigSession, audioEngine.getEngine())
         , gamepadView (gamepadInput.getState())
-        , deadzoneSlider (yup::Slider::LinearHorizontal)
     {
         powerButton.onClick = [this] { togglePower(); };
         updatePowerButton();
@@ -126,10 +126,16 @@ public:
 
         addAndMakeVisible (rigEditor);
 
-        deadzoneSlider.setRange (0.0, 0.5, 0.01);
-        deadzoneSlider.setValue (static_cast<double> (gamepadView.getDeadzone()), yup::dontSendNotification);
-        deadzoneSlider.onValueChanged = [this] (double v) { gamepadView.setDeadzone (static_cast<float> (v)); };
-        addAndMakeVisible (deadzoneSlider);
+        themeButton.onClick = [this]
+        {
+            tubarig::theme::setDark (! tubarig::theme::isDark());
+            updateThemeButton();
+            if (auto* top = getTopLevelComponent())
+                top->repaint();
+            repaint();
+        };
+        updateThemeButton();
+        addAndMakeVisible (themeButton);
 
         addAndMakeVisible (gamepadView);
         addAndMakeVisible (gainStrip);
@@ -167,7 +173,7 @@ public:
         viewButton.setBounds (toolbar.removeFromLeft (120.0f));
         toolbar.removeFromLeft (8.0f);
         learnButton.setBounds (toolbar.removeFromLeft (100.0f));
-        deadzoneSlider.setBounds (toolbar.removeFromRight (180.0f));
+        themeButton.setBounds (toolbar.removeFromRight (90.0f));
         auto right = area.removeFromRight (340.0f);
         if (view == View::perform)
         {
@@ -187,25 +193,23 @@ public:
 
     void paint (yup::Graphics& g) override
     {
-        g.setFillColor (yup::Color (0xffffffff));
+        const auto& colors = tubarig::theme::colors;
+        g.setFillColor (colors.paper);
         g.fillAll();
 
         auto toolbar = getLocalBounds().removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
         toolbar.removeFromLeft (90.0f + 80.0f + 110.0f + 110.0f + 120.0f + 100.0f + 8.0f * 4.0f + 16.0f + 8.0f);
-        auto dzLabel = toolbar.removeFromRight (180.0f + 80.0f).removeFromLeft (76.0f);
+        toolbar.removeFromRight (90.0f + 8.0f);
 
         const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
-        g.setFillColor (yup::Color (0xff000000));
-        g.fillFittedText ("deadzone", font, dzLabel, yup::Justification::centerRight);
-
-        g.setFillColor (yup::Color (0xff000000));
+        g.setFillColor (colors.ink);
         auto status = (audio.getEngine().isPowered() ? yup::String() : yup::String ("POWER OFF   ")) + deviceStatus() + "   rig: " + rig.getName() + rigStatus();
         if (yup::Time::getMillisecondCounterHiRes() < flashUntil)
             status = flashText;
         g.fillFittedText (status, font, toolbar, yup::Justification::centerLeft);
 
         g.setStrokeWidth (1.0f);
-        g.setStrokeColor (yup::Color (0xff000000));
+        g.setStrokeColor (colors.ink);
         g.strokeLine (0.0f, toolbarHeight, getWidth(), toolbarHeight);
         g.strokeLine (getWidth() - 340.5f, toolbarHeight, getWidth() - 340.5f, getHeight());
     }
@@ -231,6 +235,8 @@ private:
         bindingEditor.setLearning (learn);
         updateViewButtons();
     }
+
+    void updateThemeButton() { themeButton.setButtonText (tubarig::theme::isDark() ? "Theme: dark" : "Theme: light"); }
 
     void updateViewButtons()
     {
@@ -368,11 +374,10 @@ private:
     ActiveBindings activeBindings;
     GamepadView gamepadView;
     View view = View::rig;
-    yup::TextButton powerButton, settingsButton, loadButton, saveButton, viewButton, learnButton;
+    yup::TextButton powerButton, settingsButton, loadButton, saveButton, viewButton, learnButton, themeButton;
     yup::String flashText;
     double flashUntil = 0.0;
     yup::FileChooser::Ptr chooser;
-    yup::Slider deadzoneSlider;
     std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
     bool redrawing = true;
 };
@@ -382,7 +387,7 @@ class MainWindow final : public yup::DocumentWindow
 {
 public:
     MainWindow (AudioEngine& audio, GamepadInput& gamepad, RigSession& rig)
-        : yup::DocumentWindow (yup::ComponentNative::Options().withResizableWindow (true), yup::Color (0xffffffff))
+        : yup::DocumentWindow (yup::ComponentNative::Options().withResizableWindow (true), tubarig::theme::colors.paper)
         , content (audio, gamepad, rig)
     {
         setTitle ("TubaRig");
@@ -683,6 +688,8 @@ public:
         auto args = yup::StringArray::fromTokens (commandLine, true);
         for (auto& a : args)
             a = a.unquoted();
+
+        tubarig::theme::loadSaved();  // before any window paints
 
         const auto argValue = [&args] (const char* name) -> yup::String
         {

@@ -157,6 +157,7 @@ Scaled radial deadzone: `m = |v|; out = m < dz ? 0 : (v/m) * clamp((m - dz)/(1 -
 Visual style only. Interaction stays mouse-and-palette (no type-to-create boxes, no edit/run mode toggle, no libpd).
 
 - **Boxes:** plain rectangles, 1-px border, monospace label (`name` + variant), white canvas, black ink. Very little chrome.
+- **Dark mode** (the human's choice, 6b): a toolbar toggle, saved between launches, swaps the white page and black ink for a dark page and light ink. Light stays the default.
 - **Flow is top to bottom, as in Pd:** inlets on the top edge, outlets on the bottom edge. Mic input pinned at the top, outputs at the bottom.
 - **Cords:** straight lines. **Thick for audio, thin for control.** In the Binding editor, control types differ only subtly (e.g. `Trigger` dotted, `Vec2` double line).
 - **Live values** appear in small Pd-style number boxes and toggles on the canvas, not as animated wire fills. Meters are thin bars beside the box.

@@ -3,6 +3,7 @@
 // Zoom/pan maths, hit tests and the wire-drag state machine are adapted from YUP's
 // AudioGraphComponent (modules/yup_audio_gui/graph, ISC licence, (c) kunitoki).
 #include "Canvas.h"
+#include "app/ui/Theme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,7 +13,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color paper (0xffffffff), ink (0xff000000), blue (0xff0000ff), grey (0xff909090), red (0xffd02020), green (0xff20a040);
+const yup::Color &paper = theme::colors.paper, &ink = theme::colors.ink, &blue = theme::colors.blue, &grey = theme::colors.grey, &red = theme::colors.red, &green = theme::colors.green;
 
 /** Dotted, dashed or doubled straight line (Pd-style control cords). */
 void strokeStyled (yup::Graphics& g, yup::Point<float> a, yup::Point<float> b, CordStyle style, float zoom)

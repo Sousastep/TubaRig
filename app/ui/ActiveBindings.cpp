@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ActiveBindings.h"
+#include "app/ui/Theme.h"
 
 #include <cmath>
 
@@ -8,7 +9,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color ink (0xff000000), paper (0xffffffff), dim (0xff909090), faint (0xffe8e8e8), red (0xffd02020);
+const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &dim = theme::colors.grey, &faint = theme::colors.faint, &red = theme::colors.red;
 constexpr double holdMs = 1000.0;
 
 yup::String format (const Engine::BoundParam& p)

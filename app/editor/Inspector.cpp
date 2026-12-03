@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Inspector.h"
+#include "app/ui/Theme.h"
 
 #include "engine/graph/RigEdits.h"
 
@@ -10,7 +11,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color ink (0xff000000), paper (0xffffffff), fill (0xffd8d8d8), dim (0xff808080);
+const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &fill = theme::colors.fill, &dim = theme::colors.dim;
 constexpr float rowHeight = 20.0f, headerHeight = 44.0f, labelWidth = 92.0f;
 
 std::string prop (const yup::DataTree& t, const yup::Identifier& p) { return t.getProperty (p).toString().toStdString(); }

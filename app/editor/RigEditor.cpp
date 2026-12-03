@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "RigEditor.h"
+#include "app/ui/Theme.h"
 
 #include "engine/graph/RigEdits.h"
 
@@ -10,7 +11,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color ink (0xff000000), red (0xffd02020), paper (0xffffffff);
+const yup::Color &ink = theme::colors.ink, &red = theme::colors.red, &paper = theme::colors.paper;
 
 float meterFill (float peak) noexcept
 {
