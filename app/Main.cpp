@@ -278,10 +278,10 @@ private:
             chooser = yup::FileChooser::create ("Load bindings", documents, "*.tubabind.json");
         else
             chooser = yup::FileChooser::create ("Load a rig", documents, "*.json");
-        chooser->browseForFileToOpen ([this, v] (bool success, const yup::Array<yup::File>& results)
+        chooser->browseForFileToOpen ([this, alive = yup::WeakReference<yup::Component> (this), v] (bool success, const yup::Array<yup::File>& results)
         {
-            if (! success || results.isEmpty())
-                return;
+            if (alive == nullptr || ! success || results.isEmpty())
+                return;  // window closed (e.g. quit) while the dialog was open
             const auto r = v == View::perform ? rig.loadPerformanceFile (results[0])
                          : v == View::bindings ? rig.loadBindingsFile (results[0])
                                                : rig.loadFile (results[0]);
@@ -300,10 +300,10 @@ private:
                                               : rig.getName();
         chooser = yup::FileChooser::create (v == View::perform ? "Save the performance" : v == View::bindings ? "Save the bindings" : "Save the rig",
                                             yup::File::getSpecialLocation (yup::File::userDocumentsDirectory).getChildFile (name + ext), "*.json");
-        chooser->browseForFileToSave ([this, v, ext] (bool success, const yup::Array<yup::File>& results)
+        chooser->browseForFileToSave ([this, alive = yup::WeakReference<yup::Component> (this), v, ext] (bool success, const yup::Array<yup::File>& results)
         {
-            if (! success || results.isEmpty())
-                return;
+            if (alive == nullptr || ! success || results.isEmpty())
+                return;  // window closed (e.g. quit) while the dialog was open
             auto file = results[0];
             if (! file.getFileName().endsWithIgnoreCase (ext))
                 file = file.getSiblingFile (file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false) + ext);

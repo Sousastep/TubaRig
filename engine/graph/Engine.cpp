@@ -460,6 +460,14 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
 {
     const yup::ScopedNoDenormals noDenormals;
 
+    // Nothing to do for an empty block; missing pointer arrays mean no channels
+    if (n <= 0)
+        return;
+    if (inputs == nullptr)
+        numInputs = 0;
+    if (outputs == nullptr)
+        numOutputs = 0;
+
     for (int ch = 0; ch < numOutputs; ++ch)
         if (outputs[ch] != nullptr)
             std::memset (outputs[ch], 0, sizeof (float) * static_cast<std::size_t> (n));

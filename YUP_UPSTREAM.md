@@ -20,3 +20,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: `MessageManager::runDispatchLoop()` on macOS calls `runNSApplication (1000/60 ms)` before each `loopCallback()` (marked `// TODO`), and the SDL loop callback then sleeps 1 ms. SDL_PumpEvents therefore runs ≤ 60 Hz; we measured gamepad updates bunched at ~40 Hz with gaps up to 72 ms. Anything SDL timestamps at pump time inherits that jitter.
 - Our workaround: none in YUP. TubaRig owns gamepads on its own thread (SDL_HINT_AUTO_UPDATE_JOYSTICKS=0, SDL_UpdateGamepads() every ~1 ms).
 - Suggested message: On macOS the dispatch loop waits up to 16 ms in runNSApplication before each SDL pump (the 1000/60 TODO), so SDL input is pumped at ≤ 60 Hz. Would you consider pumping SDL more often, or waking the run loop when SDL has events? We worked around it with a gamepad poll thread.
+
+## No Component::SafePointer
+- Kind: missing feature
+- Status: new
+- Upstream? yes (small; JUCE users expect it)
+- YUP commit: 660b93a6435f6d88e09ae696f6e1f285dca9dd98
+- What happens / what we need: JUCE's `Component::SafePointer` (a component pointer that becomes null when the component is deleted) isn't in YUP. It's the usual guard for async callbacks such as `FileChooser`, whose macOS panel is non-modal (`beginWithCompletionHandler`), so the app can quit while it's open and the callback then runs on a deleted component.
+- Our workaround: capture `yup::WeakReference<yup::Component> (this)` in the callback and return if it's null (`app/Main.cpp`, Load/Save dialogs).
+- Suggested message: Would you add `Component::SafePointer<T>` (a typed wrapper over the existing `WeakReference<Component>`)? It's the idiom JUCE users reach for in FileChooser and callAsync callbacks.
