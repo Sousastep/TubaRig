@@ -12,6 +12,9 @@ std::string uniqueId (const BindingModel& model, const std::string& type);
 std::string addBlock (BindingModel& model, const std::string& type, float x, float y);
 void deleteBlocks (BindingModel& model, const std::vector<std::string>& ids);
 
+/** Whether connect() would succeed (no change to the model): the editor colours ports with it. */
+bool canWire (const BindingModel& model, const std::string& from, int fromPort, const std::string& to, int toPort);
+
 /** False if a port doesn't exist, the types don't connect (§A3 coercions allowed), or it
     would make a loop. A wire already into that input is replaced. */
 bool connect (BindingModel& model, const std::string& from, int fromPort, const std::string& to, int toPort);

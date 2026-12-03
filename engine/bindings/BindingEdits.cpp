@@ -102,14 +102,20 @@ void deleteBlocks (BindingModel& model, const std::vector<std::string>& ids)
         model.removeBlock (yup::String (id));
 }
 
-bool connect (BindingModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
+bool canWire (const BindingModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
 {
     const auto* a = infoFor (model, from);
     const auto* b = infoFor (model, to);
     if (a == nullptr || b == nullptr || from == to || fromPort < 0 || fromPort >= static_cast<int> (a->outputs.size())
         || toPort < 0 || toPort >= static_cast<int> (b->inputs.size()))
         return false;
-    if (! canConnect (a->outputs[static_cast<std::size_t> (fromPort)].type, b->inputs[static_cast<std::size_t> (toPort)].type) || reaches (model, to, from))
+    return tubarig::canConnect (a->outputs[static_cast<std::size_t> (fromPort)].type, b->inputs[static_cast<std::size_t> (toPort)].type)
+        && ! reaches (model, to, from);
+}
+
+bool connect (BindingModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
+{
+    if (! canWire (model, from, fromPort, to, toPort))
         return false;
 
     yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Connect");

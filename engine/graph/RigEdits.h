@@ -46,6 +46,9 @@ void deleteBlocks (RigModel& model, const std::vector<std::string>& ids);
     from -> block -> to. False if the block has cords already, lacks ports, or no such cord. */
 bool insertOnCord (RigModel& model, const std::string& id, int cordIndex);
 
+/** Whether connect() would succeed (no change to the model): the editor colours ports with it. */
+bool canWire (const RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort);
+
 /** False if the cord exists, a port is out of range, or it would make a loop. */
 bool connect (RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort);
 

@@ -205,13 +205,18 @@ bool insertOnCord (RigModel& model, const std::string& id, int cordIndex)
     return true;
 }
 
-bool connect (RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
+bool canWire (const RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
 {
     const auto* a = entryFor (model, from);
     const auto* b = entryFor (model, to);
     if (a == nullptr || b == nullptr || from == to || fromPort < 0 || fromPort >= a->numOutputs || toPort < 0 || toPort >= b->numInputs)
         return false;
-    if (hasCord (model, from, fromPort, to, toPort) || reaches (model, to, from))
+    return ! hasCord (model, from, fromPort, to, toPort) && ! reaches (model, to, from);
+}
+
+bool connect (RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
+{
+    if (! canWire (model, from, fromPort, to, toPort))
         return false;
     yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Connect");
     addCord (model, from, fromPort, to, toPort);

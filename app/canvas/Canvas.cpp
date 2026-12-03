@@ -12,7 +12,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color paper (0xffffffff), ink (0xff000000), blue (0xff0000ff), grey (0xff909090), red (0xffd02020);
+const yup::Color paper (0xffffffff), ink (0xff000000), blue (0xff0000ff), grey (0xff909090), red (0xffd02020), green (0xff20a040);
 
 /** Dotted, dashed or doubled straight line (Pd-style control cords). */
 void strokeStyled (yup::Graphics& g, yup::Point<float> a, yup::Point<float> b, CordStyle style, float zoom)
@@ -49,6 +49,38 @@ float distanceToSegment (yup::Point<float> p, yup::Point<float> a, yup::Point<fl
     const auto ap = p - a;
     const float t = std::clamp ((ap.getX() * ab.getX() + ap.getY() * ab.getY()) / len2, 0.0f, 1.0f);
     return p.distanceTo (a + ab * t);
+}
+
+/** Liang-Barsky: does segment a-b cross or lie inside r? */
+bool segmentTouchesRect (yup::Point<float> a, yup::Point<float> b, const yup::Rectangle<float>& r) noexcept
+{
+    const float dx = b.getX() - a.getX(), dy = b.getY() - a.getY();
+    const float p[4] = { -dx, dx, -dy, dy };
+    const float q[4] = { a.getX() - r.getX(), r.getRight() - a.getX(), a.getY() - r.getY(), r.getBottom() - a.getY() };
+    float t0 = 0.0f, t1 = 1.0f;
+    for (int k = 0; k < 4; ++k)
+    {
+        if (p[k] == 0.0f)
+        {
+            if (q[k] < 0.0f)
+                return false;
+            continue;
+        }
+        const float t = q[k] / p[k];
+        if (p[k] < 0.0f)
+        {
+            if (t > t1)
+                return false;
+            t0 = std::max (t0, t);
+        }
+        else
+        {
+            if (t < t0)
+                return false;
+            t1 = std::min (t1, t);
+        }
+    }
+    return true;
 }
 } // namespace
 
@@ -190,12 +222,69 @@ int Canvas::cordAt (yup::Point<float> screen) const
     return best;
 }
 
+int Canvas::cordTouching (yup::Rectangle<float> screen) const
+{
+    const auto area = screen.enlarged (2.0f);
+    int best = -1;
+    float bestDist = 0.0f;
+    for (std::size_t i = 0; i < cords.size(); ++i)
+    {
+        const int a = findBox (cords[i].from), b = findBox (cords[i].to);
+        if (a < 0 || b < 0)
+            continue;
+        const auto p0 = canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], cords[i].fromPort));
+        const auto p1 = canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], cords[i].toPort));
+        if (! segmentTouchesRect (p0, p1, area))
+            continue;
+        // Several cords touched: the one nearest the box's centre
+        if (const float d = distanceToSegment (area.getCenter(), p0, p1); best < 0 || d < bestDist)
+        {
+            bestDist = d;
+            best = static_cast<int> (i);
+        }
+    }
+    return best;
+}
+
+yup::Rectangle<float> Canvas::previewBounds() const
+{
+    CanvasBox probe;
+    probe.label = previewLabel.value_or (yup::String());
+    const auto b = boxBounds (probe);
+    const float w = b.getWidth() * zoom, h = b.getHeight() * zoom;
+    return { previewScreen.getX() - w * 0.5f, previewScreen.getY() - h * 0.5f, w, h };
+}
+
 void Canvas::setDropPreview (std::optional<yup::String> label, yup::Point<float> screen)
 {
     previewLabel = std::move (label);
     previewScreen = screen;
-    hoverCord = previewLabel.has_value() ? cordAt (screen) : -1;
+    hoverCord = previewLabel.has_value() && onDroppedOnCord ? cordTouching (previewBounds()) : -1;
     repaint();
+}
+
+void Canvas::clampOffset (yup::Point<float> previous)
+{
+    if (boxes.empty())
+        return;
+    auto content = boxScreenBounds (boxes.front());
+    for (const auto& b : boxes)
+        content = content.unionWith (boxScreenBounds (b));
+    content = content.enlarged (scrollMargin);
+
+    // Per axis: the content (plus margin) may move until its far edge meets the view's
+    // edge (or, if it fits, until it touches either edge). A view already outside that
+    // range (blocks deleted, zoomed) may come back but not go further out.
+    const auto limit = [] (float pos, float size, float view, float shift)
+    {
+        const float prev = pos - shift;
+        const float lo = std::min ({ 0.0f, view - size, prev });
+        const float hi = std::max ({ 0.0f, view - size, prev });
+        return std::clamp (pos, lo, hi) - pos;
+    };
+    const auto shift = offset - previous;
+    offset = offset + yup::Point<float> (limit (content.getX(), content.getWidth(), getWidth(), shift.getX()),
+                                         limit (content.getY(), content.getHeight(), getHeight(), shift.getY()));
 }
 
 void Canvas::centreOnBoxes()
@@ -300,6 +389,16 @@ void Canvas::paintContent (yup::Graphics& g)
         g.setStrokeColor (ink);
         g.setStrokeWidth (1.0f);
         g.strokeLine (portScreenPos (wireFrom), lastScreen);
+
+        // The port the cord would land on: green if it can connect, red if not
+        if (wireTarget.has_value())
+        {
+            const auto c = portScreenPos (*wireTarget);
+            const float w = (portWidth + 4.0f) * zoom, h = (portHeight + 3.0f) * zoom;
+            const float y = wireTarget->isInput ? c.getY() - 1.5f * zoom : c.getY() - h + 1.5f * zoom;
+            g.setFillColor (wireAllowed (*wireTarget) ? green : red);
+            g.fillRect (c.getX() - w * 0.5f, y, w, h);
+        }
     }
 
     if (interaction == Interaction::rubberBand)
@@ -312,8 +411,7 @@ void Canvas::paintContent (yup::Graphics& g)
 
     if (previewLabel.has_value())
     {
-        const float w = (static_cast<float> (previewLabel->length()) * fontHeight * 0.6f + 10.0f) * zoom;
-        const yup::Rectangle<float> r (previewScreen.getX() - w * 0.5f, previewScreen.getY() - boxHeight * 0.5f * zoom, w, boxHeight * zoom);
+        const auto r = previewBounds();
         g.setStrokeColor (grey);
         g.setStrokeWidth (1.0f);
         g.strokeRect (r);
@@ -346,6 +444,7 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
     if (auto port = portAt (pos))
     {
         wireFrom = *port;
+        wireTarget.reset();
         interaction = Interaction::draggingWire;
         repaint();
         return;
@@ -410,8 +509,12 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
     switch (interaction)
     {
         case Interaction::panning:
+        {
+            const auto previous = offset;
             offset = panStart + (pos - downScreen);
+            clampOffset (previous);
             break;
+        }
 
         case Interaction::draggingBoxes:
         {
@@ -426,8 +529,8 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
             if (dragStart.size() == 1)
             {
                 const auto& box = boxes[static_cast<std::size_t> (dragStart.front().first)];
-                if (! boxHasCords (box.id) && box.numInputs > 0 && box.numOutputs > 0)
-                    hoverCord = cordAt (boxScreenBounds (box).getCenter());
+                if (onDroppedOnCord && ! boxHasCords (box.id) && box.numInputs > 0 && box.numOutputs > 0)
+                    hoverCord = cordTouching (boxScreenBounds (box));
             }
             break;
         }
@@ -446,10 +549,38 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
         }
 
         case Interaction::draggingWire:
+            wireTarget = wireTargetAt (pos);
+            break;
+
         case Interaction::idle:
             break;
     }
     repaint();
+}
+
+std::optional<Canvas::PortHit> Canvas::wireTargetAt (yup::Point<float> screen) const
+{
+    // A port of the other kind, or anywhere on another box (its first port of that kind)
+    if (auto port = portAt (screen); port.has_value() && port->isInput != wireFrom.isInput)
+        return port;
+    if (const int i = boxAt (screen); i >= 0 && i != wireFrom.box)
+    {
+        const auto& b = boxes[static_cast<std::size_t> (i)];
+        if (wireFrom.isInput ? b.numOutputs > 0 : b.numInputs > 0)
+            return PortHit { i, 0, ! wireFrom.isInput };
+    }
+    return std::nullopt;
+}
+
+bool Canvas::wireAllowed (const PortHit& target) const
+{
+    if (target.box == wireFrom.box)
+        return false;
+    if (! canConnect)
+        return true;
+    const auto& out = wireFrom.isInput ? target : wireFrom;
+    const auto& in = wireFrom.isInput ? wireFrom : target;
+    return canConnect (boxes[static_cast<std::size_t> (out.box)].id, out.port, boxes[static_cast<std::size_t> (in.box)].id, in.port);
 }
 
 void Canvas::mouseUp (const yup::MouseEvent& e)
@@ -460,18 +591,8 @@ void Canvas::mouseUp (const yup::MouseEvent& e)
 
     if (was == Interaction::draggingWire)
     {
-        // Drop on a port of the other kind, or anywhere on a box (its first free-ish port)
-        std::optional<PortHit> target = portAt (pos);
-        if (! target.has_value() || target->isInput == wireFrom.isInput)
-        {
-            target.reset();
-            if (const int i = boxAt (pos); i >= 0 && i != wireFrom.box)
-            {
-                const auto& b = boxes[static_cast<std::size_t> (i)];
-                if (wireFrom.isInput ? b.numOutputs > 0 : b.numInputs > 0)
-                    target = PortHit { i, 0, ! wireFrom.isInput };
-            }
-        }
+        const auto target = wireTargetAt (pos);
+        wireTarget.reset();
         if (target.has_value() && target->box != wireFrom.box && onConnect)
         {
             const auto& out = wireFrom.isInput ? *target : wireFrom;
@@ -508,7 +629,10 @@ bool Canvas::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wh
     }
     else
     {
-        offset = offset + yup::Point<float> (wheel.getDeltaX(), wheel.getDeltaY()) * 20.0f;
+        // The page follows the fingers (macOS natural scrolling)
+        const auto previous = offset;
+        offset = offset - yup::Point<float> (wheel.getDeltaX(), wheel.getDeltaY()) * 20.0f;
+        clampOffset (previous);
     }
     repaint();
     return true;

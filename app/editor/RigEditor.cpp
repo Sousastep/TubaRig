@@ -36,6 +36,13 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
                }())
 {
     palette.onDrop = [this] (const std::string& type, yup::Point<float> p) { dropFromPalette (type, p); };
+    palette.previewLabel = [] (const std::string& type)
+    {
+        const auto* entry = findCatalogEntry (type, {});
+        return entry != nullptr && ! entry->variant.empty() ? yup::String (type + " " + entry->variant) : yup::String (type);
+    };
+    canvas.canConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
+    { return edits::canWire (session.getModel(), from, fp, to, tp); };
     addAndMakeVisible (palette);
     addAndMakeVisible (canvas);
     addAndMakeVisible (inspector);
@@ -237,7 +244,7 @@ void RigEditor::dropFromPalette (const std::string& type, yup::Point<float> canv
     const auto id = edits::addBlock (model, type, entry->variant, std::round (at.getX() - size.getWidth() * 0.5f),
                                      std::round (at.getY() - size.getHeight() * 0.5f));
 
-    if (const int cord = canvas.cordAt (canvasScreen); cord >= 0 && ! id.empty())
+    if (const int cord = canvas.getDropCord(); cord >= 0 && ! id.empty())
         edits::insertOnCord (model, id, cord);
     commit();
 }

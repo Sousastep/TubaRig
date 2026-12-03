@@ -603,3 +603,40 @@ Tuba` the same way; their notes sit at the top of the view.
 - Test gotcha: `setBindings` queues a background recompile; tests that then `setRigNow` and
   read params per block must let it land first (50 ms), or it can publish mid-trace
   (`Bindings.Deterministic` flaked under RTSan; fixed in the helper).
+
+## 6a. UX pass: canvas interaction — 2026-12-03
+
+The first UX pass after the mini-rig, from the human's notes after playing it (two sub-steps:
+6a interaction, 6b look). Both editors share the canvas, so each change covers Rig and Bindings.
+
+**Built.**
+- **Two-finger scroll follows the fingers** (both axes reversed in `Canvas::mouseWheel`).
+- **Scroll limits:** the boxes' bounding box plus a 60 px (screen) margin. Content that fits
+  can move until it touches a view edge; larger content until its far edge meets the view's.
+  The limit is recomputed from the boxes each time, so moving a box outward extends it. A view
+  already outside (after deleting boxes or zooming) can come back but not go further out, so
+  nothing jumps. Applies to scrolling and space/middle-drag panning; cmd+scroll zoom doesn't clamp.
+- **Insert on cord by outline:** a dragged unconnected box, or a palette drag preview,
+  highlights the cord its outline touches (nearest the centre if several); mouse-up inserts.
+  The palette preview is now the size of the real box (label `type variant` in the Rig view), and
+  the drop uses the highlighted cord (`Canvas::getDropCord()`), so what's lit is what happens.
+  Only editors that insert on cords (`onDroppedOnCord` set: the Rig view) highlight; the
+  Bindings view used to light wires it then didn't insert into.
+- **Green/red target port while dragging a cord:** `Canvas::canConnect` asks the editor;
+  `edits::canWire` / `bedits::canWire` are the check-only halves of `connect()` (which now
+  call them), so the colour always matches what mouse-up does (Rig: duplicate, loop, ports;
+  Bindings: port types with §A3 coercions, loop; a wire into a used input replaces it: green).
+
+**Gates.** `just test` (+ canWire agrees with connect in both editors' refusal tests),
+`just rtsan` clean, `just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps`
+60.0 fps, paint 1.0 ms mean.
+
+**Try.** `just run`. Two-finger scroll: the page moves with your fingers and stops a little
+past the furthest box. Drag a box near the edge, then scroll further out. Drag `Delay` from
+the palette so its outline just grazes a cord: the cord lights blue; let go to insert. Drag a
+cord from Reverb's outlet to Input (red: it would loop) and to Output (green).
+
+**Gotchas for next session.**
+- YUP drops SDL's natural-scrolling flag (YUP_UPSTREAM), so the scroll direction is
+  hard-coded for natural scrolling on.
+- Dragging a box doesn't auto-scroll at the view's edge; drop it, scroll, drag again.

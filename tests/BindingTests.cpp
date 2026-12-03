@@ -505,6 +505,8 @@ TEST (BindingEdits, RefusalsLabelsAndStyles)
     bedits::addBlock (m, "Smooth", 0, 0);
     bedits::addBlock (m, "Button", 0, 0);
     bedits::addBlock (m, "Menu", 0, 0);
+    EXPECT_FALSE (bedits::canWire (m, "stick", 0, "target", 0));   // the editor's red port agrees
+    EXPECT_TRUE (bedits::canWire (m, "button", 1, "menu", 0));
     EXPECT_FALSE (bedits::connect (m, "stick", 0, "target", 0));   // Vec2 -> Value
     EXPECT_FALSE (bedits::connect (m, "button", 0, "menu", 0));    // Gate -> Trigger
     EXPECT_TRUE (bedits::connect (m, "button", 1, "menu", 0));     // Trigger -> Trigger

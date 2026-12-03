@@ -39,7 +39,8 @@ struct CanvasCord
 /** The shared editor canvas in the Pure Data look (PLAN.md §5): white page, 1-px black
     boxes with a monospace label, inlets on the top edge, outlets on the bottom, straight
     cords (thick audio, thin control), blue selection. Pan by dragging the background with
-    space or the middle button (or two-finger scroll), zoom with cmd + scroll.
+    space or the middle button, or two-finger scroll (the page follows the fingers); zoom
+    with cmd + scroll. Scrolling stops a margin past the furthest boxes.
 
     Interaction (zoom/pan maths, port and cord hit tests, the wire-drag state machine) is
     adapted from YUP's AudioGraphComponent (ISC), restyled and decoupled from
@@ -77,15 +78,22 @@ public:
     /** Index of the cord under a screen point, or -1. */
     int cordAt (yup::Point<float> screen) const;
 
-    /** Palette drag preview: a dashed box at a screen point (nullopt hides it). The cord
-        under it is highlighted, as a drop there inserts the block. */
+    /** Palette drag preview: a box outline centred on a screen point (nullopt hides it). If
+        the editor inserts on cords (onDroppedOnCord is set), the cord the outline touches
+        is highlighted, as a drop there inserts the block. */
     void setDropPreview (std::optional<yup::String> label, yup::Point<float> screen);
+
+    /** The cord highlighted for a drop (palette preview or a dragged box), or -1. */
+    int getDropCord() const noexcept { return hoverCord; }
 
     /** Scrolls so the boxes' bounding box is centred, at zoom 1. */
     void centreOnBoxes();
 
     // Edits requested by the user
     std::function<void (const std::string& from, int fromPort, const std::string& to, int toPort)> onConnect;
+    /** Whether onConnect would accept a cord: the target port is drawn green or red while
+        dragging a cord. Unset = always green. */
+    std::function<bool (const std::string& from, int fromPort, const std::string& to, int toPort)> canConnect;
     std::function<void (int cordIndex)> onDisconnect;
     std::function<void (const std::vector<std::pair<std::string, yup::Point<float>>>& moved)> onMoved;
     std::function<void (const std::string& id, int cordIndex)> onDroppedOnCord;
@@ -121,6 +129,11 @@ private:
     bool boxHasCords (const std::string& id) const;
     int findBox (const std::string& id) const;
     float labelWidth (const CanvasBox& box) const;
+    std::optional<PortHit> wireTargetAt (yup::Point<float> screen) const;
+    bool wireAllowed (const PortHit& target) const;
+    int cordTouching (yup::Rectangle<float> screen) const;
+    yup::Rectangle<float> previewBounds() const;
+    void clampOffset (yup::Point<float> previous);
     void paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) const;
 
     std::vector<CanvasBox> boxes;
@@ -138,6 +151,8 @@ private:
     std::vector<std::pair<int, yup::Point<float>>> dragStart;  // box index, start pos
     PortHit wireFrom;
     int hoverCord = -1;  // drop target while dragging a box or a palette item
+    std::optional<PortHit> wireTarget;  // port under a dragged cord
+    static constexpr float scrollMargin = 60.0f;  // screen px past the furthest boxes
 
     PaintStats stats;
     void paintContent (yup::Graphics& g);

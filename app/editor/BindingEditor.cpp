@@ -76,6 +76,8 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     addAndMakeVisible (canvas);
     addAndMakeVisible (settings);
 
+    canvas.canConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
+    { return bedits::canWire (session.getBindings(), from, fp, to, tp); };
     palette.onDrop = [this] (const std::string& type, yup::Point<float> p)
     {
         const auto at = canvas.screenToCanvas (p);

@@ -48,6 +48,8 @@ TEST (RigEdits, EditorOperations)
     EXPECT_EQ (r, "reverb");
     EXPECT_EQ (m.findNode ("reverb").getProperty (ids::variant).toString(), "Plate");  // first variant
     EXPECT_TRUE (edits::insertOnCord (m, r, cordIndex (m, "delay", "output")));
+    EXPECT_FALSE (edits::canWire (m, "reverb", 0, "delay", 0));  // the editor's red port agrees
+    EXPECT_TRUE (edits::canWire (m, "input", 0, "reverb", 0));
     EXPECT_FALSE (edits::connect (m, "reverb", 0, "delay", 0));  // would loop
     EXPECT_TRUE (edits::connect (m, "input", 0, "reverb", 0));   // parallel send
 

@@ -16,6 +16,9 @@ public:
     /** A type dropped on the canvas, at a point in the canvas's coordinates. */
     std::function<void (const std::string& type, yup::Point<float> canvasScreen)> onDrop;
 
+    /** The drop preview's label (the box as it will appear); unset = the type. */
+    std::function<yup::String (const std::string& type)> previewLabel;
+
     void paint (yup::Graphics& g) override;
     void mouseDown (const yup::MouseEvent& e) override;
     void mouseDrag (const yup::MouseEvent& e) override;
