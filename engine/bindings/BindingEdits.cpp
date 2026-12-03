@@ -102,6 +102,96 @@ void deleteBlocks (BindingModel& model, const std::vector<std::string>& ids)
         model.removeBlock (yup::String (id));
 }
 
+namespace
+{
+/** Can a block of this kind sit in this wire (types at both ends)? */
+bool fitsWire (const BindingModel& model, const BindingBlockInfo& info, int wireIndex)
+{
+    const auto all = wires (model);
+    if (info.inputs.empty() || info.outputs.empty() || wireIndex < 0 || wireIndex >= static_cast<int> (all.size()))
+        return false;
+    const auto& w = all[static_cast<std::size_t> (wireIndex)];
+    const auto* src = infoFor (model, str (w, bids::from));
+    const auto* dst = infoFor (model, str (w, bids::to));
+    const int fp = num (w, bids::fromPort), tp = num (w, bids::toPort);
+    if (src == nullptr || dst == nullptr || fp < 0 || fp >= static_cast<int> (src->outputs.size()) || tp < 0
+        || tp >= static_cast<int> (dst->inputs.size()))
+        return false;
+    return tubarig::canConnect (src->outputs[static_cast<std::size_t> (fp)].type, info.inputs[0].type)
+        && tubarig::canConnect (info.outputs[0].type, dst->inputs[static_cast<std::size_t> (tp)].type);
+}
+} // namespace
+
+bool canInsertTypeOnCord (const BindingModel& model, const std::string& type, int wireIndex)
+{
+    const auto* info = infoForType (type);
+    return info != nullptr && fitsWire (model, *info, wireIndex);
+}
+
+bool canInsertOnCord (const BindingModel& model, const std::string& id, int wireIndex)
+{
+    const auto* info = infoFor (model, id);
+    if (info == nullptr)
+        return false;
+    for (const auto& w : wires (model))
+        if (str (w, bids::from) == id || str (w, bids::to) == id)
+            return false;
+    return fitsWire (model, *info, wireIndex);
+}
+
+bool insertOnCord (BindingModel& model, const std::string& id, int wireIndex)
+{
+    if (! canInsertOnCord (model, id, wireIndex))
+        return false;
+    const auto w = wires (model)[static_cast<std::size_t> (wireIndex)];
+    const auto from = str (w, bids::from), to = str (w, bids::to);
+    const int fp = num (w, bids::fromPort), tp = num (w, bids::toPort);
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Insert on wire");
+    removeChild (model, w);
+    addWire (model, from, fp, id, 0);
+    addWire (model, id, 0, to, tp);
+    return true;
+}
+
+bool canExtract (const BindingModel& model, const std::string& id)
+{
+    bool any = false;
+    for (const auto& w : wires (model))
+    {
+        if ((str (w, bids::from) == id && num (w, bids::fromPort) != 0) || (str (w, bids::to) == id && num (w, bids::toPort) != 0))
+            return false;
+        any = any || str (w, bids::from) == id || str (w, bids::to) == id;
+    }
+    return any;
+}
+
+bool extractBlock (BindingModel& model, const std::string& id)
+{
+    if (! canExtract (model, id))
+        return false;
+    struct End { std::string block; int port; };
+    std::vector<End> ins, outs;
+    std::vector<yup::DataTree> mine;
+    for (const auto& w : wires (model))
+    {
+        if (str (w, bids::to) == id)
+            ins.push_back ({ str (w, bids::from), num (w, bids::fromPort) });
+        if (str (w, bids::from) == id)
+            outs.push_back ({ str (w, bids::to), num (w, bids::toPort) });
+        if (str (w, bids::to) == id || str (w, bids::from) == id)
+            mine.push_back (w);
+    }
+
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Extract from wire");
+    for (const auto& w : mine)
+        removeChild (model, w);
+    for (const auto& in : ins)
+        for (const auto& out : outs)
+            if (canWire (model, in.block, in.port, out.block, out.port))
+                addWire (model, in.block, in.port, out.block, out.port);
+    return true;
+}
+
 bool canWire (const BindingModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
 {
     const auto* a = infoFor (model, from);

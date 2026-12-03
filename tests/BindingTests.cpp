@@ -561,3 +561,51 @@ TEST (Bindings, LiveValuesForNumberBoxes)
     EXPECT_FALSE (values.at ("a")[1].on());  // press was a tick ago
     EXPECT_FLOAT_EQ (values.at ("fb")[0].x, 0.75f);  // a sink shows its input
 }
+
+TEST (BindingEdits, InsertOnWireAndExtract)
+{
+    BindingModel m;
+    for (const char* t : { "Stick", "Deadzone", "SplitAxes", "Curve", "Target", "Smooth" })
+        bedits::addBlock (m, t, 0, 0);
+    ASSERT_TRUE (bedits::connect (m, "stick", 0, "deadzone", 0));
+    ASSERT_TRUE (bedits::connect (m, "deadzone", 0, "splitaxes", 0));
+    ASSERT_TRUE (bedits::connect (m, "splitaxes", 2, "curve", 0));
+    ASSERT_TRUE (bedits::connect (m, "curve", 0, "target", 0));
+    const auto wireIndex = [&] (const char* from, const char* to)
+    {
+        const auto all = bedits::wires (m);
+        for (std::size_t i = 0; i < all.size(); ++i)
+            if (all[i].getProperty (bids::from).toString() == from && all[i].getProperty (bids::to).toString() == to)
+                return static_cast<int> (i);
+        return -1;
+    };
+
+    // Drop checks: types at both ends of the wire
+    EXPECT_TRUE (bedits::canInsertOnCord (m, "smooth", wireIndex ("curve", "target")));
+    EXPECT_FALSE (bedits::canInsertOnCord (m, "smooth", wireIndex ("stick", "deadzone")));      // Vec2 into a Value inlet
+    EXPECT_FALSE (bedits::canInsertTypeOnCord (m, "Stick", wireIndex ("curve", "target")));     // no inlet
+    EXPECT_TRUE (bedits::canInsertTypeOnCord (m, "Deadzone", wireIndex ("stick", "deadzone")));
+    EXPECT_FALSE (bedits::canInsertOnCord (m, "curve", wireIndex ("stick", "deadzone")));       // wired already
+
+    auto before = m.toJsonString();
+    ASSERT_TRUE (bedits::insertOnCord (m, "smooth", wireIndex ("curve", "target")));
+    EXPECT_GE (wireIndex ("curve", "smooth"), 0);
+    EXPECT_GE (wireIndex ("smooth", "target"), 0);
+    EXPECT_EQ (wireIndex ("curve", "target"), -1);
+    ASSERT_TRUE (m.getUndoManager().undo());
+    EXPECT_EQ (m.toJsonString(), before);
+
+    // Extract: only blocks wired on inlet 0 / outlet 0
+    EXPECT_FALSE (bedits::canExtract (m, "splitaxes"));  // its wire leaves outlet 2
+    EXPECT_FALSE (bedits::canExtract (m, "smooth"));     // no wires
+    before = m.toJsonString();
+    ASSERT_TRUE (bedits::extractBlock (m, "deadzone"));
+    EXPECT_GE (wireIndex ("stick", "splitaxes"), 0);      // Vec2 -> Vec2 joined
+    EXPECT_EQ (wireIndex ("stick", "deadzone"), -1);
+    ASSERT_TRUE (m.getUndoManager().undo());
+    EXPECT_EQ (m.toJsonString(), before);
+
+    // A block fed from another block's later outlet comes out too (only its own ports count)
+    ASSERT_TRUE (bedits::extractBlock (m, "curve"));
+    EXPECT_GE (wireIndex ("splitaxes", "target"), 0);     // Value -> Value joined
+}

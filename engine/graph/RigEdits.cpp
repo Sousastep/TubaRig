@@ -183,7 +183,14 @@ void deleteBlocks (RigModel& model, const std::vector<std::string>& ids)
             addCord (model, b.from, b.fromPort, b.to, b.toPort);
 }
 
-bool insertOnCord (RigModel& model, const std::string& id, int cordIndex)
+bool canInsertTypeOnCord (const RigModel& model, const std::string& type, int cordIndex)
+{
+    const auto* entry = findCatalogEntry (type, {});
+    return entry != nullptr && entry->numInputs > 0 && entry->numOutputs > 0 && cordIndex >= 0
+        && cordIndex < static_cast<int> (cords (model).size());
+}
+
+bool canInsertOnCord (const RigModel& model, const std::string& id, int cordIndex)
 {
     const auto all = cords (model);
     const auto* entry = entryFor (model, id);
@@ -192,7 +199,58 @@ bool insertOnCord (RigModel& model, const std::string& id, int cordIndex)
     for (const auto& c : all)
         if (str (c, ids::from) == id || str (c, ids::to) == id)
             return false;
+    return true;
+}
 
+bool canExtract (const RigModel& model, const std::string& id)
+{
+    bool any = false;
+    for (const auto& c : cords (model))
+    {
+        const auto r = cordOf (c);
+        if ((r.from == id && r.fromPort != 0) || (r.to == id && r.toPort != 0))
+            return false;
+        any = any || r.from == id || r.to == id;
+    }
+    return any;
+}
+
+bool extractBlock (RigModel& model, const std::string& id)
+{
+    if (! canExtract (model, id))
+        return false;
+    std::vector<CordRef> ins, outs;
+    std::vector<yup::DataTree> mine;
+    for (const auto& c : cords (model))
+    {
+        const auto r = cordOf (c);
+        if (r.to == id)
+            ins.push_back (r);
+        if (r.from == id)
+            outs.push_back (r);
+        if (r.to == id || r.from == id)
+            mine.push_back (c);
+    }
+
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Extract from cord");
+    {
+        auto tree = model.getTree();
+        auto tx = tree.beginTransaction (&model.getUndoManager());
+        for (const auto& c : mine)
+            tx.removeChild (c);
+    }
+    for (const auto& in : ins)
+        for (const auto& out : outs)
+            if (! hasCord (model, in.from, in.fromPort, out.to, out.toPort) && ! reaches (model, out.to, in.from))
+                addCord (model, in.from, in.fromPort, out.to, out.toPort);
+    return true;
+}
+
+bool insertOnCord (RigModel& model, const std::string& id, int cordIndex)
+{
+    if (! canInsertOnCord (model, id, cordIndex))
+        return false;
+    const auto all = cords (model);
     const auto cord = cordOf (all[static_cast<std::size_t> (cordIndex)]);
     yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Insert on cord");
     {

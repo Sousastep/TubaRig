@@ -80,11 +80,11 @@ public:
 
     /** Palette drag preview: a box outline centred on a screen point (nullopt hides it). If
         the editor inserts on cords (onDroppedOnCord is set), the cord the outline touches
-        is highlighted, as a drop there inserts the block. */
-    void setDropPreview (std::optional<yup::String> label, yup::Point<float> screen);
+        is highlighted: blue if `allowed` (cord index) says a drop inserts there, else red. */
+    void setDropPreview (std::optional<yup::String> label, yup::Point<float> screen, std::function<bool (int cord)> allowed = {});
 
-    /** The cord highlighted for a drop (palette preview or a dragged box), or -1. */
-    int getDropCord() const noexcept { return hoverCord; }
+    /** The cord highlighted blue for a drop (palette preview or a dragged box), or -1. */
+    int getDropCord() const noexcept { return hoverAllowed ? hoverCord : -1; }
 
     /** Scrolls so the boxes' bounding box is centred, at zoom 1. */
     void centreOnBoxes();
@@ -97,6 +97,11 @@ public:
     std::function<void (int cordIndex)> onDisconnect;
     std::function<void (const std::vector<std::pair<std::string, yup::Point<float>>>& moved)> onMoved;
     std::function<void (const std::string& id, int cordIndex)> onDroppedOnCord;
+    /** Whether a dragged box can be inserted into a cord (blue) or not (red). */
+    std::function<bool (const std::string& id, int cordIndex)> canDropOnCord;
+    /** Shift-drag a box: pull it out of its cords and join them (as in Max). Return true if
+        it was pulled out; false and the drag is an ordinary shift-select drag. */
+    std::function<bool (const std::string& id)> onExtract;
     std::function<void (const std::vector<std::string>& ids)> onDelete;
     /** Keys the canvas doesn't use itself (undo, copy...). Return true if handled. */
     std::function<bool (const yup::KeyPress& key)> onKey;
@@ -131,7 +136,8 @@ private:
     float labelWidth (const CanvasBox& box) const;
     std::optional<PortHit> wireTargetAt (yup::Point<float> screen) const;
     bool wireAllowed (const PortHit& target) const;
-    int cordTouching (yup::Rectangle<float> screen) const;
+    int cordTouching (yup::Rectangle<float> screen, const std::string& ignoreBox = {}) const;
+    void startBoxDrag();
     yup::Rectangle<float> previewBounds() const;
     void clampOffset (yup::Point<float> previous);
     void paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) const;
@@ -151,6 +157,9 @@ private:
     std::vector<std::pair<int, yup::Point<float>>> dragStart;  // box index, start pos
     PortHit wireFrom;
     int hoverCord = -1;  // drop target while dragging a box or a palette item
+    bool hoverAllowed = false;  // blue (inserts) or red (can't)
+    std::function<bool (int)> previewAllowed;
+    std::string shiftDownId;  // shift-press on a box: select toggle on click, extract on drag
     std::optional<PortHit> wireTarget;  // port under a dragged cord
     static constexpr float scrollMargin = 60.0f;  // screen px past the furthest boxes
 

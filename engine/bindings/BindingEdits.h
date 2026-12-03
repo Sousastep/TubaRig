@@ -12,6 +12,21 @@ std::string uniqueId (const BindingModel& model, const std::string& type);
 std::string addBlock (BindingModel& model, const std::string& type, float x, float y);
 void deleteBlocks (BindingModel& model, const std::vector<std::string>& ids);
 
+/** Inserts an unconnected block into wire wireIndex: from -> block (inlet 0) -> to (outlet 0).
+    False if the block has wires, lacks ports, the types don't connect (§A3), or no such wire. */
+bool insertOnCord (BindingModel& model, const std::string& id, int wireIndex);
+
+/** Whether insertOnCord() would succeed for a block, or for a new block of a type (palette
+    drop). No change to the model. */
+bool canInsertOnCord (const BindingModel& model, const std::string& id, int wireIndex);
+bool canInsertTypeOnCord (const BindingModel& model, const std::string& type, int wireIndex);
+
+/** Shift-drag out of a wire (as in Max): removes the block's wires and wires what fed its
+    first inlet to what its first outlet fed, where the types connect. Only when the block
+    has wires and all of them are on inlet 0 / outlet 0. False (no change) otherwise. */
+bool canExtract (const BindingModel& model, const std::string& id);
+bool extractBlock (BindingModel& model, const std::string& id);
+
 /** Whether connect() would succeed (no change to the model): the editor colours ports with it. */
 bool canWire (const BindingModel& model, const std::string& from, int fromPort, const std::string& to, int toPort);
 

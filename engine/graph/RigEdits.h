@@ -46,6 +46,17 @@ void deleteBlocks (RigModel& model, const std::vector<std::string>& ids);
     from -> block -> to. False if the block has cords already, lacks ports, or no such cord. */
 bool insertOnCord (RigModel& model, const std::string& id, int cordIndex);
 
+/** Whether insertOnCord() would succeed for a block, or for a new block of a type (palette
+    drop). No change to the model: the editor lights the cord blue or red with these. */
+bool canInsertOnCord (const RigModel& model, const std::string& id, int cordIndex);
+bool canInsertTypeOnCord (const RigModel& model, const std::string& type, int cordIndex);
+
+/** Shift-drag out of a cord (as in Max): removes the block's cords and wires what fed its
+    first inlet straight to what its first outlet fed. Only when the block has cords and all
+    of them are on inlet 0 / outlet 0. False (no change) otherwise. */
+bool canExtract (const RigModel& model, const std::string& id);
+bool extractBlock (RigModel& model, const std::string& id);
+
 /** Whether connect() would succeed (no change to the model): the editor colours ports with it. */
 bool canWire (const RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort);
 

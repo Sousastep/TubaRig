@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
+#include <utility>
 
 namespace tubarig
 {
@@ -94,8 +96,24 @@ Canvas::Canvas()
 
 void Canvas::setContent (std::vector<CanvasBox> newBoxes, std::vector<CanvasCord> newCords)
 {
+    // Mid-drag (an extract, or an edit from elsewhere): keep dragged boxes under the mouse
+    std::vector<std::tuple<std::string, yup::Point<float>, yup::Point<float>>> dragged;  // id, start, now
+    if (interaction == Interaction::draggingBoxes)
+        for (const auto& [i, start] : dragStart)
+            dragged.emplace_back (boxes[static_cast<std::size_t> (i)].id, start, boxes[static_cast<std::size_t> (i)].pos);
+
     boxes = std::move (newBoxes);
     cords = std::move (newCords);
+
+    dragStart.clear();
+    for (const auto& [id, start, now] : dragged)
+        if (const int i = findBox (id); i >= 0)
+        {
+            boxes[static_cast<std::size_t> (i)].pos = now;
+            dragStart.emplace_back (i, start);
+        }
+    if (hoverCord >= static_cast<int> (cords.size()))
+        hoverCord = -1;
     for (auto it = selection.begin(); it != selection.end();)
         it = findBox (*it) < 0 ? selection.erase (it) : std::next (it);
     if (selectedCord >= static_cast<int> (cords.size()))
@@ -223,13 +241,15 @@ int Canvas::cordAt (yup::Point<float> screen) const
     return best;
 }
 
-int Canvas::cordTouching (yup::Rectangle<float> screen) const
+int Canvas::cordTouching (yup::Rectangle<float> screen, const std::string& ignoreBox) const
 {
     const auto area = screen.enlarged (2.0f);
     int best = -1;
     float bestDist = 0.0f;
     for (std::size_t i = 0; i < cords.size(); ++i)
     {
+        if (! ignoreBox.empty() && (cords[i].from == ignoreBox || cords[i].to == ignoreBox))
+            continue;  // a box's own cords always touch it
         const int a = findBox (cords[i].from), b = findBox (cords[i].to);
         if (a < 0 || b < 0)
             continue;
@@ -256,11 +276,13 @@ yup::Rectangle<float> Canvas::previewBounds() const
     return { previewScreen.getX() - w * 0.5f, previewScreen.getY() - h * 0.5f, w, h };
 }
 
-void Canvas::setDropPreview (std::optional<yup::String> label, yup::Point<float> screen)
+void Canvas::setDropPreview (std::optional<yup::String> label, yup::Point<float> screen, std::function<bool (int cord)> allowed)
 {
     previewLabel = std::move (label);
     previewScreen = screen;
+    previewAllowed = std::move (allowed);
     hoverCord = previewLabel.has_value() && onDroppedOnCord ? cordTouching (previewBounds()) : -1;
+    hoverAllowed = hoverCord >= 0 && (! previewAllowed || previewAllowed (hoverCord));
     repaint();
 }
 
@@ -371,8 +393,9 @@ void Canvas::paintContent (yup::Graphics& g)
         const int a = findBox (c.from), b = findBox (c.to);
         if (a < 0 || b < 0)
             continue;
-        const bool lit = static_cast<int> (i) == selectedCord || static_cast<int> (i) == hoverCord;
-        g.setStrokeColor (lit ? blue : ink);
+        const bool hovered = static_cast<int> (i) == hoverCord;
+        const bool lit = static_cast<int> (i) == selectedCord || hovered;
+        g.setStrokeColor (hovered && ! hoverAllowed ? red : (lit ? blue : ink));
         g.setStrokeWidth ((c.style == CordStyle::audio ? 2.0f : 1.0f) * std::max (1.0f, zoom) + (static_cast<int> (i) == hoverCord ? 1.0f : 0.0f));
         strokeStyled (g, canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], c.fromPort)),
                       canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], c.toPort)), c.style, zoom);
@@ -468,20 +491,13 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
             }
         }
 
+        shiftDownId.clear();
         if (e.getModifiers().isShiftDown())
-        {
-            if (! selection.erase (box.id))
-                selection.insert (box.id);
-        }
+            shiftDownId = box.id;  // a click toggles it in the selection; a drag may pull it out of its cords
         else if (selection.count (box.id) == 0)
-        {
             selection = { box.id };
-        }
 
-        dragStart.clear();
-        for (std::size_t k = 0; k < boxes.size(); ++k)
-            if (selection.count (boxes[k].id) != 0)
-                dragStart.emplace_back (static_cast<int> (k), boxes[k].pos);
+        startBoxDrag();
         interaction = Interaction::draggingBoxes;
         repaint();
         return;
@@ -500,6 +516,14 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
     selectedCord = -1;
     interaction = Interaction::rubberBand;
     repaint();
+}
+
+void Canvas::startBoxDrag()
+{
+    dragStart.clear();
+    for (std::size_t k = 0; k < boxes.size(); ++k)
+        if (selection.count (boxes[k].id) != 0)
+            dragStart.emplace_back (static_cast<int> (k), boxes[k].pos);
 }
 
 void Canvas::mouseDrag (const yup::MouseEvent& e)
@@ -521,17 +545,36 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
         {
             if (downScreen.distanceTo (pos) < dragThreshold)
                 return;
+            if (! shiftDownId.empty())
+            {
+                // Shift-drag: pull the box out of its cords if it can be; else the old
+                // shift behaviour (toggle it in the selection, drag the selection)
+                const auto id = std::exchange (shiftDownId, std::string());
+                if (onExtract && onExtract (id))
+                {
+                    selection = { id };
+                    selectedCord = -1;
+                }
+                else if (! selection.erase (id))
+                {
+                    selection.insert (id);
+                }
+                startBoxDrag();
+            }
             const auto delta = (pos - downScreen) / zoom;
             for (const auto& [i, start] : dragStart)
                 boxes[static_cast<std::size_t> (i)].pos = { std::round (start.getX() + delta.getX()), std::round (start.getY() + delta.getY()) };
 
-            // A lone unconnected box over a cord: that's an insert on mouse-up
+            // A lone box touching a cord: blue if mouse-up inserts it there, red if it can't
             hoverCord = -1;
-            if (dragStart.size() == 1)
+            hoverAllowed = false;
+            if (dragStart.size() == 1 && onDroppedOnCord)
             {
                 const auto& box = boxes[static_cast<std::size_t> (dragStart.front().first)];
-                if (onDroppedOnCord && ! boxHasCords (box.id) && box.numInputs > 0 && box.numOutputs > 0)
-                    hoverCord = cordTouching (boxScreenBounds (box));
+                hoverCord = cordTouching (boxScreenBounds (box), box.id);
+                if (hoverCord >= 0)
+                    hoverAllowed = canDropOnCord ? canDropOnCord (box.id, hoverCord)
+                                                 : (! boxHasCords (box.id) && box.numInputs > 0 && box.numOutputs > 0);
             }
             break;
         }
@@ -608,9 +651,16 @@ void Canvas::mouseUp (const yup::MouseEvent& e)
             if (boxes[static_cast<std::size_t> (i)].pos != start)
                 moved.emplace_back (boxes[static_cast<std::size_t> (i)].id, boxes[static_cast<std::size_t> (i)].pos);
 
-        const int cord = hoverCord;
+        if (! shiftDownId.empty())  // shift-click without a drag: toggle in the selection
+        {
+            if (! selection.erase (shiftDownId))
+                selection.insert (shiftDownId);
+            shiftDownId.clear();
+        }
+        const int cord = hoverAllowed ? hoverCord : -1;
         const std::string id = dragStart.size() == 1 ? boxes[static_cast<std::size_t> (dragStart.front().first)].id : std::string();
         hoverCord = -1;
+        hoverAllowed = false;
         if (! moved.empty() && onMoved)
             onMoved (moved);
         if (cord >= 0 && ! id.empty() && onDroppedOnCord)

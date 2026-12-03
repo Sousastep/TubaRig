@@ -673,3 +673,44 @@ the face buttons and the paddles; each lights its own shape.
   the canvas exactly; override roles with `ThemePalette::setColor` if needed.
 - The canvas colours update on repaint only; anything cached in a texture would need a
   repaint hook (nothing is today).
+
+## 6c. UX pass: drops and shift-drag — 2026-12-03
+
+From the human's notes after trying 6a/6b.
+
+**Built.**
+- **Insert on wire in the Bindings view** (box drag and palette drop): `bedits::insertOnCord`
+  checks the types at both ends (§A3 coercions): the wire's source → the block's inlet 0, its
+  outlet 0 → the wire's target. Palette drops are now centred on the drop point, like the preview.
+- **Red cord when a drop can't insert** (both views): the cord a dragged box or palette
+  preview touches lights blue if mouse-up inserts there, red if not (already wired, no
+  inlet/outlet, or wrong types). `canInsertOnCord` / `canInsertTypeOnCord` in `edits::` and
+  `bedits::` are the check-only halves; a box's own cords never count as touched.
+- **Shift-drag out of a cord** (as in Max), both views: shift-press a box and drag; once it
+  moves past the drag threshold, if all its cords are on inlet 0 / outlet 0 it comes out
+  (`extractBlock`, one undo step) and what fed it is wired straight to what it fed (Rig:
+  skipping duplicates; Bindings: where the types connect). The box keeps following the mouse
+  (the canvas keeps dragged boxes in place across `setContent`), so it can be dropped
+  straight into another cord. Otherwise shift behaves as before (a shift-click without a
+  drag toggles the box in the selection, now on mouse-up).
+
+**Gates.** `just test` (+ `RigEdits.ShiftDragExtractAndDropChecks`,
+`BindingEdits.InsertOnWireAndExtract`), `just rtsan` clean, `just swap-test` PASS (swap and
+edit at 32/64/128), `just canvas-fps` PASS. Checked in the app: Bindings palette drop of
+Smooth onto AnalogTrigger → Smooth lights blue and inserts; Stick (no inlet) lights red and
+drops unconnected. Shift-drag couldn't be driven from automation (it doesn't carry modifiers
+on a held mouse-down); the human checks it.
+
+**Try.** Bindings view: drag `Smooth` onto a Value wire (blue, inserts), `Stick` onto it (red).
+Shift-drag the Smooth box out of AnalogTrigger → Smooth → Scale: AnalogTrigger rejoins Scale.
+Rig view: shift-drag Delay out of the chain (echoes fade out, the chain closes), drop it
+onto another cord.
+
+**Gotchas for next session.**
+- Extract isn't in `just swap-test`'s edit script. Adding two steps moved the script's wrap
+  (Gain → Output, then the full chain as a rig load) onto a near-silent moment of the F-major
+  fixture at 32-sample blocks: a −78.5 dBFS second-difference blip (1.5 dB above the
+  −80 dBFS floor) reads +7 dB against the quiet baseline and fails. It happens with no-op steps
+  too, so it isn't extract. Unity-sum fades for inserts did not change it. Worth a look in an
+  engine session (new chain's fresh delay/reverb/tape starting under near-silence?).
+- Extract's audio path is the same cord fades as a delete closing a gap (already in the edit script).

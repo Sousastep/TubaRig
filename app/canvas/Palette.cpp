@@ -58,7 +58,10 @@ void Palette::mouseDrag (const yup::MouseEvent& e)
     if (canvas.getLocalBounds().contains (p))
     {
         const auto& type = types[static_cast<std::size_t> (dragging)];
-        canvas.setDropPreview (previewLabel ? previewLabel (type) : yup::String (type), p);
+        std::function<bool (int)> allowed;
+        if (canDropOnCord)
+            allowed = [this, type] (int cord) { return canDropOnCord (type, cord); };
+        canvas.setDropPreview (previewLabel ? previewLabel (type) : yup::String (type), p, std::move (allowed));
     }
     else
         canvas.setDropPreview (std::nullopt, p);

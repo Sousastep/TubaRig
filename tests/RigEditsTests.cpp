@@ -132,3 +132,27 @@ TEST (RigEdits, CopyPaste)
     EXPECT_DOUBLE_EQ (static_cast<double> (m.findNode ("delay2").getProperty (ids::x)), 100.0);
     EXPECT_EQ (m.findNode ("delay2").getNumChildren(), 1);  // the time_ms param came along
 }
+
+TEST (RigEdits, ShiftDragExtractAndDropChecks)
+{
+    RigModel m;
+    edits::addBlock (m, "Input", {}, 0, 0);
+    edits::addBlock (m, "Output", {}, 0, 200);
+    ASSERT_TRUE (edits::connect (m, "input", 0, "output", 0));
+    const auto d = edits::addBlock (m, "Delay", {}, 0, 100);
+    EXPECT_FALSE (edits::canExtract (m, d));  // no cords
+    EXPECT_TRUE (edits::canInsertOnCord (m, d, 0));
+    EXPECT_TRUE (edits::canInsertTypeOnCord (m, "Reverb", 0));
+    EXPECT_FALSE (edits::canInsertTypeOnCord (m, "Output", 0));  // no outlet: the cord lights red
+    ASSERT_TRUE (edits::insertOnCord (m, d, 0));
+    EXPECT_FALSE (edits::canInsertOnCord (m, d, 0));  // wired already
+    ASSERT_TRUE (edits::connect (m, "input", 0, "output", 0));  // a parallel dry path too
+
+    const auto before = m.toJsonString();
+    EXPECT_TRUE (edits::canExtract (m, d));
+    ASSERT_TRUE (edits::extractBlock (m, d));
+    EXPECT_EQ (cordList (m), "input>output ");  // joined, and no duplicate of the dry cord
+    EXPECT_FALSE (edits::extractBlock (m, d));   // nothing left to pull out of
+    ASSERT_TRUE (m.getUndoManager().undo());     // one undo step
+    EXPECT_EQ (m.toJsonString(), before);
+}

@@ -44,6 +44,15 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     };
     canvas.canConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
     { return edits::canWire (session.getModel(), from, fp, to, tp); };
+    canvas.canDropOnCord = [this] (const std::string& id, int cord) { return edits::canInsertOnCord (session.getModel(), id, cord); };
+    palette.canDropOnCord = [this] (const std::string& type, int cord) { return edits::canInsertTypeOnCord (session.getModel(), type, cord); };
+    canvas.onExtract = [this] (const std::string& id)
+    {
+        if (! edits::canExtract (session.getModel(), id) || ! edits::extractBlock (session.getModelForEdit(), id))
+            return false;
+        commit();
+        return true;
+    };
     addAndMakeVisible (palette);
     addAndMakeVisible (canvas);
     addAndMakeVisible (inspector);

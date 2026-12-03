@@ -19,6 +19,9 @@ public:
     /** The drop preview's label (the box as it will appear); unset = the type. */
     std::function<yup::String (const std::string& type)> previewLabel;
 
+    /** Whether a new block of this type can be inserted into a cord (blue) or not (red). */
+    std::function<bool (const std::string& type, int cord)> canDropOnCord;
+
     void paint (yup::Graphics& g) override;
     void mouseDown (const yup::MouseEvent& e) override;
     void mouseDrag (const yup::MouseEvent& e) override;

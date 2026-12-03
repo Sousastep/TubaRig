@@ -79,10 +79,31 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
 
     canvas.canConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
     { return bedits::canWire (session.getBindings(), from, fp, to, tp); };
+    canvas.canDropOnCord = [this] (const std::string& id, int wire) { return bedits::canInsertOnCord (session.getBindings(), id, wire); };
+    palette.canDropOnCord = [this] (const std::string& type, int wire) { return bedits::canInsertTypeOnCord (session.getBindings(), type, wire); };
+    canvas.onDroppedOnCord = [this] (const std::string& id, int wire)
+    {
+        if (bedits::insertOnCord (session.getBindingsForEdit(), id, wire))
+            commit();
+    };
+    canvas.onExtract = [this] (const std::string& id)
+    {
+        if (! bedits::canExtract (session.getBindings(), id) || ! bedits::extractBlock (session.getBindingsForEdit(), id))
+            return false;
+        commit();
+        return true;
+    };
     palette.onDrop = [this] (const std::string& type, yup::Point<float> p)
     {
+        // Centred on the drop point, like the preview; into the wire it lit blue, if any
+        const int wire = canvas.getDropCord();
+        CanvasBox probe;
+        probe.label = yup::String (type);
+        const auto size = canvas.boxBounds (probe);
         const auto at = canvas.screenToCanvas (p);
-        add (type, { std::round (at.getX() - 40.0f), std::round (at.getY() - 10.0f) }, {});
+        const auto id = add (type, { std::round (at.getX() - size.getWidth() * 0.5f), std::round (at.getY() - size.getHeight() * 0.5f) }, {});
+        if (wire >= 0 && ! id.empty() && bedits::insertOnCord (session.getBindingsForEdit(), id, wire))
+            commit();
     };
     settings.onCommitted = [this] { rebuild(); canvas.takeKeyboardFocus(); };
 
