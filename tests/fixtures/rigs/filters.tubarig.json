@@ -102,6 +102,84 @@
       {
         "type": "Node",
         "properties": {
+          "id": "ladder",
+          "type": "Filter",
+          "variant": "Dual-SVF",
+          "x": 0,
+          "y": 220
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "cutoff_hz",
+              "value": 2500.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "resonance",
+              "value": 40.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "ota",
+          "type": "Filter",
+          "variant": "OTA",
+          "x": 0,
+          "y": 260
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "cutoff_hz",
+              "value": 3000.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "shape",
+              "value": 33.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "ms20",
+          "type": "Filter",
+          "variant": "Sallen-Key",
+          "x": 0,
+          "y": 300
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "cutoff_hz",
+              "value": 4000.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "resonance",
+              "value": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
           "id": "lfo",
           "type": "LFO",
           "variant": "Classic",
@@ -173,7 +251,43 @@
       {
         "type": "Cord",
         "properties": {
+          "from": "env",
+          "fromPort": 0,
+          "to": "dj",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
           "from": "dj",
+          "fromPort": 0,
+          "to": "ladder",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "ladder",
+          "fromPort": 0,
+          "to": "ota",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "ota",
+          "fromPort": 0,
+          "to": "ms20",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "ms20",
           "fromPort": 0,
           "to": "out",
           "toPort": 0
@@ -182,9 +296,9 @@
       {
         "type": "Cord",
         "properties": {
-          "from": "env",
+          "from": "lfo",
           "fromPort": 0,
-          "to": "dj",
+          "to": "ota",
           "toPort": 1
         }
       }

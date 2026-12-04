@@ -971,3 +971,52 @@ In the Rig view, drop a **DJ Filter** on a cord and drag its Sweep left (thins o
   applied in between), so BP24 and Notch24 are two cascaded stages, not Butterworth designs.
 - Envelope → cutoff uses the analysis envelope in dB over −60..0 dBFS (same mapping as LFO
   env_scale), so typical playing (−30..−10 dBFS) moves 50–83 % of env_amount.
+
+## 7g2. Filter ports — 2026-12-04
+
+**Built.** Three Filter variants ported from `sousa_fx_generator/generated_fx/ai_resonant_filters/`
+(the human's own; `engine/blocks/Filter/PortedFilters`), on Filter SVF's role-tagged params
+(cutoff, resonance, drive, env_amount, mod_depth, mix) and its `cutoff` mod inlet, plus the
+sources' `width` (a copy tuned up to +1 octave on the mono sum, added as side: stereo out, mono
+sum = the plain filter). The saturating loops run **2x oversampled** (yup polyphase IIR
+halfband, latency 4 samples at 48 kHz, reported; the dry inside `mix` is delayed to match).
+The sources' in3 (cutoff) / in4 (resonance) became params; `freq_offset_st` is the cutoff.
+- **Dual-SVF** (`lp_cat_dual_svf_ladder` [5]): Octave CAT 24 dB, two TPT SVF sections in one
+  saturated feedback loop; extra `damping` (0.2–1.2, 1.064 = CAT). Drive 0–24 dB, default 6.
+- **OTA** (`lp_pole_mixing_ota` [5]): 4 one-poles + feedback, pole mixing; extra `shape`
+  0–100 % = LP4 → LP2 → BP2 → HP2. Default drive 3 dB.
+- **Sallen-Key** (`lp_korg35_sallen_key` [4]): Korg35 / MS-20 12 dB, diode-limited resonance
+  (self-oscillates above ~98 %, bounded). Default drive 9 dB.
+- Conformance: the mod sweep's reference is now the mod held at 0, 0.1 … 1 (a resonant filter
+  is loudest with its cutoff on the test sine mid-sweep); the latency check sets `resonance`
+  to 0 and lets filters lag by up to one extra sample per 48 kHz (a 4-pole lowpass at 20 kHz
+  still has ~2 samples of group delay at 96 kHz; never early).
+- Fixture `filters.tubarig.json` gains Dual-SVF → OTA (LFO on its inlet) → Sallen-Key.
+
+**Gates.** `just test` (+5: each variant matches its linearised analog loop, bilinear at 2x,
+within 0.2 dB at −66 dBFS (Dual-SVF: res 0/60 %, damping 0.5/1.064; OTA: all four shapes, res
+0/60 %; Sallen-Key: res 0/70 %); Sallen-Key at full resonance and drive stays bounded; width
+cancels exactly in mono for all three; SVF → Dual-SVF under a kept Delay (mono → stereo) has no
+step; + conformance for all three), `just rtsan` clean (all three rendered through the engine;
+the 7-block filters rig renders 14 s in 0.34 s), `just swap-test` PASS (swap and edit at
+32/64/128), `just canvas-fps` 60.0 fps (paint 0.92 ms; one of four runs exited 1 without its
+report line, the three after passed; not reproduced). No RNBO-harness comparison (optional).
+Not heard yet: the human rates each port (default palette vs Experimental).
+
+**Try.** `just run`, select the Wobble Bass rig's Filter and switch its variant (click `SVF`):
+Dual-SVF (rounder, vocal at low damping), OTA (sweep Shape from LP4 to HP2), Sallen-Key (turn
+Resonance past 80 % with Drive up: the MS-20 scream). Width spreads them in stereo.
+
+**Gotchas for next session.**
+- The ported variants output stereo; SVF follows its input. A variant swap changes the
+  downstream width (handled: kept blocks widen without a step, tested).
+- Ported drive is 0–24 dB, SVF's 0–36; a role copy from SVF clamps.
+- Controls are computed per base-rate sample and held for both oversampled samples.
+
+**UX notes from the human for the UX pass (2026-12-04).**
+1. Palette ("blocks") text wraps over the UI ("Pitch & synth", "Pitch Tracker"): make the
+   palette wide enough that nothing wraps.
+2. Modulator block meters: little or no smoothing (show exactly what the modulator does), and
+   no red clip latch (they're modulators). Audio block meters keep both.
+3. A parameter a binding Target drives should be highlighted/outlined in the Rig view's
+   inspector, and visibly move while the Target controls it.

@@ -248,8 +248,8 @@ TEST_P (Conformance, SurvivesParameterExtremes)
 TEST_P (Conformance, ModInletSweepIsClickFree)
 {
     // A mod inlet swept smoothly 0 -> 1 -> 0 (every 0.5 s) never makes a sharper output than
-    // the mod held at 0 or at 1: per-sample second difference within +6 dB of the larger of
-    // the two, on a 110 Hz sine. With the mod-depth params at their max, then their min.
+    // the mod held anywhere along the way: per-sample second difference within +6 dB of the
+    // largest of the mod held at 0, 0.1, ... 1, on a 110 Hz sine. With the mod-depth params at their max, then their min.
     Runner probe (GetParam(), 48000.0, 64, 1);
     if (! probe.hasModIn())
         GTEST_SKIP() << "no mod inlet";
@@ -257,7 +257,7 @@ TEST_P (Conformance, ModInletSweepIsClickFree)
     const double sr = 48000.0;
     const std::size_t length = 48000;
     Channels sine (1, std::vector<float> (length));
-    std::vector<float> sweep (length), zero (length, 0.0f), one (length, 1.0f);
+    std::vector<float> sweep (length);
     for (std::size_t i = 0; i < length; ++i)
     {
         const double t = static_cast<double> (i) / sr;
@@ -289,7 +289,11 @@ TEST_P (Conformance, ModInletSweepIsClickFree)
         for (const auto& ch : swept)
             for (const float v : ch)
                 ASSERT_TRUE (std::isfinite (v));
-        const double reference = std::max (sharpest (runWith (zero)), sharpest (runWith (one)));
+        // Held at 0, 0.1, ... 1: a resonant filter is loudest with its cutoff on the sine,
+        // somewhere in the middle of the sweep
+        double reference = 0.0;
+        for (int k = 0; k <= 10; ++k)
+            reference = std::max (reference, sharpest (runWith (std::vector<float> (length, 0.1f * static_cast<float> (k)))));
         EXPECT_LE (sharpest (swept), 2.0 * reference + 1.0e-6) << (high ? "mod depth max" : "mod depth min");
     }
 }
@@ -343,14 +347,22 @@ TEST_P (Conformance, ReportedLatencyMatchesTheWetPath)
     if (! probe.audioPath())
         GTEST_SKIP() << "no audio path";
 
-    // A filter's group delay isn't latency: its cutoff goes to the top (the default lowpass
-    // at 800 Hz delays tuba-band noise by ~12 samples, all of it phase)
+    // A filter's group delay isn't latency: its cutoff goes to the top and its resonance to
+    // 0 (the default lowpass at 800 Hz delays tuba-band noise by ~12 samples, all of it phase)
     std::vector<std::pair<std::string, float>> params;
     if (probe.has ("mix"))
         params.push_back ({ "mix", 100.0f });
+    bool filter = false;
     for (const auto& spec : probe.get().getParamSpecs())
+    {
         if (std::string (spec.role) == "cutoff")
+        {
             params.push_back ({ spec.id, spec.max });
+            filter = true;
+        }
+        if (std::string (spec.role) == "resonance")  // a resonant peak adds phase too
+            params.push_back ({ spec.id, spec.min });
+    }
     for (const double sr : { 48000.0, 96000.0 })
     {
         Runner r (GetParam(), sr, 64, 1, params);
@@ -377,7 +389,10 @@ TEST_P (Conformance, ReportedLatencyMatchesTheWetPath)
                 best = lag;
             }
         }
-        EXPECT_NEAR (best, latency, 1) << sr << " Hz: reported " << latency << " samples, measured " << best;
+        // Even at 20 kHz a 4-pole lowpass lags ~1 sample at 48 kHz (~2 at 96): allow that late
+        const int lateBy = filter ? static_cast<int> (std::lround (sr / 48000.0)) : 0;
+        EXPECT_GE (best, latency - 1) << sr << " Hz: reported " << latency << " samples, measured " << best;
+        EXPECT_LE (best, latency + 1 + lateBy) << sr << " Hz: reported " << latency << " samples, measured " << best;
     }
 }
 

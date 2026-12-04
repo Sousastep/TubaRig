@@ -2,6 +2,8 @@
 // 7g: Filter (SVF) and DJ Filter (Sweep).
 #include "NodeRunner.h"
 #include "engine/blocks/Filter/FilterBlocks.h"
+#include "engine/blocks/Filter/PortedFilters.h"
+#include "engine/graph/Engine.h"
 
 #include <gtest/gtest.h>
 
@@ -166,4 +168,154 @@ TEST (DjFilter, CentreIsDryEdgesFilter)
     NodeRunner modded ("DJ Filter", "Sweep", { { "resonance", 0.0f }, { "mod_depth", 100.0f } }, sr, 64);
     modded.mod.assign (1, 0.5f);
     EXPECT_NEAR (gainDb (modded, 1250.0, sr), -3.0, 0.3);
+}
+
+//==============================================================================
+// 7g2: the ported variants. Small signals (-66 dBFS) keep their saturators linear, so each
+// must match its linearised analog loop (bilinear at the 2x rate) within 0.2 dB.
+namespace
+{
+/** s at the oversampled rate (TPT integrators, prewarped at the cutoff). */
+std::complex<double> sAt (double f, double fc, double sr)
+{
+    const double os = sr * PortedFilterBlock::oversampling;
+    return { 0.0, std::tan (pi * f / os) / std::tan (pi * fc / os) };
+}
+
+double portedGainDb (const char* variant, std::vector<std::pair<const char*, float>> params, double f, double sr)
+{
+    params.push_back ({ "width", 0.0f });
+    NodeRunner r ("Filter", variant, params, sr, 64, 2);
+    const auto in = sine (f, sr, static_cast<int> (sr / 2), 0.0005f);
+    const auto out = r.run (in);
+    return 20.0 * std::log10 (rms (out, out.size() / 2) / rms (in, in.size() / 2));
+}
+} // namespace
+
+TEST (Filter, DualSvfMatchesItsLinearLoop)
+{
+    const double sr = 48000.0, fc = 600.0;
+    for (const double res : { 0.0, 0.6 })
+        for (const double r : { 0.5, 1.064 })
+            for (const double f : { 100.0, 300.0, 600.0, 1200.0, 2400.0 })
+            {
+                const auto s = sAt (f, fc, sr);
+                const auto g = 1.0 / (s * s + 2.0 * r * s + 1.0);
+                const double k = 4.0 * r * r * res;
+                const double peakComp = r < 0.70710678 ? 2.0 * r * std::sqrt (1.0 - r * r) : 1.0;
+                const double expected = 20.0 * std::log10 (std::abs (g * g / (1.0 + k * g * g)) * std::sqrt (1.0 + k) * peakComp);
+                if (expected < -60.0)
+                    continue;
+                EXPECT_NEAR (portedGainDb ("Dual-SVF", { { "cutoff_hz", static_cast<float> (fc) }, { "resonance", static_cast<float> (res * 100.0) }, { "damping", static_cast<float> (r) }, { "drive_db", 0.0f } }, f, sr), expected, 0.2)
+                    << "res " << res << ", r " << r << ", " << f << " Hz";
+            }
+}
+
+TEST (Filter, OtaPoleMixingMatchesItsLinearLoop)
+{
+    // Shape 0 / 33.3 / 66.7 / 100 % = LP4, LP2, BP2, HP2
+    const double sr = 48000.0, fc = 600.0;
+    for (const double res : { 0.0, 0.6 })
+        for (const double shape : { 0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0 })
+            for (const double f : { 100.0, 300.0, 600.0, 1200.0, 2400.0 })
+            {
+                const auto g = 1.0 / (1.0 + sAt (f, fc, sr));
+                const double k = 4.0 * res;
+                double c0 = 0, c1 = 0, c2 = 0, c4 = 0;
+                const double m = shape * 3.0;
+                if (m < 1.0 - 1e-9) { c2 = m; c4 = 1.0 - m; }
+                else if (m < 2.0 - 1e-9) { c1 = 2.0 * (m - 1.0); c2 = 1.0 - 3.0 * (m - 1.0); }
+                else { c0 = m - 2.0; c1 = 2.0 - 4.0 * (m - 2.0); c2 = -2.0 + 3.0 * (m - 2.0); }
+                const auto u = 1.0 / (1.0 + k * g * g * g * g);
+                const double makeup = std::pow (1.0 + k, 0.5 * std::clamp (1.0 - 0.5 * m, 0.0, 1.0));
+                const double expected = 20.0 * std::log10 (std::abs ((c0 + c1 * g + c2 * g * g + c4 * g * g * g * g) * u) * makeup);
+                if (expected < -60.0)
+                    continue;
+                EXPECT_NEAR (portedGainDb ("OTA", { { "cutoff_hz", static_cast<float> (fc) }, { "resonance", static_cast<float> (res * 100.0) }, { "shape", static_cast<float> (shape * 100.0) }, { "drive_db", 0.0f } }, f, sr), expected, 0.2)
+                    << "res " << res << ", shape " << shape << ", " << f << " Hz";
+            }
+}
+
+TEST (Filter, SallenKeyMatchesItsLinearLoopAndDiodesBoundIt)
+{
+    const double sr = 48000.0, fc = 600.0;
+    for (const double res : { 0.0, 0.7 })
+        for (const double f : { 100.0, 300.0, 600.0, 1200.0, 2400.0 })
+        {
+            const auto g = 1.0 / (1.0 + sAt (f, fc, sr));
+            const double a = 2.05 * res;  // diode feedback slope at small signals: a (0.25 + 0.75)
+            const double q = 1.0 / std::max (2.0 - a, 0.05);
+            const double expected = 20.0 * std::log10 (std::abs (g * g / (1.0 - a * g + a * g * g)) * std::sqrt (std::sqrt (1.5 / (1.0 + std::min (q, 8.0)))));
+            EXPECT_NEAR (portedGainDb ("Sallen-Key", { { "cutoff_hz", static_cast<float> (fc) }, { "resonance", static_cast<float> (res * 100.0) } }, f, sr), expected, 0.2)
+                << "res " << res << ", " << f << " Hz";
+        }
+
+    // Full resonance and drive on a loud note: the diodes keep the scream bounded
+    NodeRunner loud ("Filter", "Sallen-Key", { { "cutoff_hz", 300.0f }, { "resonance", 100.0f }, { "drive_db", 24.0f } }, sr, 64, 2);
+    float peak = 0.0f;
+    for (const float v : loud.run (sine (110.0, sr, 48000, 0.9f)))
+        peak = std::max (peak, std::abs (v));
+    EXPECT_LT (peak, 2.0f);
+    EXPECT_GT (peak, 0.05f);
+}
+
+TEST (Filter, PortedWidthCancelsInMono)
+{
+    // Width adds a side signal only: (L + R) / 2 at 100 % equals the plain filter (width 0)
+    const double sr = 48000.0;
+    for (const char* variant : { "Dual-SVF", "OTA", "Sallen-Key" })
+    {
+        const auto in = sine (220.0, sr, 24000, 0.3f);
+        NodeRunner plain ("Filter", variant, { { "width", 0.0f } }, sr, 64, 2);
+        const auto ref = plain.run (in);
+        NodeRunner wide ("Filter", variant, { { "width", 100.0f } }, sr, 64, 2);
+        const auto l = wide.run (in);
+        double side = 0.0;
+        for (std::size_t i = 0; i < in.size(); ++i)
+        {
+            ASSERT_NEAR (0.5f * (l[i] + wide.right[i]), ref[i], 1.0e-5f) << variant << ", sample " << i;
+            side = std::max (side, static_cast<double> (std::abs (l[i] - wide.right[i])));
+        }
+        EXPECT_GT (side, 0.01) << variant << ": width makes L and R differ";
+    }
+}
+
+TEST (Filter, VariantSwapMonoToStereoIsSmooth)
+{
+    // SVF (mono out here) -> Dual-SVF (stereo out) under a kept Delay: the delay's input
+    // widens from mono to stereo mid-run; no step, nothing blows up
+    const auto rigWith = [] (const char* variant)
+    {
+        RigDescription rig;
+        rig.nodes = { { "in", "Input", "", { { "hpf_hz", 0.0f } } }, { "filter", "Filter", variant, { { "cutoff_hz", 2000.0f }, { "resonance", 0.0f }, { "drive_db", 0.0f } } },
+                      { "delay", "Delay", "Digital", { { "mix", 30.0f } } }, { "out", "Output", "", {} } };
+        rig.cords = { { "in", "filter", 0, 0 }, { "filter", "delay", 0, 0 }, { "delay", "out", 0, 0 } };
+        return rig;
+    };
+    Engine engine;
+    engine.prepare (48000.0, 64);
+    const auto in = sine (110.0, 48000.0, 48000, 0.3f);
+    std::vector<float> outL (in.size()), outR (in.size());
+    const auto render = [&]
+    {
+        for (std::size_t pos = 0; pos < in.size(); pos += 64)
+        {
+            const float* ins[] = { in.data() + pos };
+            float* outs[] = { outL.data() + pos, outR.data() + pos };
+            engine.process (ins, 1, outs, 2, 64);
+        }
+    };
+    ASSERT_EQ (engine.setRigNow (rigWith ("SVF")), "");
+    render();
+    ASSERT_EQ (engine.setRigNow (rigWith ("Dual-SVF")), "");
+    render();
+    float worst = 0.0f, level = 0.0f;
+    for (std::size_t i = 1; i < in.size(); ++i)
+    {
+        ASSERT_TRUE (std::isfinite (outL[i]) && std::isfinite (outR[i]));
+        worst = std::max ({ worst, std::abs (outL[i] - outL[i - 1]), std::abs (outR[i] - outR[i - 1]) });
+        level = std::max (level, std::abs (outL[i]));
+    }
+    EXPECT_LT (worst, 0.03f);  // the sine itself moves ~0.004 a sample; a step would be ~0.3
+    EXPECT_GT (level, 0.2f);
 }
