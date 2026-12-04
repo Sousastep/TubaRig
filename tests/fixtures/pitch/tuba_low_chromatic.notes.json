@@ -1,0 +1,45 @@
+{
+"source": "sousa_fx_generator tools/pitch_lab truth for descending01_chromatic_Bb-D from 46.0 s",
+"notes": [
+{
+"on": 0.7566,
+"stable": 0.7863,
+"off": 2.3906,
+"f": 46.297,
+"exp": 30,
+"kind": "attack"
+},
+{
+"on": 3.511,
+"stable": 3.562,
+"off": 5.1563,
+"f": 42.719,
+"exp": 29,
+"kind": "attack"
+},
+{
+"on": 6.4439,
+"stable": 6.4733,
+"off": 8.0697,
+"f": 40.754,
+"exp": 28,
+"kind": "attack"
+},
+{
+"on": 9.3576,
+"stable": 9.3628,
+"off": 10.9412,
+"f": 38.451,
+"exp": 27,
+"kind": "attack"
+},
+{
+"on": 12.3588,
+"stable": 12.7092,
+"off": 13.8566,
+"f": 35.753,
+"exp": 26,
+"kind": "attack"
+}
+]
+}

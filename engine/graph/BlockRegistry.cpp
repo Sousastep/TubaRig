@@ -6,6 +6,7 @@
 #include "engine/blocks/Gain/GainBlock.h"
 #include "engine/blocks/IO/IOBlocks.h"
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
+#include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
 #include "engine/blocks/Reverb/ReverbBlock.h"
 
 namespace tubarig
@@ -30,6 +31,7 @@ BlockRegistry::BlockRegistry()
 {
     const char* io = blockCategories[0];
     const char* eq = blockCategories[3];
+    const char* pitch = blockCategories[4];
     const char* drive = blockCategories[6];
     const char* space = blockCategories[7];
     entries = {
@@ -37,6 +39,7 @@ BlockRegistry::BlockRegistry()
         { "Output", "", &make<OutputBlock>, io },
         { "Gain", "", &make<GainBlock>, io },
         { "EQ", "", &make<EqBlock>, eq },
+        { "Pitch Tracker", "", &make<PitchTrackerBlock>, pitch },
         { "Overdrive", "Simper", &make<SimperOverdrive>, drive },
         { "Overdrive", "Tape", &make<TapeOverdrive>, drive },
         { "Delay", "Digital", &make<DelayBlock>, space },

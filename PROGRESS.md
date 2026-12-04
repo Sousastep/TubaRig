@@ -813,3 +813,51 @@ compensated on parallel paths).
   param must report it from `prepare()` (latency is read at compile time), so keep such
   delays inside the effect (exempt them as ring-out) or report a fixed value.
 - 7b next: `tuba_freq_tracker_v3` is rated 5, every `ai_tuba_env` follower 4 (2026-12-04).
+
+## 7b. Tuba analysis — 2026-12-04
+
+**Built.**
+- `engine/analysis/TubaPitchTracker.h`: port of `tuba_freq_tracker_v3` (pitch_lab
+  `proto.cpp`), lag-adaptive sliding NSDF. **Port check: 0.0 cents** against the prototype
+  over both fixtures, sample by sample (proto built from the share, run at 48 kHz).
+- `engine/analysis/TubaAnalyzer`: tracker + envelope (full-wave peak follower 5/250 ms,
+  `peak_ar_follower`'s defaults) + `isPlaying` (tracker level above −48 dBFS; off after
+  100 ms 6 dB below) + `onset` (fast peak follower 9 dB above its 80 ms dB average and 15 dB
+  above the gate).
+- `AnalysisContext` (`engine/core/Analysis.h`: pitchHz, confidence, envelope, isPlaying,
+  onset offset) reaches every block as `ControlPorts::analysis` (never null; `noAnalysis`
+  outside the engine). The Engine analyses the raw device channel of the first Input block
+  (`RenderPlan::analysisInput`), per chunk, before the rig; `getAnalysis()` /
+  `getOnsetCount()` for the UI. Power off = no analysis.
+- **Pitch Tracker** block (Pitch & synth; no ports, no params): its box shows note ± cents,
+  Hz, confidence, envelope dB (grey when not playing) and a square that flashes on each onset.
+  Fixture rig `pitch_tracker.tubarig.json` (rendered by `just rtsan`).
+- `tubarig-render` prints the onsets with the pitch 200 ms later.
+- Truth for the fixtures from pitch_lab in `tests/fixtures/pitch/` (fmaj = `asc_desc_01`
+  whole; chromatic = `descending01` from 46.0 s).
+
+**Gates.** `just test` (+4 Analysis tests): fixtures (34 notes) to the note in **27 ms
+median, p90 79 ms, in-note 95.3 %, 0 octave errors, 0 failed** (lab: 40 ms / 88 / 96.4 % /
+0 on 149 notes at 44.1 kHz); harmonic tones 29–349 Hz within ±5 cents at 44.1/48/96 kHz;
+every separated attack gets one onset within 30 ms of the lab's onset (measured ≤ 20 ms),
+no onsets outside notes; playing ≥ 98 % of every stable part; the engine analyses the Input
+block's channel (channel 1 here) and blocks see it. `just rtsan` clean (analysis runs inside
+`Engine::process`), `just swap-test` PASS, `just canvas-fps` PASS. CPU: 15.5 s rendered in
+0.12 s with the analysis (< 1 % of a core). Not checked: the Pitch Tracker box in the app.
+
+**Try.** `just run`, Load rig → `tests/fixtures/rigs/pitch_tracker.tubarig.json`, play: under
+the Pitch Tracker box the note and Hz follow you (`F1 +3c 43.8 Hz`), the text is black while
+playing and grey after, the square flashes on each tongued attack (not on slurs).
+`./build-rtsan/tubarig-render --rig tests/fixtures/rigs/pitch_tracker.tubarig.json --in
+tests/fixtures/tuba_low_chromatic.wav --out /tmp/x.wav` lists 5 onsets at 46.6/43.2/41.2/
+39.0/36.9 Hz.
+
+**Gotchas for next session.**
+- Onsets are energy attacks: a re-tongued note inside a phrase whose level dips < 9 dB, or
+  any slur, gives none. A pitch-change onset could join later if LFO retrigger needs it.
+- A valve/tongue click ~100 ms before the tone (around −46 dBFS) is why onsets need 15 dB
+  over the gate; very soft playing (below −33 dBFS peaks) gives no onsets.
+- The analysis is per block (block-rate context, onset as a sample offset); an effect that
+  wants audio-rate pitch must glide it itself.
+- Tracker settings are the codebox defaults (min 27 Hz, max 420 Hz, gate −48 dB); no UI.
+- Analysis state survives recompiles (it's the Engine's), restarts only on `prepare()`.

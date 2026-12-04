@@ -1,0 +1,237 @@
+{
+"source": "sousa_fx_generator tools/pitch_lab truth for asc_desc_01_Fmaj_2oct from 0.0 s",
+"notes": [
+{
+"on": 3.2379,
+"stable": 3.3151,
+"off": 3.4128,
+"f": 41.451,
+"exp": 29,
+"kind": "attack"
+},
+{
+"on": 3.4697,
+"stable": 3.5266,
+"off": 3.6722,
+"f": 48.621,
+"exp": 31,
+"kind": "legato"
+},
+{
+"on": 3.7221,
+"stable": 3.772,
+"off": 3.9177,
+"f": 54.093,
+"exp": 33,
+"kind": "legato"
+},
+{
+"on": 3.9287,
+"stable": 3.9396,
+"off": 4.1252,
+"f": 58.845,
+"exp": 34,
+"kind": "legato"
+},
+{
+"on": 4.1621,
+"stable": 4.199,
+"off": 4.3647,
+"f": 65.172,
+"exp": 36,
+"kind": "legato"
+},
+{
+"on": 4.4036,
+"stable": 4.4425,
+"off": 4.6341,
+"f": 73.146,
+"exp": 38,
+"kind": "legato"
+},
+{
+"on": 4.649,
+"stable": 4.664,
+"off": 4.8556,
+"f": 82.86,
+"exp": 40,
+"kind": "legato"
+},
+{
+"on": 4.8625,
+"stable": 4.8695,
+"off": 5.1309,
+"f": 86.809,
+"exp": 41,
+"kind": "legato"
+},
+{
+"on": 5.1389,
+"stable": 5.2107,
+"off": 5.3684,
+"f": 97.257,
+"exp": 43,
+"kind": "attack"
+},
+{
+"on": 5.3844,
+"stable": 5.4003,
+"off": 5.5919,
+"f": 108.682,
+"exp": 45,
+"kind": "legato"
+},
+{
+"on": 5.5929,
+"stable": 5.5939,
+"off": 5.8094,
+"f": 114.087,
+"exp": 46,
+"kind": "legato"
+},
+{
+"on": 5.8244,
+"stable": 5.8393,
+"off": 6.0508,
+"f": 128.48,
+"exp": 48,
+"kind": "legato"
+},
+{
+"on": 6.0768,
+"stable": 6.1027,
+"off": 6.3083,
+"f": 143.81,
+"exp": 50,
+"kind": "legato"
+},
+{
+"on": 6.3172,
+"stable": 6.3262,
+"off": 6.5218,
+"f": 163.23,
+"exp": 52,
+"kind": "legato"
+},
+{
+"on": 6.5288,
+"stable": 6.5357,
+"off": 6.7433,
+"f": 172.807,
+"exp": 53,
+"kind": "legato"
+},
+{
+"on": 6.7562,
+"stable": 6.7692,
+"off": 6.9987,
+"f": 162.584,
+"exp": 52,
+"kind": "legato"
+},
+{
+"on": 7.0087,
+"stable": 7.0186,
+"off": 7.2122,
+"f": 143.556,
+"exp": 50,
+"kind": "legato"
+},
+{
+"on": 7.2322,
+"stable": 7.2521,
+"off": 7.4537,
+"f": 127.658,
+"exp": 48,
+"kind": "legato"
+},
+{
+"on": 7.4626,
+"stable": 7.4716,
+"off": 7.6632,
+"f": 114.904,
+"exp": 46,
+"kind": "legato"
+},
+{
+"on": 7.6682,
+"stable": 7.6732,
+"off": 7.9066,
+"f": 107.988,
+"exp": 45,
+"kind": "legato"
+},
+{
+"on": 7.9236,
+"stable": 7.9405,
+"off": 8.1281,
+"f": 95.747,
+"exp": 43,
+"kind": "legato"
+},
+{
+"on": 8.1481,
+"stable": 8.168,
+"off": 8.3736,
+"f": 85.811,
+"exp": 41,
+"kind": "legato"
+},
+{
+"on": 8.3766,
+"stable": 8.3795,
+"off": 8.5931,
+"f": 79.938,
+"exp": 40,
+"kind": "legato"
+},
+{
+"on": 8.614,
+"stable": 8.635,
+"off": 8.8205,
+"f": 70.792,
+"exp": 38,
+"kind": "legato"
+},
+{
+"on": 8.8754,
+"stable": 8.9303,
+"off": 9.054,
+"f": 62.753,
+"exp": 36,
+"kind": "legato"
+},
+{
+"on": 9.078,
+"stable": 9.1019,
+"off": 9.2975,
+"f": 57.492,
+"exp": 34,
+"kind": "legato"
+},
+{
+"on": 9.3064,
+"stable": 9.3154,
+"off": 9.5249,
+"f": 53.857,
+"exp": 33,
+"kind": "legato"
+},
+{
+"on": 9.5565,
+"stable": 9.5668,
+"off": 9.7504,
+"f": 48.819,
+"exp": 31,
+"kind": "attack"
+},
+{
+"on": 9.8093,
+"stable": 9.8682,
+"off": 10.6763,
+"f": 42.726,
+"exp": 29,
+"kind": "legato"
+}
+]
+}

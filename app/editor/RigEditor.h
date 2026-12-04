@@ -47,8 +47,13 @@ private:
     bool handleKey (const yup::KeyPress& key);
     void paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
 
+    void paintAnalysis (yup::Graphics& g, yup::Rectangle<float> r);
+
     RigSession& session;
+    Engine& engine;
     MeterBank& meters;
+    unsigned shownOnsets = 0;
+    double onsetFlashUntil = 0.0;
     Canvas canvas;
     Inspector inspector;
     Palette palette;

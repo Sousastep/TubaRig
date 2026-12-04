@@ -76,8 +76,11 @@ struct RenderPlan
 
     bool transitionDone() const noexcept { return clock.now() >= transitionLength; }
 
+    /** The live Input block whose device channel the engine analyses (the first one), or null. */
+    const EffectNode* analysisInput = nullptr;
+
     /** Audio thread. n <= maxBlock. Device outputs must already be cleared. */
-    void process (DeviceIO& device, int n) noexcept;
+    void process (DeviceIO& device, int n, const AnalysisContext& analysis) noexcept;
 };
 
 /** Adds src into dest, up/down-mixing mono <-> stereo at the wire (PLAN.md §3). */

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "engine/core/Analysis.h"
 #include "engine/core/ChannelBuffer.h"
 #include "engine/core/Meter.h"
 #include "engine/core/Params.h"
@@ -57,9 +58,11 @@ struct AudioPorts
     DeviceIO* device = nullptr;
 };
 
-/** Control-rate signals between nodes (sidechains, envelopes). Empty until a block needs it. */
+/** Control-rate context for a node's process() call. */
 struct ControlPorts
 {
+    /** The engine-wide tuba analysis for this block. Never null. */
+    const AnalysisContext* analysis = &noAnalysis;
 };
 
 /** One block instance. Not derived from yup::AudioProcessor (PLAN.md §3).

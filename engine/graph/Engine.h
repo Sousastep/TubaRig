@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "engine/analysis/TubaAnalyzer.h"
 #include "engine/bindings/BindingProgram.h"
 #include "engine/core/Realtime.h"
 #include "engine/graph/RenderPlan.h"
@@ -141,6 +142,11 @@ public:
     /** Called on the compiling thread after each compile (error empty on success). */
     std::function<void (const std::string& error)> onCompiled;
 
+    /** The latest tuba analysis (any thread; fields read one by one, onset = -1). The
+        number of onsets so far tells a reader that polls whether one came since it last looked. */
+    AnalysisContext getAnalysis() const noexcept;
+    unsigned getOnsetCount() const noexcept { return onsetCount.load (std::memory_order_relaxed); }
+
     double getSampleRate() const noexcept { return sampleRate; }
     int getMaxBlockSize() const noexcept { return maxBlock; }
 
@@ -195,6 +201,12 @@ private:
     double powerStep = 1.0;              // audio thread: phase change per sample
     std::vector<float> powerGains;       // one chunk of fade gains (sized in prepare())
     std::vector<float> powerInputs;      // faded input copies, maxDeviceChannels x maxBlock
+
+    // Tuba analysis (PLAN_EFFECTS 7b): audio thread, published for readers
+    TubaAnalyzer analyzer;
+    std::atomic<float> shownPitch { 0.0f }, shownConfidence { 0.0f }, shownEnvelope { 0.0f };
+    std::atomic<bool> shownPlaying { false };
+    std::atomic<unsigned> onsetCount { 0 };
 
     // Audio thread scratch for chunking
     static constexpr int maxDeviceChannels = 64;

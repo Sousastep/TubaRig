@@ -121,6 +121,11 @@ int main (int argc, char* argv[])
     std::vector<const float*> inPtrs (static_cast<std::size_t> (inChannels));
     std::vector<float*> outPtrs (outChannels);
 
+    // Tuba analysis: each note attack, with the pitch tracked 200 ms later
+    std::vector<std::pair<double, float>> notes;
+    unsigned onsets = 0;
+    double pendingAt = -1.0;
+
     for (int pos = 0; pos < totalLength; pos += block)
     {
         const int n = std::min (block, totalLength - pos);
@@ -129,6 +134,18 @@ int main (int argc, char* argv[])
         for (int ch = 0; ch < outChannels; ++ch)
             outPtrs[static_cast<std::size_t> (ch)] = out[static_cast<std::size_t> (ch)].data() + pos;
         engine.process (inPtrs.data(), inChannels, outPtrs.data(), outChannels, n);
+
+        const double now = (pos + n) / sampleRate;
+        if (engine.getOnsetCount() != onsets)
+        {
+            onsets = engine.getOnsetCount();
+            pendingAt = now;
+        }
+        if (pendingAt >= 0.0 && now - pendingAt >= 0.2)
+        {
+            notes.push_back ({ pendingAt, engine.getAnalysis().pitchHz });
+            pendingAt = -1.0;
+        }
     }
 
     // Write
@@ -155,6 +172,10 @@ int main (int argc, char* argv[])
                      view.id.c_str(), view.node->getInfo().type,
                      toDb (inR.peak), toDb (inR.rms), toDb (outR.peak), toDb (outR.rms), view.latency);
     }
+    std::printf ("  analysis: %u note onsets", onsets);
+    for (const auto& [at, hz] : notes)
+        std::printf ("%s %.2f s %.1f Hz", &at == &notes.front().first ? ":" : ",", at, static_cast<double> (hz));
+    std::printf ("\n");
 
     return 0;
 }

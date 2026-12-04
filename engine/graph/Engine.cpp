@@ -89,6 +89,7 @@ void Engine::prepare (double newSampleRate, int maxBlockSize)
         powerStep = 1.0 / std::max (1.0, powerFadeMs * 0.001 * newSampleRate);
         powerGains.assign (static_cast<std::size_t> (maxBlock), 1.0f);
         powerInputs.assign (static_cast<std::size_t> (maxDeviceChannels * maxBlock), 0.0f);
+        analyzer.prepare (newSampleRate);
     }
     compileAndPublish (nullptr);
 }
@@ -521,8 +522,20 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
             for (int ch = 0; ch < numOutputs; ++ch)
                 outChunk[ch] = outputs[ch] != nullptr ? outputs[ch] + offset : nullptr;
 
+            // Analyse the (raw) channel the first Input block reads, then run the rig with it
+            const float* analysed = nullptr;
+            if (plan.analysisInput != nullptr)
+            {
+                const int ch = static_cast<int> (plan.analysisInput->getParam (0));  // InputBlock::channel
+                if (ch >= 0 && ch < numInputs && inputs[ch] != nullptr)
+                    analysed = inputs[ch] + offset;
+            }
+            analyzer.process (analysed, chunk);
+            if (analyzer.getContext().onset >= 0)
+                onsetCount.fetch_add (1, std::memory_order_relaxed);
+
             DeviceIO device { inChunk, numInputs, outChunk, numOutputs };
-            plan.process (device, chunk);
+            plan.process (device, chunk, analyzer.getContext());
 
             if (fading)
                 for (int ch = 0; ch < numOutputs; ++ch)
@@ -537,7 +550,23 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
         powerPhase = 0.0;  // nothing to play yet (powering up): fade in once a plan arrives
     }
 
+    const auto& analysis = analyzer.getContext();
+    shownPitch.store (analysis.pitchHz, std::memory_order_relaxed);
+    shownConfidence.store (analysis.confidence, std::memory_order_relaxed);
+    shownEnvelope.store (analysis.envelope, std::memory_order_relaxed);
+    shownPlaying.store (analysis.isPlaying, std::memory_order_relaxed);
+
     acquired.store (nullptr, std::memory_order_release);
+}
+
+AnalysisContext Engine::getAnalysis() const noexcept
+{
+    AnalysisContext c;
+    c.pitchHz = shownPitch.load (std::memory_order_relaxed);
+    c.confidence = shownConfidence.load (std::memory_order_relaxed);
+    c.envelope = shownEnvelope.load (std::memory_order_relaxed);
+    c.isPlaying = shownPlaying.load (std::memory_order_relaxed);
+    return c;
 }
 
 bool Engine::computePowerGains (int n) noexcept

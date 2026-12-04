@@ -93,9 +93,10 @@ void applyEnvelope (const SwapEnvelope& env, ChannelBuffer& b, float* gains, int
 }
 } // namespace
 
-void RenderPlan::process (DeviceIO& device, int n) noexcept
+void RenderPlan::process (DeviceIO& device, int n, const AnalysisContext& analysis) noexcept
 {
     ControlPorts control;
+    control.analysis = &analysis;
     float* g = gains.data();
 
     for (auto& step : steps)

@@ -4,6 +4,7 @@
 #include "engine/graph/BlockRegistry.h"
 
 #include <algorithm>
+#include <string_view>
 #include <cmath>
 #include <cstring>
 #include <queue>
@@ -637,6 +638,8 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
             plan->inputPorts.push_back (std::move (port));
         }
 
+        if (! isGhost && plan->analysisInput == nullptr && std::string_view (step.node->getInfo().type) == "Input")
+            plan->analysisInput = step.node;
         plan->steps.push_back (step);
         plan->nodes.push_back (step.node == nullptr ? nullptr : (isGhost ? ghosts[uv - static_cast<std::size_t> (numNodes)]->node : nodes[uv]));
         plan->nodeIds.push_back (id);
