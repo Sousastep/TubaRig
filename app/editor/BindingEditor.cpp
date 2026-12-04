@@ -71,7 +71,12 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     : session (s)
     , engine (e)
     , settings (s, e)
-    , palette (canvas, "bindings", blockTypes())
+    , palette (canvas, "bindings", [] {
+        Palette::Section all;
+        for (const auto& type : blockTypes())
+            all.items.push_back ({ type, {}, type });
+        return std::vector<Palette::Section> { all };
+    }())
 {
     addAndMakeVisible (palette);
     addAndMakeVisible (canvas);
@@ -80,7 +85,7 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     canvas.canConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
     { return bedits::canWire (session.getBindings(), from, fp, to, tp); };
     canvas.canDropOnCord = [this] (const std::string& id, int wire) { return bedits::canInsertOnCord (session.getBindings(), id, wire); };
-    palette.canDropOnCord = [this] (const std::string& type, int wire) { return bedits::canInsertTypeOnCord (session.getBindings(), type, wire); };
+    palette.canDropOnCord = [this] (const Palette::Item& item, int wire) { return bedits::canInsertTypeOnCord (session.getBindings(), item.type, wire); };
     canvas.onDroppedOnCord = [this] (const std::string& id, int wire)
     {
         if (bedits::insertOnCord (session.getBindingsForEdit(), id, wire))
@@ -93,8 +98,9 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
         commit();
         return true;
     };
-    palette.onDrop = [this] (const std::string& type, yup::Point<float> p)
+    palette.onDrop = [this] (const Palette::Item& item, yup::Point<float> p)
     {
+        const auto& type = item.type;
         // Centred on the drop point, like the preview; into the wire it lit blue, if any
         const int wire = canvas.getDropCord();
         CanvasBox probe;

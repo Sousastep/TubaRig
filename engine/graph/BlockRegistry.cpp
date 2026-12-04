@@ -28,16 +28,20 @@ BlockRegistry& BlockRegistry::getInstance()
 
 BlockRegistry::BlockRegistry()
 {
+    const char* io = blockCategories[0];
+    const char* eq = blockCategories[3];
+    const char* drive = blockCategories[6];
+    const char* space = blockCategories[7];
     entries = {
-        { "Input", "", &make<InputBlock> },
-        { "Output", "", &make<OutputBlock> },
-        { "Gain", "", &make<GainBlock> },
-        { "EQ", "", &make<EqBlock> },
-        { "Overdrive", "Simper", &make<SimperOverdrive> },
-        { "Overdrive", "Tape", &make<TapeOverdrive> },
-        { "Delay", "Digital", &make<DelayBlock> },
-        { "Reverb", "Plate", &make<PlateReverb> },
-        { "Reverb", "Freeverb", &make<FreeverbReverb> },
+        { "Input", "", &make<InputBlock>, io },
+        { "Output", "", &make<OutputBlock>, io },
+        { "Gain", "", &make<GainBlock>, io },
+        { "EQ", "", &make<EqBlock>, eq },
+        { "Overdrive", "Simper", &make<SimperOverdrive>, drive },
+        { "Overdrive", "Tape", &make<TapeOverdrive>, drive },
+        { "Delay", "Digital", &make<DelayBlock>, space },
+        { "Reverb", "Plate", &make<PlateReverb>, space },
+        { "Reverb", "Freeverb", &make<FreeverbReverb>, space },
     };
 }
 

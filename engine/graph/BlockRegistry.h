@@ -9,7 +9,15 @@
 namespace tubarig
 {
 
-/** Creates blocks by type and variant. Non-audio threads only. */
+/** Palette sections, in display order (PLAN_EFFECTS.md §4). A block's category names one. */
+inline constexpr const char* blockCategories[] = { "Utility", "Modulators", "Dynamics", "EQ & filters", "Pitch & synth",
+                                                   "Modulation", "Drive", "Time & space", "Sound design" };
+
+/** Creates blocks by type and variant. Non-audio threads only.
+
+    A type's variants are listed together, the default first (palette drops and an empty
+    variant pick it). Experimental variants (a port the human rated below 3, PLAN_EFFECTS
+    §1) go after the others and appear in the palette's Experimental section only. */
 class BlockRegistry
 {
 public:
@@ -18,8 +26,10 @@ public:
     struct Entry
     {
         const char* type;
-        const char* variant;  // "" = the default variant
+        const char* variant;  // "" = the type has one variant
         Factory create;
+        const char* category = blockCategories[0];
+        bool experimental = false;
     };
 
     /** The built-in blocks, plus any registered with add() (tests use this). */

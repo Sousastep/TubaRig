@@ -548,6 +548,8 @@ int runEditTest (int block)
         const auto id = edits::addBlock (model, "EQ", {}, 200.0f, 100.0f);
         step ("palette drop: EQ on empty canvas (unconnected)", ! id.empty());
         step ("drag the EQ box onto the Overdrive -> Delay cord", edits::insertOnCord (model, id, cordIndex ("drive", "delay")));
+        step ("shift-drag the EQ out (Overdrive -> Delay rejoins)", edits::extractBlock (model, id) && cordIndex ("drive", "delay") >= 0);
+        step ("drop the EQ back onto the Overdrive -> Delay cord", edits::insertOnCord (model, id, cordIndex ("drive", "delay")));
     }
     edits::deleteBlocks (model, { "delay" });
     step ("delete Delay (gap closes EQ -> Reverb)", cordIndex ("eq", "reverb") >= 0);

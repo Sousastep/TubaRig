@@ -8,6 +8,8 @@
 
 #include <yup_dsp/yup_dsp.h>
 
+#include <cmath>
+
 namespace tubarig
 {
 
@@ -44,6 +46,8 @@ protected:
     /** Reads params; called once per block on the audio thread. */
     virtual void updateCore (int numOversampled) noexcept = 0;
     virtual void processCore (float* const* channels, int numChannels, int numOversampled) noexcept = 0;
+    /** The core's own delay at the base rate, added to the oversampler's in the reported latency. */
+    virtual int coreLatency (double /*sampleRate*/) const { return 0; }
 
 private:
     static constexpr float emphasisHz = 800.0f;
@@ -90,6 +94,10 @@ protected:
     void resetCore() noexcept override { core.reset(); }
     void updateCore (int numOversampled) noexcept override;
     void processCore (float* const* ch, int numCh, int n) noexcept override { core.process (ch, numCh, n); }
+    /** ToTape9 delays its wet path by ~0.04 ms (Dubly, TapeHack2's box averages and the
+        default flutter's mean offset; all scale with the rate), measured by the block
+        conformance test's cross-correlation. */
+    int coreLatency (double sampleRate) const override { return static_cast<int> (std::lround (0.04e-3 * sampleRate)); }
 
 private:
     TapeCore core;

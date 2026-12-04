@@ -7,33 +7,59 @@ namespace tubarig
 {
 
 /** A column of block types beside a Canvas: drag one onto the canvas to add it (the canvas
-    previews the drop and highlights the cord under it). Shared by both editors. */
+    previews the drop and highlights the cord under it). Shared by both editors.
+
+    Items sit in sections; a named section has a header that collapses it on click (an
+    unnamed one has no header). Empty sections are hidden. The wheel scrolls a long list. */
 class Palette final : public yup::Component
 {
 public:
-    Palette (Canvas& canvas, yup::String title, std::vector<std::string> types);
+    struct Item
+    {
+        std::string type;
+        std::string variant;  // "" = the type's default
+        std::string label;
+    };
 
-    /** A type dropped on the canvas, at a point in the canvas's coordinates. */
-    std::function<void (const std::string& type, yup::Point<float> canvasScreen)> onDrop;
+    struct Section
+    {
+        std::string name;  // "" = no header
+        std::vector<Item> items;
+        bool collapsed = false;
+    };
 
-    /** The drop preview's label (the box as it will appear); unset = the type. */
-    std::function<yup::String (const std::string& type)> previewLabel;
+    Palette (Canvas& canvas, yup::String title, std::vector<Section> sections);
 
-    /** Whether a new block of this type can be inserted into a cord (blue) or not (red). */
-    std::function<bool (const std::string& type, int cord)> canDropOnCord;
+    /** An item dropped on the canvas, at a point in the canvas's coordinates. */
+    std::function<void (const Item& item, yup::Point<float> canvasScreen)> onDrop;
+
+    /** The drop preview's label (the box as it will appear); unset = the item's label. */
+    std::function<yup::String (const Item& item)> previewLabel;
+
+    /** Whether a new block of this item can be inserted into a cord (blue) or not (red). */
+    std::function<bool (const Item& item, int cord)> canDropOnCord;
 
     void paint (yup::Graphics& g) override;
     void mouseDown (const yup::MouseEvent& e) override;
     void mouseDrag (const yup::MouseEvent& e) override;
     void mouseUp (const yup::MouseEvent& e) override;
+    bool mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel) override;
 
 private:
-    yup::Rectangle<float> rowBounds (int i) const;
+    struct Row
+    {
+        int section = 0, item = -1;  // item -1 = the section's header
+        yup::Rectangle<float> bounds;
+    };
+
+    std::vector<Row> layoutRows() const;
+    const Item* itemAt (yup::Point<float> p) const;
 
     Canvas& canvas;
     yup::String title;
-    std::vector<std::string> types;
-    int dragging = -1;
+    std::vector<Section> sections;
+    const Item* dragging = nullptr;
+    float scroll = 0.0f;
 };
 
 } // namespace tubarig

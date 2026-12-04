@@ -8,19 +8,47 @@ namespace tubarig
 namespace
 {
 const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper;
-constexpr float rowHeight = 20.0f, rowGap = 5.0f;
+constexpr float rowHeight = 20.0f, rowGap = 5.0f, top = 30.0f;
 } // namespace
 
-Palette::Palette (Canvas& c, yup::String t, std::vector<std::string> ts)
+Palette::Palette (Canvas& c, yup::String t, std::vector<Section> s)
     : canvas (c)
     , title (std::move (t))
-    , types (std::move (ts))
+    , sections (std::move (s))
 {
 }
 
-yup::Rectangle<float> Palette::rowBounds (int i) const
+std::vector<Palette::Row> Palette::layoutRows() const
 {
-    return { 8.0f, 30.0f + static_cast<float> (i) * (rowHeight + rowGap), getWidth() - 16.0f, rowHeight };
+    std::vector<Row> rows;
+    float y = top - scroll;
+    const auto add = [&] (int section, int item)
+    {
+        rows.push_back ({ section, item, { 8.0f, y, getWidth() - 16.0f, rowHeight } });
+        y += rowHeight + rowGap;
+    };
+    for (std::size_t s = 0; s < sections.size(); ++s)
+    {
+        const auto& section = sections[s];
+        if (section.items.empty())
+            continue;
+        if (! section.name.empty())
+            add (static_cast<int> (s), -1);
+        if (! section.collapsed || section.name.empty())
+            for (std::size_t i = 0; i < section.items.size(); ++i)
+                add (static_cast<int> (s), static_cast<int> (i));
+    }
+    return rows;
+}
+
+const Palette::Item* Palette::itemAt (yup::Point<float> p) const
+{
+    if (p.getY() < top)
+        return nullptr;
+    for (const auto& row : layoutRows())
+        if (row.item >= 0 && row.bounds.contains (p))
+            return &sections[static_cast<std::size_t> (row.section)].items[static_cast<std::size_t> (row.item)];
+    return nullptr;
 }
 
 void Palette::paint (yup::Graphics& g)
@@ -28,40 +56,62 @@ void Palette::paint (yup::Graphics& g)
     g.setFillColor (paper);
     g.fillAll();
     const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (12.0f);
+    g.setStrokeWidth (1.0f);
+    for (const auto& row : layoutRows())
+    {
+        if (row.bounds.getBottom() < top || row.bounds.getY() > getHeight())
+            continue;
+        const auto& section = sections[static_cast<std::size_t> (row.section)];
+        g.setFillColor (ink);
+        g.setStrokeColor (ink);
+        if (row.item < 0)
+        {
+            const yup::String header = yup::String (section.collapsed ? "+ " : "- ") + yup::String (section.name);
+            g.fillFittedText (header, font, row.bounds, yup::Justification::centerLeft);
+            g.strokeLine (row.bounds.getX(), row.bounds.getBottom() - 0.5f, row.bounds.getRight(), row.bounds.getBottom() - 0.5f);
+            continue;
+        }
+        const auto& item = section.items[static_cast<std::size_t> (row.item)];
+        g.strokeRect (row.bounds.reduced (0.5f));
+        g.fillFittedText (yup::String (item.label), font, row.bounds.reduced (6.0f, 0.0f), yup::Justification::centerLeft);
+    }
+
+    // The title stays put over rows scrolled beneath it
+    g.setFillColor (paper);
+    g.fillRect (0.0f, 0.0f, getWidth(), top - rowGap);
     g.setFillColor (ink);
     g.fillFittedText (title, font, { 8.0f, 4.0f, getWidth() - 16.0f, rowHeight }, yup::Justification::centerLeft);
-    for (std::size_t i = 0; i < types.size(); ++i)
-    {
-        const auto r = rowBounds (static_cast<int> (i));
-        g.setStrokeColor (ink);
-        g.setStrokeWidth (1.0f);
-        g.strokeRect (r.reduced (0.5f));
-        g.fillFittedText (yup::String (types[i]), font, r.reduced (6.0f, 0.0f), yup::Justification::centerLeft);
-    }
     g.setStrokeColor (ink);
     g.strokeLine (getWidth() - 0.5f, 0.0f, getWidth() - 0.5f, getHeight());
 }
 
 void Palette::mouseDown (const yup::MouseEvent& e)
 {
-    dragging = -1;
-    for (std::size_t i = 0; i < types.size(); ++i)
-        if (rowBounds (static_cast<int> (i)).contains (e.getPosition()))
-            dragging = static_cast<int> (i);
+    dragging = itemAt (e.getPosition());
+    if (dragging != nullptr || e.getPosition().getY() < top)
+        return;
+    for (const auto& row : layoutRows())
+        if (row.item < 0 && row.bounds.contains (e.getPosition()))
+        {
+            auto& section = sections[static_cast<std::size_t> (row.section)];
+            section.collapsed = ! section.collapsed;
+            mouseWheel (e, {});  // re-clamp the scroll to the new length
+            return;
+        }
 }
 
 void Palette::mouseDrag (const yup::MouseEvent& e)
 {
-    if (dragging < 0)
+    if (dragging == nullptr)
         return;
     const auto p = canvas.getLocalPoint (this, e.getPosition());
     if (canvas.getLocalBounds().contains (p))
     {
-        const auto& type = types[static_cast<std::size_t> (dragging)];
+        const auto item = *dragging;
         std::function<bool (int)> allowed;
         if (canDropOnCord)
-            allowed = [this, type] (int cord) { return canDropOnCord (type, cord); };
-        canvas.setDropPreview (previewLabel ? previewLabel (type) : yup::String (type), p, std::move (allowed));
+            allowed = [this, item] (int cord) { return canDropOnCord (item, cord); };
+        canvas.setDropPreview (previewLabel ? previewLabel (item) : yup::String (item.label), p, std::move (allowed));
     }
     else
         canvas.setDropPreview (std::nullopt, p);
@@ -69,14 +119,25 @@ void Palette::mouseDrag (const yup::MouseEvent& e)
 
 void Palette::mouseUp (const yup::MouseEvent& e)
 {
-    if (dragging < 0)
+    if (dragging == nullptr)
         return;
     const auto p = canvas.getLocalPoint (this, e.getPosition());
     // Drop first: the editor reads the highlighted cord (getDropCord) before the preview goes
     if (canvas.getLocalBounds().contains (p) && onDrop)
-        onDrop (types[static_cast<std::size_t> (dragging)], p);
+        onDrop (*dragging, p);
     canvas.setDropPreview (std::nullopt, p);
-    dragging = -1;
+    dragging = nullptr;
+}
+
+bool Palette::mouseWheel (const yup::MouseEvent&, const yup::MouseWheelData& wheel)
+{
+    const float before = scroll;
+    scroll = 0.0f;
+    const auto rows = layoutRows();
+    const float content = rows.empty() ? 0.0f : rows.back().bounds.getBottom() - top + rowGap;
+    scroll = std::clamp (before - wheel.getDeltaY() * 20.0f, 0.0f, std::max (0.0f, content - (getHeight() - top)));
+    repaint();
+    return true;
 }
 
 } // namespace tubarig

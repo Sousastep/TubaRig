@@ -292,7 +292,7 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
         // Ghost links. A link between two ghosts is added once, from the sending side.
         for (int gi = 0; gi < static_cast<int> (ghosts.size()); ++gi)
         {
-            const auto& g = *ghosts[static_cast<std::size_t> (gi)];
+            auto& g = *ghosts[static_cast<std::size_t> (gi)];  // link bookkeeping is the compiler's alone
             const int self = numNodes + gi;
             for (const auto& l : g.inputs)
             {
@@ -303,7 +303,7 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
                 // into a reverb, both deleted) passes at unity, so the chain rings out together
                 edges.push_back ({ from, l.fromPort, self, l.toPort, Kind::ghost, g.inEnv, l.delay, -1 });
             }
-            for (const auto& l : g.outputs)
+            for (auto& l : g.outputs)
             {
                 const int live = indexOf (l.toId);
                 const int peer = l.hasPeer ? ghostVertex (l.peer.lock()) : -1;
@@ -320,13 +320,16 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
                     if (g.policy == TailPolicy::ringOut && ghosts[static_cast<std::size_t> (peer - numNodes)]->policy != TailPolicy::ringOut)
                         link (live, nullptr);
                 }
-                else if (live >= 0)
+                else if (live >= 0 && ! l.followed)
                 {
                     link (live, l.delay);
                 }
                 else if (! l.hasPeer)
                 {
-                    // Its block went away after this ghost was made: follow it into its ghost
+                    // Its block went away after this ghost was made: follow it into its ghost,
+                    // and stay there. A new block that takes the id later must not grab the
+                    // tail mid-flight (a step in both reverbs' inputs; found by the edit test)
+                    l.followed = true;
                     for (int k = static_cast<int> (ghosts.size()); k-- > 0;)
                         if (ghosts[static_cast<std::size_t> (k)]->id == l.toId && numNodes + k != self)
                         {

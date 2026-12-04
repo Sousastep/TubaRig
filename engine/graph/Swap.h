@@ -95,7 +95,9 @@ struct Ghost
     struct InLink { std::string fromId; int fromPort = 0, toPort = 0; std::weak_ptr<Ghost> peer; bool hasPeer = false;
                     std::shared_ptr<CompensationDelay> delay; };
     struct OutLink { int fromPort = 0; std::string toId; int toPort = 0; std::weak_ptr<Ghost> peer; bool hasPeer = false;
-                     std::shared_ptr<CompensationDelay> delay; };
+                     std::shared_ptr<CompensationDelay> delay;
+                     bool followed = false;  // its target went away later: stays with that ghost, never a new block of that id
+    };
 
     EffectNodePtr node;
     std::string id;

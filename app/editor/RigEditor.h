@@ -41,7 +41,7 @@ public:
 private:
     void rebuild();
     void commit();
-    void dropFromPalette (const std::string& type, yup::Point<float> canvasScreen);
+    void dropFromPalette (const std::string& type, const std::string& variant, yup::Point<float> canvasScreen);
     void showVariantMenu (const std::string& id, yup::Rectangle<float> area);
     void showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen);
     bool handleKey (const yup::KeyPress& key);

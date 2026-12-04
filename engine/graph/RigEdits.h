@@ -14,6 +14,8 @@ namespace tubarig
 struct CatalogEntry
 {
     std::string type, variant;
+    std::string category;       // one of blockCategories
+    bool experimental = false;  // palette's Experimental section only
     int numInputs = 0, numOutputs = 0;
     TailPolicy tailPolicy = TailPolicy::crossfade;
     std::vector<ParamSpec> params;  // block-specific first, then trim_in, trim_out, bypass

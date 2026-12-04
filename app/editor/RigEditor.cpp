@@ -2,6 +2,7 @@
 #include "RigEditor.h"
 #include "app/ui/Theme.h"
 
+#include "engine/graph/BlockRegistry.h"
 #include "engine/graph/RigEdits.h"
 
 #include <cmath>
@@ -20,6 +21,27 @@ float meterFill (float peak) noexcept
 }
 
 std::string prop (const yup::DataTree& t, const yup::Identifier& p) { return t.getProperty (p).toString().toStdString(); }
+
+/** One section per category (PLAN_EFFECTS §4), one row per type (its default variant),
+    then Experimental: one row per experimental variant. */
+std::vector<Palette::Section> paletteSections()
+{
+    std::vector<Palette::Section> sections;
+    for (const char* category : blockCategories)
+    {
+        Palette::Section section { category, {}, false };
+        for (const auto& e : blockCatalog())
+            if (e.category == category && ! e.experimental && (section.items.empty() || section.items.back().type != e.type))
+                section.items.push_back ({ e.type, {}, e.type });
+        sections.push_back (std::move (section));
+    }
+    Palette::Section experimental { "Experimental", {}, true };
+    for (const auto& e : blockCatalog())
+        if (e.experimental)
+            experimental.items.push_back ({ e.type, e.variant, e.type + " " + e.variant });
+    sections.push_back (std::move (experimental));
+    return sections;
+}
 } // namespace
 
 //==============================================================================
@@ -27,25 +49,18 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     : session (s)
     , meters (m)
     , inspector (s, e)
-    , palette (canvas, "blocks", []
-               {
-                   std::vector<std::string> types;
-                   for (const auto& e : blockCatalog())
-                       if (types.empty() || types.back() != e.type)
-                           types.push_back (e.type);
-                   return types;
-               }())
+    , palette (canvas, "blocks", paletteSections())
 {
-    palette.onDrop = [this] (const std::string& type, yup::Point<float> p) { dropFromPalette (type, p); };
-    palette.previewLabel = [] (const std::string& type)
+    palette.onDrop = [this] (const Palette::Item& item, yup::Point<float> p) { dropFromPalette (item.type, item.variant, p); };
+    palette.previewLabel = [] (const Palette::Item& item)
     {
-        const auto* entry = findCatalogEntry (type, {});
-        return entry != nullptr && ! entry->variant.empty() ? yup::String (type + " " + entry->variant) : yup::String (type);
+        const auto* entry = findCatalogEntry (item.type, item.variant);
+        return entry != nullptr && ! entry->variant.empty() ? yup::String (item.type + " " + entry->variant) : yup::String (item.type);
     };
     canvas.canConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
     { return edits::canWire (session.getModel(), from, fp, to, tp); };
     canvas.canDropOnCord = [this] (const std::string& id, int cord) { return edits::canInsertOnCord (session.getModel(), id, cord); };
-    palette.canDropOnCord = [this] (const std::string& type, int cord) { return edits::canInsertTypeOnCord (session.getModel(), type, cord); };
+    palette.canDropOnCord = [this] (const Palette::Item& item, int cord) { return edits::canInsertTypeOnCord (session.getModel(), item.type, cord); };
     canvas.onExtract = [this] (const std::string& id)
     {
         if (! edits::canExtract (session.getModel(), id) || ! edits::extractBlock (session.getModelForEdit(), id))
@@ -236,10 +251,10 @@ void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectan
     }
 }
 
-void RigEditor::dropFromPalette (const std::string& type, yup::Point<float> canvasScreen)
+void RigEditor::dropFromPalette (const std::string& type, const std::string& variant, yup::Point<float> canvasScreen)
 {
     auto& model = session.getModelForEdit();
-    const auto* entry = findCatalogEntry (type, {});
+    const auto* entry = findCatalogEntry (type, variant);
     if (entry == nullptr)
         return;
 
@@ -281,19 +296,27 @@ void RigEditor::showVariantMenu (const std::string& id, yup::Rectangle<float> ar
 
 void RigEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen)
 {
-    std::vector<std::string> types;
-    for (const auto& e : blockCatalog())
-        if (types.empty() || types.back() != e.type)
-            types.push_back (e.type);
-
+    // One submenu per palette section; items are (type, variant)
+    std::vector<std::pair<std::string, std::string>> items;
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
-    for (std::size_t i = 0; i < types.size(); ++i)
-        menu->addItem ("Add " + yup::String (types[i]), static_cast<int> (i) + 1);
-    menu->show ([this, types, canvasPos] (int chosen)
+    for (const auto& section : paletteSections())
+    {
+        if (section.items.empty())
+            continue;
+        auto sub = yup::PopupMenu::create();
+        for (const auto& item : section.items)
+        {
+            items.push_back ({ item.type, item.variant });
+            sub->addItem (yup::String (item.label), static_cast<int> (items.size()));
+        }
+        menu->addSubMenu (yup::String (section.name), sub);
+    }
+    menu->show ([this, items, canvasPos] (int chosen)
     {
         if (chosen <= 0)
             return;
-        edits::addBlock (session.getModelForEdit(), types[static_cast<std::size_t> (chosen - 1)], {}, std::round (canvasPos.getX()), std::round (canvasPos.getY()));
+        const auto& [type, variant] = items[static_cast<std::size_t> (chosen - 1)];
+        edits::addBlock (session.getModelForEdit(), type, variant, std::round (canvasPos.getX()), std::round (canvasPos.getY()));
         commit();
     });
 }

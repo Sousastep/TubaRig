@@ -40,7 +40,7 @@ void OverdriveBlock::prepare (double sampleRate, int maxBlockSize)
     yup::HalfbandOversamplerDesign design;
     design.filterType = yup::HalfbandFilterType::polyphaseIIR;
     os.prepare (sampleRate, maxPortChannels, maxBlockSize, design);
-    latency = os.getLatencyInSamples();
+    latency = os.getLatencyInSamples() + coreLatency (sampleRate);
 
     osRate = sampleRate * oversampling;
     toneK = 1.0 - std::exp (-1.0 / (0.02 * osRate));

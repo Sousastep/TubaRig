@@ -759,3 +759,57 @@ off (System Settings → Trackpad) it should scroll the conventional way (not ye
   already do.
 - A new stock widget or dialog may live in a split module: check `third_party/yup/modules/`
   before assuming it's in `yup_gui`.
+
+## 7a. Library scaffolding — 2026-12-04
+
+First sub-step of the effect library (PLAN_EFFECTS.md).
+
+**Built.**
+- `BlockRegistry::Entry` gains `category` (one of `blockCategories`: Utility, Modulators,
+  Dynamics, EQ & filters, Pitch & synth, Modulation, Drive, Time & space, Sound design) and
+  `experimental`; `CatalogEntry` carries both. Convention: a type's variants are listed
+  together, the default first, experimental ones last.
+- **Palette sections** (`app/canvas/Palette`): items grouped in sections with a `- name` /
+  `+ name` header that collapses on click; empty sections hidden; the wheel scrolls a long
+  list. The Rig palette has one section per category (one row per type) and an
+  **Experimental** section (collapsed; one row per experimental variant, which drops as that
+  variant). The right-click Add menu has one submenu per section. Bindings keep one
+  unnamed section.
+- **Block conformance test** (`tests/ConformanceTests.cpp`), parameterized over every
+  registered block with audio in and out (`Blocks/Conformance.*/<Type>_<Variant>`): survives
+  44.1/48/96 × blocks 1, 7, 64, 333, 2048 (and stereo in); every block param at min then
+  max; mix 0 and bypass equal the latency-aligned dry (mono and stereo in); the wet path's
+  cross-correlation peak sits at the reported latency ±1 (48 and 96 kHz; ring-out blocks
+  exempt); ring-out tails fall below −80 dBFS within 1.5× `tailEstimateSeconds()`. Plus
+  `Catalog.CategoriesAndVariantOrder`. New blocks are covered by registering them.
+- `engine/dsp/PORTING.md`: codebox~ → C++ notes for the ports.
+- **Found by the conformance test: Tape under-reported its latency** (5 samples; the wet
+  path is at 7: Dubly, TapeHack2's box averages and the default flutter's mean offset).
+  `OverdriveBlock::coreLatency()`; Tape adds `round(0.04 ms × rate)`.
+- **Found by the edit test: a ghost's tail jumped into a new block that took the id of the
+  block it had followed into a ghost** (delete Delay, then Reverb: the Delay ghost feeds the
+  Reverb ghost; loading a rig with a new `reverb` moved the tail to it in one sample, a
+  step in both reverbs' inputs). `Ghost::OutLink::followed` keeps such links with the ghost.
+  This was the real cause of the "+3 dB at 128" wrap in 4a's gotchas and the near-silence
+  wrap failure in 6c (not correlated equal-power fades: unity-sum cord fades changed nothing
+  and were not kept). The edit script now includes 6c's shift-drag extract and re-insert.
+
+**Gates.** `just test` (+ 36 conformance tests over Gain, EQ, both Overdrives, Delay, both
+Reverbs, + the catalog test), `just rtsan` clean, `just swap-test` PASS (swap and edit at
+32/64/128; edit worst +0.66 / +1.67 dB, was +3.00 at 128), `just canvas-fps` 60.0 fps.
+Seen in the app: the sections render (Utility, EQ & filters, Drive, Time & space).
+Not checked: header collapse/expand and wheel scrolling (automation clicks don't reach the
+window while it's in the background); the human checks.
+
+**Try.** `just run`: the palette shows `- Utility`, `- EQ & filters`, `- Drive`,
+`- Time & space`; click a header to collapse it (`+`), again to expand. Right-click the
+canvas: Add → a section → a block. Overdrive Tape sounds the same (2 samples later, now
+compensated on parallel paths).
+
+**Gotchas for next session.**
+- Section names must fit 120 px at 12 px monospace (~14 characters); "I/O & utility" didn't.
+- The Experimental section is empty until a port is rated below 3; it stays hidden until then.
+- The latency check uses default params with mix 100: a block whose latency changes with a
+  param must report it from `prepare()` (latency is read at compile time), so keep such
+  delays inside the effect (exempt them as ring-out) or report a fixed value.
+- 7b next: `tuba_freq_tracker_v3` is rated 5, every `ai_tuba_env` follower 4 (2026-12-04).

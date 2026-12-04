@@ -4,7 +4,7 @@ The first milestone after the mini-rig (PLAN_APPENDIX §A8, "Effect library"). I
 the ★ families of §A5 into blocks, then the rest. Sources are ported from
 `sousa_fx_generator` (§A1), picked by the human's `ratings.json`.
 
-**Status: agreed 2026-12-03, updated 2026-12-04** (decisions in §6). Nothing here is built yet.
+**Status: agreed 2026-12-03, updated 2026-12-04** (decisions in §6). 7a done (PROGRESS.md).
 
 ## 1. Rules for this milestone
 
@@ -123,7 +123,7 @@ stereo image never shifts.
 
 | Family | Variants (source) | Notes |
 | --- | --- | --- |
-| Pitch Tracker | **Tracker v3** (pitch_lab `proto.cpp`; codebox v3 unrated, v2 [5]) | analysis only, 7b |
+| Pitch Tracker | **Tracker v3** (pitch_lab `proto.cpp`; codebox v3 [5], v2 [5]) | analysis only, 7b |
 | ★ Octaver / Sub | **Sub** (scratch: tracked sine/square, −1/−2 oct, optional 12th); **Sideband growl** (`sideband_sub_growl` [5]); **Octave-up fuzz** (`octave_fwr_fuzz` [4]) | |
 | ★ Pitch Shifter | **Microshift** (`harmonizer_minishift_doubler` [5]); **Interval** (`harmonizer_psola_interval` [4]); **Scale harmonizer** (`harmonizer_scale_degree` [4]); **Shifter ±24 st** (scratch, delay/granular; no rated source) | |
 | Freq Shifter | **Bode SSB** (`11_bode_ssb_freq_shifter` [5]); **Space shift** (`ssb_space_shift` [5]) | `mod` in → shift (+ bipolar `mod_depth`) |
@@ -171,15 +171,15 @@ spectral delay, Heterodyne FOF.
 ### Not planned (milestone 7)
 
 Sources rated ≤ 3, mrelwood (GPL-3, §6), the drum synths (Performance milestone),
-`ai_tuba_env` followers (feed 7b's envelope choice once rated; also Engine Inputs in the
-Bindings milestone), `selector_ramp_24` (a utility already covered by bindings), and the
+`ai_tuba_env` followers (all rated 4; they inform 7b's envelope and 7c's Envelope Follower;
+also Engine Inputs in the Bindings milestone), `selector_ramp_24` (a utility already covered by bindings), and the
 analysis-only `00c`/`00d`/`01_harmonic_isolator` (candidates for Engine Inputs later).
 
 ## 5. To rate before the relevant sub-step
 
 | Sub-step | Unrated sources |
 | --- | --- |
-| 7b | `tuba_freq_tracker_v3`; `ai_tuba_env`: `cascade_env_follower`, `hilbert_envelope`, `log_db_follower`, `peak_ar_follower`, `rms_true_follower`, `vactrol_opto_env`, `vu_ppm_meter_env` |
+| 7b | rated 2026-12-04: `tuba_freq_tracker_v3` [5]; every `ai_tuba_env` follower [4] (`cascade_env_follower`, `hilbert_envelope`, `log_db_follower`, `peak_ar_follower`, `rms_true_follower`, `vactrol_opto_env`, `vu_ppm_meter_env`) |
 | 7d–7e | `comp_ssl_g384_bus_vca_mono`, `comp_ssl_g384_bus_vca_mono_lowband`; Airwindows `ButterComp2`, `Dynamics3`, `PurestSquish`; JClones `O3_Maximizer`, `OInflator`, `VBL` |
 | 7g | Airwindows `ZAcidLowpass` |
 | 7l | Airwindows `Density3`, `ChannelX`, `TapeHack2`, `X2Buss`, `RCInflator2_Ideal`, `ZOutputStage`; JClones `SatBuss`, `SatChannel`, `TapeHead`, `RS124` |
