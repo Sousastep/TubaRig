@@ -4,7 +4,7 @@ The first milestone after the mini-rig (PLAN_APPENDIX §A8, "Effect library"). I
 the ★ families of §A5 into blocks, then the rest. Sources are ported from
 `sousa_fx_generator` (§A1), picked by the human's `ratings.json`.
 
-**Status: agreed 2026-12-03** (decisions in §6). Nothing here is built yet.
+**Status: agreed 2026-12-03, updated 2026-12-04** (decisions in §6). Nothing here is built yet.
 
 ## 1. Rules for this milestone
 
@@ -23,16 +23,17 @@ the ★ families of §A5 into blocks, then the rest. Sources are ported from
   Overdrive and Reverb do). Variant extras are allowed. ≤ 8 params per variant where the
   source allows (the generator's own rule).
 - **Port, don't transliterate.** Hand-translate codebox~ to C++ in TubaRig's style. Read the
-  generator's AGENTS.md §3 (porting traps) and §4 (IO contract) first. Mono in → mono or
-  stereo out as the effect needs. Oversample nonlinear cores (rule 4). Smooth every param
-  (rule 2).
+  generator's AGENTS.md §3 (porting traps) and §4 (IO contract) first. Mono or stereo in
+  (`autoChannels`) → matching or stereo out as the effect needs. Oversample nonlinear cores
+  (rule 4). Smooth every param (rule 2).
 - **Model:** Opus for each port (DSP, subtle). Sonnet for 7a's palette UI.
 
 ## 2. Per-port gates (every sub-step)
 
-1. `just test`: the **block conformance test** (7a) passes for every new variant: 44.1/48/96
-   kHz × block sizes 1–2048 incl. odd, finite, mix 0 = latency-aligned dry, bypass aligned,
-   reported latency correct, ring-out tails retire.
+1. `just test`: the **block conformance test** (7a, extended for `mod` ports in 7c) passes for
+   every new variant: 44.1/48/96 kHz × block sizes 1–2048 incl. odd, finite, mix 0 =
+   latency-aligned dry, bypass aligned, reported latency correct, ring-out tails retire,
+   unconnected `mod` inlet = 0, and `mod` sweeping 0..1 stays finite and click-free.
 2. A unit test of what makes the effect *that* effect (e.g. a compressor's static curve, a
    chorus's modulation depth, a pitch shifter's interval within ±5 cents).
 3. `just rtsan` clean, with the new variant rendered over a tuba fixture.
@@ -43,24 +44,25 @@ the ★ families of §A5 into blocks, then the rest. Sources are ported from
 
 ## 3. Sub-steps
 
-Order: infrastructure, then what the SousaFX gain-stage chain and bassline need first
-(dynamics, filters, wobble, pitch), then colour (modulation, drive, space), then the
-pitch-tracked synth and FM/phase-distortion sound design.
+Order: infrastructure (scaffolding, tuba analysis, audio-rate modulation cords & modulators),
+then what the SousaFX gain-stage chain and bassline need first (dynamics, routing, filters,
+pitch), then colour (modulation, drive, space), then the pitch-tracked synth and FM/phase-
+distortion sound design.
 
 | # | Sub-step | Builds |
 | --- | --- | --- |
 | 7a | **Library scaffolding** | Palette sections by category (collapsible), an Experimental section, `CatalogEntry::category` and `experimental` flag; the block conformance test over every registry entry; a short codebox→C++ porting note in `engine/dsp/PORTING.md`. |
-| 7b | **Tuba analysis** | Port `tuba_freq_tracker_v3` from `tools/pitch_lab/proto.cpp` (40 ms median to note, 96 % in-note accuracy, 0 octave errors on the lab set), plus an envelope follower and `isPlaying`. Published per block as an **analysis context** every effect can read (pitch Hz, confidence, envelope, isPlaying; tempo and beat phase join in milestone "Tempo"). A **Pitch Tracker** block shows it. |
-| 7c | **Compressor** | §4 Dynamics. GR meter, sidechain HPF, GR control-out. |
-| 7d | **Limiter, Gate, Transient Shaper** | §4 Dynamics. Gate written from scratch (`isGating` out). |
-| 7e | **Routing: Crossover, Mixer, Crossfade** | Written from scratch (`yup_dsp` Linkwitz-Riley). Then the **SousaFX gain-stage chain** as a factory rig: limiter → crossover → per-band compressors → final comp → last limiter. |
-| 7f | **Filter, DJ Filter** | §4 EQ & filters. SVF written from scratch on yup's VA-SVF; envelope-to-cutoff from the analysis context. |
-| 7g | **Wobble** | Filter variants + LFO (rate in Hz; synced in the Tempo milestone) + envelope-scaled floor/ceiling, modelled on SousaFX's wobble patchers. |
-| 7h | **Formant / Vowel, Comb** | §4 EQ & filters. |
-| 7i | **Octaver / Sub, Pitch Shifter, Freq Shifter** | §4 Pitch. Need 7b. Sideband growl and SSB space shift are named priorities. |
-| 7j | **Chorus, Tremolo** | §4 Modulation. |
-| 7k | **Flanger, Phaser, Rotary / Vibe** | §4 Modulation. Through-zero flanger and barberpole comb phaser are named priorities. |
-| 7l | **Drive: Overdrive variants, Distortion, Wavefolder, Bitcrusher, Cab** | §4 Drive. |
+| 7b | **Tuba analysis** | Port `tuba_freq_tracker_v3` from `tools/pitch_lab/proto.cpp` (40 ms median to note, 96 % in-note accuracy, 0 octave errors on the lab set), plus an envelope follower, `isPlaying`, and a note-attack `onset` trigger. Published per block as an **analysis context** every effect can read (pitch Hz, confidence, envelope, isPlaying, onset; tempo and beat phase join in milestone "Tempo"). A **Pitch Tracker** block shows it. |
+| 7c | **Modulation cords & Modulators** | Exclusive audio-rate **Modulation** ports/cords (`PortKind::mod`) in engine and Rig canvas: mono unipolar `0..1`, summed fan-in, latency-compensated, crossfaded on disconnect/swap, thin/distinct cord style, exclusive from audio cords. New **Modulators** palette section: **LFO** (rate in Hz, synced in Tempo milestone; Sine/Tri/Saw Down/Saw Up/Square/S&H; `skew`/curve, `env_scale` from 7b, `retrigger` on `isPlaying`/onset, `floor`/`depth`, `phase`) and **Envelope Follower** (7b input envelope or local audio sidechain → `mod` out). Extend 7a conformance test for `mod` ports. |
+| 7d | **Compressor** | §4 Dynamics. GR meter, sidechain HPF, **GR `mod` outlet**. |
+| 7e | **Limiter, Gate, Transient Shaper** | §4 Dynamics. Gate written from scratch (**`isGating` `mod` outlet**). |
+| 7f | **Routing: Crossover, Mixer, Crossfade** | Written from scratch (`yup_dsp` Linkwitz-Riley). Crossfade gets a **`mod` inlet** (mix). Then the **SousaFX gain-stage chain** as a factory rig: limiter → crossover → per-band compressors → final comp → last limiter. |
+| 7g | **Filter, DJ Filter** | §4 EQ & filters. SVF written from scratch on yup's VA-SVF; **`mod` inlet** + bipolar `mod_depth` + `env_amount` from 7b. Ship a **Wobble Bass** factory rig (`LFO → Filter`) so beginners get instant wobble without a monolithic Wobble block. |
+| 7h | **Formant / Vowel, Comb** | §4 EQ & filters. **`mod` inlet** + bipolar `mod_depth` on vowel morph (Formant) and tune (Comb). |
+| 7i | **Octaver / Sub, Pitch Shifter, Freq Shifter** | §4 Pitch. Need 7b. Sideband growl and SSB space shift are named priorities. Freq Shifter gets a **`mod` inlet** + bipolar `mod_depth` on shift. |
+| 7j | **Chorus, Tremolo** | §4 Modulation (keep internal multi-phase/topology modulators). |
+| 7k | **Flanger, Phaser, Rotary / Vibe** | §4 Modulation (keep internal modulators). Through-zero flanger and barberpole comb phaser are named priorities. |
+| 7l | **Drive: Overdrive variants, Distortion, Wavefolder, Bitcrusher, Cab** | §4 Drive. **`mod` inlet** + bipolar `mod_depth` on drive/fold/crush. |
 | 7m | **Delay variants, Granular** | §4 Time & space. |
 | 7n | **Reverb variants** | §4 Time & space. |
 | 7o | **Tuba Synth, PD Shaper** | §4 Pitch & synth and Sound design: three variants only (§6). Need 7b. |
@@ -74,13 +76,24 @@ Rating in brackets is the source's `ratings.json` value. **Bold** = planned for 
 palette (subject to the human's rating of the port). Plain = Experimental, ported if time
 allows or on request. "Scratch" = written by us (no rated source).
 
-### Dynamics
+### Modulators (audio-rate `mod` outlets, unipolar `0..1`)
 
 | Family | Variants (source) | Common params |
 | --- | --- | --- |
-| ★ Compressor | **VCA** (`comp_ssl_g384_bus_vca` [5]); **Vari-mu** (`comp_fairchild_6386_varimu` [5]); **Opto** (`JClones_CA2A` [5], LA-2A clone; beats `comp_la2a_t4b_opto_leveler` [3]); Character (`JClones_Molot` [4]); FET-ish (`JClones_LMC1` [4]); Tube opto (`JClones_CL1B` [4]); Auto (`comp_crest_flux_autoballistic` [4]); Airwindows (`VariMu` [5]) | threshold, ratio, attack, release, makeup, mix, sc_hpf |
+| ★ LFO | **Classic** (scratch: Sine, Tri, Saw Down, Saw Up, Square, S&H); Curve/MSEG later | rate_hz, shape, skew, depth, offset, phase, retrigger, env_scale |
+| ★ Env Follower | **Follower** (scratch: 7b input envelope or optional local audio sidechain → `mod` out) | attack_ms, release_ms, gain, curve, invert |
+
+### Dynamics
+
+All dynamics blocks use **stereo-linked detection** (`max(|L|, |R|)` for peak/limiter/gate;
+linked RMS or max for RMS compressors) so both channels get the same gain reduction and the
+stereo image never shifts.
+
+| Family | Variants (source) | Common params |
+| --- | --- | --- |
+| ★ Compressor | **VCA** (`comp_ssl_g384_bus_vca` [5]); **Vari-mu** (`comp_fairchild_6386_varimu` [5]); **Opto** (`JClones_CA2A` [5], LA-2A clone; beats `comp_la2a_t4b_opto_leveler` [3]); Character (`JClones_Molot` [4]); FET-ish (`JClones_LMC1` [4]); Tube opto (`JClones_CL1B` [4]); Auto (`comp_crest_flux_autoballistic` [4]); Airwindows (`VariMu` [5]) | threshold, ratio, attack, release, makeup, mix, sc_hpf (+ `gr` `mod` out) |
 | ★ Limiter | **Brickwall** (`JClones_Classic_Master_Limiter` [5], lookahead); **Modern** (`JClones_FabModern_Limiter` [4]); **Clipper** (Airwindows `ADClip9` [5]); Phase eraser (`limiter_allpass_phase_antiklip` [4]); `JClones_Hyrax` [4] | ceiling, release, gain |
-| ★ Noise Gate | **Gate** (scratch) | threshold, hysteresis, attack, hold, release, range |
+| ★ Noise Gate | **Gate** (scratch) | threshold, hysteresis, attack, hold, release, range (+ `isGating` `mod` out) |
 | Transient Shaper | **LDR** (`comp_ldr_microdynamics_shaper` [4]) | attack, sustain, mix |
 | Multiband | OTT inflator (`comp_multiband_ldr_ott_inflator` [4]) | depth, mix |
 | Ducker | later: needs a sidechain input (`comp_kick_sidechain_lowshelf_duck`, unrated) | |
@@ -91,7 +104,7 @@ allows or on request. "Scratch" = written by us (no rated source).
 | --- | --- | --- |
 | ★ Crossover | **2-band**, **3-band** (scratch, yup Linkwitz-Riley) | multi-output block |
 | ★ Mixer | **Mixer** (scratch) | N inputs, level and pan each |
-| ★ Crossfade | **A/B** (scratch) | equal-power; manual or envelope-follow |
+| ★ Crossfade | **A/B** (scratch) | equal-power; manual, envelope-follow, or `mod` inlet (+ bipolar `mod_depth`) |
 | Splitter | dropped: cords already fan out | |
 | Stereo Tools, Phase Rotator | later | |
 
@@ -99,11 +112,11 @@ allows or on request. "Scratch" = written by us (no rated source).
 
 | Family | Variants (source) | Common params |
 | --- | --- | --- |
-| ★ Filter | **SVF** multimode (scratch); **Dual-SVF ladder** (`lp_cat_dual_svf_ladder` [5]); **OTA** (`lp_pole_mixing_ota` [5]); **Sallen-Key** (`lp_korg35_sallen_key` [4]); Nonlinear biquad (`lp_nonlinear_biquad` [4]); Acid (Airwindows `ZAcidLowpass`, unrated) | cutoff, resonance, drive, env_amount, mix |
-| ★ DJ Filter | **Sweep** (scratch, on SVF) | one bipolar knob, resonance |
-| ★ Wobble | **Wobble** (scratch: Filter variant + LFO + envelope floor/ceiling) | rate, depth, floor, ceiling, shape, filter variant |
-| Formant / Vowel | **Cascade** (`yoi_cascade_formants` [5]); **Parallel** (`yoi_parallel_formants` [4]); **Peaking** (`yoi_peaking_formants` [4]); **Wah** (`filter_crybaby_fasel_inductor_wah` [4]); Scream (`filter_ventricular_metal_scream_formant` [4]) | vowel, shift, resonance, mix |
-| Comb | **Scream** (`comb_tanh_scream` [5]); **Pitch-tracked** (`09_pitch_tracked_comb_resonator` [5]); **Allpass** (`comb_allpass_cascade` [4]); **Lowpass loop** (`comb_lowpass_loop` [4]) | tune, feedback, damping, mix |
+| ★ Filter | **SVF** multimode (scratch); **Dual-SVF ladder** (`lp_cat_dual_svf_ladder` [5]); **OTA** (`lp_pole_mixing_ota` [5]); **Sallen-Key** (`lp_korg35_sallen_key` [4]); Nonlinear biquad (`lp_nonlinear_biquad` [4]); Acid (Airwindows `ZAcidLowpass`, unrated) | cutoff, resonance, drive, env_amount, mod_depth, mix (`mod` in → cutoff) |
+| ★ DJ Filter | **Sweep** (scratch, on SVF) | sweep (bipolar), resonance, mod_depth (`mod` in → sweep) |
+| Wobble | dropped as a monolith: patch **LFO** → **Filter** / **Formant** / **Comb** via `mod` cords; shipped as the **Wobble Bass** factory rig | |
+| Formant / Vowel | **Cascade** (`yoi_cascade_formants` [5]); **Parallel** (`yoi_parallel_formants` [4]); **Peaking** (`yoi_peaking_formants` [4]); **Wah** (`filter_crybaby_fasel_inductor_wah` [4]); Scream (`filter_ventricular_metal_scream_formant` [4]) | vowel, shift, resonance, mod_depth, mix (`mod` in → vowel) |
+| Comb | **Scream** (`comb_tanh_scream` [5]); **Pitch-tracked** (`09_pitch_tracked_comb_resonator` [5]); **Allpass** (`comb_allpass_cascade` [4]); **Lowpass loop** (`comb_lowpass_loop` [4]) | tune, feedback, damping, mod_depth, mix (`mod` in → tune) |
 | Tilt EQ | later (small; may join EQ) | |
 
 ### Pitch & synth
@@ -113,10 +126,10 @@ allows or on request. "Scratch" = written by us (no rated source).
 | Pitch Tracker | **Tracker v3** (pitch_lab `proto.cpp`; codebox v3 unrated, v2 [5]) | analysis only, 7b |
 | ★ Octaver / Sub | **Sub** (scratch: tracked sine/square, −1/−2 oct, optional 12th); **Sideband growl** (`sideband_sub_growl` [5]); **Octave-up fuzz** (`octave_fwr_fuzz` [4]) | |
 | ★ Pitch Shifter | **Microshift** (`harmonizer_minishift_doubler` [5]); **Interval** (`harmonizer_psola_interval` [4]); **Scale harmonizer** (`harmonizer_scale_degree` [4]); **Shifter ±24 st** (scratch, delay/granular; no rated source) | |
-| Freq Shifter | **Bode SSB** (`11_bode_ssb_freq_shifter` [5]); **Space shift** (`ssb_space_shift` [5]) | |
+| Freq Shifter | **Bode SSB** (`11_bode_ssb_freq_shifter` [5]); **Space shift** (`ssb_space_shift` [5]) | `mod` in → shift (+ bipolar `mod_depth`) |
 | Tuba Synth | **Reese** (`reese_liquid_5limit` [5]); **VPS orbit** (`vps_liquid_orbit` [5]) | 7o. Later, on request: Laser, Bitwise, Van der Pol, Formant, Hard sync, Animator, Delay-loop, Supersaw, Phaseshaper lead, FOF vowel |
 
-### Modulation
+### Modulation (internal multi-phase / topology modulators)
 
 | Family | Variants (source) | Common params |
 | --- | --- | --- |
@@ -126,7 +139,7 @@ allows or on request. "Scratch" = written by us (no rated source).
 | Phaser | **Allpass** (`phaser_allpass_feedback` [5]); **Harmonic-tracked** (`phaser_harmonic_track` [5]); **Barberpole comb** (`barberpole_comb_phaser` [5]) | rate, depth, feedback, mix |
 | Rotary / Vibe | **Leslie** (`chorus_leslie_doppler_sdf` [5]); **Univibe** (`chorus_univibe_optical_throb` [5]); **Scanner** (`chorus_hammond_scanner_lc` [4]) | speed, depth, mix |
 
-### Drive
+### Drive (`mod` in → drive / fold / crush + bipolar `mod_depth` where applicable)
 
 | Family | Variants (source) |
 | --- | --- |
@@ -167,23 +180,40 @@ analysis-only `00c`/`00d`/`01_harmonic_isolator` (candidates for Engine Inputs l
 | Sub-step | Unrated sources |
 | --- | --- |
 | 7b | `tuba_freq_tracker_v3`; `ai_tuba_env`: `cascade_env_follower`, `hilbert_envelope`, `log_db_follower`, `peak_ar_follower`, `rms_true_follower`, `vactrol_opto_env`, `vu_ppm_meter_env` |
-| 7c–7d | `comp_ssl_g384_bus_vca_mono`, `comp_ssl_g384_bus_vca_mono_lowband`; Airwindows `ButterComp2`, `Dynamics3`, `PurestSquish`; JClones `O3_Maximizer`, `OInflator`, `VBL` |
-| 7f | Airwindows `ZAcidLowpass` |
+| 7d–7e | `comp_ssl_g384_bus_vca_mono`, `comp_ssl_g384_bus_vca_mono_lowband`; Airwindows `ButterComp2`, `Dynamics3`, `PurestSquish`; JClones `O3_Maximizer`, `OInflator`, `VBL` |
+| 7g | Airwindows `ZAcidLowpass` |
 | 7l | Airwindows `Density3`, `ChannelX`, `TapeHack2`, `X2Buss`, `RCInflator2_Ideal`, `ZOutputStage`; JClones `SatBuss`, `SatChannel`, `TapeHead`, `RS124` |
 | 7n | Airwindows `Ultralight2`, `PaulWide` |
 
-## 6. Decisions (the human, 2026-12-03)
+## 6. Decisions (the human, 2026-12-03 / 2026-12-04)
 
 - **mrelwood is left out** (GPL-3.0-or-later would make TubaRig builds GPL-3). TubaRig stays
   GPL-2.0-or-later.
-- **Pitch and envelope come from one engine-wide analysis** of the Input block (7b), published
-  to every block per audio block, matching the generator's `in3` convention. Tempo and beat
-  phase join the same context in the Tempo milestone.
-- **Synced effects ship with rates in Hz / times in ms** (Wobble, Tremolo, Chorus, Dub delay)
-  and gain sync in the Tempo milestone. **Stutter moves to the Tempo milestone.**
+- **Pitch, envelope and onset come from one engine-wide analysis** of the Input block (7b),
+  published to every block per audio block, matching the generator's `in3` convention. Tempo
+  and beat phase join the same context in the Tempo milestone.
+- **Audio-rate Modulation cords in the Rig view (2026-12-04):** Rig view has two exclusive
+  audio-rate cord kinds — **Audio** (thick) and **Modulation** (thin/distinct). Mod cords carry
+  mono unipolar `0..1` signals, sum at fan-in, participate in latency compensation, and
+  crossfade smoothly on disconnect/swap. Destinations expose a bipolar `mod_depth` parameter so
+  one LFO can sweep multiple filters, vowels, combs, and wavefolders in phase (or inverted).
+- **Standalone Modulators vs. internal modulators (2026-12-04):** Filters, Formant/Vowel, Comb,
+  Crossfade, Drive/Wavefolder, and Freq Shifter have no internal LFO — they are driven by
+  standalone **LFO** and **Envelope Follower** blocks (built in `7c`, right after `7b`, so
+  Compressor GR-out, Gate, Crossfade, and Filter all ship with `mod` ports on day one). The
+  monolithic Wobble block is replaced by a **Wobble Bass** factory rig (`LFO → Filter`).
+  Topology-intrinsic effects (**Chorus**, **Flanger**, **Phaser**, **Rotary / Vibe**,
+  **Tremolo**, and later **Vector Lissajous**) keep their internal modulators.
+- **Rig Mod vs. Bindings split (2026-12-04):** Bindings run at block rate for human and macro
+  control (gamepad sticks/triggers/buttons driving LFO rate, shape, skew, depth, bypasses);
+  Rig Mod cords run at audio rate for rhythmic and audio-driven DSP modulation.
+- **Synced effects ship with rates in Hz / times in ms** (LFO, Tremolo, Chorus, Dub delay)
+  and gain sync in the Tempo milestone — upgrading the single `LFO` block brings synced wobble
+  to every mod-capable block at once. **Stutter moves to the Tempo milestone.**
 - **Sound design is narrowed to the human's list:** Reese and VPS orbit (Tuba Synth),
   Quadrature Chebyshev (PD Shaper). Named priorities elsewhere: sideband sub growl (Octaver),
   barberpole comb phaser (Phaser), through-zero flanger (Flanger), SSB space shift (Freq
   Shifter). Every other synth/FM variant waits for a request.
-- **Order** as in §3 (dynamics and the gain-stage chain first). 7f–7g (Filter, Wobble) may move
-  ahead of 7c–7e if wobble matters more for playing soon; they need only 7a and 7b.
+- **Order** as in §3 (scaffolding, tuba analysis, mod cords & modulators, then dynamics and the
+  gain-stage chain). `7g` (Filter + Wobble Bass factory rig) may move ahead of `7d–7f` if
+  wobble matters more for playing soon; it needs only `7a–7c`.
