@@ -3,7 +3,7 @@
 
 #include "app/RigSession.h"
 
-#include <yup_gui/yup_gui.h>
+#include <yup_gui_widgets/yup_gui_widgets.h>
 
 namespace tubarig
 {

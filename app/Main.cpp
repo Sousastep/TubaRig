@@ -22,7 +22,8 @@
 #include "app/ui/Theme.h"
 
 #include <yup_audio_gui/yup_audio_gui.h>
-#include <yup_gui/yup_gui.h>
+#include <yup_gui_widgets/yup_gui_widgets.h>
+#include <yup_gui_dialogs/yup_gui_dialogs.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -284,7 +285,7 @@ private:
             chooser = yup::FileChooser::create ("Load bindings", documents, "*.tubabind.json");
         else
             chooser = yup::FileChooser::create ("Load a rig", documents, "*.json");
-        chooser->browseForFileToOpen ([this, alive = yup::WeakReference<yup::Component> (this), v] (bool success, const yup::Array<yup::File>& results)
+        chooser->browseForFileToOpen ([this, alive = SafePointer<yup::Component> (this), v] (bool success, const yup::Array<yup::File>& results)
         {
             if (alive == nullptr || ! success || results.isEmpty())
                 return;  // window closed (e.g. quit) while the dialog was open
@@ -306,7 +307,7 @@ private:
                                               : rig.getName();
         chooser = yup::FileChooser::create (v == View::perform ? "Save the performance" : v == View::bindings ? "Save the bindings" : "Save the rig",
                                             yup::File::getSpecialLocation (yup::File::userDocumentsDirectory).getChildFile (name + ext), "*.json");
-        chooser->browseForFileToSave ([this, alive = yup::WeakReference<yup::Component> (this), v, ext] (bool success, const yup::Array<yup::File>& results)
+        chooser->browseForFileToSave ([this, alive = SafePointer<yup::Component> (this), v, ext] (bool success, const yup::Array<yup::File>& results)
         {
             if (alive == nullptr || ! success || results.isEmpty())
                 return;  // window closed (e.g. quit) while the dialog was open

@@ -20,8 +20,8 @@ using GamepadQueue = SpscQueue<GamepadEvent, 4096>;
 
 /** SDL3 gamepad input on a dedicated poll thread (PLAN.md §3 fallback).
 
-    YUP's macOS main loop pumps SDL at most ~60 Hz, too slow for smooth sticks, so a
-    poll thread owns every SDL gamepad call: it initialises SDL_INIT_GAMEPAD, calls
+    YUP pumps SDL at the message loop's pace (about 60 Hz on macOS), too slow for smooth
+    sticks, so, as YUP's docs recommend, a poll thread owns every SDL gamepad call: it initialises SDL_INIT_GAMEPAD, calls
     SDL_UpdateGamepads() about every millisecond (SDL_HINT_AUTO_UPDATE_JOYSTICKS is
     off, so the main pump never touches joysticks) and handles hot-plug. An event
     watch on that thread turns SDL events from the active gamepad into GamepadEvents

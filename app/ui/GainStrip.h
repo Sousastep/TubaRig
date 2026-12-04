@@ -4,7 +4,7 @@
 #include "app/RigSession.h"
 #include "app/ui/MeterBank.h"
 
-#include <yup_gui/yup_gui.h>
+#include <yup_gui_widgets/yup_gui_widgets.h>
 
 #include <set>
 

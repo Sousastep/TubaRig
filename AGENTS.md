@@ -28,8 +28,9 @@ gotchas for the next session) and its work is committed.
 ## Build notes
 
 - `just configure` applies `patches/yup/*.patch` idempotently, then generates the Xcode project in `build/`.
-- The YUP submodule shows as dirty after configure (patches applied); `.gitmodules` sets `ignore = dirty`. Never commit inside it.
-- The engine (`engine/`) is a source list compiled into each target, because YUP modules are INTERFACE libraries. It must not use `yup_gui`.
+- The YUP submodule shows as dirty after configure when patches are applied (none today); `.gitmodules` sets `ignore = dirty`. Never commit inside it.
+- The engine (`engine/`) is a source list compiled into each target, because YUP modules are INTERFACE libraries. It must not use `yup_gui` or its split-out modules.
+- YUP's GUI is split: `yup_gui` (components, graphics glue), `yup_gui_widgets` (stock widgets: buttons, `InPlaceTextEditor`, popup menus), `yup_gui_dialogs` (`FileChooser`), `yup_gui_theme` (stock theme and fonts). App headers include `<yup_gui_widgets/yup_gui_widgets.h>`. The app embeds the theme's JetBrains Mono (`YUP_EMBED_DEFAULT_THEME_TEXT_MONOSPACE_FONT=1`), which the canvas depends on.
 - Our sources build with strict warnings (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion ...`); YUP and third-party headers are treated as system headers.
 - `just rtsan` uses the `rtsan` preset (Ninja + Homebrew llvm, `build-rtsan/`) and builds only the engine, CLI and tests. Audio-thread entry points carry `TUBARIG_NONBLOCKING` (`engine/core/Realtime.h`, `[[clang::nonblocking]]` in that build), so RTSan checks everything they call at runtime. `Engine::process` has it; give it to any new audio-thread entry point.
 - After adding a source file, the first Xcode build may not see it (glob re-check); build again.

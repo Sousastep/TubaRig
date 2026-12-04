@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include <yup_gui/yup_gui.h>
+#include <yup_gui_widgets/yup_gui_widgets.h>
 
 namespace tubarig::theme
 {

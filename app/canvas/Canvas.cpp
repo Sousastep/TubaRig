@@ -680,9 +680,11 @@ bool Canvas::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wh
     }
     else
     {
-        // The page follows the fingers (macOS natural scrolling)
+        // The page follows the fingers with natural scrolling on, and the wheel's
+        // usual direction with it off
         const auto previous = offset;
-        offset = offset - yup::Point<float> (wheel.getDeltaX(), wheel.getDeltaY()) * 20.0f;
+        const float sign = wheel.isReversed() ? -1.0f : 1.0f;
+        offset = offset + yup::Point<float> (wheel.getDeltaX(), wheel.getDeltaY()) * (20.0f * sign);
         clampOffset (previous);
     }
     repaint();

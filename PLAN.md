@@ -16,7 +16,7 @@
 ## 1. Decisions
 
 1. **YUP + CMake, pinned.** [YUP](https://github.com/kunitoki/yup) is a git submodule at `third_party/yup`, pinned to the **latest `main` commit on the day work starts** (you start once you judge YUP ready). Record the hash in `third_party/yup_version.txt`. Local changes are numbered patches in `patches/yup/`, applied at configure time and **idempotently**: for each patch, skip it if `git apply --reverse --check` succeeds (already applied), apply it if `git apply --check` succeeds, and otherwise fail configure loudly naming the patch. Needs C++20, CMake ≥ 3.31, Xcode ≥ 15.2. App target via `yup_standalone_app(...)`. macOS first; Windows later from the same CMake.
-2. **Gamepads through SDL3**, which YUP already links. YUP builds SDL with `SDL_JOYSTICK OFF`, so patch `0001-enable-sdl-joystick.patch` turns it on. Use the `SDL_Gamepad` API. SDL2 is impossible (symbol clashes with SDL3). **Day-one hardware: Xbox family (Elite 2 etc.).**
+2. **Gamepads through SDL3**, which YUP already links. YUP builds SDL with `SDL_JOYSTICK OFF` by default; TubaRig sets YUP's `YUP_ENABLE_SDL_JOYSTICK` option ON (it was our patch 0001 until YUP adopted it upstream). Use the `SDL_Gamepad` API. SDL2 is impossible (symbol clashes with SDL3). **Day-one hardware: Xbox family (Elite 2 etc.).**
 3. **Two canvases, one Pure Data look.** A Rig editor (effects) and a Binding editor (gamepad → parameters), sharing one canvas framework drawn in a minimal Pd style (§5).
 4. **Real-time safety by compile-and-swap.** Editors change models on the UI thread. A compiler builds an immutable plan on a worker thread and publishes it atomically. The audio thread only runs plans.
 5. **Hot-swaps never click.** Each block has a *tail policy*: crossfade, ring-out (reverb and delay tails fade naturally) or instant.
@@ -100,7 +100,7 @@ TubaRig/                # repo root: github.com/Sousastep/TubaRig (public)
   third_party/yup/      # submodule, pinned
   third_party/yup_version.txt  # pinned hash
   patches/yup/          # numbered .patch files
-  engine/               # yup_core, yup_audio_basics, yup_dsp, yup_data_model. No yup_gui.
+  engine/               # yup_core, yup_audio_basics, yup_dsp, yup_data_model. No yup_gui*.
     graph/              # RigModel, RigCompiler, RenderPlan, SwapManager
     blocks/<Family>/    # effect blocks, one .h/.cpp per block + variants
     bindings/           # BindingModel, BindingCompiler, BindingProgram, blocks/

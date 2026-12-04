@@ -714,3 +714,44 @@ onto another cord.
   too, so it isn't extract. Unity-sum fades for inserts did not change it. Worth a look in an
   engine session (new chain's fresh delay/reverb/tape starting under near-silence?).
 - Extract's audio path is the same cord fades as a delete closing a gap (already in the edit script).
+
+## YUP bump to 825dbebe — 2026-12-04
+
+An upgrade task of its own (AGENTS rule 10), on branch `yup-bump`. YUP 660b93a → `825dbebe`
+(15 commits, including the module refactor).
+
+**Changed.**
+- **Patch 0001 deleted:** YUP now has `YUP_ENABLE_SDL_JOYSTICK` itself (TubaRig sets it ON).
+  `patches/yup/` is empty (kept with `.gitkeep`); the configure-time patch loop stays.
+- **`Component::SafePointer`** replaces the `WeakReference<Component>` capture in the
+  Load/Save dialog callbacks (`app/Main.cpp`).
+- **Scroll direction follows the system:** `Canvas::mouseWheel` reads
+  `MouseWheelData::isReversed()`. Natural scrolling on behaves exactly as before; with it off
+  the page now moves the wheel's usual way instead of backwards. (The Inspector's list scroll
+  was never flipped and is unchanged.)
+- **Module split:** the app adds `yup_gui_widgets`, `yup_gui_theme`, `yup_gui_dialogs`; app
+  headers include `<yup_gui_widgets/yup_gui_widgets.h>` (Main.cpp also `yup_gui_dialogs`).
+  The new theme loads its monospace font from the system unless told otherwise, so the app sets
+  `YUP_EMBED_DEFAULT_THEME_TEXT_MONOSPACE_FONT=1` (the canvas is laid out for JetBrains Mono).
+  Engine, CLI and tests needed nothing.
+- **Gamepad poll thread kept:** the YUP dev declined faster pumping on the message thread and
+  documented our approach (auto-update off, `SDL_UpdateGamepads` on the thread that started
+  the subsystem) as the recommended one. Comment updated.
+- YUP_UPSTREAM.md: three entries `fixed upstream`, the 60 Hz pump `wontfix for now`, plus a
+  note on the module split.
+
+**Gates.** `just build` clean (no warnings in our sources), `just test` pass, `just rtsan`
+clean, `just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps` 60.0 fps, paint
+1.04 ms mean. Not run: `just gamepad-rate` (needs the Elite 2 plugged in). Not yet looked at
+by the human: fonts and button colours in both themes after the theme module moved.
+
+**Try.** `just run`: the canvas labels should still be JetBrains Mono and boxes fit their
+labels; toolbar buttons and the Audio settings window look as before in light and dark. Turn
+natural scrolling off in System Settings → Trackpad: two-finger scroll on the canvas now
+moves the page the conventional way. Load/Save dialogs work as before.
+
+**Gotchas for next session.**
+- After a YUP module change, the first Xcode build fails on stale settings; `just configure`
+  then build again.
+- A new stock widget or dialog may live in a split module: check `third_party/yup/modules/`
+  before assuming it's in `yup_gui`.

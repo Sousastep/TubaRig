@@ -46,7 +46,7 @@ endforeach()
 set (YUP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set (YUP_BUILD_PLUGINS OFF CACHE BOOL "" FORCE)
 set (YUP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set (YUP_ENABLE_SDL_JOYSTICK ON CACHE BOOL "" FORCE)   # patch 0001
+set (YUP_ENABLE_SDL_JOYSTICK ON CACHE BOOL "" FORCE)   # SDL gamepad API (app/io/GamepadInput)
 add_subdirectory ("${yup_dir}" yup)
 
 # ==== GoogleTest
@@ -107,12 +107,18 @@ if (TUBARIG_BUILD_APP)
             yup::yup_audio_devices
             yup::yup_graphics
             yup::yup_gui
+            yup::yup_gui_widgets
+            yup::yup_gui_theme
+            yup::yup_gui_dialogs
             yup::yup_audio_gui)
     file (GLOB_RECURSE app_sources CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_LIST_DIR}/app/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/app/*.h")
     tubarig_add_sources (TubaRig ${app_sources})
     # Factory presets load from the source tree until packaging (young-tubist release)
-    target_compile_definitions (TubaRig PRIVATE TUBARIG_FACTORY_DIR="${CMAKE_CURRENT_LIST_DIR}/presets/factory")
+    target_compile_definitions (TubaRig PRIVATE TUBARIG_FACTORY_DIR="${CMAKE_CURRENT_LIST_DIR}/presets/factory"
+        # The canvas is drawn in JetBrains Mono (box widths assume its 0.6 em advance); YUP now
+        # loads the theme's monospace font from the system unless it is embedded
+        YUP_EMBED_DEFAULT_THEME_TEXT_MONOSPACE_FONT=1)
 endif()
 
 # ==== CLI: offline render, used by the swap test
