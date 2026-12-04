@@ -14,6 +14,7 @@ const Colors lightColors {
     yup::Color (0xffb0b0b0),
     yup::Color (0xffeeeeee), yup::Color (0xffd8d8d8),
     yup::Color (0xff0000ff), yup::Color (0xffd02020), yup::Color (0xff20a040),
+    yup::Color (0xffe07000),
 };
 
 const Colors darkColors {
@@ -22,6 +23,7 @@ const Colors darkColors {
     yup::Color (0xff5a5a5a),
     yup::Color (0xff2a2a2c), yup::Color (0xff3e3e42),
     yup::Color (0xff5c9dff), yup::Color (0xffff5c5c), yup::Color (0xff3cc060),
+    yup::Color (0xffffa040),
 };
 
 bool dark = false;

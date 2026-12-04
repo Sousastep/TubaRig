@@ -21,12 +21,12 @@ struct CanvasBox
     bool hasVariants = false;
     yup::Point<float> pos;  // top-left, canvas units
     int numInputs = 0, numOutputs = 0;
-    std::vector<bool> hollowInputs, hollowOutputs;  // drawn as outlines (Rig: modulation ports)
+    std::vector<bool> modInputs, modOutputs;  // modulation ports: drawn in the mod colour
     bool error = false;  // drawn red (e.g. a binding Target whose parameter is gone)
 };
 
 /** Thick for audio, thin for control; control types differ subtly (PLAN.md §5). */
-enum class CordStyle { audio, control, dotted, dashed, doubled };
+enum class CordStyle { audio, control, dotted, dashed, doubled, mod };  // mod: thin, mod colour
 
 struct CanvasCord
 {

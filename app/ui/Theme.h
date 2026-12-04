@@ -16,6 +16,7 @@ struct Colors
     yup::Color light;          // idle controller parts
     yup::Color faint, fill;    // bar backgrounds, slider fills
     yup::Color blue, red, green;
+    yup::Color mod;            // modulation ports and cords (Rig view)
 };
 
 extern Colors colors;

@@ -156,15 +156,15 @@ void RigEditor::rebuild()
             if (entry != nullptr)
             {
                 for (const auto k : entry->inputKinds)
-                    b.hollowInputs.push_back (k == PortKind::mod);
+                    b.modInputs.push_back (k == PortKind::mod);
                 for (const auto k : entry->outputKinds)
-                    b.hollowOutputs.push_back (k == PortKind::mod);
+                    b.modOutputs.push_back (k == PortKind::mod);
             }
             boxes.push_back (std::move (b));
         }
         else if (c.getType() == ids::Cord)
         {
-            // Modulation cords are thin; their kind is the source outlet's
+            // Modulation cords are thin and in the mod colour; their kind is the source outlet's
             const auto from = prop (c, ids::from);
             const int fromPort = static_cast<int> (c.getProperty (ids::fromPort));
             const auto node = session.getModel().findNode (yup::String (from));
@@ -172,7 +172,7 @@ void RigEditor::rebuild()
             const bool mod = entry != nullptr && fromPort >= 0 && fromPort < entry->numOutputs
                           && entry->outputKinds[static_cast<std::size_t> (fromPort)] == PortKind::mod;
             cords.push_back ({ from, fromPort, prop (c, ids::to), static_cast<int> (c.getProperty (ids::toPort)),
-                               mod ? CordStyle::control : CordStyle::audio });
+                               mod ? CordStyle::mod : CordStyle::audio });
         }
     }
     canvas.setContent (std::move (boxes), std::move (cords));

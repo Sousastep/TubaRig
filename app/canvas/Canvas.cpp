@@ -15,14 +15,14 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &paper = theme::colors.paper, &ink = theme::colors.ink, &blue = theme::colors.blue, &grey = theme::colors.grey, &red = theme::colors.red, &green = theme::colors.green;
+const yup::Color &paper = theme::colors.paper, &ink = theme::colors.ink, &blue = theme::colors.blue, &grey = theme::colors.grey, &red = theme::colors.red, &green = theme::colors.green, &modColor = theme::colors.mod;
 
 /** Dotted, dashed or doubled straight line (Pd-style control cords). */
 void strokeStyled (yup::Graphics& g, yup::Point<float> a, yup::Point<float> b, CordStyle style, float zoom)
 {
     const auto d = b - a;
     const float len = std::sqrt (d.getX() * d.getX() + d.getY() * d.getY());
-    if (len < 1.0f || style == CordStyle::audio || style == CordStyle::control)
+    if (len < 1.0f || style == CordStyle::audio || style == CordStyle::control || style == CordStyle::mod)
     {
         g.strokeLine (a, b);
         return;
@@ -354,28 +354,19 @@ void Canvas::paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) co
         }
     }
 
-    // Inlets and outlets: filled (signal) tabs on the edges; hollow ones (modulation) are
-    // outlined
-    const auto tab = [&] (yup::Rectangle<float> t, bool hollow)
-    {
-        g.setFillColor (ink);
-        g.fillRect (t);
-        if (hollow)
-        {
-            g.setFillColor (paper);
-            g.fillRect (t.reduced (std::max (1.0f, zoom)));
-        }
-    };
-    const auto hollow = [] (const std::vector<bool>& v, int p) { return p < static_cast<int> (v.size()) && v[static_cast<std::size_t> (p)]; };
+    // Inlets and outlets: filled tabs on the edges; modulation ports in the mod colour
+    const auto isMod = [] (const std::vector<bool>& v, int p) { return p < static_cast<int> (v.size()) && v[static_cast<std::size_t> (p)]; };
     for (int p = 0; p < box.numInputs; ++p)
     {
         const auto c = canvasToScreen (inletPos (box, p));
-        tab ({ c.getX() - portWidth * 0.5f * zoom, c.getY(), portWidth * zoom, portHeight * zoom }, hollow (box.hollowInputs, p));
+        g.setFillColor (isMod (box.modInputs, p) ? modColor : ink);
+        g.fillRect (c.getX() - portWidth * 0.5f * zoom, c.getY(), portWidth * zoom, portHeight * zoom);
     }
     for (int p = 0; p < box.numOutputs; ++p)
     {
         const auto c = canvasToScreen (outletPos (box, p));
-        tab ({ c.getX() - portWidth * 0.5f * zoom, c.getY() - portHeight * zoom, portWidth * zoom, portHeight * zoom }, hollow (box.hollowOutputs, p));
+        g.setFillColor (isMod (box.modOutputs, p) ? modColor : ink);
+        g.fillRect (c.getX() - portWidth * 0.5f * zoom, c.getY() - portHeight * zoom, portWidth * zoom, portHeight * zoom);
     }
 }
 
@@ -406,7 +397,7 @@ void Canvas::paintContent (yup::Graphics& g)
             continue;
         const bool hovered = static_cast<int> (i) == hoverCord;
         const bool lit = static_cast<int> (i) == selectedCord || hovered;
-        g.setStrokeColor (hovered && ! hoverAllowed ? red : (lit ? blue : ink));
+        g.setStrokeColor (hovered && ! hoverAllowed ? red : (lit ? blue : (c.style == CordStyle::mod ? modColor : ink)));
         g.setStrokeWidth ((c.style == CordStyle::audio ? 2.0f : 1.0f) * std::max (1.0f, zoom) + (static_cast<int> (i) == hoverCord ? 1.0f : 0.0f));
         strokeStyled (g, canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], c.fromPort)),
                       canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], c.toPort)), c.style, zoom);

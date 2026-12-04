@@ -874,7 +874,8 @@ tests/fixtures/tuba_low_chromatic.wav --out /tmp/x.wav` lists 5 onsets at 46.6/4
 - `edits::` checks kinds: `canWire`/`connect`, insert on cord (inlet 0 and outlet 0 must match
   the cord's kind), and the gaps that delete and shift-drag extract close (only where kinds
   match). `CatalogEntry::inputKinds/outputKinds`.
-- **Rig canvas:** mod ports are hollow tabs, mod cords thin (1 px). A wire dropped on a box
+- **Rig canvas:** mod ports and mod cords are drawn in the theme's `mod` colour (orange), mod
+  cords thin (1 px). (Hollow tabs were tried first: at 3 px tall they vanished into the box border.) A wire dropped on a box
   goes to the first port it may connect to (an LFO wire onto Gain finds its mod inlet).
 - **Modulators** palette section (`engine/blocks/Modulators/`):
   - **LFO Classic** (no inputs, mod out): rate 0.05–40 Hz; Sine, Tri, Saw Down, Saw Up,
@@ -904,13 +905,13 @@ sidechain; engine routing, unconnected = 0, fan-in sum, delete fades with no ste
 mix in compiler and edits, delete closes only the audio gap; + conformance for LFO, Env
 Follower and Gain's mod inlet), `just rtsan` clean (modulators rig rendered), `just swap-test`
 PASS (swap and edit at 32/64/128, worst +1.79 dB), `just canvas-fps` 60.0 fps (paint 0.97 ms).
-Not checked in the app: hollow ports, thin cords, the wire-onto-box port choice, the Shape
+Not checked in the app: the orange ports and cords, the wire-onto-box port choice, the Shape
 names in the inspector, and how the modulators sound (the human plays them).
 
 **Try.** `just run`, Load rig → `tests/fixtures/rigs/modulators.tubarig.json`, play: a 5 Hz
 tremolo that restarts on each tongued note, and loud notes ducked a little. Click the LFO:
 change Shape (Square = chop, S&H = random steps), Skew, Rate. Or build it: drag `LFO` from
-**Modulators**, drag its outlet (hollow) onto a Gain box (lands on the mod inlet, thin cord),
+**Modulators**, drag its orange outlet onto a Gain box (lands on the orange mod inlet, thin orange cord),
 set the Gain's **Mod depth** to −24 dB. An LFO wire onto an audio inlet shows red.
 
 **Gotchas for next session.**
