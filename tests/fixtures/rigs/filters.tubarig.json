@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Filters"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "filter",
+          "type": "Filter",
+          "variant": "SVF",
+          "x": 0,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "cutoff_hz",
+              "value": 160.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "resonance",
+              "value": 55.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "drive_db",
+              "value": 9.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mod_depth",
+              "value": 3.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "slope",
+              "value": 1.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 240
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "dj",
+          "type": "DJ Filter",
+          "variant": "Sweep",
+          "x": 0,
+          "y": 180
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "sweep",
+              "value": -20.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mod_depth",
+              "value": -40.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "lfo",
+          "type": "LFO",
+          "variant": "Classic",
+          "x": 160,
+          "y": 40
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "rate_hz",
+              "value": 2.5
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "retrigger",
+              "value": 1.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "env_scale",
+              "value": 40.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "env",
+          "type": "Env Follower",
+          "variant": "Follower",
+          "x": 160,
+          "y": 120
+        },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "filter",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "filter",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "filter",
+          "fromPort": 0,
+          "to": "dj",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "dj",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "env",
+          "fromPort": 0,
+          "to": "dj",
+          "toPort": 1
+        }
+      }
+    ]
+  }
+}

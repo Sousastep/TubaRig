@@ -4,7 +4,7 @@ The first milestone after the mini-rig (PLAN_APPENDIX §A8, "Effect library"). I
 the ★ families of §A5 into blocks, then the rest. Sources are ported from
 `sousa_fx_generator` (§A1), picked by the human's `ratings.json`.
 
-**Status: agreed 2026-12-03, updated 2026-12-04** (decisions in §6). 7a–7c done (PROGRESS.md).
+**Status: agreed 2026-12-03, updated 2026-12-04** (decisions in §6). 7a–7c and 7g done (PROGRESS.md).
 
 ## 1. Rules for this milestone
 
@@ -58,6 +58,7 @@ distortion sound design.
 | 7e | **Limiter, Gate, Transient Shaper** | §4 Dynamics. Gate written from scratch (**`isGating` `mod` outlet**). |
 | 7f | **Routing: Crossover, Mixer, Crossfade** | Written from scratch (`yup_dsp` Linkwitz-Riley). Crossfade gets a **`mod` inlet** (mix). Then the **SousaFX gain-stage chain** as a factory rig: limiter → crossover → per-band compressors → final comp → last limiter. |
 | 7g | **Filter, DJ Filter** | §4 EQ & filters. SVF written from scratch on yup's VA-SVF; **`mod` inlet** + bipolar `mod_depth` + `env_amount` from 7b. Ship a **Wobble Bass** factory rig (`LFO → Filter`) so beginners get instant wobble without a monolithic Wobble block. |
+| 7g2 | **Filter ports** | Split from 7g (2026-12-04): the ported Filter variants **Dual-SVF ladder** (`lp_cat_dual_svf_ladder` [5]), **OTA** (`lp_pole_mixing_ota` [5]), **Sallen-Key** (`lp_korg35_sallen_key` [4]) on SVF's role-tagged params and `mod` inlet. |
 | 7h | **Formant / Vowel, Comb** | §4 EQ & filters. **`mod` inlet** + bipolar `mod_depth` on vowel morph (Formant) and tune (Comb). |
 | 7i | **Octaver / Sub, Pitch Shifter, Freq Shifter** | §4 Pitch. Need 7b. Sideband growl and SSB space shift are named priorities. Freq Shifter gets a **`mod` inlet** + bipolar `mod_depth` on shift. |
 | 7j | **Chorus, Tremolo** | §4 Modulation (keep internal multi-phase/topology modulators). |

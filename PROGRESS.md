@@ -924,3 +924,50 @@ set the Gain's **Mod depth** to −24 dB. An LFO wire onto an audio inlet shows 
   input path); trim_out scales the mod before the 0..1 clamp.
 - Mod edits aren't in `just swap-test`'s edit script; `Modulation.CordsRouteSumAndFade`
   covers the fade on delete.
+
+## 7g. Filter, DJ Filter, Wobble Bass — 2026-12-04
+
+Moved ahead of 7d–7f (PLAN_EFFECTS §6 allows it; 7d–7e wait on ratings). The ported Filter
+variants split off as **7g2** (Dual-SVF ladder, OTA, Sallen-Key).
+
+**Built.**
+- `engine/dsp/Svf.h`: TPT (zero-delay-feedback) SVF after Zavalishin, the structure of yup's
+  `VAStateVariableFilter`, split into shared coefficients and per-channel state so an
+  audio-rate cutoff costs one `tan()` per sample for both channels.
+- **Filter SVF** (EQ & filters; in + `cutoff` mod inlet): LP/BP/HP/Notch, 12 or 24 dB/oct
+  (24 = a 4-pole Butterworth at resonance 0); cutoff 20 Hz–20 kHz; resonance 0–100 % (Q 0.71 →
+  ~24, never self-oscillates); `drive_db` 0–36 (tanh with ADAA before the filter, divided back
+  by its gain: quiet notes keep their level, loud ones squash; fades in over the first 6 dB so
+  0 dB is exactly clean); `env_amount` and `mod_depth` in octaves (±6; mod_depth defaults to
+  +3, so a patched LFO wobbles at once); mix. Mode and slope crossfade over 20 ms.
+- **DJ Filter Sweep** (in + `sweep` mod inlet): one bipolar `sweep`: left a highpass rising
+  10 Hz → 5.1 kHz, right a lowpass falling 20 kHz → 78 Hz (exponential), the middle 5 % exactly
+  dry with a raised-cosine fade into the filter; resonance; `mod_depth` (±100 %, adds to sweep).
+- **Wobble Bass** factory performance (`presets/factory/`): LFO (2.5 Hz sine, onset
+  retrigger, env_scale 40 %) → Filter (24 dB LP 160 Hz, res 55 %, drive 9 dB, 3 oct). Left
+  stick up: wobble rate 1.5–8 Hz; RT: depth 2–5 octaves; tap A: filter on/off.
+- Conformance: the latency check puts `cutoff`-role params at max (a filter's group delay
+  isn't latency). `NodeRunner` can feed a mod inlet and an analysis context.
+- Fixture rig `filters.tubarig.json` (Wobble Bass rig + DJ Filter swept by an Env Follower),
+  rendered by `just rtsan`.
+
+**Gates.** `just test` (+4: Filter vs the bilinear-mapped analog prototype within 0.1 dB, every
+mode, 12/24 dB, resonance 0/70 %, 44.1/48/96 kHz; mod and envelope move the cutoff by exact
+octaves, mod clamped at 1; drive clean at 0 dB, harmonics and squash at 24 dB, unity at
+−66 dBFS; DJ dead zone bit-exact dry, edges filter, mid-sweep −3 dB at 1250 Hz, mod adds to
+sweep; + conformance for both, + Wobble Bass in the factory preset gate), `just rtsan` clean
+(filters rig rendered), `just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps`
+60.0 fps (paint 0.95 ms). Not heard yet: the human plays Wobble Bass, the Filter and DJ Filter.
+
+**Try.** `just run`, **View: perform**, **Load perf...** → `Wobble Bass`. Play tongued notes:
+each restarts the wobble; push the left stick up for faster wobble, squeeze RT for deeper.
+In the Rig view, drop a **DJ Filter** on a cord and drag its Sweep left (thins out) and right
+(darkens); patch an Env Follower into its orange inlet for an auto-sweep that follows you.
+
+**Gotchas for next session.**
+- Filter variants of 7g2 share SVF's role tags (`cutoff`, `resonance`, `drive`, `env_amount`,
+  `mod_depth`, `mix`); their mod inlet is input 1 like SVF's.
+- The 24 dB slope's second stage is fed the first stage's output in each mode (weights
+  applied in between), so BP24 and Notch24 are two cascaded stages, not Butterworth designs.
+- Envelope → cutoff uses the analysis envelope in dB over −60..0 dBFS (same mapping as LFO
+  env_scale), so typical playing (−30..−10 dBFS) moves 50–83 % of env_amount.

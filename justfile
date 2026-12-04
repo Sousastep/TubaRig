@@ -28,6 +28,7 @@ rtsan:
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/eq_overdrive.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-eq-overdrive.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/pitch_tracker.tubarig.json --in tests/fixtures/tuba_low_chromatic.wav --out build-rtsan/render-pitch-tracker.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/modulators.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-modulators.wav --block 64
+    ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/filters.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-filters.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/full_chain.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-full-chain.wav --block 64 --tail 4
 
 # Swap/click test at 32, 64 and 128 samples: optimised RTSan build, so timing is real and the swap path is checked for RT safety

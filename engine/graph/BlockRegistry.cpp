@@ -3,6 +3,7 @@
 
 #include "engine/blocks/Delay/DelayBlock.h"
 #include "engine/blocks/EQ/EqBlock.h"
+#include "engine/blocks/Filter/FilterBlocks.h"
 #include "engine/blocks/Gain/GainBlock.h"
 #include "engine/blocks/IO/IOBlocks.h"
 #include "engine/blocks/Modulators/ModulatorBlocks.h"
@@ -43,6 +44,8 @@ BlockRegistry::BlockRegistry()
         { "LFO", "Classic", &make<LfoBlock>, mods },
         { "Env Follower", "Follower", &make<EnvelopeFollowerBlock>, mods },
         { "EQ", "", &make<EqBlock>, eq },
+        { "Filter", "SVF", &make<SvfFilterBlock>, eq },
+        { "DJ Filter", "Sweep", &make<DjFilterBlock>, eq },
         { "Pitch Tracker", "", &make<PitchTrackerBlock>, pitch },
         { "Overdrive", "Simper", &make<SimperOverdrive>, drive },
         { "Overdrive", "Tape", &make<TapeOverdrive>, drive },

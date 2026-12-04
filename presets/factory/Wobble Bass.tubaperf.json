@@ -1,0 +1,403 @@
+{
+  "schemaVersion": 1,
+  "kind": "performance",
+  "performance": {
+    "name": "Wobble Bass",
+    "notes": "LFO into a resonant 24 dB lowpass (Filter SVF, 160 Hz, 3 octaves of sweep), restarted on each tongued note; softer notes wobble less. Left stick up: faster wobble (1.5-8 Hz). RT: deeper wobble (2-5 octaves). Tap A: filter on/off.",
+    "rig": {
+      "schemaVersion": 2,
+      "kind": "rig",
+      "rig": {
+        "type": "Rig",
+        "properties": {
+          "name": "Wobble Bass"
+        },
+        "children": [
+          {
+            "type": "Node",
+            "properties": {
+              "id": "in",
+              "type": "Input",
+              "x": 0,
+              "y": 0
+            },
+            "children": []
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "filter",
+              "type": "Filter",
+              "variant": "SVF",
+              "x": 0,
+              "y": 120
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "cutoff_hz",
+                  "value": 160.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "resonance",
+                  "value": 55.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "drive_db",
+                  "value": 9.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "mod_depth",
+                  "value": 3.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "slope",
+                  "value": 1.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "out",
+              "type": "Output",
+              "x": 0,
+              "y": 240
+            },
+            "children": []
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "lfo",
+              "type": "LFO",
+              "variant": "Classic",
+              "x": 160,
+              "y": 40
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "rate_hz",
+                  "value": 2.5
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "retrigger",
+                  "value": 1.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "env_scale",
+                  "value": 40.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "in",
+              "fromPort": 0,
+              "to": "filter",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "filter",
+              "fromPort": 0,
+              "to": "out",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "lfo",
+              "fromPort": 0,
+              "to": "filter",
+              "toPort": 1
+            }
+          }
+        ]
+      }
+    },
+    "bindings": {
+      "schemaVersion": 1,
+      "kind": "bindings",
+      "bindings": {
+        "type": "Bindings",
+        "properties": {
+          "name": "Wobble Bass"
+        },
+        "children": [
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rttrig",
+              "type": "AnalogTrigger",
+              "x": 0,
+              "y": 0,
+              "side": "right"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rtsmooth",
+              "type": "Smooth",
+              "x": 0,
+              "y": 60,
+              "up_ms": 30,
+              "down_ms": 150
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rtscale",
+              "type": "Scale",
+              "x": 0,
+              "y": 120,
+              "out_min": 2,
+              "out_max": 5
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rttarget",
+              "type": "Target",
+              "x": 0,
+              "y": 180,
+              "node": "filter",
+              "param": "mod_depth",
+              "node_type": "Filter"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsstick",
+              "type": "Stick",
+              "x": 240,
+              "y": 0,
+              "side": "left"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsdz",
+              "type": "Deadzone",
+              "x": 240,
+              "y": 60,
+              "mode": "scaled_radial",
+              "inner": 0.15
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsaxes",
+              "type": "SplitAxes",
+              "x": 240,
+              "y": 120
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lscurve",
+              "type": "Curve",
+              "x": 240,
+              "y": 180,
+              "shape": "power",
+              "amount": 2.0
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lssmooth",
+              "type": "Smooth",
+              "x": 240,
+              "y": 240,
+              "up_ms": 60,
+              "down_ms": 250
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsscale",
+              "type": "Scale",
+              "x": 240,
+              "y": 300,
+              "out_min": 1.5,
+              "out_max": 8.0
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lstarget",
+              "type": "Target",
+              "x": 240,
+              "y": 360,
+              "node": "lfo",
+              "param": "rate_hz",
+              "node_type": "LFO"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "a",
+              "type": "Button",
+              "x": 480,
+              "y": 0,
+              "button": "a"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "abypass",
+              "type": "GraphAction",
+              "x": 480,
+              "y": 60,
+              "action": "bypass",
+              "node": "filter",
+              "arg": "toggle"
+            },
+            "children": []
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rttrig",
+              "fromPort": 0,
+              "to": "rtsmooth",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rtsmooth",
+              "fromPort": 0,
+              "to": "rtscale",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rtscale",
+              "fromPort": 0,
+              "to": "rttarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsstick",
+              "fromPort": 0,
+              "to": "lsdz",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsdz",
+              "fromPort": 0,
+              "to": "lsaxes",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsaxes",
+              "fromPort": 2,
+              "to": "lscurve",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lscurve",
+              "fromPort": 0,
+              "to": "lssmooth",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lssmooth",
+              "fromPort": 0,
+              "to": "lsscale",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsscale",
+              "fromPort": 0,
+              "to": "lstarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "a",
+              "fromPort": 1,
+              "to": "abypass",
+              "toPort": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}

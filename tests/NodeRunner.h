@@ -29,6 +29,7 @@ public:
         }
         node->prepareNode (sr, maxBlock);
         inBuf.allocate (1, maxBlock);
+        modBuf.allocate (1, maxBlock);
         outBuf.allocate (outChannels, maxBlock);
     }
 
@@ -37,6 +38,7 @@ public:
         std::vector<float> out (input.size());
         right.assign (input.size(), 0.0f);
         ControlPorts control;
+        control.analysis = &analysis;
         for (std::size_t pos = 0; pos < input.size(); pos += static_cast<std::size_t> (maxBlockSize))
         {
             const int n = static_cast<int> (std::min<std::size_t> (static_cast<std::size_t> (maxBlockSize), input.size() - pos));
@@ -44,6 +46,12 @@ public:
             AudioPorts audio;
             audio.inputs[0] = &inBuf;
             audio.numInputs = 1;
+            if (! mod.empty())
+            {
+                std::copy_n (mod.data() + pos, n, modBuf.channel (0));
+                audio.inputs[1] = &modBuf;
+                audio.numInputs = 2;
+            }
             audio.outputs[0] = &outBuf;
             audio.numOutputs = 1;
             node->processNode (audio, control, n);
@@ -57,10 +65,12 @@ public:
     void set (const char* id, float value) { node->setParam (node->findParam (id), value); }
 
     std::vector<float> right;  // output channel 1 of the last run (= channel 0 if mono)
+    std::vector<float> mod;    // if set (as long as the input): fed to input port 1 (a mod inlet)
+    AnalysisContext analysis;  // every block sees this
 
 private:
     EffectNodePtr node;
-    ChannelBuffer inBuf, outBuf;
+    ChannelBuffer inBuf, modBuf, outBuf;
     int maxBlockSize;
 };
 

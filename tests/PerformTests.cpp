@@ -167,7 +167,7 @@ TEST (Presets, FactoryPresetsLoadAndPlay)
     std::set<yup::String> names;
     for (const auto& f : files)
         names.insert (f.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false));
-    EXPECT_EQ (names, (std::set<yup::String> { "Clean Tuba", "Dub Delay Solo", "Grit + Plate" }));
+    EXPECT_EQ (names, (std::set<yup::String> { "Clean Tuba", "Dub Delay Solo", "Grit + Plate", "Wobble Bass" }));
 
     for (const auto& file : files)
     {

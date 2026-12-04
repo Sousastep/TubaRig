@@ -343,9 +343,14 @@ TEST_P (Conformance, ReportedLatencyMatchesTheWetPath)
     if (! probe.audioPath())
         GTEST_SKIP() << "no audio path";
 
+    // A filter's group delay isn't latency: its cutoff goes to the top (the default lowpass
+    // at 800 Hz delays tuba-band noise by ~12 samples, all of it phase)
     std::vector<std::pair<std::string, float>> params;
     if (probe.has ("mix"))
         params.push_back ({ "mix", 100.0f });
+    for (const auto& spec : probe.get().getParamSpecs())
+        if (std::string (spec.role) == "cutoff")
+            params.push_back ({ spec.id, spec.max });
     for (const double sr : { 48000.0, 96000.0 })
     {
         Runner r (GetParam(), sr, 64, 1, params);
