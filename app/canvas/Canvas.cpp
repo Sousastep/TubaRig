@@ -680,11 +680,12 @@ bool Canvas::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wh
     }
     else
     {
-        // The page follows the fingers with natural scrolling on, and the wheel's
-        // usual direction with it off
+        // SDL's deltas already carry the system's natural-scrolling inversion (isReversed()
+        // only reports it), so fixed signs follow the fingers with it on and scroll the usual
+        // way with it off. The axes differ because SDL negates macOS's horizontal delta
+        // (positive x = right) but not the vertical one (positive y = away from the user).
         const auto previous = offset;
-        const float sign = wheel.isReversed() ? -1.0f : 1.0f;
-        offset = offset + yup::Point<float> (wheel.getDeltaX(), wheel.getDeltaY()) * (20.0f * sign);
+        offset = offset + yup::Point<float> (wheel.getDeltaX(), -wheel.getDeltaY()) * 20.0f;
         clampOffset (previous);
     }
     repaint();

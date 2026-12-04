@@ -36,7 +36,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - Upstream? yes
 - YUP commit: 660b93a6435f6d88e09ae696f6e1f285dca9dd98
 - What happens / what we need: `yup_Windowing_sdl.cpp` builds `MouseWheelData` from `event->wheel.x/y` only and ignores `event->wheel.direction` (`SDL_MOUSEWHEEL_FLIPPED` when macOS natural scrolling is on). An app can't tell which way the user's system scrolls, so a canvas that should "follow the fingers" has to hard-code a direction.
-- Our workaround: was a hard-coded negation of both wheel axes. `Canvas::mouseWheel` now reads `isReversed()`, so it follows the system's natural-scrolling setting either way.
+- Our workaround: none needed after all. SDL's deltas already include the system's inversion (`isReversed()` only reports it), so fixed signs respect the setting; multiplying by the flag would invert twice. Our real bug was the horizontal sign: SDL negates macOS's horizontal delta but not the vertical one, so the axes need opposite signs (`Canvas::mouseWheel`). The flag is still useful to YUP users who need the physical direction; nothing to send.
 - Suggested message: Could `MouseWheelData` carry SDL's wheel direction (an `isReversed()` like JUCE's), so apps can respect the system's natural-scrolling setting?
 
 ## Module split (YUP 8bc8feb9, "Refactor of the modules")

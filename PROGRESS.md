@@ -725,10 +725,11 @@ An upgrade task of its own (AGENTS rule 10), on branch `yup-bump`. YUP 660b93a �
   `patches/yup/` is empty (kept with `.gitkeep`); the configure-time patch loop stays.
 - **`Component::SafePointer`** replaces the `WeakReference<Component>` capture in the
   Load/Save dialog callbacks (`app/Main.cpp`).
-- **Scroll direction follows the system:** `Canvas::mouseWheel` reads
-  `MouseWheelData::isReversed()`. Natural scrolling on behaves exactly as before; with it off
-  the page now moves the wheel's usual way instead of backwards. (The Inspector's list scroll
-  was never flipped and is unchanged.)
+- **Horizontal canvas scroll fixed** (found by the human): SDL negates macOS's horizontal
+  delta but not the vertical one, so the axes need opposite signs; since 6a horizontal was
+  backwards. `MouseWheelData::isReversed()` is *not* used: SDL's deltas already include the
+  natural-scrolling inversion, so fixed signs respect the system setting and the flag would
+  invert twice. (The Inspector's list scroll is unchanged.)
 - **Module split:** the app adds `yup_gui_widgets`, `yup_gui_theme`, `yup_gui_dialogs`; app
   headers include `<yup_gui_widgets/yup_gui_widgets.h>` (Main.cpp also `yup_gui_dialogs`).
   The new theme loads its monospace font from the system unless told otherwise, so the app sets
@@ -746,12 +747,14 @@ clean, `just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps` 60.
 by the human: fonts and button colours in both themes after the theme module moved.
 
 **Try.** `just run`: the canvas labels should still be JetBrains Mono and boxes fit their
-labels; toolbar buttons and the Audio settings window look as before in light and dark. Turn
-natural scrolling off in System Settings → Trackpad: two-finger scroll on the canvas now
-moves the page the conventional way. Load/Save dialogs work as before.
+labels; toolbar buttons and the Audio settings window look as before in light and dark.
+Two-finger scroll on the canvas follows the fingers in both directions; with natural scrolling
+off (System Settings → Trackpad) it should scroll the conventional way (not yet checked). Load/Save dialogs work as before.
 
 **Gotchas for next session.**
 - After a YUP module change, the first Xcode build fails on stale settings; `just configure`
   then build again.
+- Wheel deltas: never multiply by `isReversed()` to "respect" natural scrolling; the values
+  already do.
 - A new stock widget or dialog may live in a split module: check `third_party/yup/modules/`
   before assuming it's in `yup_gui`.
