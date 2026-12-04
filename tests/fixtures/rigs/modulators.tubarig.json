@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": { "name": "Modulators" },
+    "children": [
+      { "type": "Node", "properties": { "id": "in", "type": "Input", "x": 0, "y": 0 }, "children": [] },
+      { "type": "Node", "properties": { "id": "trem", "type": "Gain", "x": 0, "y": 120 },
+        "children": [ { "type": "Param", "properties": { "id": "mod_db", "value": -12.0 } } ] },
+      { "type": "Node", "properties": { "id": "duck", "type": "Gain", "x": 0, "y": 240 },
+        "children": [ { "type": "Param", "properties": { "id": "mod_db", "value": -6.0 } } ] },
+      { "type": "Node", "properties": { "id": "out", "type": "Output", "x": 0, "y": 360 }, "children": [] },
+      { "type": "Node", "properties": { "id": "lfo", "type": "LFO", "variant": "Classic", "x": 160, "y": 40 },
+        "children": [
+          { "type": "Param", "properties": { "id": "rate_hz", "value": 5.0 } },
+          { "type": "Param", "properties": { "id": "retrigger", "value": 1.0 } }
+        ] },
+      { "type": "Node", "properties": { "id": "env", "type": "Env Follower", "variant": "Follower", "x": 160, "y": 160 },
+        "children": [ { "type": "Param", "properties": { "id": "release_ms", "value": 300.0 } } ] },
+      { "type": "Cord", "properties": { "from": "in", "fromPort": 0, "to": "trem", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "trem", "fromPort": 0, "to": "duck", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "duck", "fromPort": 0, "to": "out", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "lfo", "fromPort": 0, "to": "trem", "toPort": 1 } },
+      { "type": "Cord", "properties": { "from": "env", "fromPort": 0, "to": "duck", "toPort": 1 } }
+    ]
+  }
+}

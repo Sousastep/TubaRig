@@ -17,6 +17,7 @@ struct CatalogEntry
     std::string category;       // one of blockCategories
     bool experimental = false;  // palette's Experimental section only
     int numInputs = 0, numOutputs = 0;
+    std::vector<PortKind> inputKinds, outputKinds;  // one per port
     TailPolicy tailPolicy = TailPolicy::crossfade;
     std::vector<ParamSpec> params;  // block-specific first, then trim_in, trim_out, bypass
 };
@@ -41,11 +42,13 @@ std::string uniqueId (const RigModel& model, const std::string& type);
 std::string addBlock (RigModel& model, const std::string& type, const std::string& variant, float x, float y);
 
 /** Deletes blocks and their cords, then closes each gap: every block that fed a deleted
-    one is wired to every block it fed (unless already wired, or that would loop). */
+    one is wired to every block it fed (unless already wired, the kinds differ, or that
+    would loop). */
 void deleteBlocks (RigModel& model, const std::vector<std::string>& ids);
 
 /** Inserts an unconnected block into the cord at index cordIndex (among the Cord children):
-    from -> block -> to. False if the block has cords already, lacks ports, or no such cord. */
+    from -> block -> to. False if the block has cords already, lacks ports, its inlet 0 or
+    outlet 0 is of another kind than the cord (audio vs modulation), or no such cord. */
 bool insertOnCord (RigModel& model, const std::string& id, int cordIndex);
 
 /** Whether insertOnCord() would succeed for a block, or for a new block of a type (palette
@@ -54,7 +57,7 @@ bool canInsertOnCord (const RigModel& model, const std::string& id, int cordInde
 bool canInsertTypeOnCord (const RigModel& model, const std::string& type, int cordIndex);
 
 /** Shift-drag out of a cord (as in Max): removes the block's cords and wires what fed its
-    first inlet straight to what its first outlet fed. Only when the block has cords and all
+    first inlet straight to what its first outlet fed (where the port kinds match). Only when the block has cords and all
     of them are on inlet 0 / outlet 0. False (no change) otherwise. */
 bool canExtract (const RigModel& model, const std::string& id);
 bool extractBlock (RigModel& model, const std::string& id);
@@ -62,7 +65,8 @@ bool extractBlock (RigModel& model, const std::string& id);
 /** Whether connect() would succeed (no change to the model): the editor colours ports with it. */
 bool canWire (const RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort);
 
-/** False if the cord exists, a port is out of range, or it would make a loop. */
+/** False if the cord exists, a port is out of range, the ports' kinds differ (audio vs
+    modulation), or it would make a loop. */
 bool connect (RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort);
 
 /** Removes the cord at index cordIndex (among the Cord children). */

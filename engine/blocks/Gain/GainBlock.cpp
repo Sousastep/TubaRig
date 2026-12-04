@@ -8,9 +8,10 @@ BlockInfo GainBlock::info() const
 {
     BlockInfo b;
     b.type = "Gain";
-    b.inputs = { { "in", PortSpec::autoChannels } };
+    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("mod") };
     b.outputs = { { "out", PortSpec::autoChannels } };
-    b.params = { { "gain_db", "Gain", -60.0f, 24.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "gain" } };
+    b.params = { { "gain_db", "Gain", -60.0f, 24.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "gain" },
+                 { "mod_db", "Mod depth", -60.0f, 24.0f, 0.0f, Taper::linear, "dB", SmoothMode::linear, 20.0f, "mod_depth" } };
     b.tailPolicy = TailPolicy::instant;
     return b;
 }
@@ -18,25 +19,33 @@ BlockInfo GainBlock::info() const
 void GainBlock::prepare (double sampleRate, int)
 {
     gain.prepare (sampleRate, 20.0f);
-    gain.reset (dbToGain (getParam (gainDb)));
+    modDepth.prepare (sampleRate, 20.0f);
+    reset();
 }
 
 void GainBlock::reset() noexcept
 {
     gain.reset (dbToGain (getParam (gainDb)));
+    modDepth.reset (getParam (modDb));
 }
 
 void GainBlock::process (AudioPorts& audio, ControlPorts&, int n) noexcept
 {
     gain.setTarget (dbToGain (getParam (gainDb)));
+    modDepth.setTarget (getParam (modDb));
 
     const auto& in = *audio.inputs[0];
     auto& out = *audio.outputs[0];
     const int channels = out.getNumChannels();
+    const float* mod = audio.numInputs > 1 ? audio.inputs[1]->channel (0) : nullptr;
+    const bool modulated = mod != nullptr && (modDepth.isSmoothing() || modDepth.getCurrent() != 0.0f);
 
     for (int i = 0; i < n; ++i)
     {
-        const float g = gain.next();
+        float g = gain.next();
+        const float depthDb = modDepth.next();
+        if (modulated)
+            g *= std::pow (10.0f, 0.05f * depthDb * std::clamp (mod[i], 0.0f, 1.0f));
         for (int ch = 0; ch < channels; ++ch)
             out.channel (ch)[i] = in.channel (ch)[i] * g;
     }

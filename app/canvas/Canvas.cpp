@@ -354,17 +354,28 @@ void Canvas::paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) co
         }
     }
 
-    // Inlets and outlets: filled (signal) tabs on the edges
-    g.setFillColor (ink);
+    // Inlets and outlets: filled (signal) tabs on the edges; hollow ones (modulation) are
+    // outlined
+    const auto tab = [&] (yup::Rectangle<float> t, bool hollow)
+    {
+        g.setFillColor (ink);
+        g.fillRect (t);
+        if (hollow)
+        {
+            g.setFillColor (paper);
+            g.fillRect (t.reduced (std::max (1.0f, zoom)));
+        }
+    };
+    const auto hollow = [] (const std::vector<bool>& v, int p) { return p < static_cast<int> (v.size()) && v[static_cast<std::size_t> (p)]; };
     for (int p = 0; p < box.numInputs; ++p)
     {
         const auto c = canvasToScreen (inletPos (box, p));
-        g.fillRect (c.getX() - portWidth * 0.5f * zoom, c.getY(), portWidth * zoom, portHeight * zoom);
+        tab ({ c.getX() - portWidth * 0.5f * zoom, c.getY(), portWidth * zoom, portHeight * zoom }, hollow (box.hollowInputs, p));
     }
     for (int p = 0; p < box.numOutputs; ++p)
     {
         const auto c = canvasToScreen (outletPos (box, p));
-        g.fillRect (c.getX() - portWidth * 0.5f * zoom, c.getY() - portHeight * zoom, portWidth * zoom, portHeight * zoom);
+        tab ({ c.getX() - portWidth * 0.5f * zoom, c.getY() - portHeight * zoom, portWidth * zoom, portHeight * zoom }, hollow (box.hollowOutputs, p));
     }
 }
 
@@ -609,8 +620,14 @@ std::optional<Canvas::PortHit> Canvas::wireTargetAt (yup::Point<float> screen) c
         return port;
     if (const int i = boxAt (screen); i >= 0 && i != wireFrom.box)
     {
+        // The first port the wire may connect to (an audio wire finds the audio inlet, a
+        // modulation wire the mod inlet), else port 0 (shown red)
         const auto& b = boxes[static_cast<std::size_t> (i)];
-        if (wireFrom.isInput ? b.numOutputs > 0 : b.numInputs > 0)
+        const int count = wireFrom.isInput ? b.numOutputs : b.numInputs;
+        for (int p = 0; p < count; ++p)
+            if (wireAllowed ({ i, p, ! wireFrom.isInput }))
+                return PortHit { i, p, ! wireFrom.isInput };
+        if (count > 0)
             return PortHit { i, 0, ! wireFrom.isInput };
     }
     return std::nullopt;

@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "ModulatorBlocks.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace tubarig
+{
+
+namespace
+{
+constexpr double twoPi = 6.283185307179586;
+double onePole (double ms, double sampleRate) { return 1.0 - std::exp (-1.0 / (std::max (1.0e-3, ms) * 0.001 * sampleRate)); }
+
+/** The tuba envelope as 0..1 over -60..0 dBFS. */
+double envNorm (double e) { return std::clamp ((20.0 * std::log10 (e + 1.0e-9) + 60.0) / 60.0, 0.0, 1.0); }
+} // namespace
+
+//==============================================================================
+BlockInfo LfoBlock::info() const
+{
+    BlockInfo b;
+    b.type = "LFO";
+    b.variant = "Classic";
+    b.outputs = { PortSpec::modulation ("out") };
+    const auto lin = SmoothMode::linear, mul = SmoothMode::multiplicative;
+    b.params = {
+        { "rate_hz", "Rate", 0.05f, 40.0f, 2.0f, Taper::logarithmic, "Hz", mul, 20.0f, "rate" },
+        { "shape", "Shape", 0.0f, static_cast<float> (numShapes - 1), 0.0f, Taper::integer, "", lin, 20.0f, "shape" },
+        { "skew", "Skew", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "skew" },
+        { "depth", "Depth", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "depth" },
+        { "offset", "Floor", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "offset" },
+        { "phase", "Phase", 0.0f, 360.0f, 0.0f, Taper::linear, "deg", lin, 20.0f, "phase" },
+        { "retrigger", "Retrigger", 0.0f, 2.0f, 0.0f, Taper::integer, "", lin, 20.0f, "retrigger" },
+        { "env_scale", "Env scale", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "env_scale" },
+    };
+    b.params[shape].choices = "Sine|Tri|Saw Down|Saw Up|Square|S&H";
+    b.params[retrigger].choices = "Off|Onset|Play start";
+    b.tailPolicy = TailPolicy::crossfade;
+    return b;
+}
+
+void LfoBlock::prepare (double sampleRate, int)
+{
+    sr = sampleRate;
+    rateCoeff = onePole (20.0, sr);
+    envCoeff = onePole (10.0, sr);
+    outCoeff = onePole (1.5, sr);
+    for (auto* s : { &depthSmooth, &offsetSmooth, &phaseSmooth, &skewSmooth, &envScaleSmooth })
+        s->prepare (sr, 20.0f);
+    reset();
+}
+
+void LfoBlock::reset() noexcept
+{
+    cycle = 0.0;
+    rate = static_cast<double> (getParam (rateHz));
+    depthSmooth.reset (getParam (depth) * 0.01f);
+    offsetSmooth.reset (getParam (offset) * 0.01f);
+    phaseSmooth.reset (getParam (phase) / 360.0f);
+    skewSmooth.reset (getParam (skew) * 0.01f);
+    envScaleSmooth.reset (getParam (envScale) * 0.01f);
+    env = 0.0;
+    held = 0.5f;
+    wasPlaying = false;
+    rng = 0x9e3779b9u;
+    out = std::clamp (static_cast<double> (offsetSmooth.getCurrent()
+                                           + depthSmooth.getCurrent() * (1.0f - envScaleSmooth.getCurrent())
+                                                 * wave (static_cast<int> (getParam (shape)), phaseSmooth.getCurrent(), skewSmooth.getCurrent(), held)),
+                      0.0, 1.0);
+}
+
+float LfoBlock::nextRandom() noexcept
+{
+    rng ^= rng << 13;
+    rng ^= rng >> 17;
+    rng ^= rng << 5;
+    return static_cast<float> (rng >> 8) / 16777216.0f;
+}
+
+float LfoBlock::wave (int s, float p, float sk, float h) noexcept
+{
+    // Skew: the first half of the cycle takes `sk` of it (0.5 = symmetric)
+    sk = std::clamp (sk, 0.01f, 0.99f);
+    const float q = p < sk ? 0.5f * p / sk : 0.5f + 0.5f * (p - sk) / (1.0f - sk);
+    switch (s)
+    {
+        case sine: return 0.5f - 0.5f * std::cos (static_cast<float> (twoPi) * q);
+        case triangle: return q < 0.5f ? 2.0f * q : 2.0f - 2.0f * q;
+        case sawDown: return 1.0f - q;
+        case sawUp: return q;
+        case square: return q < 0.5f ? 1.0f : 0.0f;
+        case sampleHold: return h;
+        default: return 0.0f;
+    }
+}
+
+void LfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcept
+{
+    if (audio.numOutputs == 0)
+        return;
+    const auto& a = *control.analysis;
+    const double targetRate = static_cast<double> (getParam (rateHz));
+    const int sh = std::clamp (static_cast<int> (getParam (shape)), 0, numShapes - 1);
+    const int retrig = static_cast<int> (getParam (retrigger));
+    depthSmooth.setTarget (getParam (depth) * 0.01f);
+    offsetSmooth.setTarget (getParam (offset) * 0.01f);
+    phaseSmooth.setTarget (getParam (phase) / 360.0f);
+    skewSmooth.setTarget (getParam (skew) * 0.01f);
+    envScaleSmooth.setTarget (getParam (envScale) * 0.01f);
+    const double envTarget = envNorm (static_cast<double> (a.envelope));
+
+    int restartAt = -1;
+    if (retrig == retriggerOnset)
+        restartAt = a.onset;
+    else if (retrig == retriggerPlay && a.isPlaying && ! wasPlaying)
+        restartAt = 0;
+    wasPlaying = a.isPlaying;
+
+    float* o = audio.outputs[0]->channel (0);
+    for (int i = 0; i < n; ++i)
+    {
+        if (i == restartAt)
+        {
+            cycle = 0.0;
+            held = nextRandom();
+        }
+        rate += (targetRate - rate) * rateCoeff;
+        env += (envTarget - env) * envCoeff;
+
+        double p = cycle + static_cast<double> (phaseSmooth.next());
+        p -= std::floor (p);
+        const float w = wave (sh, static_cast<float> (p), skewSmooth.next(), held);
+        const float es = envScaleSmooth.next();
+        const float d = depthSmooth.next() * (1.0f - es + es * static_cast<float> (env));
+        const double target = std::clamp (static_cast<double> (offsetSmooth.next() + d * w), 0.0, 1.0);
+        out += (target - out) * outCoeff;
+        o[i] = static_cast<float> (out);
+
+        cycle += rate / sr;
+        if (cycle >= 1.0)
+        {
+            cycle -= std::floor (cycle);
+            held = nextRandom();
+        }
+    }
+}
+
+//==============================================================================
+BlockInfo EnvelopeFollowerBlock::info() const
+{
+    BlockInfo b;
+    b.type = "Env Follower";
+    b.variant = "Follower";
+    b.inputs = { { "side", PortSpec::autoChannels } };
+    b.outputs = { PortSpec::modulation ("out") };
+    const auto lin = SmoothMode::linear, mul = SmoothMode::multiplicative;
+    b.params = {
+        { "source", "Source", 0.0f, 1.0f, 0.0f, Taper::integer, "", lin, 20.0f, "source" },
+        { "attack_ms", "Attack", 0.1f, 500.0f, 10.0f, Taper::logarithmic, "ms", mul, 20.0f, "attack" },
+        { "release_ms", "Release", 1.0f, 5000.0f, 150.0f, Taper::logarithmic, "ms", mul, 20.0f, "release" },
+        { "gain_db", "Gain", -24.0f, 36.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "gain" },
+        { "curve", "Curve", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "curve" },
+        { "invert", "Invert", 0.0f, 1.0f, 0.0f, Taper::toggle, "", lin, 20.0f, "invert" },
+    };
+    b.params[source].choices = "Tuba|Sidechain";
+    b.tailPolicy = TailPolicy::crossfade;
+    return b;
+}
+
+void EnvelopeFollowerBlock::prepare (double sampleRate, int)
+{
+    sr = sampleRate;
+    for (auto* s : { &gainSmooth, &curveSmooth, &invertSmooth, &sourceSmooth })
+        s->prepare (sr, 20.0f);
+    reset();
+}
+
+void EnvelopeFollowerBlock::reset() noexcept
+{
+    env = lastTuba = 0.0;
+    gainSmooth.reset (dbToGain (getParam (gainDb)));
+    curveSmooth.reset (getParam (curve) * 0.01f);
+    invertSmooth.reset (getParam (invert) >= 0.5f ? 1.0f : 0.0f);
+    sourceSmooth.reset (getParam (source) >= 0.5f ? 1.0f : 0.0f);
+}
+
+void EnvelopeFollowerBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcept
+{
+    if (audio.numOutputs == 0)
+        return;
+    const double attack = onePole (static_cast<double> (getParam (attackMs)), sr);
+    const double release = onePole (static_cast<double> (getParam (releaseMs)), sr);
+    gainSmooth.setTarget (dbToGain (getParam (gainDb)));
+    curveSmooth.setTarget (getParam (curve) * 0.01f);
+    invertSmooth.setTarget (getParam (invert) >= 0.5f ? 1.0f : 0.0f);
+    sourceSmooth.setTarget (getParam (source) >= 0.5f ? 1.0f : 0.0f);
+
+    // The analysis envelope is per block: glide across it from the last block's value
+    const double tuba = static_cast<double> (control.analysis->envelope);
+    const double tubaStep = (tuba - lastTuba) / static_cast<double> (std::max (1, n));
+    const ChannelBuffer* side = audio.numInputs > 0 ? audio.inputs[0] : nullptr;
+    const int sideChannels = side != nullptr ? side->getNumChannels() : 0;
+
+    float* o = audio.outputs[0]->channel (0);
+    for (int i = 0; i < n; ++i)
+    {
+        double sc = 0.0;
+        for (int ch = 0; ch < sideChannels; ++ch)
+            sc = std::max (sc, static_cast<double> (std::abs (side->channel (ch)[i])));
+        const double tubaNow = lastTuba + tubaStep * static_cast<double> (i + 1);
+        const double s = static_cast<double> (sourceSmooth.next());
+        const double x = tubaNow + (sc - tubaNow) * s;
+        env += (x - env) * (x > env ? attack : release);
+
+        const double e = env * static_cast<double> (gainSmooth.next());
+        const double linear = std::min (e, 1.0);
+        const double c = static_cast<double> (curveSmooth.next());
+        const double v = linear + (envNorm (e) - linear) * c;
+        const double inv = static_cast<double> (invertSmooth.next());
+        o[i] = static_cast<float> (std::clamp (v + (1.0 - 2.0 * v) * inv, 0.0, 1.0));
+    }
+    lastTuba = tuba;
+}
+
+} // namespace tubarig

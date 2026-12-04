@@ -87,8 +87,12 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
     trimOutGain.setTarget (dbToGain (getParam (base + trimOut)));
     bypassMix.setTarget (getParam (base + bypass) >= 0.5f ? 1.0f : 0.0f);
 
-    // Input trim, applied in place to the (engine-owned, per-node) input mix buffer
-    auto* in = audio.numInputs > 0 ? const_cast<ChannelBuffer*> (audio.inputs[0]) : nullptr;
+    // Input trim, applied in place to the (engine-owned, per-node) input mix buffer. Trims,
+    // meters and the bypass dry use port 0, and only an audio port 0 counts as the input;
+    // a block whose output 0 is modulation has no dry (bypassed, it fades to 0)
+    const bool modOut = ! cachedInfo.outputs.empty() && cachedInfo.outputs[0].kind == PortKind::mod;
+    const bool audioIn = ! cachedInfo.inputs.empty() && cachedInfo.inputs[0].kind == PortKind::audio && ! modOut;
+    auto* in = audio.numInputs > 0 && audioIn ? const_cast<ChannelBuffer*> (audio.inputs[0]) : nullptr;
     const int inChannels = in != nullptr ? in->getNumChannels() : 0;
 
     if (in != nullptr)
@@ -199,6 +203,14 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
         const bool quiet = tailEnergy / static_cast<double> (n * outChannels) < 1.0e-8;
         bypassSilent = quiet || bypassSilent >= silenceHold ? bypassSilent + n : 0;  // once fading, finish
     }
+
+    if (modOut)  // modulation stays in 0..1 whatever the trim
+        for (int ch = 0; ch < outChannels; ++ch)
+        {
+            float* x = out->channel (ch);
+            for (int i = 0; i < n; ++i)
+                x[i] = std::clamp (x[i], 0.0f, 1.0f);
+        }
 
     outMeter.add (out->channels(), outChannels, n);
 }

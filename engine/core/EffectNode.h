@@ -17,13 +17,25 @@ namespace tubarig
 /** What happens to a block's output when it is swapped out or deleted (PLAN.md §6). */
 enum class TailPolicy { instant, crossfade, ringOut };
 
-/** An audio port. channels: 1 = mono, 2 = stereo, autoChannels = as many as the
-    widest source feeding it (an output port marked auto follows input port 0). */
+/** What a port carries. Audio and modulation never connect to each other.
+    - audio: mono or stereo audio.
+    - mod: one audio-rate control channel, unipolar 0..1 (PLAN_EFFECTS §7c). Several
+      sources into one mod inlet are summed (a block clamps what it reads if it must); an
+      unconnected mod inlet reads 0. Mod cords are latency-compensated and fade on swaps
+      like audio cords. */
+enum class PortKind { audio, mod };
+
+/** A port. channels: 1 = mono, 2 = stereo, autoChannels = as many as the widest source
+    feeding it (an output port marked auto follows input port 0). Mod ports are mono.
+    Audio ports come before mod ports, so port 0 is the audio path when there is one. */
 struct PortSpec
 {
     static constexpr int autoChannels = 0;
     const char* name;
     int channels = autoChannels;
+    PortKind kind = PortKind::audio;
+
+    static PortSpec modulation (const char* portName) noexcept { return { portName, 1, PortKind::mod }; }
 };
 
 /** Static description of a block type + variant. */

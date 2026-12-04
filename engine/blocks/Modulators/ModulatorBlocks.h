@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Modulators (PLAN_EFFECTS 7c): standalone sources of audio-rate modulation, unipolar 0..1,
+// out to a `mod` outlet. Written for TubaRig (no ported source).
+#pragma once
+
+#include "engine/core/EffectNode.h"
+
+#include <cstdint>
+
+namespace tubarig
+{
+
+/** LFO, variant Classic. Shapes Sine, Tri, Saw Down, Saw Up, Square, S&H; skew warps the
+    phase (pulse width for Square, a lopsided Sine/Tri, curved saws); out = offset + depth x
+    wave, where depth is scaled by the tuba's envelope by env_scale (0 = fixed depth, 100 % =
+    depth follows the envelope from -60 dBFS to 0). Retrigger restarts the cycle (at `phase`)
+    on each onset or when playing starts (7b analysis). The output is smoothed over ~1.5 ms so
+    Square and S&H edges and retriggers never click. No inputs. */
+class LfoBlock final : public EffectNode
+{
+public:
+    enum Param { rateHz, shape, skew, depth, offset, phase, retrigger, envScale };
+    enum Shape { sine, triangle, sawDown, sawUp, square, sampleHold, numShapes };
+    enum Retrigger { retriggerOff, retriggerOnset, retriggerPlay };
+
+    BlockInfo info() const override;
+    void prepare (double sampleRate, int maxBlockSize) override;
+    void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
+    void reset() noexcept override;
+
+    /** The raw wave (0..1) at phase p (0..1) for a shape and skew; `held` is S&H's value. */
+    static float wave (int shape, float p, float skew, float held) noexcept;
+
+private:
+    float nextRandom() noexcept;
+
+    double sr = 48000.0, cycle = 0.0, rate = 2.0, rateCoeff = 0.0, envCoeff = 0.0, outCoeff = 0.0;
+    double env = 0.0, out = 0.0;
+    float held = 0.5f;
+    bool wasPlaying = false;
+    std::uint32_t rng = 0x9e3779b9u;
+    LinearSmoother depthSmooth, offsetSmooth, phaseSmooth, skewSmooth, envScaleSmooth;
+};
+
+/** Envelope Follower, variant Follower. Follows the tuba (the 7b analysis envelope, a
+    5 ms / 250 ms peak follower of the Input block's raw channel; slower attack/release here
+    smooth it further, faster ones can't speed it up) or the audio on its `side` inlet
+    (full-wave, either channel), with its own attack/release, then gain, then a curve from
+    linear amplitude (0 %) to dB over 60 dB (100 %), then optional invert. Out to `mod`. */
+class EnvelopeFollowerBlock final : public EffectNode
+{
+public:
+    enum Param { source, attackMs, releaseMs, gainDb, curve, invert };
+    enum Source { sourceTuba, sourceSidechain };
+
+    BlockInfo info() const override;
+    void prepare (double sampleRate, int maxBlockSize) override;
+    void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
+    void reset() noexcept override;
+
+private:
+    double sr = 48000.0, env = 0.0, lastTuba = 0.0;
+    LinearSmoother gainSmooth, curveSmooth, invertSmooth, sourceSmooth;
+};
+
+} // namespace tubarig

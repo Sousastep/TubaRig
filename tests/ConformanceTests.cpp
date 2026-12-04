@@ -27,8 +27,9 @@ struct Variant
 
 void PrintTo (const Variant& v, std::ostream* os) { *os << v.type << (v.variant.empty() ? "" : " ") << v.variant; }
 
-/** Built-in blocks with audio in and out (Input/Output need the device; the engine tests
-    cover them). Test-only blocks that other tests register are skipped. */
+/** Built-in blocks with ports that can be driven here: inputs and outputs, or a modulator
+    (no inputs, a mod outlet). Input/Output need the device; the engine tests cover them.
+    Test-only blocks that other tests register are skipped. */
 std::vector<Variant> conformanceVariants()
 {
     std::vector<Variant> v;
@@ -37,7 +38,7 @@ std::vector<Variant> conformanceVariants()
         if (std::string (e.type).rfind ("Test", 0) == 0)
             continue;
         const auto info = e.create()->info();
-        if (! info.inputs.empty() && ! info.outputs.empty())
+        if (! info.outputs.empty() && (! info.inputs.empty() || info.outputs[0].kind == PortKind::mod))
             v.push_back ({ e.type, e.variant });
     }
     return v;
@@ -54,7 +55,8 @@ Channels noise (int channels, int length, float amp, unsigned seed)
     return c;
 }
 
-/** One node run directly, input port 0 -> output port 0. */
+/** One node run directly, with a buffer per port. Audio inlets all get the input, mod
+    inlets the mod signal (0 = unconnected); the result is output port 0. */
 class Runner
 {
 public:
@@ -66,46 +68,103 @@ public:
             set (id, value);
         node->prepareNode (sr, maxBlock);
         const auto& info = node->getInfo();
-        const int portIn = info.inputs[0].channels;
-        const int portOut = info.outputs[0].channels;
-        in.allocate (portIn == PortSpec::autoChannels ? inChannels : portIn, maxBlock);
-        out.allocate (portOut == PortSpec::autoChannels ? in.getNumChannels() : portOut, maxBlock);
+        ins.resize (info.inputs.size());
+        outs.resize (info.outputs.size());
+        for (std::size_t p = 0; p < ins.size(); ++p)
+        {
+            const auto& spec = info.inputs[p];
+            ins[p].allocate (spec.channels == PortSpec::autoChannels ? inChannels : spec.channels, maxBlock);
+        }
+        const int follow = ins.empty() ? 1 : ins[0].getNumChannels();
+        for (std::size_t p = 0; p < outs.size(); ++p)
+            outs[p].allocate (info.outputs[p].channels == PortSpec::autoChannels ? follow : info.outputs[p].channels, maxBlock);
     }
 
     void set (const std::string& id, float value) { node->setParam (node->findParam (id.c_str()), value); }
     bool has (const std::string& id) const { return node->findParam (id.c_str()) >= 0; }
     EffectNode& get() { return *node; }
-    int outChannels() const { return out.getNumChannels(); }
-    int inChannels() const { return in.getNumChannels(); }
+    int outChannels() const { return outs[0].getNumChannels(); }
+
+    /** Audio in on port 0 and audio out on port 0: the path dry, mix and latency refer to. */
+    bool audioPath() const
+    {
+        const auto& info = node->getInfo();
+        return ! info.inputs.empty() && info.inputs[0].kind == PortKind::audio && info.outputs[0].kind == PortKind::audio;
+    }
+    bool modOut() const { return node->getInfo().outputs[0].kind == PortKind::mod; }
+    bool hasModIn() const
+    {
+        const auto& in = node->getInfo().inputs;
+        return std::any_of (in.begin(), in.end(), [] (const PortSpec& p) { return p.kind == PortKind::mod; });
+    }
 
     /** Feeds `input` (its channel count is mixed to the port's: copied or channel 0 reused). */
-    Channels run (const Channels& input)
+    Channels run (const Channels& input, const std::vector<float>* mod = nullptr)
     {
         const std::size_t length = input[0].size();
-        Channels result (static_cast<std::size_t> (out.getNumChannels()), std::vector<float> (length));
+        Channels result (static_cast<std::size_t> (outChannels()), std::vector<float> (length));
+        const auto& info = node->getInfo();
         ControlPorts control;
         for (std::size_t pos = 0; pos < length; pos += static_cast<std::size_t> (maxBlockSize))
         {
             const int n = static_cast<int> (std::min<std::size_t> (static_cast<std::size_t> (maxBlockSize), length - pos));
-            for (int ch = 0; ch < in.getNumChannels(); ++ch)
-                std::copy_n (input[std::min<std::size_t> (static_cast<std::size_t> (ch), input.size() - 1)].data() + pos, n, in.channel (ch));
             AudioPorts audio;
-            audio.inputs[0] = &in;
-            audio.numInputs = 1;
-            audio.outputs[0] = &out;
-            audio.numOutputs = 1;
+            for (std::size_t p = 0; p < ins.size(); ++p)
+            {
+                auto& b = ins[p];
+                for (int ch = 0; ch < b.getNumChannels(); ++ch)
+                {
+                    if (info.inputs[p].kind == PortKind::mod)
+                    {
+                        if (mod != nullptr)
+                            std::copy_n (mod->data() + pos, n, b.channel (ch));
+                        else
+                            std::fill_n (b.channel (ch), n, 0.0f);
+                    }
+                    else
+                    {
+                        std::copy_n (input[std::min<std::size_t> (static_cast<std::size_t> (ch), input.size() - 1)].data() + pos, n, b.channel (ch));
+                    }
+                }
+                audio.inputs[p] = &b;
+            }
+            audio.numInputs = static_cast<int> (ins.size());
+            for (std::size_t p = 0; p < outs.size(); ++p)
+                audio.outputs[p] = &outs[p];
+            audio.numOutputs = static_cast<int> (outs.size());
             node->processNode (audio, control, n);
-            for (int ch = 0; ch < out.getNumChannels(); ++ch)
-                std::copy_n (out.channel (ch), n, result[static_cast<std::size_t> (ch)].data() + pos);
+            for (int ch = 0; ch < outChannels(); ++ch)
+                std::copy_n (outs[0].channel (ch), n, result[static_cast<std::size_t> (ch)].data() + pos);
         }
         return result;
     }
 
 private:
     EffectNodePtr node;
-    ChannelBuffer in, out;
+    std::vector<ChannelBuffer> ins, outs;
     int maxBlockSize;
 };
+
+/** Output in range: audio bounded, modulation within 0..1 (and, with `maxStep`, smooth). */
+void expectInRange (Runner& r, const Channels& out, float audioLimit, const std::string& what, float maxStep = 0.0f)
+{
+    for (const auto& ch : out)
+        for (std::size_t i = 0; i < ch.size(); ++i)
+        {
+            const float v = ch[i];
+            ASSERT_TRUE (std::isfinite (v)) << what << ", sample " << i;
+            if (r.modOut())
+            {
+                ASSERT_TRUE (v >= 0.0f && v <= 1.0f) << what << ": mod out " << v << ", sample " << i;
+                if (maxStep > 0.0f && i > 0)
+                    ASSERT_LE (std::abs (v - ch[i - 1]), maxStep) << what << ": mod step, sample " << i;
+            }
+            else
+            {
+                ASSERT_LT (std::abs (v), audioLimit) << what << ", sample " << i;
+            }
+        }
+}
 
 /** The dry signal a block's output channel should equal when it passes dry. */
 const std::vector<float>& dryFor (const Channels& input, int outChannel)
@@ -154,42 +213,102 @@ TEST (Catalog, CategoriesAndVariantOrder)
 
 TEST_P (Conformance, SurvivesRatesAndBlockSizes)
 {
+    // Modulation outlets stay in 0..1 and move by at most 0.05 a sample at default settings
     const auto loud = noise (1, 12000, 1.0f, 1);
     for (const double sr : { 44100.0, 48000.0, 96000.0 })
         for (const int block : { 1, 7, 64, 333, 2048 })
         {
             Runner r (GetParam(), sr, block, 1);
-            for (const auto& ch : r.run (loud))
-                for (const float v : ch)
-                    ASSERT_TRUE (std::isfinite (v) && std::abs (v) < 8.0f) << sr << " Hz, block " << block;
+            expectInRange (r, r.run (loud), 8.0f, std::to_string (static_cast<int> (sr)) + " Hz, block " + std::to_string (block), 0.05f);
         }
 
     // Stereo in, where the input follows its source
     Runner stereo (GetParam(), 48000.0, 64, 2);
-    for (const auto& ch : stereo.run (noise (2, 12000, 1.0f, 2)))
-        for (const float v : ch)
-            ASSERT_TRUE (std::isfinite (v) && std::abs (v) < 8.0f) << "stereo in";
+    expectInRange (stereo, stereo.run (noise (2, 12000, 1.0f, 2)), 8.0f, "stereo in", 0.05f);
 }
 
 TEST_P (Conformance, SurvivesParameterExtremes)
 {
     // Every block parameter at its minimum, then all jump to their maximum mid-run (trims
-    // and bypass are EffectNode's own, tested elsewhere)
+    // and bypass are EffectNode's own, tested elsewhere); mod inlets at 0, then at 1
     Runner r (GetParam(), 48000.0, 333, 1);
     const auto& specs = r.get().getParamSpecs();
     const int numBlock = r.get().getNumParams() - EffectNode::numCommonParams;
+    const std::vector<float> full (24000, 1.0f);
     for (const bool high : { false, true })
     {
         for (int i = 0; i < numBlock; ++i)
             r.get().setParam (i, high ? specs[static_cast<std::size_t> (i)].max : specs[static_cast<std::size_t> (i)].min);
-        for (const auto& ch : r.run (noise (1, 24000, 1.0f, high ? 4u : 3u)))
+        for (const auto* mod : { static_cast<const std::vector<float>*> (nullptr), &full })
+            expectInRange (r, r.run (noise (1, 24000, 1.0f, high ? 4u : 3u), mod), r.hasModIn() ? 2048.0f : 64.0f,
+                           std::string (high ? "max" : "min") + (mod != nullptr ? ", mod 1" : ""));
+    }
+}
+
+TEST_P (Conformance, ModInletSweepIsClickFree)
+{
+    // A mod inlet swept smoothly 0 -> 1 -> 0 (every 0.5 s) never makes a sharper output than
+    // the mod held at 0 or at 1: per-sample second difference within +6 dB of the larger of
+    // the two, on a 110 Hz sine. With the mod-depth params at their max, then their min.
+    Runner probe (GetParam(), 48000.0, 64, 1);
+    if (! probe.hasModIn())
+        GTEST_SKIP() << "no mod inlet";
+
+    const double sr = 48000.0;
+    const std::size_t length = 48000;
+    Channels sine (1, std::vector<float> (length));
+    std::vector<float> sweep (length), zero (length, 0.0f), one (length, 1.0f);
+    for (std::size_t i = 0; i < length; ++i)
+    {
+        const double t = static_cast<double> (i) / sr;
+        sine[0][i] = static_cast<float> (0.25 * std::sin (2.0 * 3.14159265358979 * 110.0 * t));
+        sweep[i] = static_cast<float> (0.5 - 0.5 * std::cos (2.0 * 3.14159265358979 * t / 0.5));
+    }
+    const auto sharpest = [] (const Channels& out)
+    {
+        double m = 0.0;
+        for (const auto& ch : out)
+            for (std::size_t i = 2400; i < ch.size(); ++i)
+                m = std::max (m, std::abs (static_cast<double> (ch[i]) - 2.0 * static_cast<double> (ch[i - 1]) + static_cast<double> (ch[i - 2])));
+        return m;
+    };
+
+    const auto& specs = probe.get().getParamSpecs();
+    for (const bool high : { true, false })
+    {
+        std::vector<std::pair<std::string, float>> params;
+        for (const auto& spec : specs)
+            if (std::string (spec.role) == "mod_depth")
+                params.push_back ({ spec.id, high ? spec.max : spec.min });
+        const auto runWith = [&] (const std::vector<float>& mod)
+        {
+            Runner r (GetParam(), sr, 64, 1, params);
+            return r.run (sine, &mod);
+        };
+        const auto swept = runWith (sweep);
+        for (const auto& ch : swept)
             for (const float v : ch)
-                ASSERT_TRUE (std::isfinite (v) && std::abs (v) < 64.0f) << (high ? "max" : "min");
+                ASSERT_TRUE (std::isfinite (v));
+        const double reference = std::max (sharpest (runWith (zero)), sharpest (runWith (one)));
+        EXPECT_LE (sharpest (swept), 2.0 * reference + 1.0e-6) << (high ? "mod depth max" : "mod depth min");
     }
 }
 
 TEST_P (Conformance, MixZeroAndBypassAreLatencyAlignedDry)
 {
+    // A modulator bypassed fades to 0 (an unconnected mod inlet's value)
+    if (Runner probe (GetParam(), 48000.0, 64, 1); probe.modOut())
+    {
+        probe.set ("bypass", 1.0f);
+        probe.get().prepareNode (48000.0, 64);
+        for (const auto& ch : probe.run (noise (1, 4800, 0.5f, 5)))
+            for (const float v : ch)
+                ASSERT_EQ (v, 0.0f) << "bypassed modulator";
+        return;
+    }
+    if (! Runner (GetParam(), 48000.0, 64, 1).audioPath())
+        GTEST_SKIP() << "no audio path";
+
     for (const int inChannels : { 1, 2 })
         for (const bool viaBypass : { false, true })
         {
@@ -221,6 +340,8 @@ TEST_P (Conformance, ReportedLatencyMatchesTheWetPath)
     Runner probe (GetParam(), 48000.0, 64, 1);
     if (probe.get().getInfo().tailPolicy == TailPolicy::ringOut)
         GTEST_SKIP() << "ring-out block";
+    if (! probe.audioPath())
+        GTEST_SKIP() << "no audio path";
 
     std::vector<std::pair<std::string, float>> params;
     if (probe.has ("mix"))
@@ -277,4 +398,8 @@ TEST_P (Conformance, RingOutTailsRetire)
 
 INSTANTIATE_TEST_SUITE_P (Blocks, Conformance, testing::ValuesIn (conformanceVariants()),
                           [] (const testing::TestParamInfo<Variant>& info)
-                          { return info.param.type + (info.param.variant.empty() ? "" : "_" + info.param.variant); });
+                          {
+                              auto name = info.param.type + (info.param.variant.empty() ? "" : "_" + info.param.variant);
+                              std::replace_if (name.begin(), name.end(), [] (char c) { return ! std::isalnum (static_cast<unsigned char> (c)); }, '_');
+                              return name;
+                          });

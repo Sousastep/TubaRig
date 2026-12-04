@@ -256,7 +256,8 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
     const auto portsOk = [&] (int from, int fromPort, int to, int toPort)
     {
         return from >= 0 && to >= 0 && fromPort >= 0 && fromPort < static_cast<int> (infoOf (from).outputs.size())
-            && toPort >= 0 && toPort < static_cast<int> (infoOf (to).inputs.size());
+            && toPort >= 0 && toPort < static_cast<int> (infoOf (to).inputs.size())
+            && infoOf (from).outputs[static_cast<std::size_t> (fromPort)].kind == infoOf (to).inputs[static_cast<std::size_t> (toPort)].kind;
     };
 
     // 3. Edges
@@ -281,7 +282,11 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
             continue;
         }
         if (! portsOk (from, c.fromPort, to, c.toPort))
-            return fail ("cord " + c.from + " -> " + c.to + " uses a port that doesn't exist");
+        {
+            const bool exist = c.fromPort >= 0 && c.fromPort < static_cast<int> (infoOf (from).outputs.size())
+                            && c.toPort >= 0 && c.toPort < static_cast<int> (infoOf (to).inputs.size());
+            return fail ("cord " + c.from + " -> " + c.to + (exist ? " connects audio and modulation ports" : " uses a port that doesn't exist"));
+        }
         edges.push_back ({ from, c.fromPort, to, c.toPort, Kind::graph, {}, nullptr, static_cast<int> (ci) });
     }
 

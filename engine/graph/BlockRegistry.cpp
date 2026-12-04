@@ -5,6 +5,7 @@
 #include "engine/blocks/EQ/EqBlock.h"
 #include "engine/blocks/Gain/GainBlock.h"
 #include "engine/blocks/IO/IOBlocks.h"
+#include "engine/blocks/Modulators/ModulatorBlocks.h"
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
 #include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
 #include "engine/blocks/Reverb/ReverbBlock.h"
@@ -30,6 +31,7 @@ BlockRegistry& BlockRegistry::getInstance()
 BlockRegistry::BlockRegistry()
 {
     const char* io = blockCategories[0];
+    const char* mods = blockCategories[1];
     const char* eq = blockCategories[3];
     const char* pitch = blockCategories[4];
     const char* drive = blockCategories[6];
@@ -38,6 +40,8 @@ BlockRegistry::BlockRegistry()
         { "Input", "", &make<InputBlock>, io },
         { "Output", "", &make<OutputBlock>, io },
         { "Gain", "", &make<GainBlock>, io },
+        { "LFO", "Classic", &make<LfoBlock>, mods },
+        { "Env Follower", "Follower", &make<EnvelopeFollowerBlock>, mods },
         { "EQ", "", &make<EqBlock>, eq },
         { "Pitch Tracker", "", &make<PitchTrackerBlock>, pitch },
         { "Overdrive", "Simper", &make<SimperOverdrive>, drive },

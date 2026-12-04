@@ -20,7 +20,12 @@ const std::vector<CatalogEntry>& blockCatalog()
             const auto node = e.create();
             node->initialise();  // builds the parameter table (BlockRegistry::create does this too)
             const auto info = node->info();
-            c.push_back ({ e.type, e.variant, e.category, e.experimental, static_cast<int> (info.inputs.size()), static_cast<int> (info.outputs.size()), info.tailPolicy, node->getParamSpecs() });
+            CatalogEntry entry { e.type, e.variant, e.category, e.experimental, static_cast<int> (info.inputs.size()), static_cast<int> (info.outputs.size()), {}, {}, info.tailPolicy, node->getParamSpecs() };
+            for (const auto& p : info.inputs)
+                entry.inputKinds.push_back (p.kind);
+            for (const auto& p : info.outputs)
+                entry.outputKinds.push_back (p.kind);
+            c.push_back (std::move (entry));
         }
         return c;
     }();
@@ -77,6 +82,30 @@ const CatalogEntry* entryFor (const RigModel& model, const std::string& id)
 {
     const auto node = model.findNode (yup::String (id));
     return node.isValid() ? findCatalogEntry (str (node, ids::type), str (node, ids::variant)) : nullptr;
+}
+
+/** The kind of a block's output port; false if the block or port doesn't exist. */
+bool outKind (const RigModel& model, const std::string& id, int port, PortKind& kind)
+{
+    const auto* e = entryFor (model, id);
+    if (e == nullptr || port < 0 || port >= e->numOutputs)
+        return false;
+    kind = e->outputKinds[static_cast<std::size_t> (port)];
+    return true;
+}
+
+bool sameKind (const RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
+{
+    PortKind a {};
+    const auto* e = entryFor (model, to);
+    return outKind (model, from, fromPort, a) && e != nullptr && toPort >= 0 && toPort < e->numInputs
+        && e->inputKinds[static_cast<std::size_t> (toPort)] == a;
+}
+
+/** A block entry can sit on a cord carrying `kind`: inlet 0 and outlet 0 of that kind. */
+bool fitsCord (const CatalogEntry& e, PortKind kind)
+{
+    return e.numInputs > 0 && e.numOutputs > 0 && e.inputKinds[0] == kind && e.outputKinds[0] == kind;
 }
 
 void addCord (RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
@@ -179,27 +208,33 @@ void deleteBlocks (RigModel& model, const std::vector<std::string>& ids)
     for (const auto& id : ids)
         model.removeNode (yup::String (id));
     for (const auto& b : bridges)
-        if (! hasCord (model, b.from, b.fromPort, b.to, b.toPort) && ! reaches (model, b.to, b.from))
+        if (sameKind (model, b.from, b.fromPort, b.to, b.toPort) && ! hasCord (model, b.from, b.fromPort, b.to, b.toPort) && ! reaches (model, b.to, b.from))
             addCord (model, b.from, b.fromPort, b.to, b.toPort);
 }
 
 bool canInsertTypeOnCord (const RigModel& model, const std::string& type, int cordIndex)
 {
     const auto* entry = findCatalogEntry (type, {});
-    return entry != nullptr && entry->numInputs > 0 && entry->numOutputs > 0 && cordIndex >= 0
-        && cordIndex < static_cast<int> (cords (model).size());
+    const auto all = cords (model);
+    if (entry == nullptr || cordIndex < 0 || cordIndex >= static_cast<int> (all.size()))
+        return false;
+    const auto cord = cordOf (all[static_cast<std::size_t> (cordIndex)]);
+    PortKind kind {};
+    return outKind (model, cord.from, cord.fromPort, kind) && fitsCord (*entry, kind);
 }
 
 bool canInsertOnCord (const RigModel& model, const std::string& id, int cordIndex)
 {
     const auto all = cords (model);
     const auto* entry = entryFor (model, id);
-    if (entry == nullptr || entry->numInputs == 0 || entry->numOutputs == 0 || cordIndex < 0 || cordIndex >= static_cast<int> (all.size()))
+    if (entry == nullptr || cordIndex < 0 || cordIndex >= static_cast<int> (all.size()))
         return false;
     for (const auto& c : all)
         if (str (c, ids::from) == id || str (c, ids::to) == id)
             return false;
-    return true;
+    const auto cord = cordOf (all[static_cast<std::size_t> (cordIndex)]);
+    PortKind kind {};
+    return outKind (model, cord.from, cord.fromPort, kind) && fitsCord (*entry, kind);
 }
 
 bool canExtract (const RigModel& model, const std::string& id)
@@ -241,7 +276,7 @@ bool extractBlock (RigModel& model, const std::string& id)
     }
     for (const auto& in : ins)
         for (const auto& out : outs)
-            if (! hasCord (model, in.from, in.fromPort, out.to, out.toPort) && ! reaches (model, out.to, in.from))
+            if (sameKind (model, in.from, in.fromPort, out.to, out.toPort) && ! hasCord (model, in.from, in.fromPort, out.to, out.toPort) && ! reaches (model, out.to, in.from))
                 addCord (model, in.from, in.fromPort, out.to, out.toPort);
     return true;
 }
@@ -267,7 +302,7 @@ bool canWire (const RigModel& model, const std::string& from, int fromPort, cons
 {
     const auto* a = entryFor (model, from);
     const auto* b = entryFor (model, to);
-    if (a == nullptr || b == nullptr || from == to || fromPort < 0 || fromPort >= a->numOutputs || toPort < 0 || toPort >= b->numInputs)
+    if (a == nullptr || b == nullptr || from == to || ! sameKind (model, from, fromPort, to, toPort))
         return false;
     return ! hasCord (model, from, fromPort, to, toPort) && ! reaches (model, to, from);
 }

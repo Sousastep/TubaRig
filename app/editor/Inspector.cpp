@@ -23,6 +23,8 @@ yup::String format (const ParamSpec& s, float v)
 {
     if (s.taper == Taper::toggle)
         return v >= 0.5f ? "on" : "off";
+    if (const auto name = choiceName (s, v); ! name.empty())
+        return yup::String (name.data(), name.size());
     const float a = std::abs (v);
     const int decimals = s.taper == Taper::integer || a >= 100.0f ? 0 : (a >= 10.0f ? 1 : 2);
     return yup::String (v, decimals) + (*s.unit != 0 ? " " + yup::String (s.unit) : yup::String());

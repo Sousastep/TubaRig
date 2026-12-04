@@ -153,12 +153,26 @@ void RigEditor::rebuild()
             b.pos = { static_cast<float> (static_cast<double> (c.getProperty (ids::x))), static_cast<float> (static_cast<double> (c.getProperty (ids::y))) };
             b.numInputs = entry != nullptr ? entry->numInputs : 1;
             b.numOutputs = entry != nullptr ? entry->numOutputs : 1;
+            if (entry != nullptr)
+            {
+                for (const auto k : entry->inputKinds)
+                    b.hollowInputs.push_back (k == PortKind::mod);
+                for (const auto k : entry->outputKinds)
+                    b.hollowOutputs.push_back (k == PortKind::mod);
+            }
             boxes.push_back (std::move (b));
         }
         else if (c.getType() == ids::Cord)
         {
-            cords.push_back ({ prop (c, ids::from), static_cast<int> (c.getProperty (ids::fromPort)),
-                               prop (c, ids::to), static_cast<int> (c.getProperty (ids::toPort)), CordStyle::audio });
+            // Modulation cords are thin; their kind is the source outlet's
+            const auto from = prop (c, ids::from);
+            const int fromPort = static_cast<int> (c.getProperty (ids::fromPort));
+            const auto node = session.getModel().findNode (yup::String (from));
+            const auto* entry = node.isValid() ? findCatalogEntry (prop (node, ids::type), prop (node, ids::variant)) : nullptr;
+            const bool mod = entry != nullptr && fromPort >= 0 && fromPort < entry->numOutputs
+                          && entry->outputKinds[static_cast<std::size_t> (fromPort)] == PortKind::mod;
+            cords.push_back ({ from, fromPort, prop (c, ids::to), static_cast<int> (c.getProperty (ids::toPort)),
+                               mod ? CordStyle::control : CordStyle::audio });
         }
     }
     canvas.setContent (std::move (boxes), std::move (cords));

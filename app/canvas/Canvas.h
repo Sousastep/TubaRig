@@ -21,6 +21,7 @@ struct CanvasBox
     bool hasVariants = false;
     yup::Point<float> pos;  // top-left, canvas units
     int numInputs = 0, numOutputs = 0;
+    std::vector<bool> hollowInputs, hollowOutputs;  // drawn as outlines (Rig: modulation ports)
     bool error = false;  // drawn red (e.g. a binding Target whose parameter is gone)
 };
 

@@ -861,3 +861,65 @@ tests/fixtures/tuba_low_chromatic.wav --out /tmp/x.wav` lists 5 onsets at 46.6/4
   wants audio-rate pitch must glide it itself.
 - Tracker settings are the codebox defaults (min 27 Hz, max 420 Hz, gate −48 dB); no UI.
 - Analysis state survives recompiles (it's the Engine's), restarts only on `prepare()`.
+
+## 7c. Modulation cords and Modulators — 2026-12-04
+
+**Built.**
+- **`PortKind::mod`** (`engine/core/EffectNode.h`, `PortSpec::modulation ("name")`): mono,
+  unipolar 0..1, audio-rate. Audio ports come first, so port 0 stays the audio path. The
+  compiler refuses audio↔mod cords ("connects audio and modulation ports"), also for ghost
+  links. Fan-in sums, unconnected inlets read 0, compensation and swap fades work as for audio
+  cords (same code path). A block whose output 0 is mod has no dry: bypassed it fades to 0, and
+  its output is clamped to 0..1 after trims.
+- `edits::` checks kinds: `canWire`/`connect`, insert on cord (inlet 0 and outlet 0 must match
+  the cord's kind), and the gaps that delete and shift-drag extract close (only where kinds
+  match). `CatalogEntry::inputKinds/outputKinds`.
+- **Rig canvas:** mod ports are hollow tabs, mod cords thin (1 px). A wire dropped on a box
+  goes to the first port it may connect to (an LFO wire onto Gain finds its mod inlet).
+- **Modulators** palette section (`engine/blocks/Modulators/`):
+  - **LFO Classic** (no inputs, mod out): rate 0.05–40 Hz; Sine, Tri, Saw Down, Saw Up,
+    Square, S&H; skew warps the phase (pulse width, lopsided sine/tri); depth, floor
+    (`offset`), phase; retrigger Off / Onset / Play start (7b analysis); env_scale (depth
+    follows the tuba envelope over −60..0 dBFS). Output smoothed ~1.5 ms (square, S&H and
+    retriggers never click).
+  - **Env Follower Follower**: source Tuba (7b envelope, glided across each block) or
+    Sidechain (audio `side` inlet, full-wave); attack, release, gain, curve (linear → dB over
+    60 dB), invert. Mod out.
+- **Gain gets a `mod` inlet** and `mod_db` (−60..+24 dB, role `mod_depth`): gain in dB +
+  mod_db × mod. A VCA, so modulators can be heard before 7g's filter (LFO → tremolo, Env
+  Follower → ducking/swell).
+- `ParamSpec::choices` ("Sine|Tri|..."), shown by the inspector for integer params
+  (`choiceName`).
+- Conformance test generalised: a buffer per port, modulators included (no audio in), mod
+  outlets in 0..1 and ≤ 0.05/sample at defaults, mod inlets at 0 and 1 at the param extremes,
+  **mod inlet sweep click-free** (second difference within +6 dB of mod held at 0 or 1, mod
+  depth at max and min), bypassed modulators output exact 0; mix/latency only for an audio
+  port-0 path. Test names are sanitised (spaces).
+- Fixture rig `modulators.tubarig.json` (LFO 5 Hz onset-retriggered → tremolo Gain −12 dB,
+  Env Follower → ducking Gain −6 dB), rendered by `just rtsan`.
+
+**Gates.** `just test` (+6: LFO shapes/skew, rate at 44.1/48/96 ±0.2 %, depth/floor, S&H;
+retrigger on onset and play start, env_scale; follower levels/curve/invert/gain/attack,
+sidechain; engine routing, unconnected = 0, fan-in sum, delete fades with no step; kinds never
+mix in compiler and edits, delete closes only the audio gap; + conformance for LFO, Env
+Follower and Gain's mod inlet), `just rtsan` clean (modulators rig rendered), `just swap-test`
+PASS (swap and edit at 32/64/128, worst +1.79 dB), `just canvas-fps` 60.0 fps (paint 0.97 ms).
+Not checked in the app: hollow ports, thin cords, the wire-onto-box port choice, the Shape
+names in the inspector, and how the modulators sound (the human plays them).
+
+**Try.** `just run`, Load rig → `tests/fixtures/rigs/modulators.tubarig.json`, play: a 5 Hz
+tremolo that restarts on each tongued note, and loud notes ducked a little. Click the LFO:
+change Shape (Square = chop, S&H = random steps), Skew, Rate. Or build it: drag `LFO` from
+**Modulators**, drag its outlet (hollow) onto a Gain box (lands on the mod inlet, thin cord),
+set the Gain's **Mod depth** to −24 dB. An LFO wire onto an audio inlet shows red.
+
+**Gotchas for next session.**
+- A new mod destination: put mod inlets after the audio ones, give it a bipolar
+  `mod_depth`-role param (the conformance sweep sets those to max and min), clamp what it reads
+  (fan-in can sum above 1).
+- Env Follower on Tuba can't be faster than the analysis envelope (5 ms / 250 ms); use the
+  sidechain for snappier release.
+- The modulators' trims and meters: trim_in does nothing on a mod-out block (no dry/audio
+  input path); trim_out scales the mod before the 0..1 clamp.
+- Mod edits aren't in `just swap-test`'s edit script; `Modulation.CordsRouteSumAndFade`
+  covers the fade on delete.

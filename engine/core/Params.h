@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <string_view>
 
 namespace tubarig
 {
@@ -25,7 +26,24 @@ struct ParamSpec
     SmoothMode smooth = SmoothMode::linear;
     float smoothMs = 20.0f;
     const char* role = "";  // role tag: variants of a family share values by role
+    const char* choices = nullptr;  // integer params: "A|B|C", the names of min, min + 1, ...
 };
+
+/** The name of an integer param's value from its `choices`, or "" if it has none. */
+inline std::string_view choiceName (const ParamSpec& s, float v) noexcept
+{
+    if (s.choices == nullptr)
+        return {};
+    std::string_view all (s.choices);
+    for (int k = static_cast<int> (std::lround (v - s.min)); k > 0; --k)
+    {
+        const auto bar = all.find ('|');
+        if (bar == std::string_view::npos)
+            return {};
+        all.remove_prefix (bar + 1);
+    }
+    return all.substr (0, all.find ('|'));
+}
 
 /** A parameter's live target value. Written by the UI or bindings, read by the audio thread. */
 struct ParamState
