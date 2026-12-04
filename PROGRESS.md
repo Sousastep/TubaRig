@@ -725,9 +725,10 @@ An upgrade task of its own (AGENTS rule 10), on branch `yup-bump`. YUP 660b93a â
   `patches/yup/` is empty (kept with `.gitkeep`); the configure-time patch loop stays.
 - **`Component::SafePointer`** replaces the `WeakReference<Component>` capture in the
   Load/Save dialog callbacks (`app/Main.cpp`).
-- **Horizontal canvas scroll fixed** (found by the human): SDL negates macOS's horizontal
-  delta but not the vertical one, so the axes need opposite signs; since 6a horizontal was
-  backwards. `MouseWheelData::isReversed()` is *not* used: SDL's deltas already include the
+- **Canvas scroll direction fixed** (found by the human, compared against Max): the axes
+  need opposite signs (SDL negates macOS's horizontal delta but not the vertical one); now
+  `offset += (-x, +y)`. The human tests through Synergy (MacBook trackpad driving the mini),
+  which may have confused earlier checks; compare against Max when in doubt. `MouseWheelData::isReversed()` is *not* used: SDL's deltas already include the
   natural-scrolling inversion, so fixed signs respect the system setting and the flag would
   invert twice. (The Inspector's list scroll is unchanged.)
 - **Module split:** the app adds `yup_gui_widgets`, `yup_gui_theme`, `yup_gui_dialogs`; app
