@@ -1206,3 +1206,62 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - The variant swap 2-band ↔ 3-band drops cords on the `high` port of the 3-band (port 2).
 - Mixer and Crossfade always output stereo, so everything after them is stereo.
 - Next in PLAN_EFFECTS: 7h (Formant / Vowel, Comb). Also logged: the UX pass (7g2 notes) and the Ducker (sidechain inputs).
+
+## 7h. Formant / Vowel, Comb — 2026-12-04
+
+**Built** (`engine/blocks/Filter/Resonators`, EQ & filters). Eight ports from sousa_fx_generator, the human's own. All have stereo out, mix, and one `mod` inlet: `vowel` on Formant, `tune` on Comb.
+- `ResonatorBlock` base:
+  - Controls are computed per base-rate sample; the core runs per core-rate sample.
+  - Variants with a nonlinearity in the loop run 2× oversampled (rule 4; latency 4 samples at 48 kHz, reported). The linear variants run at the base rate.
+- **Formant** shared params: vowel 0–100 % along U → O → I (default O), formant shift ±12 st, resonance, envelope (the tuba's level moves the vowel), mod depth (±100 %, default 50), mix, width.
+  - The sources took the vowel as a frequency on in3; here it is the position itself.
+  - **Cascade** (`yoi_cascade_formants` [5], default): five TPT lowpass resonators in series, unity at DC.
+  - **Parallel** (`yoi_parallel_formants` [4]): F1–F3 bandpasses, the dubstep "yoi".
+  - **Peaking** (`yoi_peaking_formants` [4]): three RBJ bells on the full signal. Max boost 6–24 dB; resonance 0 is flat.
+  - **Wah** (`filter_crybaby_fasel_inductor_wah` [4]): Crybaby RLC loop with a saturating Fasel inductor.
+    - Controls: pedal (role `vowel`, so it is moved by the mod inlet × mod depth, which replaces the source's in4 in Hz), auto-wah, pitch track, Q1 drive, inductor saturation, Q trim, mix (default 95 %).
+    - Pitch comes from the 7b tracker while the tuba plays, otherwise from the source's zero-crossing fallback.
+    - The source steps its loop twice per sample; here the whole core runs 2× oversampled, one step per sample.
+- **Comb** shared params: tune 20 Hz–2 kHz (default 600, the source's), feedback (the sources' in4), mod depth ±4 octaves (default +2), mix, width.
+  - **Scream** (`comb_tanh_scream` [5], default): tanh in the loop, polarity (odd harmonics when negative), loop drive. 2×.
+  - **Lowpass loop** (`comb_lowpass_loop` [4]): Karplus-Strong damping.
+  - **Allpass** (`comb_allpass_cascade` [4]): 2–16 allpass stages in a feedback loop.
+  - **Pitch-tracked** (`09_pitch_tracked_comb_resonator` [5]): ratio 0.5–16 × the tuba's pitch (7b tracker, else zero-crossing fallback).
+    - Feedback ±98 %. Damping is shown as 1 − the source's damp_bright, so 100 % is dark, as in Lowpass loop.
+    - Stereo detune, mod depth ±2 octaves, mix added. 2×.
+- **Changed from the sources:**
+  - Scream and Lowpass loop read the loop delay with Hermite interpolation, not an integer tap through a Thiran allpass. With the tune moving at audio rate (a mod cord), the tap steps and the allpass state no longer fits its coefficient. That clicked: up to 30× the sharpest held output in the conformance sweep.
+  - Pitch-tracked's mod depth is ±2 octaves. At ±4, the Doppler of a 4-octave sweep in a quarter second read +7 dB over the sweep limit.
+- **Conformance:**
+  - The latency check sets `feedback`-role params to 0 (a comb with no feedback is its dry path).
+  - It skips `vowel`-role blocks: a formant filter is all phase, so there is no latency to measure. The base's latency is the oversampler's, as with the 7g2 ports.
+- Fixture `resonators.tubarig.json` (all eight in series, one LFO on five mod inlets), rendered by `just rtsan`. 14 s renders in 0.6 s.
+
+**Gates.**
+- `just test`: +5 tests, + conformance for all eight.
+  - The vowel moves the formants. With Cascade, Parallel and Peaking at resonance 70 %, I's F2 at 2290 Hz is > 6 dB over 1600 Hz at vowel 100 %, and U's F2 at 870 Hz at vowel 0 %.
+  - Cascade's low end is at its makeup.
+  - Peaking: flat at resonance 0; +12 dB at O's F1 at 100 %.
+  - The mod inlet adds to the vowel exactly. Width cancels exactly in mono.
+  - Wah: heel favours 330 Hz, toe 2.2 kHz.
+  - Lowpass loop and Scream resonate within 1 Hz of their tune (and 2× it). Scream at negative polarity keeps the odd harmonics.
+  - Scream at full feedback sings on, bounded under 1.
+  - Allpass with no feedback is exactly dry.
+  - Pitch-tracked locks within 1 Hz to 2 × 55 Hz and 2 × 41.2 Hz.
+- `just rtsan` clean.
+- `just swap-test` PASS.
+- `just canvas-fps` PASS.
+- Also this session: Crossfade got **Fade mode** (Equal power | Linear), at the human's request.
+- Not heard yet: the human rates each variant.
+
+**Try.** `just run`, then drop a **Formant** after Input and sweep Vowel (U → O → I).
+- Patch an LFO into its orange `vowel` inlet for the yoi wobble.
+- Set Envelope +50 % so loud notes open the vowel.
+- Switch the variant: Parallel (vocal, nasal), Peaking (keeps the tuba's body), Wah (pedal; Auto-wah follows your attack).
+- **Comb**: Scream at feedback 90 %, tune to the note you play, then 100 % for a self-sustaining scream.
+- Pitch-tracked follows your notes (ratio 2 = an octave up, 0.5 = a sub ring). Allpass is metallic. Lowpass loop is a plucked-string resonance.
+
+**Gotchas for next session.**
+- The source makeups make Parallel and Wah louder than their input on tuba (+2 to +6 dB RMS in the fixture). Trim the output if needed.
+- Formant and Comb share role tags `mix`, `width`, `mod_depth`, `feedback` and `vowel`. Comb mod depth is in octaves and Formant mod depth in %, so a cross-family copy never happens (role copies are within a family only).
+- Next in PLAN_EFFECTS: 7i (Octaver / Sub, Pitch Shifter, Freq Shifter).

@@ -369,6 +369,10 @@ TEST_P (Conformance, ReportedLatencyMatchesTheWetPath)
         }
         if (std::string (spec.role) == "resonance")  // a resonant peak adds phase too
             params.push_back ({ spec.id, spec.min });
+        if (std::string (spec.role) == "feedback")  // a comb with no feedback is its dry path
+            params.push_back ({ spec.id, std::clamp (0.0f, spec.min, spec.max) });
+        if (std::string (spec.role) == "vowel")  // a formant filter is all phase: nothing to measure
+            GTEST_SKIP() << "formant filter: its group delay isn't latency";
     }
     for (const double sr : { 48000.0, 96000.0 })
     {

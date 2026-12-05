@@ -7,6 +7,7 @@
 #include "engine/blocks/EQ/EqBlock.h"
 #include "engine/blocks/Filter/FilterBlocks.h"
 #include "engine/blocks/Filter/PortedFilters.h"
+#include "engine/blocks/Filter/Resonators.h"
 #include "engine/blocks/Gain/GainBlock.h"
 #include "engine/blocks/IO/IOBlocks.h"
 #include "engine/blocks/Modulators/ModulatorBlocks.h"
@@ -68,6 +69,14 @@ BlockRegistry::BlockRegistry()
         { "Filter", "OTA", &make<OtaFilter>, eq },
         { "Filter", "Sallen-Key", &make<SallenKeyFilter>, eq },
         { "DJ Filter", "Sweep", &make<DjFilterBlock>, eq },
+        { "Formant", "Cascade", &make<CascadeFormant>, eq },
+        { "Formant", "Parallel", &make<ParallelFormant>, eq },
+        { "Formant", "Peaking", &make<PeakingFormant>, eq },
+        { "Formant", "Wah", &make<WahFormant>, eq },
+        { "Comb", "Scream", &make<ScreamComb>, eq },
+        { "Comb", "Pitch-tracked", &make<PitchTrackedComb>, eq },
+        { "Comb", "Allpass", &make<AllpassComb>, eq },
+        { "Comb", "Lowpass loop", &make<LowpassComb>, eq },
         { "Pitch Tracker", "", &make<PitchTrackerBlock>, pitch },
         { "Overdrive", "Simper", &make<SimperOverdrive>, drive },
         { "Overdrive", "Tape", &make<TapeOverdrive>, drive },
