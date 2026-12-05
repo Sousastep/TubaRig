@@ -1314,7 +1314,10 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - **Freq Shifter** Bode SSB for barber-pole width; Space shift for bell-like space bass. Patch an LFO into `shift`.
 
 **Gotchas for next session.**
-- **Downward PSOLA intervals barely shift.** In Interval and Scale harmonizer, the sources make grains 2 × max(period, hop) long. Going down, a grain holds several periods, so a steady tone keeps its pitch (at −12, hop = 2 periods and grain = 4 periods: identity). Upward intervals work. Fixing this means a deviation from the source (grain = 2 periods); waiting on the human.
+- **Downward PSOLA intervals (fixed after the first commit, at the human's request).** The sources made Interval and Scale harmonizer grains 2 × max(period, hop) long and always divided by the window sum. Going down, a grain held several periods and the division filled the gaps back in, so a steady tone kept its pitch (at −12 it was the identity).
+  - Now the grains are two periods (TD-PSOLA), and the engine divides by the window sum only where it exceeds 1. Upward is unchanged; going down, the gaps between grains make the longer period.
+  - Measured on an 8-harmonic 110 Hz tone: −5 st puts 82.4 Hz at −24 dB with 110 Hz gone (−91 dB). At −12 the new 55 Hz fundamental sits 6 dB under the kept 110 Hz partial (the tone's spectral envelope has nothing below 110), and the voice is ~6 dB quieter (the gaps).
+  - Tests: −12 and −5 on a harmonic tone; all gates pass.
 - The Hilbert pair's coefficients are fixed, so its quadrature band starts an octave higher at 96 kHz: the lowest tuba fundamentals shift less cleanly there.
 - Sideband growl's bar and the PSOLA drifts run on internal clocks until the tempo milestone.
 - Next in PLAN_EFFECTS: 7j (Chorus, Tremolo).

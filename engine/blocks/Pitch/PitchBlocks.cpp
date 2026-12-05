@@ -424,7 +424,9 @@ double PsolaEngine::Stream::read (const std::vector<float>& b, const std::array<
             age[g] = a + 1;
         }
     }
-    return wsum > 0.000001 ? acc / wsum : 0.0;
+    // Normalise only where grains overlap by more than unity (upward shifts); going down the
+    // gaps between grains are what lengthen the period, so they must stay (TD-PSOLA)
+    return acc / std::max (wsum, 1.0);
 }
 
 void PsolaEngine::prepare()
@@ -546,8 +548,10 @@ void IntervalPitch::tick (double xl, double xr, double, double& yl, double& yr) 
     const double smoothP = 0.01 * std::clamp (static_cast<double> (next (grainSmooth)), 5.0, 60.0) * period;
     const double hopL = std::max (period / std::max (ratioL, 0.25), 8.0);
     const double hopR = std::max (period / std::max (ratioR, 0.25), 8.0);
-    const auto lenL = static_cast<int> (std::floor (std::clamp (2.0 * std::max (period, hopL) + smoothP, 64.0, 10000.0)));
-    const auto lenR = static_cast<int> (std::floor (std::clamp (2.0 * std::max (period, hopR) + smoothP, 64.0, 10000.0)));
+    // Grains of two periods (TD-PSOLA); the source lengthened them with the hop, which kept a
+    // downward interval at the input's pitch
+    const auto lenL = static_cast<int> (std::floor (std::clamp (2.0 * period + smoothP, 64.0, 10000.0)));
+    const auto lenR = lenL;
 
     engine.push (xl, xr, period);
     l.maybeStart (hopL, lenL, engine.markIdx);
@@ -656,8 +660,8 @@ void ScalePitch::tick (double xl, double xr, double, double& yl, double& yr) noe
 
     const double hopA = std::max (period / std::max (ratioA, 0.25), 8.0);
     const double hopB = std::max (period / std::max (ratioB, 0.25), 8.0);
-    const auto lenA = static_cast<int> (std::floor (std::clamp (2.0 * std::max (period, hopA) + 0.05 * period, 64.0, 10000.0)));
-    const auto lenB = static_cast<int> (std::floor (std::clamp (2.0 * std::max (period, hopB) + 0.05 * period, 64.0, 10000.0)));
+    const auto lenA = static_cast<int> (std::floor (std::clamp (2.05 * period, 64.0, 10000.0)));  // two periods (see Interval)
+    const auto lenB = lenA;
 
     engine.push (0.5 * (xl + xr), 0.0, period);
     a.maybeStart (hopA, lenA, engine.markIdx);

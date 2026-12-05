@@ -145,8 +145,10 @@ private:
 /** PSOLA grain engine shared by the three harmonizer ports (von dem Knesebeck, Kraft &
     Zölzer, DAFx-11 §4.1-4.2): analysis marks every tuba period, each stream copies Hann
     grains forward at unity speed from the newest mark and re-spaces them every
-    period / ratio, overlap-added and normalised by the window sum. Each grain keeps the
-    length it was born with. */
+    period / ratio, overlap-added; normalised by the window sum only where it exceeds 1
+    (upward shifts), so the gaps between grains that lower a downward voice's pitch stay
+    (the sources normalised always, which filled them back in). Each grain keeps the length
+    it was born with. */
 struct PsolaEngine
 {
     static constexpr int size = 16384, mask = size - 1, grains = 12;
@@ -197,7 +199,9 @@ private:
 
 /** Pitch Shifter Interval (harmonizer_psola_interval [4]): one PSOLA harmony voice at a
     fixed interval (±12 st), its L and R streams drifting apart by ±drift cents for width;
-    fades out under half a semitone (it would only beat with the dry). */
+    fades out under half a semitone (it would only beat with the dry). Grains are two
+    periods long (TD-PSOLA): the source's 2 x max (period, hop) made each downward grain hold
+    several periods, so a steady tone kept its pitch (changed at the human's request). */
 class IntervalPitch final : public PitchFxBlock
 {
 public:
@@ -221,7 +225,8 @@ private:
     Tzanetakis DAFx-07): the tuba's note snapped to the key finds its scale degree; two
     PSOLA voices sit `degree` and `degree2` scale steps above (degree2 0 = off), in just
     intonation (5-limit) or equal temperament, gliding on note changes. Key, mode (major,
-    natural minor, dorian, mixolydian, harmonic minor). Both voices read the mono sum. */
+    natural minor, dorian, mixolydian, harmonic minor). Both voices read the mono sum.
+    Two-period grains, as Interval (voices go up here, but glides and drift pass below). */
 class ScalePitch final : public PitchFxBlock
 {
 public:

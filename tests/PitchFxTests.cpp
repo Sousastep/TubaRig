@@ -139,9 +139,19 @@ TEST (PitchShifter, PsolaVoicesLandOnTheirIntervals)
     EXPECT_NEAR (zeroCrossingHz (run ("Pitch Shifter", "Interval", fifth, in, 110.0)), 110.0 * std::exp2 (7.0 / 12.0), 0.5);
     const Params fourth { { "interval", 5.0f }, { "mix", 100.0f }, { "drift_cents", 0.0f }, { "width", 0.0f } };
     EXPECT_NEAR (zeroCrossingHz (run ("Pitch Shifter", "Interval", fourth, in, 110.0)), 110.0 * std::exp2 (5.0 / 12.0), 0.5);
-    // (Downward intervals are not tested: the source's grains are 2 x max (period, hop) long,
-    // so going down each grain holds several periods and a steady tone keeps its pitch.)
-
+    // Downward (two-period grains, not the source's): a harmonic tone gets the lower fundamental
+    std::vector<float> horn (static_cast<std::size_t> (2.0 * sr));
+    for (std::size_t i = 0; i < horn.size(); ++i)
+        for (int k = 1; k <= 8; ++k)
+            horn[i] += static_cast<float> (0.1 / k * std::sin (2.0 * pi * 110.0 * k * static_cast<double> (i) / sr));
+    for (const double st : { -12.0, -5.0 })
+    {
+        const Params p { { "interval", static_cast<float> (st) }, { "mix", 100.0f }, { "drift_cents", 0.0f }, { "width", 0.0f } };
+        const auto out = run ("Pitch Shifter", "Interval", p, horn, 110.0);
+        const double f = 110.0 * std::exp2 (st / 12.0);
+        EXPECT_GT (db (levelAt (out, f)), db (levelAt (out, 110.0)) - 12.0) << st << " st";
+        EXPECT_LT (db (levelAt (horn, f)), -100.0);
+    }
     std::vector<float> right;
     const Params wide { { "mix", 100.0f }, { "motion", 0.0f }, { "width", 100.0f }, { "pre_delay_ms", 0.0f } };
     const auto left = run ("Pitch Shifter", "Microshift", wide, sine (220.0, 2.0), 220.0, &right);
