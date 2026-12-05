@@ -75,8 +75,8 @@ TEST (Compressor, CleanStaticCurve)
         auto p = slow;
         p.push_back ({ "ratio", c.ratio });
         p.push_back ({ "knee_db", c.knee });
-        const auto out = run ("Clean", p, steady (c.inDb));
-        EXPECT_NEAR (peakDb (out, 0.3, 0.6), c.outDb, 0.15) << "ratio " << c.ratio << ", knee " << c.knee << ", in " << c.inDb;
+        const auto out = run ("Clean", p, steady (static_cast<double> (c.inDb)));
+        EXPECT_NEAR (peakDb (out, 0.3, 0.6), static_cast<double> (c.outDb), 0.15) << "ratio " << c.ratio << ", knee " << c.knee << ", in " << c.inDb;
     }
 
     // Expand (upward, 1:2): 10 dB over the threshold comes out 20 dB over
@@ -155,7 +155,7 @@ TEST (Compressor, VcaStaticCurveReleaseAndHarmonics)
             p.push_back ({ "ratio", ratio });
             p.push_back ({ "threshold_db", -18.0f });
             const auto out = run ("VCA", p, tone (1000.0, 0.6, [inDb] (double) { return std::pow (10.0, inDb / 20.0); }));
-            const double expected = inDb + VcaCompressor::staticGainDb (inDb, -18.0, ratio) - 0.48 * -18.0 * (1.0 - 1.0 / ratio);
+            const double expected = inDb + VcaCompressor::staticGainDb (inDb, -18.0, static_cast<double> (ratio)) - 0.48 * -18.0 * (1.0 - 1.0 / static_cast<double> (ratio));
             EXPECT_NEAR (peakDb (out, 0.3, 0.6), expected, 0.25) << "ratio " << ratio << ", in " << inDb;
         }
 

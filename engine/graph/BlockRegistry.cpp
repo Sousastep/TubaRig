@@ -3,6 +3,7 @@
 
 #include "engine/blocks/Delay/DelayBlock.h"
 #include "engine/blocks/Dynamics/CompressorBlocks.h"
+#include "engine/blocks/Dynamics/LimiterBlocks.h"
 #include "engine/blocks/EQ/EqBlock.h"
 #include "engine/blocks/Filter/FilterBlocks.h"
 #include "engine/blocks/Filter/PortedFilters.h"
@@ -50,6 +51,12 @@ BlockRegistry::BlockRegistry()
         { "Compressor", "VCA", &make<VcaCompressor>, dyn },
         { "Compressor", "Vari-mu", &make<VariMuCompressor>, dyn },
         { "Compressor", "Opto", &make<OptoCompressor>, dyn },
+        { "Limiter", "Clean", &make<CleanLimiter>, dyn },
+        { "Limiter", "Brickwall", &make<BrickwallLimiter>, dyn },
+        { "Limiter", "Modern", &make<ModernLimiter>, dyn },
+        { "Limiter", "Clipper", &make<ClipperLimiter>, dyn },
+        { "Noise Gate", "Gate", &make<NoiseGate>, dyn },
+        { "Transient Shaper", "LDR", &make<LdrTransientShaper>, dyn },
         { "EQ", "", &make<EqBlock>, eq },
         { "Filter", "SVF", &make<SvfFilterBlock>, eq },
         { "Filter", "Dual-SVF", &make<DualSvfFilter>, eq },

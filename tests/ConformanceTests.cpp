@@ -378,7 +378,7 @@ TEST_P (Conformance, ReportedLatencyMatchesTheWetPath)
         // The lag of the peak cross-correlation between input and wet output
         int best = -1;
         double bestValue = 0.0;
-        for (int lag = 0; lag <= 64; ++lag)
+        for (int lag = 0; lag <= std::max (64, latency + 8); ++lag)  // lookahead limiters reach ~300
         {
             double s = 0.0;
             for (std::size_t i = 4800; i < input[0].size(); ++i)
@@ -409,7 +409,7 @@ TEST_P (Conformance, RingOutTailsRetire)
     ASSERT_LE (tail, 12.0f);
 
     // After 1.5 x the estimate (capped at 12 s, as the swap engine does) the tail is below -80 dBFS
-    const auto silence = static_cast<int> (sr * (std::min (tail * 1.5f, 12.0f) + 0.2f));
+    const auto silence = static_cast<int> (sr * static_cast<double> (std::min (tail * 1.5f, 12.0f) + 0.2f));
     const auto out = r.run (Channels (1, std::vector<float> (static_cast<std::size_t> (silence))));
     const auto last = out[0].size();
     for (const auto& ch : out)

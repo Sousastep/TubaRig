@@ -1083,3 +1083,74 @@ mod inlet with Mod depth −12 dB for a ducking effect.
   Clean and VCA, mix, harmonics); Vari-mu's and Opto's controls don't map.
 - The Opto's 43 Hz +30 dB sidechain shelf makes it very sensitive to tuba lows (by design).
 - 7e next: Limiter (Clean + Brickwall/Modern/Clipper), Gate, Transient Shaper.
+
+## 7e. Limiter, Noise Gate, Transient Shaper — 2026-12-04
+
+**Built** (`engine/blocks/Dynamics/LimiterBlocks`).
+- **Limiter Clean** is the default variant. Written for TubaRig on the controls of Ableton Live 12's Limiter.
+  - Gain and Ceiling (default −0.3 dB).
+  - Maximize: Threshold raises the input into a limit at 0 dBFS, and Gain becomes the output gain.
+  - Lookahead 1.5 / 3 / 6 ms (default 3). The reported latency is the lookahead + 5 samples (the true-peak detector's centre). A change crossfades the audio taps, as in Clean Compressor.
+  - Release 1 ms–3 s, or Auto (default on): a 30 ms path, plus a slow one that charges over ~300 ms and releases over 1.5 s.
+  - Link 0–100 %, default 100 % (the stereo-linked rule). Routing L/R or M/S.
+  - Ceiling mode:
+    - Standard (exact sample peak);
+    - Soft Clip: limits 3 dB above the ceiling, then a tanh clip with ADAA, unity below −6 dB;
+    - True Peak: 4× interpolated detection.
+  - How it works: the needed reduction is held over the lookahead, released, then averaged over the lookahead, so the ceiling holds exactly. A final safety clip catches anything left.
+  - Ableton's manual gives no ranges, defaults or algorithm, so all of these are my choices.
+- **Limiter Brickwall** (JClones Classic Master Limiter, MIT): four passes with a 3 ms lookahead.
+  - Stereo-linked: every pass detects max(|L|, |R|). The source runs two independent limiters.
+  - Its Threshold became Gain (0–20 dB, default 5), the same law.
+  - Its fixed −0.2 dB ceiling is a parameter.
+- **Limiter Modern** (JClones FabModern Limiter, MIT): 0.18 ms lookahead, min-hold plus moving average (exact ceiling), and the two-stage slow gain. The fast gain is linked too. Input gain, and Threshold (= the ceiling).
+- Brickwall and Modern run at the base rate, as the sources do. Their reduction is a control signal, and a downsampler would ring back over the ceiling.
+- **Limiter Clipper** (Airwindows ADClip9, MIT; ported from the C++): Boost / Match / Clip Only, Noise and Ceiling.
+  - Runs 2× oversampled (rule 4), with the source's `spacing` following that rate.
+  - The source's "one 44.1 kHz sample" delay line copies its newest sample through every slot, so it delays by 1 sample at any rate. Kept, because Clip Only depends on it.
+  - Per channel: a clipper shapes each waveform, so it isn't linked.
+  - Airwindows seeds its noise randomly; here the seeds are fixed, so renders repeat.
+- **Noise Gate Gate** (written for TubaRig): threshold, hysteresis, attack, hold, release, range, and the `isGating` mod outlet (0 open .. 1 shut).
+  - Linked peak detection, held 25 ms so the quiet half-cycles of low notes don't chatter it.
+  - Attack and release are straight lines in dB to the range. A one-pole release took ~9 time constants to reach −80 dB.
+- **Transient Shaper LDR** (`comp_ldr_microdynamics_shaper` [4], the human's own): amount m (< 1 flattens attacks and lifts the sustain, 1 = bypass, > 1 adds punch), attack, release, macro window, max change, trim, mix.
+  - Linked (the source's link fixed at 100 %).
+  - 2× oversampled for its soft ceiling.
+  - Its `gr` outlet carries the cuts only.
+- Shared changes:
+  - `DynamicsBlock` gained a GR follower (1 ms attack / 50 ms release) for limiters' `gr` outlets.
+  - `OversampledCompressor` gained `coreLatency()` and blocks with no mix.
+  - `NodeRunner` captures output port 1 (`modOut`).
+  - The conformance latency search reaches the reported latency (lookahead limiters reach ~300 samples).
+- Fixture `limiters.tubarig.json`: Gate → LDR → Clipper → Modern → Brickwall → Clean (True Peak, M/S, 6 ms), with the Gate's `isGating` ducking a Gain. Rendered by `just rtsan`.
+
+**Gates.**
+- `just test`: +6 tests, + conformance for all six blocks.
+  - Ceilings hold on sharp +12 dB onsets: Clean at each lookahead, Brickwall, Modern exactly; Clipper within 0.35 dB.
+  - Clean's latency is right for each lookahead. GR reaches the meter and the outlet.
+  - Under the ceiling, Clean and Modern are an exact delay (≤ 1e-6).
+  - Gain laws: Brickwall makeup, Modern input gain, Clean Maximize.
+  - Fixed release fast vs slow. Auto release is fast after a burst and slow after sustained limiting.
+  - True Peak holds a fs/4 sine whose samples sit 3 dB under its peak (Standard doesn't).
+  - Soft Clip is unity at −10 dBFS and never over the ceiling.
+  - Clipper modes: Boost, Match, Clip Only (silent under the clip point).
+  - Gate: opens at unity, shuts the noise by > 60 dB before and after the note, isGating 0 / 1, hysteresis both ways, no chatter on a 30 Hz note with hold 0.
+  - LDR: amount 1 = bypass; 0.35 flattens attack against sustain; 2.0 sharpens it.
+- `just rtsan` clean (limiters rig rendered).
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet: the human rates each variant.
+
+**Try.** `just run`, then drop a **Limiter** (Dynamics) last before Output.
+- Clean: raise Gain to +12 and play loud. The orange bar shows the reduction and nothing passes −0.3 dBFS.
+- Turn on Maximize and lower Threshold for loudness. Try Soft Clip and True Peak.
+- Switch the variant: Brickwall (the old freeware sound), Modern (very fast, transparent), Clipper (Boost +6 dB for grit; Clip Only to hear what it removes).
+- **Noise Gate** after Input: play, stop, and listen to the room/valve noise disappear. Patch `isGating` into something for a "when I stop" modulation.
+- **Transient Shaper**: Amount 2 for punchier tonguing, 0.3 for smooth legato sustain.
+
+**Gotchas for next session.**
+- Clean Limiter's latency follows its lookahead (recompiled on mouse-up, as with Clean Compressor). Right after a lookahead change, the windows restart and the safety clip may act for one lookahead.
+- In M/S, the mid and side are each held to the ceiling. Wide stereo can reach the safety clip; a mono tuba never does.
+- Clipper's ceiling can be exceeded ~0.3 dB by the 2× downsampler on hard clipping; put a Clean or Brickwall after it for a true ceiling.
+- The Gate has no sidechain filter or lookahead (not asked). Its 25 ms detector hold adds ~25 ms to every close, on top of Hold.
+- 7f next: Crossover, Mixer, Crossfade, then the gain-stage factory rig.

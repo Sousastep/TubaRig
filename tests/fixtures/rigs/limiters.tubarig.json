@@ -1,0 +1,257 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Limiters"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "gate",
+          "type": "Noise Gate",
+          "variant": "Gate",
+          "x": 0,
+          "y": 40
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "threshold_db",
+              "value": -50.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "ldr",
+          "type": "Transient Shaper",
+          "variant": "LDR",
+          "x": 0,
+          "y": 80
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "amount",
+              "value": 1.6
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "clip",
+          "type": "Limiter",
+          "variant": "Clipper",
+          "x": 0,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "gain_db",
+              "value": 6.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "modern",
+          "type": "Limiter",
+          "variant": "Modern",
+          "x": 0,
+          "y": 160
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "gain_db",
+              "value": 3.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "brick",
+          "type": "Limiter",
+          "variant": "Brickwall",
+          "x": 0,
+          "y": 200
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "clean",
+          "type": "Limiter",
+          "variant": "Clean",
+          "x": 0,
+          "y": 240
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "ceiling_mode",
+              "value": 2.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "routing",
+              "value": 1.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "lookahead",
+              "value": 2.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "gain_db",
+              "value": 6.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 280
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "duck",
+          "type": "Gain",
+          "x": 160,
+          "y": 320
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mod_db",
+              "value": -12.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "gate",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "gate",
+          "fromPort": 0,
+          "to": "ldr",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "ldr",
+          "fromPort": 0,
+          "to": "clip",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "clip",
+          "fromPort": 0,
+          "to": "modern",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "modern",
+          "fromPort": 0,
+          "to": "brick",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "brick",
+          "fromPort": 0,
+          "to": "clean",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "clean",
+          "fromPort": 0,
+          "to": "duck",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "duck",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "gate",
+          "fromPort": 1,
+          "to": "duck",
+          "toPort": 1
+        }
+      }
+    ]
+  }
+}

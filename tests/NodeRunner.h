@@ -31,12 +31,15 @@ public:
         inBuf.allocate (1, maxBlock);
         modBuf.allocate (1, maxBlock);
         outBuf.allocate (outChannels, maxBlock);
+        modOutBuf.allocate (1, maxBlock);
+        hasModOut = node->getInfo().outputs.size() > 1;
     }
 
     std::vector<float> run (const std::vector<float>& input)
     {
         std::vector<float> out (input.size());
         right.assign (input.size(), 0.0f);
+        modOut.assign (input.size(), 0.0f);
         ControlPorts control;
         control.analysis = &analysis;
         for (std::size_t pos = 0; pos < input.size(); pos += static_cast<std::size_t> (maxBlockSize))
@@ -54,7 +57,14 @@ public:
             }
             audio.outputs[0] = &outBuf;
             audio.numOutputs = 1;
+            if (hasModOut)
+            {
+                audio.outputs[1] = &modOutBuf;
+                audio.numOutputs = 2;
+            }
             node->processNode (audio, control, n);
+            if (hasModOut)
+                std::copy_n (modOutBuf.channel (0), n, modOut.data() + pos);
             std::copy_n (outBuf.channel (0), n, out.data() + pos);
             std::copy_n (outBuf.channel (1), n, right.data() + pos);
         }
@@ -65,12 +75,14 @@ public:
     void set (const char* id, float value) { node->setParam (node->findParam (id), value); }
 
     std::vector<float> right;  // output channel 1 of the last run (= channel 0 if mono)
+    std::vector<float> modOut; // output port 1 of the last run, if the block has one
     std::vector<float> mod;    // if set (as long as the input): fed to input port 1 (a mod inlet)
     AnalysisContext analysis;  // every block sees this
 
 private:
     EffectNodePtr node;
-    ChannelBuffer inBuf, modBuf, outBuf;
+    ChannelBuffer inBuf, modBuf, outBuf, modOutBuf;
+    bool hasModOut = false;
     int maxBlockSize;
 };
 

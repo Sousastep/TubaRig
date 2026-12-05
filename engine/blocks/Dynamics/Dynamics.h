@@ -40,11 +40,38 @@ protected:
             if (mod != nullptr)
                 mod[i] = std::min (1.0f, gr / grModRangeDb);
         }
-        if (peak > shownGr.load (std::memory_order_relaxed))
-            shownGr.store (peak, std::memory_order_relaxed);
+        showGainReduction (peak);
+    }
+
+    /** For the meter only (a block that writes its own mod outlet, like the Gate). */
+    void showGainReduction (float peakDb) noexcept
+    {
+        if (peakDb > shownGr.load (std::memory_order_relaxed))
+            shownGr.store (peakDb, std::memory_order_relaxed);
+    }
+
+    /** Limiters' and clippers' reduction can jump within a sample; the `gr` outlet is a
+        control signal, so it follows the reduction with a 1 ms attack and 50 ms release
+        (conformance: a mod outlet moves at most 0.05 a sample). Runs over grBuffer in place. */
+    void prepareGainReductionFollower (double sampleRate) noexcept
+    {
+        grAttack = 1.0 - std::exp (-1.0 / (0.001 * sampleRate));
+        grRelease = 1.0 - std::exp (-1.0 / (0.05 * sampleRate));
+        grFollow = 0.0;
+    }
+    void followGainReduction (int n) noexcept
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            auto& g = grBuffer[static_cast<std::size_t> (i)];
+            const double x = static_cast<double> (g);
+            grFollow += (x > grFollow ? grAttack : grRelease) * (x - grFollow);
+            g = static_cast<float> (grFollow);
+        }
     }
 
     std::vector<float> grBuffer;
+    double grFollow = 0.0, grAttack = 1.0, grRelease = 1.0;
 
 private:
     std::atomic<float> shownGr { 0.0f };

@@ -146,8 +146,8 @@ void CleanCompressor::process (AudioPorts& audio, ControlPorts&, int n) noexcept
         }
         else
         {
-            const double r = rel (releaseMsValue);
-            hold = std::max (want, r * hold + (1.0 - r) * want);
+            const double rc = rel (releaseMsValue);
+            hold = std::max (want, rc * hold + (1.0 - rc) * want);
             holdSlow = 0.0;
         }
         const double held = std::max (hold, 0.7 * holdSlow);

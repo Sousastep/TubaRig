@@ -102,9 +102,14 @@ protected:
     virtual double tickCore (double& left, double& right) noexcept = 0;
     virtual void prepareCore() = 0;
     virtual void resetCore() noexcept = 0;
+    /** The mix parameter's index, or -1 for a block without one (always fully wet). */
     virtual int mixParam() const noexcept = 0;
+    /** Latency of the core itself at the oversampled rate osRate, in base-rate samples. */
+    virtual int coreLatency() const noexcept { return 0; }
+    float mixValue() const noexcept { return mixParam() < 0 ? 1.0f : getParam (mixParam()) * 0.01f; }
 
     double osRate = 96000.0;
+    bool followGr = false;  // the gr outlet follows the reduction (followGainReduction)
 
 private:
     yup::HalfbandOversampler<float, 2> os;

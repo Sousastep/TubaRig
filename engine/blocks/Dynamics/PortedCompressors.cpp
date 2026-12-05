@@ -17,14 +17,15 @@ void OversampledCompressor::prepare (double sampleRate, int maxBlockSize)
 {
     osRate = sampleRate * 2.0;
     allocateGainReduction (maxBlockSize);
+    prepareGainReductionFollower (sampleRate);
     yup::HalfbandOversamplerDesign design;
     design.filterType = yup::HalfbandFilterType::polyphaseIIR;
     os.prepare (sampleRate, maxPortChannels, maxBlockSize, design);
-    latency = os.getLatencyInSamples();
+    prepareCore();
+    latency = os.getLatencyInSamples() + coreLatency();
     for (auto& r : dryRing)
         r.assign (static_cast<std::size_t> (latency + 1), 0.0f);
     mixSmooth.prepare (sampleRate, 20.0f);
-    prepareCore();
     reset();
 }
 
@@ -34,7 +35,7 @@ void OversampledCompressor::reset() noexcept
     for (auto& r : dryRing)
         std::fill (r.begin(), r.end(), 0.0f);
     ringPos = 0;
-    mixSmooth.reset (getParam (mixParam()) * 0.01f);
+    mixSmooth.reset (mixValue());
     resetCore();
 }
 
@@ -43,7 +44,7 @@ void OversampledCompressor::process (AudioPorts& audio, ControlPorts&, int n) no
     const auto& in = *audio.inputs[0];
     auto& out = *audio.outputs[0];
     const int numCh = out.getNumChannels();
-    mixSmooth.setTarget (getParam (mixParam()) * 0.01f);
+    mixSmooth.setTarget (mixValue());
     updateCore (n);
 
     const float* ins[maxPortChannels] { in.channel (0), in.channel (1) };  // mono maps 1 -> 0
@@ -85,6 +86,8 @@ void OversampledCompressor::process (AudioPorts& audio, ControlPorts&, int n) no
         }
         ringPos = readPos;
     }
+    if (followGr)
+        followGainReduction (n);
     publishGainReduction (audio, n);
 }
 
