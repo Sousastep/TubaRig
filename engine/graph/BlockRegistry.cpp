@@ -15,7 +15,9 @@
 #include "engine/blocks/Modulation/TremoloBlocks.h"
 #include "engine/blocks/IO/IOBlocks.h"
 #include "engine/blocks/Modulators/ModulatorBlocks.h"
+#include "engine/blocks/Drive/DistortionBlocks.h"
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
+#include "engine/blocks/Overdrive/OverdriveVariants.h"
 #include "engine/blocks/Pitch/PitchBlocks.h"
 #include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
 #include "engine/blocks/Reverb/ReverbBlock.h"
@@ -112,6 +114,16 @@ BlockRegistry::BlockRegistry()
         { "Rotary", "Scanner", &make<ScannerRotary>, modulation },
         { "Overdrive", "Simper", &make<SimperOverdrive>, drive },
         { "Overdrive", "Tape", &make<TapeOverdrive>, drive },
+        { "Overdrive", "Triode", &make<TriodeOverdrive>, drive },
+        { "Overdrive", "Transformer", &make<TransformerOverdrive>, drive },
+        { "Overdrive", "Tube Screamer", &make<TubeScreamerOverdrive>, drive },
+        { "Overdrive", "Console", &make<ConsoleOverdrive>, drive },
+        { "Overdrive", "Tape 2", &make<Tape2Overdrive>, drive },
+        { "Distortion", "Rectifier sag", &make<RectifierDistortion>, drive },
+        { "Distortion", "RAT", &make<RatDistortion>, drive },
+        { "Distortion", "High-gain amp", &make<HighGainDistortion>, drive },
+        { "Distortion", "Push-pull", &make<PushPullDistortion>, drive },
+        { "Distortion", "Heterodyne inverter", &make<HeterodyneDistortion>, drive },
         { "Delay", "Digital", &make<DelayBlock>, space },
         { "Reverb", "Plate", &make<PlateReverb>, space },
         { "Reverb", "Freeverb", &make<FreeverbReverb>, space },

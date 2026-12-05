@@ -1,0 +1,325 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Drive"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "tri",
+          "type": "Overdrive",
+          "variant": "Triode",
+          "x": 0,
+          "y": 40
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "xf",
+          "type": "Overdrive",
+          "variant": "Transformer",
+          "x": 0,
+          "y": 80
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "ts",
+          "type": "Overdrive",
+          "variant": "Tube Screamer",
+          "x": 0,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "trim_out",
+              "value": -10.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "con",
+          "type": "Overdrive",
+          "variant": "Console",
+          "x": 0,
+          "y": 160
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "t2",
+          "type": "Overdrive",
+          "variant": "Tape 2",
+          "x": 0,
+          "y": 200
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "rect",
+          "type": "Distortion",
+          "variant": "Rectifier sag",
+          "x": 0,
+          "y": 240
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "trim_out",
+              "value": -6.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "rat",
+          "type": "Distortion",
+          "variant": "RAT",
+          "x": 0,
+          "y": 280
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "hg",
+          "type": "Distortion",
+          "variant": "High-gain amp",
+          "x": 0,
+          "y": 320
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 50.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "trim_out",
+              "value": -6.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "pp",
+          "type": "Distortion",
+          "variant": "Push-pull",
+          "x": 0,
+          "y": 360
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "het",
+          "type": "Distortion",
+          "variant": "Heterodyne inverter",
+          "x": 0,
+          "y": 400
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 440
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "lfo",
+          "type": "LFO",
+          "variant": "Classic",
+          "x": 200,
+          "y": 40
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "rate_hz",
+              "value": 3.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "tri",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "tri",
+          "fromPort": 0,
+          "to": "xf",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "xf",
+          "fromPort": 0,
+          "to": "ts",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "ts",
+          "fromPort": 0,
+          "to": "con",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "con",
+          "fromPort": 0,
+          "to": "t2",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "t2",
+          "fromPort": 0,
+          "to": "rect",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "rect",
+          "fromPort": 0,
+          "to": "rat",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "rat",
+          "fromPort": 0,
+          "to": "hg",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "hg",
+          "fromPort": 0,
+          "to": "pp",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "pp",
+          "fromPort": 0,
+          "to": "het",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "het",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "tri",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "rat",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "het",
+          "toPort": 1
+        }
+      }
+    ]
+  }
+}

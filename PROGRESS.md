@@ -1444,3 +1444,65 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - Integer params (Notches, partials, Direction) step when changed, so moving one while playing can click (as in the sources).
 - Barberpole flanger's Stereo counter jumps from offset to mirrored when it crosses 50 % (the source's switch).
 - Next in PLAN_EFFECTS: 7l (Drive: Overdrive variants, Distortion, Wavefolder, Bitcrusher, Cab).
+
+## 7l1. Overdrive variants, Distortion — 2026-12-04
+
+7l split in two (PLAN_EFFECTS allows it): 7l1 here, 7l2 (Wavefolder, Bitcrusher, Cab) next.
+
+**Built.** Ten ports in the Drive section, plus a `drive` mod inlet on every Overdrive and Distortion.
+- **Overdrive `drive` mod inlet** (all seven variants, Simper and Tape included): `mod_db` (−24..+24 dB, default +12, role `mod_depth`) × the mod adds to the drive at audio rate.
+  - The base turns it into a gain per oversampled sample, interpolated between base-rate samples. It is exactly 1 with nothing patched, so unpatched blocks are unchanged.
+  - Each core applies it where its own drive acts. Simper: into the diodes and back out through a makeup, as its level match does. The others: on the input gain.
+  - A variant can set the common Tone's default (`toneDefaultHz`).
+- **Overdrive** (`engine/blocks/Overdrive/OverdriveVariants`), new variants after Simper and Tape. Each runs as a 4× core inside the shared emphasis / tone / mid / mix path. The sources' mix is the common mix; their output gain is `trim_out`.
+  - **Triode** (`triode_bias_shift` [5]): 1–3 cascaded 12AX7 stages with grid conduction. A hard note charges the coupling cap and chokes the next notes, recovering over Blocking. Bias runs cold to hot. Cutoff ceiling at −6 dBFS.
+  - **Transformer** (`transformer_flux_sat` [5]): output-transformer core saturation with hysteresis (implicit Euler, 4 Newton steps). Low notes saturate first. Below saturation it is a high-pass at Primary.
+  - **Tube Screamer** (`ts_feedback_diode_od` [4]): only the gain branch (above Bass cut) is clipped (ADAA tanh); the clean signal always passes. The source's tone is the common Tone, default 6 kHz as in the source.
+  - **Console** (JClones `AC1` [4], MIT): a level follower rides a soft-knee gain curve (Comp, Attack, Release, Level drive, Mode AC1 / AC101, Auto gain). Always stereo-linked.
+  - **Tape 2** (JClones `AC2` [4], MIT): machine Model filters (Rolloff, Bump), a level-dependent saturation curve (Bias, Release; Speed and Tape set its knee), and a level-driven dynamic shelf (EQ IEC 1 / 2). Auto gain. Filters are designed at the 4× rate and redesigned once per block while they glide.
+- **Distortion** (`engine/blocks/Drive/DistortionBlocks`, new family). Built on ResonatorBlock (7h): audio in + `drive` mod inlet, stereo out, core 2× oversampled, latency reported.
+  - Common params: drive_db (each variant keeps its source's range), mod_db (as above), mix. Output gains are `trim_out`.
+  - **Rectifier sag** (`rectifier_sag` [5]): a power stage on a B+ rail that droops with the plate current and recovers. The sustain compresses and clips harder; one supply for both sides.
+  - **RAT** (`rat_slew_hardclip` [4]): a slow op amp (GBW, rails, slew limit) into hard diodes (ADAA hard clip), then the Filter knob.
+  - **High-gain amp** (`highgain_cascade_amp` [4]): tight high-pass, three biased ADAA tanh stages, bass / mid / treble stack. No cab.
+  - **Push-pull** (`pushpull_crossover` [4]): class B / AB pentode pair. Low Bias leaves a crossover dead band, Mismatch adds even harmonics, negative feedback tightens.
+  - **Heterodyne inverter** (`modal_heterodyne_inverter_dist` [5]): the first four harmonics of the played note (7b pitch, else a zero-crossing fallback) are each heterodyned to DC, smoothed (Decay), distorted on their own and re-modulated (Shift, Invert, Odd/even). Real part left, imaginary right. Mix default 85 % (the source's).
+- **Changed from the sources:**
+  - Push-pull's one-sample feedback loop now runs at the 2× rate (the loop is half as long in time).
+  - Console's auto gain also compensates the mod's extra input gain; Tape 2's likewise.
+  - Heterodyne's `in3` pitch is the 7b tracker.
+- Conformance: Triode, Transformer, Tube Screamer, RAT and High-gain amp report `latencyMeasurable` false. Their fixed lowpasses (Miller 10 kHz, leakage 8 kHz, 6 kHz tone/branch, RAT's GBW and filter, the amp's 5–8 kHz stages) lag the wet path by 2–15 samples of group delay. The oversampler's latency is still checked through Simper, Tape, Console, Tape 2, Rectifier sag and Push-pull.
+- Fixture `drive.tubarig.json` (the ten new variants in series, an LFO on three drive inlets), rendered by `just rtsan`. 14 s renders in 1.2 s.
+
+**Gates.**
+- `just test`: +10 tests, + conformance for all ten.
+  - Every Overdrive and Distortion: the mod at 1 × +24 dB raises THD by > 3 dB; a patched inlet at 0 is bit-identical to unpatched.
+  - Triode: after a hard note a quiet one is choked by > 6 dB at Blocking 100 ms, < 2 dB at 5 ms.
+  - Transformer: 55 Hz distorts > 3 dB more than 110 Hz; small signals at unity (±0.5 dB).
+  - Tube Screamer: 1 kHz distorts > 10 dB more than 50 Hz; drive 0 = the input (±0.1 dB).
+  - Console: quiet at unity (±0.5 dB), 0 dBFS pulled down > 2 dB.
+  - Tape 2: 12 Hz > 6 dB under 300 Hz; 300 Hz at unity (±1 dB).
+  - Rectifier sag: a sustained note drops > 1.5 dB at sag 100 %, < 0.3 dB at 0 %.
+  - RAT: level within 2 dB from 30 to 60 dB of drive, peaks < 0.55.
+  - High-gain amp: 2nd harmonic present (−40 dB; a symmetric clip is < −100); treble ±12 moves 5 kHz > 15 dB.
+  - Push-pull: bias 0 gates a small signal > 20 dB vs bias 50; mismatch 0 has no 2nd harmonic (< −60 dB), 40 % does (> −40).
+  - Heterodyne: Shift +12 moves 110 Hz to 220 Hz, Invert 100 % to 440 Hz (> 20 dB).
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet.
+
+**Try.** `just run`, then drop an **Overdrive** after Input and switch its variant.
+- Triode: Stages 2–3 and hit a loud note; hear the choke and the bloom back (Blocking sets how long).
+- Transformer: low notes break up, high ones stay clean; Core size smaller = earlier.
+- Tube Screamer: the classic mid-hump; lows stay tight (Bass cut).
+- Console: subtle glue; Comp 10 with a fast Attack for grit. Tape 2: try the Models and Bump.
+- **Distortion**: Rectifier sag (spongy, compressing sustain), RAT (lower Slew for a softer top, Filter for darkness), High-gain amp (metal; chain a Cab when 7l2 lands), Push-pull (Bias 0 for the spitty crossover), Heterodyne inverter (Invert 100 % for upside-down harmonics, Shift for pitch).
+- Patch an **LFO** or **Env Follower** into any of them (orange `drive` inlet): drive that pulses or follows your playing.
+
+**Gotchas for next session.**
+- **Levels (tuba fixture, −28 dB RMS in, defaults):** RAT +17.6 dB, High-gain amp +14.9, Tube Screamer +8.8, Rectifier sag +8.3, Triode +7.6, Push-pull +6.6, Heterodyne +4.2 (Simper +4.6 for comparison). Transformer, Console, Tape 2 within ±1.3 dB. These are the sources' levels; use `trim_out` (±24 dB).
+- The Overdrive's mod inlet is port 1; the Distortion family's too (ResonatorBlock).
+- Role tags: Overdrive variants share drive (dB, ranges differ: a copy clamps), mix, mod_depth, tone; Console and Tape 2 share release and auto_gain. Distortion shares drive, mod_depth, mix.
+- Integer params (Stages, Model, Speed, EQ, Tape, Mode) step when changed.
+- Next: 7l2 (Wavefolder: Buchla 259, Chebyshev, Liquid; Bitcrusher: Pitch-hold crush; Cab: Speaker excursion), each with a mod inlet on fold / crush per PLAN_EFFECTS.

@@ -4,7 +4,7 @@ The first milestone after the mini-rig (PLAN_APPENDIX §A8, "Effect library"). I
 the ★ families of §A5 into blocks, then the rest. Sources are ported from
 `sousa_fx_generator` (§A1), picked by the human's `ratings.json`.
 
-**Status: agreed 2026-12-03, updated 2026-12-04** (decisions in §6). 7a–7k done (PROGRESS.md).
+**Status: agreed 2026-12-03, updated 2026-12-04** (decisions in §6). 7a–7k and 7l1 done (PROGRESS.md); 7l2 next.
 
 ## 1. Rules for this milestone
 
@@ -63,7 +63,7 @@ distortion sound design.
 | 7i | **Octaver / Sub, Pitch Shifter, Freq Shifter** | §4 Pitch. Need 7b. Sideband growl and SSB space shift are named priorities. Freq Shifter gets a **`mod` inlet** + bipolar `mod_depth` on shift. |
 | 7j | **Chorus, Tremolo** | §4 Modulation (keep internal multi-phase/topology modulators). |
 | 7k | **Flanger, Phaser, Rotary / Vibe** | §4 Modulation (keep internal modulators). Through-zero flanger and barberpole comb phaser are named priorities. |
-| 7l | **Drive: Overdrive variants, Distortion, Wavefolder, Bitcrusher, Cab** | §4 Drive. **`mod` inlet** + bipolar `mod_depth` on drive/fold/crush. |
+| 7l | **Drive: Overdrive variants, Distortion, Wavefolder, Bitcrusher, Cab** | §4 Drive. **`mod` inlet** + bipolar `mod_depth` on drive/fold/crush. Split 2026-12-04: **7l1** Overdrive variants + Distortion (done), **7l2** Wavefolder, Bitcrusher, Cab. |
 | 7m | **Delay variants, Granular** | §4 Time & space. |
 | 7n | **Reverb variants** | §4 Time & space. |
 | 7o | **Tuba Synth, PD Shaper** | §4 Pitch & synth and Sound design: three variants only (§6). Need 7b. |

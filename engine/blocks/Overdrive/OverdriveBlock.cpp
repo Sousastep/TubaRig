@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "OverdriveBlock.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -19,19 +20,21 @@ BlockInfo OverdriveBlock::info() const
     BlockInfo b;
     b.type = "Overdrive";
     b.variant = variantName();
-    b.inputs = { { "in", PortSpec::autoChannels } };
+    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("drive") };
     b.outputs = { { "out", PortSpec::autoChannels } };
     b.params = {
         driveSpec(),
         { "emphasis_db", "Pre-emphasis", -12.0f, 12.0f, 0.0f, Taper::linear, "dB", lin, 20.0f, "emphasis" },
         { "mid_db", "Mid trim", -12.0f, 12.0f, 0.0f, Taper::linear, "dB", lin, 20.0f, "mid" },
         { "mid_hz", "Mid freq", 200.0f, 3000.0f, 800.0f, Taper::logarithmic, "Hz", mul, 20.0f, "mid_hz" },
-        { "tone_hz", "Tone", 500.0f, 20000.0f, 20000.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
+        { "tone_hz", "Tone", 500.0f, 20000.0f, toneDefaultHz(), Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
         { "mix", "Mix", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        { "mod_db", "Mod depth", -24.0f, 24.0f, 12.0f, Taper::linear, "dB", lin, 20.0f, "mod_depth" },
     };
     for (auto& p : variantParams())
         b.params.push_back (p);
     b.tailPolicy = TailPolicy::crossfade;
+    b.latencyMeasurable = latencyMeasurable();
     return b;
 }
 
@@ -53,6 +56,8 @@ void OverdriveBlock::prepare (double sampleRate, int maxBlockSize)
 
     for (auto& ring : dryRing)
         ring.assign (static_cast<std::size_t> (latency + 1), 0.0f);
+    modGain.assign (static_cast<std::size_t> (maxBlockSize * oversampling), 1.0f);
+    modDbSmoother.prepare (sampleRate, 20.0f);
 
     prepareCore (osRate);
 
@@ -82,12 +87,15 @@ void OverdriveBlock::reset() noexcept
         std::fill (dryRing[ch].begin(), dryRing[ch].end(), 0.0f);
     }
     ringPos = 0;
+    lastModDb = 0.0;
+    modDbSmoother.reset (getParam (modDb));
     resetCore();
 }
 
 void OverdriveBlock::process (AudioPorts& audio, ControlPorts&, int n) noexcept
 {
     const auto& in = *audio.inputs[0];
+    const float* mod = audio.numInputs > 1 ? audio.inputs[1]->channel (0) : nullptr;
     auto& out = *audio.outputs[0];
     const int channels = out.getNumChannels();
     const int nOs = n * oversampling;
@@ -106,6 +114,22 @@ void OverdriveBlock::process (AudioPorts& audio, ControlPorts&, int n) noexcept
         toneTarget = g / (1.0 + g);
     }
     updateCore (nOs);
+
+    // The drive mod: dB per base-rate sample, interpolated across its oversampled samples
+    modDbSmoother.setTarget (getParam (modDb));
+    for (int i = 0; i < n; ++i)
+    {
+        const float depth = modDbSmoother.next();
+        const double m = mod != nullptr ? static_cast<double> (std::clamp (mod[i], 0.0f, 1.0f)) : 0.0;
+        const double target = static_cast<double> (depth) * m;
+        for (int k = 0; k < oversampling; ++k)
+        {
+            const double d = lastModDb + (target - lastModDb) * static_cast<double> (k + 1) / oversampling;
+            modGain[static_cast<std::size_t> (i * oversampling + k)] = d == 0.0 ? 1.0f : static_cast<float> (std::exp (d * 0.11512925464970229));
+        }
+        lastModDb = target;
+    }
+    driveMod = modGain.data();
 
     // Pre-emphasis at the base rate, in control sub-blocks
     for (int pos = 0; pos < n; pos += PassFilter::maxSub)
@@ -188,6 +212,18 @@ void SimperOverdrive::updateCore (int) noexcept
                    static_cast<double> (getParam (tightHz)), static_cast<double> (getParam (asym)));
 }
 
+void SimperOverdrive::processCore (float* const* ch, int numCh, int n) noexcept
+{
+    // Mod drive goes in like drive_db, and comes out through a makeup as Simper's level match does
+    for (int c = 0; c < numCh; ++c)
+        for (int i = 0; i < n; ++i)
+            ch[c][i] *= driveMod[i];
+    core.process (ch, numCh, n);
+    for (int c = 0; c < numCh; ++c)
+        for (int i = 0; i < n; ++i)
+            ch[c][i] /= driveMod[i];
+}
+
 //==============================================================================
 ParamSpec TapeOverdrive::driveSpec() const
 {
@@ -221,6 +257,14 @@ void TapeOverdrive::updateCore (int numOversampled) noexcept
     p.headHz = static_cast<double> (getParam (headHz));
     p.outputDb = static_cast<double> (getParam (clipDb));
     core.setParams (p, numOversampled);
+}
+
+void TapeOverdrive::processCore (float* const* ch, int numCh, int n) noexcept
+{
+    for (int c = 0; c < numCh; ++c)
+        for (int i = 0; i < n; ++i)
+            ch[c][i] *= driveMod[i];
+    core.process (ch, numCh, n);
 }
 
 } // namespace tubarig
