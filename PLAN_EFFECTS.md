@@ -134,8 +134,8 @@ stereo image never shifts.
 
 | Family | Variants (source) | Common params |
 | --- | --- | --- |
-| ★ Chorus | **BBD clock matrix** (`chorus_bbd_blep_clock_matrix` [5]); **Velvet ensemble** (`chorus_velvet_noise_ensemble` [5]); **Juno** (`chorus_bbd_compander_juno` [4]); **Supersaw animator** (`chorus_supersaw_waveform_animator` [5]); **Wide ITD** (`chorus_psychoacoustic_hyperbolic_itd` [4]); TakeCare (Airwindows `TakeCare` [5], modulated delay) | rate, depth, mix, width |
-| ★ Tremolo | **Harmonic 2-band** (`harmonic_two_band_tremolo` [5]); **Harmonic 3-band** (`harmonic_triband_tremolo` [4]); **Classic / Autopan** (scratch) | rate, depth, shape, mix |
+| ★ Chorus | **BBD clock matrix** (`chorus_bbd_blep_clock_matrix` [5]); **Velvet ensemble** (`chorus_velvet_noise_ensemble` [5]); **Juno** (`chorus_bbd_compander_juno` [4]); **Supersaw animator** (`chorus_supersaw_waveform_animator` [5]); **Wide ITD** (`chorus_psychoacoustic_hyperbolic_itd` [4]); ~~TakeCare~~ (removed 2026-12-04: slow to load, more a reverb) | rate, depth, mix, width |
+| ★ Tremolo | **Classic / Autopan** (scratch, default); **Harmonic 2-band** (`harmonic_two_band_tremolo` [5]); **Harmonic 3-band** (`harmonic_triband_tremolo` [4]) | rate, depth, shape, mix |
 | Flanger | **Through-zero** (`flanger_through_zero_jet` [5]); **SSB** (`flanger_ssb_shift` [5]); **Barberpole** (`barberpole_comb_ssb_flanger` [4]) | rate, depth, feedback, mix |
 | Phaser | **Allpass** (`phaser_allpass_feedback` [5]); **Harmonic-tracked** (`phaser_harmonic_track` [5]); **Barberpole comb** (`barberpole_comb_phaser` [5]) | rate, depth, feedback, mix |
 | Rotary / Vibe | **Leslie** (`chorus_leslie_doppler_sdf` [5]); **Univibe** (`chorus_univibe_optical_throb` [5]); **Scanner** (`chorus_hammond_scanner_lc` [4]) | speed, depth, mix |

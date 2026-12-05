@@ -2,14 +2,12 @@
 // Chorus (PLAN_EFFECTS 7j). Ports from sousa_fx_generator generated_fx/ai_chorus (the human's
 // own work): chorus_bbd_blep_clock_matrix [5], chorus_velvet_noise_ensemble [5],
 // chorus_bbd_compander_juno [4], chorus_supersaw_waveform_animator [5],
-// chorus_psychoacoustic_hyperbolic_itd [4]; and Airwindows TakeCare [5] (MIT, Chris Johnson),
-// ported from the original C++. Each keeps its own internal modulators (PLAN_EFFECTS §6).
+// chorus_psychoacoustic_hyperbolic_itd [4]. Each keeps its own internal modulators (PLAN_EFFECTS §6).
 #pragma once
 
 #include "engine/blocks/StereoFxBlock.h"
 
 #include <array>
-#include <cstdint>
 #include <vector>
 
 namespace tubarig
@@ -188,51 +186,6 @@ protected:
 private:
     chorus::CubicRing ringL, ringR;
     double ph1 = 0.0, ph2 = 0.0, rate = 3.2;
-};
-
-/** Chorus TakeCare (Airwindows TakeCare [5], MIT): a modulated 3 x 3 delay matrix per side
-    (Householder-style mixes between stages, cross-fed L↔R with Regen) whose nine taps
-    sweep on one slow, randomly re-timed rotation; Derez undersamples it with Airwindows'
-    Bezier reconstruction (right of centre: continuous, left: stepped); Buffer sets how
-    long the lines are. Ported from the C++; per-sample smoothed params replace the
-    per-buffer ramps; the random seed is fixed. Its Regen tail rings out. */
-class TakeCareChorus final : public StereoFxBlock
-{
-public:
-    enum Param { speed, random, depth, regen, derez, buffer, output, mix };
-
-protected:
-    const char* familyName() const override { return "Chorus"; }
-    const char* variantName() const override { return "TakeCare"; }
-    std::vector<ParamSpec> paramSpecs() const override;
-    TailPolicy tailPolicy() const override { return TailPolicy::ringOut; }
-    float tailEstimateSeconds() const override;
-    void prepareCore() override;
-    void resetCore() noexcept override;
-    void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept override;
-
-private:
-    static constexpr int lineSize = 32767 + 5;
-    struct Line
-    {
-        std::vector<float> a;
-        int c = 1;
-        void push (double x, int buf) noexcept;
-        double read (double m, int buf) const noexcept;
-    };
-    enum Bez { AL, AR, BL, BR, CL, CR, InL, InR, SampL, SampR, AvgInL, AvgInR, AvgOutL, AvgOutR, cycle, total };
-    void undersample (double& l, double& r) noexcept;
-    double clipOnly (double x, double& last, bool& wasPos, bool& wasNeg) noexcept;
-
-    std::array<Line, 9> lineL, lineR;  // A..I per side
-    std::array<double, total> bez {};
-    double f3AL = 0.0, f3BL = 0.0, f3CL = 0.0, f3CR = 0.0, f3FR = 0.0, f3IR = 0.0, avg3L = 0.0, avg3R = 0.0;
-    double rotate = 0.0, oldfpd = 0.4294967295, vibDepth = 0.0, lastL = 0.0, lastR = 0.0;
-    double derezValue = -1.0, derezStep = 1.0, bezTrim = 0.5, overallscale = 1.0;
-    double vibSpeed = 0.0, vibRandom = 0.0, targetDepth = 0.0, reg3n = 0.0;
-    bool stepped = true, posL = false, negL = false, posR = false, negR = false;
-    int buf = 8192, targetBuf = 8192;
-    std::uint32_t fpdL = 2756923396u, fpdR = 2341963203u;
 };
 
 } // namespace tubarig

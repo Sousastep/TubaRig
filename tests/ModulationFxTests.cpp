@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 7j: Chorus (BBD clock matrix, Velvet ensemble, Juno, Supersaw animator, Wide ITD, TakeCare)
-// and Tremolo (Harmonic 2-band, Harmonic 3-band, Classic).
+// 7j: Chorus (BBD clock matrix, Velvet ensemble, Juno, Supersaw animator, Wide ITD)
+// and Tremolo (Classic, Harmonic 2-band, Harmonic 3-band).
 #include "NodeRunner.h"
 
 #include <gtest/gtest.h>
@@ -181,21 +181,6 @@ TEST (Chorus, ItdReferenceAndSplit)
     for (std::size_t i = 12000; i < in.size(); ++i)
         ASSERT_NEAR (out[i], in[i - 96], 1.0e-5f);  // 2 ms = 96 samples, an integer delay reads exactly
     EXPECT_LT (correlation (out, r.right, 12000), 0.99);  // the moving voice is on the right
-}
-
-// TakeCare: with no Regen a burst comes back from the matrix and stops; Regen keeps it going
-TEST (Chorus, TakeCareRegen)
-{
-    auto burst = noise (6.0, 0.3f);
-    std::fill (burst.begin() + 12000, burst.end(), 0.0f);
-    NodeRunner dry ("Chorus", "TakeCare", { { "regen", 0.0f }, { "mix", 100.0f } }, sr, 64, 2);
-    const auto a = dry.run (burst);
-    EXPECT_GT (rmsDb (a, 0, 48000), -40.0);
-    EXPECT_LT (rmsDb (a, 48000, 96000), -150.0);
-    NodeRunner regen ("Chorus", "TakeCare", { { "regen", 50.0f }, { "mix", 100.0f } }, sr, 64, 2);
-    const auto b = regen.run (burst);
-    EXPECT_GT (rmsDb (b, 48000, 96000), -50.0);
-    EXPECT_LT (rmsDb (b, 240000, 288000), -90.0);
 }
 
 // Classic: depth sets the dip; Spread 100 % is an autopan (the gains sum to one)

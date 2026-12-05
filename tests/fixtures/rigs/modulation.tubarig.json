@@ -125,25 +125,6 @@
       {
         "type": "Node",
         "properties": {
-          "id": "care",
-          "type": "Chorus",
-          "variant": "TakeCare",
-          "x": 0,
-          "y": 280
-        },
-        "children": [
-          {
-            "type": "Param",
-            "properties": {
-              "id": "mix",
-              "value": 20.0
-            }
-          }
-        ]
-      },
-      {
-        "type": "Node",
-        "properties": {
           "id": "trem3",
           "type": "Tremolo",
           "variant": "Harmonic 3-band",
@@ -246,15 +227,6 @@
         "type": "Cord",
         "properties": {
           "from": "itd",
-          "fromPort": 0,
-          "to": "care",
-          "toPort": 0
-        }
-      },
-      {
-        "type": "Cord",
-        "properties": {
-          "from": "care",
           "fromPort": 0,
           "to": "trem3",
           "toPort": 0
