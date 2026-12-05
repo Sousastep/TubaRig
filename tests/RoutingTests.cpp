@@ -150,13 +150,14 @@ TEST (Mixer, LevelsAndPan)
     }
 }
 
-// Crossfade: position, envelope and mod inlet; equal power in the middle
+// Crossfade: position, envelope and mod inlet; equal power or linear
 TEST (Crossfade, PositionEnvelopeAndMod)
 {
     const auto a = sine (220.0, 0.2), b = sine (330.0, 0.2);
-    const auto run = [&] (float position, float envAmount, float modValue, float envelope) {
+    const auto run = [&] (float position, float envAmount, float modValue, float envelope, float mode = 0.0f) {
         auto node = BlockRegistry::getInstance().create ("Crossfade", "A/B");
         node->setParam (node->findParam ("position"), position);
+        node->setParam (node->findParam ("fade_mode"), mode);
         node->setParam (node->findParam ("env_amount"), envAmount);
         node->prepareNode (sr, 64);
         AnalysisContext an;
@@ -173,4 +174,7 @@ TEST (Crossfade, PositionEnvelopeAndMod)
     expect (run (0.0f, 0.0f, 1.0f, 0.0f), 0.0, 1.0, "mod 1 at depth 100 %");
     expect (run (0.0f, 100.0f, 0.0f, 1.0f), 0.0, 1.0, "0 dBFS envelope at 100 %");
     expect (run (0.0f, 100.0f, 0.0f, 0.001f), 1.0, 0.0, "-60 dBFS envelope");
+    expect (run (50.0f, 0.0f, 0.0f, 0.0f, 1.0f), 0.5, 0.5, "linear middle");
+    expect (run (25.0f, 0.0f, 0.0f, 0.0f, 1.0f), 0.75, 0.25, "linear quarter");
+    expect (run (0.0f, 0.0f, 0.6f, 0.0f, 1.0f), 0.4, 0.6, "linear, mod 0.6");
 }

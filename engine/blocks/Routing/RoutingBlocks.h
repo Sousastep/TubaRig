@@ -87,14 +87,16 @@ private:
     std::array<LinearSmoother, numInputs> level, pan;
 };
 
-/** Crossfade A/B: written for TubaRig. Equal-power between inputs `a` and `b` (gains
-    cos / sin of the position x 90 degrees), stereo out. The position is the manual setting,
+/** Crossfade A/B: written for TubaRig. Between inputs `a` and `b`, stereo out; Fade mode
+    Equal power (gains cos / sin of the position x 90 degrees: steady loudness for unrelated
+    signals) or Linear (1 - p / p: steady level for the same signal on both, no +3 dB bump in
+    the middle). A mode change blends the two laws over 20 ms. The position is the manual setting,
     plus the tuba's envelope (7b; −60..0 dBFS → 0..1) x env_amount, plus the `mix` mod inlet
     x mod_depth, clamped to 0..100 %. */
 class CrossfadeBlock final : public EffectNode
 {
 public:
-    enum Param { position, envAmount, modDepth };
+    enum Param { position, envAmount, modDepth, fadeMode };
 
     BlockInfo info() const override;
     void prepare (double sampleRate, int maxBlockSize) override;
@@ -103,7 +105,7 @@ public:
 
 private:
     double lastEnv = 0.0;
-    LinearSmoother positionSmooth, envSmooth, modSmooth;
+    LinearSmoother positionSmooth, envSmooth, modSmooth, linearSmooth;
 };
 
 } // namespace tubarig

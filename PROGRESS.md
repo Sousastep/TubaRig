@@ -1167,7 +1167,7 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - **Mixer**: four inputs, each with level (−60 dB = off, to +12) and pan, summed to stereo out.
   - A mono input pans equal-power with unity in the centre (+3 dB at the edge). A stereo input pans as a balance.
   - Unconnected inputs are silent.
-- **Crossfade A/B**: equal-power between `a` and `b`, stereo out.
+- **Crossfade A/B**: between `a` and `b`, stereo out. **Fade mode** (added after the human's request): Equal power (default) or Linear, a 20 ms blend between the laws on a change.
   - The position is the manual setting, plus the tuba envelope (7b) × Envelope, plus the `mix` mod inlet × Mod depth (±100 %, default 100), clamped to 0–100 %.
 - **Engine:**
   - A bypassed block's further audio outputs fade to silence, so a bypassed crossover passes the dry signal on its low output only. Before, its upper bands kept playing.
