@@ -73,10 +73,11 @@ void EffectNode::prepareNode (double newSampleRate, int maxBlockSize)
 
     prepare (sampleRate, maxBlockSize);
 
-    // Bypass must stay time-aligned with the processed path (latency known after prepare)
-    const int latency = std::max (0, latencySamples());
+    // Bypass must stay time-aligned with the processed path (latency known after prepare;
+    // the ring holds the largest latency, the read follows the current one)
+    const int maxLatency = std::max ({ 0, latencySamples(), maxLatencySamples() });
     for (auto& ring : dryDelay)
-        ring.assign (latency > 0 ? static_cast<std::size_t> (latency + 1) : 0u, 0.0f);
+        ring.assign (maxLatency > 0 ? static_cast<std::size_t> (maxLatency + 1) : 0u, 0.0f);
     dryDelayPos = 0;
 }
 
@@ -121,17 +122,18 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
     {
         // Latent block: keep the dry delay line running so bypass is always aligned
         const int size = static_cast<int> (dryDelay[0].size());
+        const int latency = std::clamp (latencySamples(), 0, size - 1);
         int pos = dryDelayPos;
         for (int i = 0; i < n; ++i)
         {
-            const int readPos = (pos + 1) % size;
+            const int readPos = (pos - latency + size) % size;
             for (int ch = 0; ch < inChannels; ++ch)
             {
                 auto& ring = dryDelay[ch];
                 ring[static_cast<std::size_t> (pos)] = in->channel (ch)[i];
                 dryBuffer.channel (ch)[i] = ring[static_cast<std::size_t> (readPos)];
             }
-            pos = readPos;
+            pos = (pos + 1) % size;
         }
         dryDelayPos = pos;
     }

@@ -310,6 +310,11 @@ void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectan
         g.fillRect (x, r.getBottom() - h, w, h);
         x += w + 1.0f;
     }
+    if (m->grDb >= 0.0f)  // gain reduction: down from the top, 0..24 dB
+    {
+        g.setFillColor (theme::colors.mod);
+        g.fillRect (x, r.getY(), w, r.getHeight() * std::min (1.0f, m->grDb / 24.0f));
+    }
 }
 
 void RigEditor::dropFromPalette (const std::string& type, const std::string& variant, yup::Point<float> canvasScreen)

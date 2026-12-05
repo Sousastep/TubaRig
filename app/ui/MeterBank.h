@@ -25,6 +25,7 @@ public:
         float levelRms = 0.0f;   // smoothed
         float levelHold = 0.0f;  // 1.5 s peak hold
         double holdUntil = 0.0;
+        float grDb = -1.0f;    // dynamics blocks: gain reduction (dB, fast decay); -1 = none
         bool clipped = false;  // the slots' >= 0 dBFS latch
         bool hot = false;      // out peak > -1 dBFS, latched until clearLatches()
     };

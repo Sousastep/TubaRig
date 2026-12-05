@@ -4,7 +4,7 @@ The first milestone after the mini-rig (PLAN_APPENDIX §A8, "Effect library"). I
 the ★ families of §A5 into blocks, then the rest. Sources are ported from
 `sousa_fx_generator` (§A1), picked by the human's `ratings.json`.
 
-**Status: agreed 2026-12-03, updated 2026-12-04** (decisions in §6). 7a–7c, 7g and 7g2 done (PROGRESS.md).
+**Status: agreed 2026-12-03, updated 2026-12-04** (decisions in §6). 7a–7d, 7g and 7g2 done (PROGRESS.md).
 
 ## 1. Rules for this milestone
 
@@ -92,8 +92,8 @@ stereo image never shifts.
 
 | Family | Variants (source) | Common params |
 | --- | --- | --- |
-| ★ Compressor | **VCA** (`comp_ssl_g384_bus_vca` [5]); **Vari-mu** (`comp_fairchild_6386_varimu` [5]); **Opto** (`JClones_CA2A` [5], LA-2A clone; beats `comp_la2a_t4b_opto_leveler` [3]); Character (`JClones_Molot` [4]); FET-ish (`JClones_LMC1` [4]); Tube opto (`JClones_CL1B` [4]); Auto (`comp_crest_flux_autoballistic` [4]); Airwindows (`VariMu` [5]) | threshold, ratio, attack, release, makeup, mix, sc_hpf (+ `gr` `mod` out) |
-| ★ Limiter | **Brickwall** (`JClones_Classic_Master_Limiter` [5], lookahead); **Modern** (`JClones_FabModern_Limiter` [4]); **Clipper** (Airwindows `ADClip9` [5]); Phase eraser (`limiter_allpass_phase_antiklip` [4]); `JClones_Hyrax` [4] | ceiling, release, gain |
+| ★ Compressor | **Clean** (scratch, Ableton Live Compressor's controls; default); **VCA** (`comp_ssl_g384_bus_vca` [5]); **Vari-mu** (`comp_fairchild_6386_varimu` [5]); **Opto** (`JClones_CA2A` [5], LA-2A clone; beats `comp_la2a_t4b_opto_leveler` [3]); Character (`JClones_Molot` [4]); FET-ish (`JClones_LMC1` [4]); Tube opto (`JClones_CL1B` [4]); Auto (`comp_crest_flux_autoballistic` [4]); Airwindows (`VariMu` [5]) | threshold, ratio, attack, release, makeup, mix, sc_hpf (+ `gr` `mod` out) |
+| ★ Limiter | **Clean** (scratch, Ableton Live Limiter's controls); **Brickwall** (`JClones_Classic_Master_Limiter` [5], lookahead); **Modern** (`JClones_FabModern_Limiter` [4]); **Clipper** (Airwindows `ADClip9` [5]); Phase eraser (`limiter_allpass_phase_antiklip` [4]); `JClones_Hyrax` [4] | ceiling, release, gain |
 | ★ Noise Gate | **Gate** (scratch) | threshold, hysteresis, attack, hold, release, range (+ `isGating` `mod` out) |
 | Transient Shaper | **LDR** (`comp_ldr_microdynamics_shaper` [4]) | attack, sustain, mix |
 | Multiband | OTT inflator (`comp_multiband_ldr_ott_inflator` [4]) | depth, mix |
@@ -215,6 +215,9 @@ analysis-only `00c`/`00d`/`01_harmonic_isolator` (candidates for Engine Inputs l
   Quadrature Chebyshev (PD Shaper). Named priorities elsewhere: sideband sub growl (Octaver),
   barberpole comb phaser (Phaser), through-zero flanger (Flanger), SSB space shift (Freq
   Shifter). Every other synth/FM variant waits for a request.
+- **Clean Compressor and Clean Limiter (2026-12-04):** scratch variants modelled on Ableton
+  Live 12's Compressor and Limiter (manual §29.9, §29.24), added to 7d and 7e on top of the
+  rated ports.
 - **Order** as in §3 (scaffolding, tuba analysis, mod cords & modulators, then dynamics and the
   gain-stage chain). `7g` (Filter + Wobble Bass factory rig) may move ahead of `7d–7f` if
   wobble matters more for playing soon; it needs only `7a–7c`.

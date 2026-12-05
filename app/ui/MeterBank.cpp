@@ -25,6 +25,8 @@ void MeterBank::update()
         const auto out = v.node->getOutputMeter().take();
         m.inPeak = std::max (in.peak, m.inPeak * 0.85f);
         m.outPeak = std::max (out.peak, m.outPeak * 0.85f);
+        const float gr = v.node->takeGainReductionDb();
+        m.grDb = gr < 0.0f ? -1.0f : std::max (gr, std::max (0.0f, m.grDb) * 0.85f);
         const auto& level = v.node->getInfo().outputs.empty() ? in : out;
         m.levelRms = level.rms > m.levelRms ? level.rms : m.levelRms + (level.rms - m.levelRms) * 0.15f;
         if (level.peak >= m.levelHold || now > m.holdUntil)

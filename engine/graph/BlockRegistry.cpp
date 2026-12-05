@@ -2,6 +2,7 @@
 #include "BlockRegistry.h"
 
 #include "engine/blocks/Delay/DelayBlock.h"
+#include "engine/blocks/Dynamics/CompressorBlocks.h"
 #include "engine/blocks/EQ/EqBlock.h"
 #include "engine/blocks/Filter/FilterBlocks.h"
 #include "engine/blocks/Filter/PortedFilters.h"
@@ -34,6 +35,7 @@ BlockRegistry::BlockRegistry()
 {
     const char* io = blockCategories[0];
     const char* mods = blockCategories[1];
+    const char* dyn = blockCategories[2];
     const char* eq = blockCategories[3];
     const char* pitch = blockCategories[4];
     const char* drive = blockCategories[6];
@@ -44,6 +46,10 @@ BlockRegistry::BlockRegistry()
         { "Gain", "", &make<GainBlock>, io },
         { "LFO", "Classic", &make<LfoBlock>, mods },
         { "Env Follower", "Follower", &make<EnvelopeFollowerBlock>, mods },
+        { "Compressor", "Clean", &make<CleanCompressor>, dyn },
+        { "Compressor", "VCA", &make<VcaCompressor>, dyn },
+        { "Compressor", "Vari-mu", &make<VariMuCompressor>, dyn },
+        { "Compressor", "Opto", &make<OptoCompressor>, dyn },
         { "EQ", "", &make<EqBlock>, eq },
         { "Filter", "SVF", &make<SvfFilterBlock>, eq },
         { "Filter", "Dual-SVF", &make<DualSvfFilter>, eq },

@@ -106,7 +106,16 @@ public:
     virtual void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept = 0;
     virtual void reset() noexcept = 0;
     virtual float tailEstimateSeconds() const { return 0.0f; }
+    /** The block's current latency. It may change with a parameter (a lookahead choice):
+        then it must read the parameter's value, so the compiler (which compensates parallel
+        paths with it at each compile) and the bypass dry path agree with the audio path; and
+        maxLatencySamples() must return the largest it can be. */
     virtual int latencySamples() const { return 0; }
+    virtual int maxLatencySamples() const { return latencySamples(); }
+
+    /** Dynamics blocks: the largest gain reduction (dB, >= 0) since the last call, for the
+        UI's GR meter (one reader). -1 = not a dynamics block. */
+    virtual float takeGainReductionDb() noexcept { return -1.0f; }
 
     //==============================================================================
     /** Called once after construction (by the registry): builds the parameter table. */

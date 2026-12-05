@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Dynamics"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "clean",
+          "type": "Compressor",
+          "variant": "Clean",
+          "x": 0,
+          "y": 80
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "threshold_db",
+              "value": -30.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "lookahead",
+              "value": 1.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "auto_release",
+              "value": 1.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "auto_makeup",
+              "value": 1.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "vca",
+          "type": "Compressor",
+          "variant": "VCA",
+          "x": 0,
+          "y": 160
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "varimu",
+          "type": "Compressor",
+          "variant": "Vari-mu",
+          "x": 0,
+          "y": 200
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "opto",
+          "type": "Compressor",
+          "variant": "Opto",
+          "x": 0,
+          "y": 220
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 240
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "trem",
+          "type": "Gain",
+          "x": 160,
+          "y": 200
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mod_db",
+              "value": -6.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "clean",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "clean",
+          "fromPort": 0,
+          "to": "vca",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "trem",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "clean",
+          "fromPort": 1,
+          "to": "trem",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "vca",
+          "fromPort": 0,
+          "to": "varimu",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "varimu",
+          "fromPort": 0,
+          "to": "opto",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "opto",
+          "fromPort": 0,
+          "to": "trem",
+          "toPort": 0
+        }
+      }
+    ]
+  }
+}

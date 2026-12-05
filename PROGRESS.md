@@ -1020,3 +1020,66 @@ Resonance past 80 % with Drive up: the MS-20 scream). Width spreads them in ster
    no red clip latch (they're modulators). Audio block meters keep both.
 3. A parameter a binding Target drives should be highlighted/outlined in the Rig view's
    inspector, and visibly move while the Target controls it.
+
+## 7d. Compressor — 2026-12-04
+
+The dynamics sources are now rated (`comp_ssl_g384_bus_vca` [5], `comp_fairchild_6386_varimu`
+[5], JClones `CA2A` [5]); the human also asked for a **Clean** compressor and limiter modelled
+on Ableton Live 12's (the limiter comes with 7e).
+
+**Built.**
+- `engine/blocks/Dynamics/Dynamics.h`: `DynamicsBlock` base (audio in/out + a `gr` mod outlet,
+  0..1 over 0..24 dB of reduction; `takeGainReductionDb()` for the UI), Giannoulis soft-knee
+  compress / upward-expand gain computers. Every variant is stereo-linked (one gain).
+- **GR meter:** a third, mod-coloured bar beside dynamics boxes, growing down from the top
+  over 0..24 dB (`MeterBank::Meter::grDb`).
+- `EffectNode`: a block's latency may follow a parameter (`maxLatencySamples()` sizes the
+  bypass dry ring, the read follows `latencySamples()`; the compiler re-reads it each compile).
+- **Compressor Clean** (default variant; scratch, Ableton's controls): threshold, ratio
+  1..100 (100 = ∞), attack 0.01 ms–1 s, release 1 ms–3 s, Auto release (a 50 ms path and a
+  slow one that charges over ~1 s and releases over 1.5 s at 70 %), knee 0–18 dB, makeup ±24
+  dB + Auto makeup (half the static reduction at 0 dBFS), mix, sidechain high-pass (12 dB/oct,
+  10 Hz = off), lookahead 0/1/10 ms (latency follows; a change crossfades the audio taps),
+  Detect Peak / RMS (10 ms) / Expand (upward above the threshold, ≤ +12 dB, as Ableton's
+  manual describes 1:2), Envelope Lin / Log (Log: release / (1 + GR / 6 dB)). The reduction is
+  peak-held with the release then smoothed with the attack, so low notes' quiet half-cycles
+  don't drain it. Not built: Ableton's external sidechain (a Ducker comes with sidechain inputs).
+- **Compressor VCA** (`comp_ssl_g384_bus_vca`): SSL G384 bus comp — 1st-order sidechain HPF,
+  ratio-dependent knee, two-pole AUTO release blend, automatic makeup, THAT 202 harmonics
+  (odd; both of the source's terms are odd functions) 2x oversampled. Its input/output gains
+  are the trims.
+- **Compressor Vari-mu** (`comp_fairchild_6386_varimu`, the human's): Fairchild 670 feedback
+  limiter — class-B sidechain (AC threshold, DC threshold = knee), three-capacitor time
+  constants 1–6, push-pull 6386 harmonics; whole core 2x oversampled; **stereo-linked** (one
+  sidechain from the larger output), so the source's L/R ↔ Lateral/Vertical crossfade is
+  dropped (same for a mono tuba).
+- **Compressor Opto** (JClones `CA2A`, MIT): LA-2A — sidechain shelves + R37 peak, RMS+peak
+  detector, log soft-knee law, four-stage opto envelope (Classic/Fast cell), 43 Hz +30 dB
+  shelf on the compressed sidechain, asymmetric tube saturation; core 2x oversampled; Peak
+  Reduction and Gain keep the hardware tapers (Gain 0 % is silence, as in the source's
+  formula; its paraminfo says unity, which is wrong); mix added.
+- Fixture `dynamics.tubarig.json` (Clean → VCA → Vari-mu → Opto, Clean's `gr` ducking a Gain).
+
+**Gates.** `just test` (+6: Clean static curve within 0.15 dB — ratios, ∞, soft knee, Expand,
+RMS, Auto makeup; attack reaches 63 % in one attack time, lookahead 10 ms = 480 samples and
+catches the step, Log releases faster than Lin, auto release drops a spike and holds sustained
+compression; VCA static curve + makeup within 0.25 dB at 2/4/10:1, auto release holds after
+sustain, harmonics; sidechain HPF spares a 35 Hz note in Clean and VCA; Vari-mu limits (12 dB
+in → < 6 dB out), DC/AC thresholds and time constants bite; Opto peak reduction / mode / cell
+/ gain taper; + conformance for all four), `just rtsan` clean (dynamics rig rendered, 14 s in
+0.51 s), `just swap-test` PASS (32/64/128), `just canvas-fps` 60.0 fps (paint 0.91 ms).
+Not heard yet: the human rates each variant. Not seen yet: the GR bar in the app.
+
+**Try.** `just run`, drop a **Compressor** (Dynamics) after Input. Clean: threshold −30,
+ratio 4, attack 10, release 100; play loud and soft: the orange bar beside the box shows the
+reduction; turn on Auto makeup. Switch the variant: VCA (glue, auto release), Vari-mu (thick,
+slow), Opto (smooth levelling; raise Peak Reduction). Patch its orange `gr` outlet into a Gain's
+mod inlet with Mod depth −12 dB for a ducking effect.
+
+**Gotchas for next session.**
+- Clean's lookahead latency is re-read at each compile: an inspector change recompiles on
+  mouse-up; a binding moving `lookahead` would misalign parallel paths until the next compile.
+- Role tags are shared only where units match (threshold/ratio/attack/release/sc_hpf between
+  Clean and VCA, mix, harmonics); Vari-mu's and Opto's controls don't map.
+- The Opto's 43 Hz +30 dB sidechain shelf makes it very sensitive to tuba lows (by design).
+- 7e next: Limiter (Clean + Brickwall/Modern/Clipper), Gate, Transient Shaper.
