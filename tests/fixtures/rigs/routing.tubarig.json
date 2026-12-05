@@ -1,0 +1,183 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Routing"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "xover",
+          "type": "Crossover",
+          "variant": "3-band",
+          "x": 0,
+          "y": 60
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "slope",
+              "value": 2.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "lfo",
+          "type": "LFO",
+          "variant": "Classic",
+          "x": 0,
+          "y": 60
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "rate_hz",
+              "value": 2.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "fade",
+          "type": "Crossfade",
+          "variant": "A/B",
+          "x": 0,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "env_amount",
+              "value": 30.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mod_depth",
+              "value": 60.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "mix",
+          "type": "Mixer",
+          "x": 0,
+          "y": 180
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "pan_2",
+              "value": -40.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "level_1",
+              "value": -3.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 240
+        },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "xover",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "xover",
+          "fromPort": 0,
+          "to": "mix",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "xover",
+          "fromPort": 1,
+          "to": "fade",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "xover",
+          "fromPort": 2,
+          "to": "fade",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "fade",
+          "toPort": 2
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "fade",
+          "fromPort": 0,
+          "to": "mix",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "mix",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      }
+    ]
+  }
+}

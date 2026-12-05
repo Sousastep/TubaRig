@@ -200,6 +200,21 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
         }
     }
 
+    // Further audio outputs (a crossover's upper bands) have no dry: bypassed, they fade out
+    if (bypassActive && run)
+        for (int p = 1; p < audio.numOutputs; ++p)
+        {
+            if (static_cast<std::size_t> (p) >= cachedInfo.outputs.size() || cachedInfo.outputs[static_cast<std::size_t> (p)].kind != PortKind::audio)
+                continue;
+            auto* extra = audio.outputs[p];
+            for (int ch = 0; ch < extra->getNumChannels(); ++ch)
+            {
+                float* x = extra->channel (ch);
+                for (int i = 0; i < n; ++i)
+                    x[i] *= 1.0f - bg[i];
+            }
+        }
+
     if (ringOut && fullyBypassed && run)
     {
         const bool quiet = tailEnergy / static_cast<double> (n * outChannels) < 1.0e-8;

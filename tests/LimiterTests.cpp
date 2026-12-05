@@ -85,7 +85,7 @@ TEST (Limiter, CeilingsHold)
     NodeRunner r ("Limiter", "Clean", {}, sr, 64);
     r.run (in);
     EXPECT_GT (r.get().takeGainReductionDb(), 8.0f);
-    EXPECT_GT (*std::max_element (r.modOut.begin(), r.modOut.end()), 8.0f / DynamicsBlock::grModRangeDb);
+    EXPECT_GT (*std::max_element (r.modOut().begin(), r.modOut().end()), 8.0f / DynamicsBlock::grModRangeDb);
 }
 
 // Under the ceiling a limiter is a delay; Brickwall's Gain is makeup into a fixed ceiling
@@ -173,8 +173,8 @@ TEST (NoiseGate, OpensClosesHysteresisAndLowNotes)
     EXPECT_NEAR (rmsDb (out, 0.15, 0.35), rmsDb (in, 0.15, 0.35), 0.01);       // open: unity
     EXPECT_LT (rmsDb (out, 0.8, 1.0), rmsDb (in, 0.8, 1.0) - 60.0);              // shut on the noise
     EXPECT_LT (rmsDb (out, 0.0, 0.09), rmsDb (in, 0.0, 0.09) - 60.0);            // and before the note
-    EXPECT_LT (gate.modOut[static_cast<std::size_t> (0.3 * sr)], 0.001f);         // isGating: open
-    EXPECT_GT (gate.modOut.back(), 0.999f);                                       // closed
+    EXPECT_LT (gate.modOut()[static_cast<std::size_t> (0.3 * sr)], 0.001f);         // isGating: open
+    EXPECT_GT (gate.modOut().back(), 0.999f);                                       // closed
     EXPECT_GT (gate.get().takeGainReductionDb(), 60.0f);
 
     // Hysteresis: -48 dBFS (between -45 open and -51 close) doesn't open a shut gate, but holds an open one
@@ -186,7 +186,7 @@ TEST (NoiseGate, OpensClosesHysteresisAndLowNotes)
     // A 30 Hz note at -40 dBFS with no hold: the 25 ms peak hold rides its quiet half-cycles
     NodeRunner low ("Noise Gate", "Gate", { { "hold_ms", 0.0f } }, sr, 64);
     low.run (tone (30.0, 1.0, [] (double) { return 0.01; }));
-    EXPECT_LT (*std::max_element (low.modOut.begin() + static_cast<std::ptrdiff_t> (0.1 * sr), low.modOut.end()), 0.001f);
+    EXPECT_LT (*std::max_element (low.modOut().begin() + static_cast<std::ptrdiff_t> (0.1 * sr), low.modOut().end()), 0.001f);
 }
 
 // LDR: amount 1 is bypass; under 1 flattens the attack against the sustain, over 1 sharpens it

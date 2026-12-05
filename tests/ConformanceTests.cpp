@@ -56,7 +56,8 @@ Channels noise (int channels, int length, float amp, unsigned seed)
 }
 
 /** One node run directly, with a buffer per port. Audio inlets all get the input, mod
-    inlets the mod signal (0 = unconnected); the result is output port 0. */
+    inlets the mod signal (0 = unconnected); the result is output port 0 plus any further
+    audio outputs. */
 class Runner
 {
 public:
@@ -135,6 +136,12 @@ public:
             node->processNode (audio, control, n);
             for (int ch = 0; ch < outChannels(); ++ch)
                 std::copy_n (outs[0].channel (ch), n, result[static_cast<std::size_t> (ch)].data() + pos);
+            // Further audio outputs add in: a crossover's bands sum to an allpass of its input
+            for (std::size_t p = 1; p < outs.size(); ++p)
+                if (info.outputs[p].kind == PortKind::audio)
+                    for (int ch = 0; ch < std::min (outChannels(), outs[p].getNumChannels()); ++ch)
+                        for (int i = 0; i < n; ++i)
+                            result[static_cast<std::size_t> (ch)][pos + static_cast<std::size_t> (i)] += outs[p].channel (ch)[i];
         }
         return result;
     }

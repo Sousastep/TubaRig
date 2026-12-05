@@ -13,6 +13,7 @@
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
 #include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
 #include "engine/blocks/Reverb/ReverbBlock.h"
+#include "engine/blocks/Routing/RoutingBlocks.h"
 
 namespace tubarig
 {
@@ -45,6 +46,10 @@ BlockRegistry::BlockRegistry()
         { "Input", "", &make<InputBlock>, io },
         { "Output", "", &make<OutputBlock>, io },
         { "Gain", "", &make<GainBlock>, io },
+        { "Crossover", "2-band", &make<Crossover2Band>, io },
+        { "Crossover", "3-band", &make<Crossover3Band>, io },
+        { "Mixer", "", &make<MixerBlock>, io },
+        { "Crossfade", "A/B", &make<CrossfadeBlock>, io },
         { "LFO", "Classic", &make<LfoBlock>, mods },
         { "Env Follower", "Follower", &make<EnvelopeFollowerBlock>, mods },
         { "Compressor", "Clean", &make<CleanCompressor>, dyn },

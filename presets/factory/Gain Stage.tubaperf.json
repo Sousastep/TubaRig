@@ -1,0 +1,621 @@
+{
+  "schemaVersion": 1,
+  "kind": "performance",
+  "performance": {
+    "name": "Gain Stage",
+    "notes": "The SousaFX gain stage: a fast first limiter takes the top off the attacks, an 80 Hz crossover keeps the lows clean and compresses them on their own while the highs are overdriven and compressed, a mixer sums the two, then a final compressor and a last limiter (-1 dBFS). Left stick up: more drive on the highs (6-30 dB). RT: louder highs (-12 to +3 dB). Tap A: drive on/off.",
+    "rig": {
+      "schemaVersion": 2,
+      "kind": "rig",
+      "rig": {
+        "type": "Rig",
+        "properties": {
+          "name": "Gain Stage"
+        },
+        "children": [
+          {
+            "type": "Node",
+            "properties": {
+              "id": "in",
+              "type": "Input",
+              "x": 0,
+              "y": 0
+            },
+            "children": []
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "first",
+              "type": "Limiter",
+              "variant": "Modern",
+              "x": 0,
+              "y": 70
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "ceiling_db",
+                  "value": -6.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "xover",
+              "type": "Crossover",
+              "variant": "2-band",
+              "x": 0,
+              "y": 140
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "freq_hz",
+                  "value": 80.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "lows",
+              "type": "Compressor",
+              "variant": "Clean",
+              "x": 0,
+              "y": 220
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "threshold_db",
+                  "value": -26.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "ratio",
+                  "value": 3.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "attack_ms",
+                  "value": 25.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "release_ms",
+                  "value": 250.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "makeup_db",
+                  "value": 3.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "drive",
+              "type": "Overdrive",
+              "variant": "Simper",
+              "x": 200,
+              "y": 220
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "drive_db",
+                  "value": 12.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "mix",
+                  "value": 80.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "highs",
+              "type": "Compressor",
+              "variant": "VCA",
+              "x": 200,
+              "y": 290
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "threshold_db",
+                  "value": -20.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "ratio",
+                  "value": 4.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "mix",
+              "type": "Mixer",
+              "x": 0,
+              "y": 370
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "level_2",
+                  "value": -3.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "final",
+              "type": "Compressor",
+              "variant": "Clean",
+              "x": 0,
+              "y": 440
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "threshold_db",
+                  "value": -18.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "ratio",
+                  "value": 2.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "attack_ms",
+                  "value": 30.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "auto_release",
+                  "value": 1.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "knee_db",
+                  "value": 9.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "makeup_db",
+                  "value": 2.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "last",
+              "type": "Limiter",
+              "variant": "Clean",
+              "x": 0,
+              "y": 510
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "ceiling_db",
+                  "value": -1.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "lookahead",
+                  "value": 0.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "out",
+              "type": "Output",
+              "x": 0,
+              "y": 580
+            },
+            "children": []
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "in",
+              "fromPort": 0,
+              "to": "first",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "first",
+              "fromPort": 0,
+              "to": "xover",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "xover",
+              "fromPort": 0,
+              "to": "lows",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "xover",
+              "fromPort": 1,
+              "to": "drive",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "drive",
+              "fromPort": 0,
+              "to": "highs",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "lows",
+              "fromPort": 0,
+              "to": "mix",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "highs",
+              "fromPort": 0,
+              "to": "mix",
+              "toPort": 1
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "mix",
+              "fromPort": 0,
+              "to": "final",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "final",
+              "fromPort": 0,
+              "to": "last",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "last",
+              "fromPort": 0,
+              "to": "out",
+              "toPort": 0
+            }
+          }
+        ]
+      }
+    },
+    "bindings": {
+      "schemaVersion": 1,
+      "kind": "bindings",
+      "bindings": {
+        "type": "Bindings",
+        "properties": {
+          "name": "Gain Stage"
+        },
+        "children": [
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsstick",
+              "type": "Stick",
+              "x": 0,
+              "y": 0,
+              "side": "left"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsdz",
+              "type": "Deadzone",
+              "x": 0,
+              "y": 60,
+              "mode": "scaled_radial",
+              "inner": 0.15
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsaxes",
+              "type": "SplitAxes",
+              "x": 0,
+              "y": 120
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lscurve",
+              "type": "Curve",
+              "x": 0,
+              "y": 180,
+              "shape": "power",
+              "amount": 1.5
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lssmooth",
+              "type": "Smooth",
+              "x": 0,
+              "y": 240,
+              "up_ms": 60,
+              "down_ms": 250
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsscale",
+              "type": "Scale",
+              "x": 0,
+              "y": 300,
+              "out_min": 6,
+              "out_max": 30
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lstarget",
+              "type": "Target",
+              "x": 0,
+              "y": 360,
+              "node": "drive",
+              "param": "drive_db",
+              "node_type": "Overdrive"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rttrig",
+              "type": "AnalogTrigger",
+              "x": 240,
+              "y": 0,
+              "side": "right"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rtsmooth",
+              "type": "Smooth",
+              "x": 240,
+              "y": 60,
+              "up_ms": 30,
+              "down_ms": 150
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rtscale",
+              "type": "Scale",
+              "x": 240,
+              "y": 120,
+              "out_min": -12,
+              "out_max": 3
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rttarget",
+              "type": "Target",
+              "x": 240,
+              "y": 180,
+              "node": "mix",
+              "param": "level_2",
+              "node_type": "Mixer"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "a",
+              "type": "Button",
+              "x": 480,
+              "y": 0,
+              "button": "a"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "abypass",
+              "type": "GraphAction",
+              "x": 480,
+              "y": 60,
+              "action": "bypass",
+              "node": "drive",
+              "arg": "toggle"
+            },
+            "children": []
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsstick",
+              "fromPort": 0,
+              "to": "lsdz",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsdz",
+              "fromPort": 0,
+              "to": "lsaxes",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsaxes",
+              "fromPort": 2,
+              "to": "lscurve",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lscurve",
+              "fromPort": 0,
+              "to": "lssmooth",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lssmooth",
+              "fromPort": 0,
+              "to": "lsscale",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsscale",
+              "fromPort": 0,
+              "to": "lstarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rttrig",
+              "fromPort": 0,
+              "to": "rtsmooth",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rtsmooth",
+              "fromPort": 0,
+              "to": "rtscale",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rtscale",
+              "fromPort": 0,
+              "to": "rttarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "a",
+              "fromPort": 1,
+              "to": "abypass",
+              "toPort": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}

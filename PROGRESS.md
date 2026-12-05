@@ -1154,3 +1154,55 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - Clipper's ceiling can be exceeded ~0.3 dB by the 2× downsampler on hard clipping; put a Clean or Brickwall after it for a true ceiling.
 - The Gate has no sidechain filter or lookahead (not asked). Its 25 ms detector hold adds ~25 ms to every close, on top of Hold.
 - 7f next: Crossover, Mixer, Crossfade, then the gain-stage factory rig.
+
+## 7f. Routing: Crossover, Mixer, Crossfade; Gain Stage — 2026-12-04
+
+**Built** (`engine/blocks/Routing/RoutingBlocks`, Utility section; all written for TubaRig).
+- **Crossover 2-band / 3-band** (one output per band, low first, each as wide as the input):
+  - Frequency 20 Hz–5 kHz, default 80 Hz (SousaFX's split). 3-band: low/mid 80 Hz, mid/high 800 Hz.
+  - Slope 12 / 24 / 48 dB: Linkwitz-Riley LR2 / LR4 / LR8, built from the TPT SVF (`Svf.h`).
+  - The bands always sum to an allpass. LR2's high band is inverted. In 3-band, the low band goes through the upper split's allpass.
+  - A slope change crossfades over 20 ms. Frequencies glide.
+  - yup's `LinkwitzRileyFilter` wasn't used: its designer cascades `order / 2` biquads with poles for the full order, and it reallocates when the frequency changes.
+- **Mixer**: four inputs, each with level (−60 dB = off, to +12) and pan, summed to stereo out.
+  - A mono input pans equal-power with unity in the centre (+3 dB at the edge). A stereo input pans as a balance.
+  - Unconnected inputs are silent.
+- **Crossfade A/B**: equal-power between `a` and `b`, stereo out.
+  - The position is the manual setting, plus the tuba envelope (7b) × Envelope, plus the `mix` mod inlet × Mod depth (±100 %, default 100), clamped to 0–100 %.
+- **Engine:**
+  - A bypassed block's further audio outputs fade to silence, so a bypassed crossover passes the dry signal on its low output only. Before, its upper bands kept playing.
+  - The conformance runner sums all audio outputs (a crossover's sum is an allpass, so the dry/latency checks apply).
+  - `NodeRunner` captures every output port (`extra`, `modOut()`).
+- **Gain Stage** factory performance (the SousaFX gain-stage chain):
+  - Chain: Limiter Modern (−6 dB, takes the top off attacks) → Crossover 80 Hz.
+    - Lows: Compressor Clean.
+    - Highs: Simper overdrive → Compressor VCA.
+    - Then Mixer → Compressor Clean (final) → Limiter Clean (−1 dBFS, 1.5 ms).
+  - Total latency 94 samples (2 ms). Two Clean limiters at 3 ms would have been 235 samples, so the first is Modern and the last uses 1.5 ms.
+  - Controls: left stick up: drive on the highs (6–30 dB). RT: highs level (−12 to +3 dB). Tap A: drive on/off.
+- Fixture `routing.tubarig.json` (3-band 48 dB → low to the Mixer; mid/high through a Crossfade swept by an LFO and the envelope), rendered by `just rtsan`.
+
+**Gates.**
+- `just test`: +4 tests, + conformance for all four blocks, + Gain Stage in the factory preset gate.
+  - Both crossovers, all three slopes: the bands sum flat within 0.02 dB from 30 Hz to 12 kHz, and each band is −6.02 dB at its crossover.
+  - Two octaves up, the low band is down by the analog LR magnitudes (24.6 / 48.2 / 96.3 dB).
+  - Bypass: low output = dry exactly, high output = 0.
+  - Mixer levels, pan law and off.
+  - Crossfade A, B, middle (equal power), mod inlet, envelope at 0 and −60 dBFS.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.93 ms).
+- Rendered offline: Gain Stage on the F-major fixture is +5.6 dB RMS with peaks held.
+- Not heard yet: the human plays Gain Stage and the routing blocks.
+
+**Try.** `just run`, **View: perform**, **Load perf...** → `Gain Stage`.
+- Play low notes: they stay clean and even, while the highs growl.
+- Push the left stick up for more growl on top; squeeze RT to bring the driven highs forward. Tap A: drive off.
+- In the Rig view, select the Crossover and sweep its Frequency: the split moves.
+- Build your own: Crossover → two different effects → Mixer. Or Crossfade between a dry path and an effect, with an LFO on its orange `mix` inlet.
+
+**Gotchas for next session.**
+- A crossover's bands must be summed by blocks with no extra latency (or the compiler's compensation), or the sum stops being flat. The Gain Stage's highs path (Overdrive 5 samples, VCA 4) is compensated on the Mixer's input.
+- The variant swap 2-band ↔ 3-band drops cords on the `high` port of the 3-band (port 2).
+- Mixer and Crossfade always output stereo, so everything after them is stereo.
+- Next in PLAN_EFFECTS: 7h (Formant / Vowel, Comb). Also logged: the UX pass (7g2 notes) and the Ducker (sidechain inputs).

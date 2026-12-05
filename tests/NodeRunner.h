@@ -31,15 +31,16 @@ public:
         inBuf.allocate (1, maxBlock);
         modBuf.allocate (1, maxBlock);
         outBuf.allocate (outChannels, maxBlock);
-        modOutBuf.allocate (1, maxBlock);
-        hasModOut = node->getInfo().outputs.size() > 1;
+        extraBufs.resize (node->getInfo().outputs.size() > 1 ? node->getInfo().outputs.size() - 1 : 0);
+        for (auto& b : extraBufs)
+            b.allocate (outChannels, maxBlock);
     }
 
     std::vector<float> run (const std::vector<float>& input)
     {
         std::vector<float> out (input.size());
         right.assign (input.size(), 0.0f);
-        modOut.assign (input.size(), 0.0f);
+        extra.assign (extraBufs.size(), std::vector<float> (input.size()));
         ControlPorts control;
         control.analysis = &analysis;
         for (std::size_t pos = 0; pos < input.size(); pos += static_cast<std::size_t> (maxBlockSize))
@@ -57,14 +58,12 @@ public:
             }
             audio.outputs[0] = &outBuf;
             audio.numOutputs = 1;
-            if (hasModOut)
-            {
-                audio.outputs[1] = &modOutBuf;
-                audio.numOutputs = 2;
-            }
+            for (std::size_t p = 0; p < extraBufs.size(); ++p)
+                audio.outputs[p + 1] = &extraBufs[p];
+            audio.numOutputs = 1 + static_cast<int> (extraBufs.size());
             node->processNode (audio, control, n);
-            if (hasModOut)
-                std::copy_n (modOutBuf.channel (0), n, modOut.data() + pos);
+            for (std::size_t p = 0; p < extraBufs.size(); ++p)
+                std::copy_n (extraBufs[p].channel (0), n, extra[p].data() + pos);
             std::copy_n (outBuf.channel (0), n, out.data() + pos);
             std::copy_n (outBuf.channel (1), n, right.data() + pos);
         }
@@ -75,14 +74,15 @@ public:
     void set (const char* id, float value) { node->setParam (node->findParam (id), value); }
 
     std::vector<float> right;  // output channel 1 of the last run (= channel 0 if mono)
-    std::vector<float> modOut; // output port 1 of the last run, if the block has one
+    std::vector<std::vector<float>> extra;  // channel 0 of output ports 1, 2, ... of the last run
+    const std::vector<float>& modOut() const { return extra.at (0); }  // output port 1
     std::vector<float> mod;    // if set (as long as the input): fed to input port 1 (a mod inlet)
     AnalysisContext analysis;  // every block sees this
 
 private:
     EffectNodePtr node;
-    ChannelBuffer inBuf, modBuf, outBuf, modOutBuf;
-    bool hasModOut = false;
+    ChannelBuffer inBuf, modBuf, outBuf;
+    std::vector<ChannelBuffer> extraBufs;
     int maxBlockSize;
 };
 
