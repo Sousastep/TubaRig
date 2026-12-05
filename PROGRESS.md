@@ -1321,3 +1321,71 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - The Hilbert pair's coefficients are fixed, so its quadrature band starts an octave higher at 96 kHz: the lowest tuba fundamentals shift less cleanly there.
 - Sideband growl's bar and the PSOLA drifts run on internal clocks until the tempo milestone.
 - Next in PLAN_EFFECTS: 7j (Chorus, Tremolo).
+
+## 7j. Chorus, Tremolo — 2026-12-04
+
+**Built** (`engine/blocks/Modulation/`, Modulation section). Nine variants: seven ports, plus Tremolo Classic written for TubaRig. All have stereo out and keep their own internal modulators (no mod inlets, per PLAN_EFFECTS §6).
+- **Shared base:** 7i's `PitchFxBlock` became `StereoFxBlock` (`engine/blocks/StereoFxBlock`).
+  - It adds a block-rate `envelope`, plus per-variant tail policy and `latencyMeasurable`.
+  - The pitch blocks are unchanged.
+- **Chorus**, every variant from the human's `ai_chorus` sources except TakeCare:
+  - **BBD clock matrix** (`chorus_bbd_blep_clock_matrix` [5], default): a real 256-bucket chain per side, clocked at F_CLK(t), with a PolyBLEP residual on every step.
+    - Low clocks give the BBD's own foldback images.
+    - EHX astable clock: RC curve, L/R in antiphase.
+    - Feedback through the chain's tanh input (ADAA here), reconstruction lowpass, mix.
+  - **Velvet ensemble** (`chorus_velvet_noise_ensemble` [5]): 16-tap velvet-noise decorrelator per side. Log-packed taps in four decaying segments, each shimmering on quadrature LFOs. Width = L/R sequence difference.
+  - **Juno** (`chorus_bbd_compander_juno` [4]): MN3007-style BBD swept by triangle LFOs.
+    - Mode morphs Juno I → I+II.
+    - NE570 compander, clock-tracking AA/reconstruction filters, MOSFET saturation (ADAA here).
+  - **Supersaw animator** (`chorus_supersaw_waveform_animator` [5]): seven-voice unison of the tuba itself.
+    - Four delay-line shifters at ±detune/3 and ±detune cents, plus two swept voices.
+    - Hutchins comparator PWM on the centre voice (the source's tanh comparators, ADAA here).
+    - No dry/wet: Side voices sets the blend (its id isn't `mix`, because 0 % isn't the dry).
+  - **Wide ITD** (`chorus_psychoacoustic_hyperbolic_itd` [4]): taps that lead and lag a reference delayed by the centre time.
+    - Depth follows Martens & Marui's useful-depth hyperbola (Rate coupling).
+    - Split puts the reference left and the moving voice right.
+    - Its dry is the delayed reference, so the dry/wet param is `blend`, not `mix`.
+  - **TakeCare** (Airwindows TakeCare [5], MIT, ported from the C++): a modulated 3 × 3 delay matrix per side, cross-fed by Regen, Bezier undersampling (Derez), Buffer = line length.
+    - Ring-out tail policy.
+    - Mix default 50 % (Airwindows' is 100 % wet).
+    - Fixed noise seed; per-sample smoothed params instead of per-buffer ramps.
+- **Tremolo**
+  - **Harmonic 2-band** (`harmonic_two_band_tremolo` [5], default): split at 2–8 × the tracked pitch (two one-poles, exact complement). The bands pump in antiphase. Depth 0 = the input exactly.
+  - **Harmonic 3-band** (`harmonic_triband_tremolo` [4]): two LR4 crossovers at multiples of the pitch. Three LFO phases rotate the colour up the harmonics at constant level; Sub hold spares the lows.
+  - **Classic** (scratch): rate, depth, Shape (sine → triangle → soft square), Spread (100 % = autopan, gains sum to one).
+  - Both harmonic tremolos use the 7b pitch, held between notes (55 Hz before the first).
+- **Not ported from the sources:**
+  - the bar-phasor inlets (tempo milestone; LFOs run on Rate);
+  - the optional in3 envelope pushes (BBD, Velvet, ITD; left at 0);
+  - the tremolos' transient-click out3 and out_gain_db (use `trim_out`).
+- Fixture `modulation.tubarig.json` (all nine in series), rendered by `just rtsan`. 14 s renders in 0.5 s.
+
+**Gates.**
+- `just test`: +9 tests, + conformance for all nine.
+  - BBD: wet lag = 256 buckets / 18 kHz (±5 samples); a 1 kHz tone through a 6 kHz clock shows the 5 kHz image.
+  - Velvet: no comb (30–160 Hz within 4 dB, partials within 6 dB); L/R correlation of noise < 0.3.
+  - Juno: delay at 3.6 ms; the sweep spreads a 2 kHz tone (> 3 dB off its line).
+  - Supersaw: voices at ±45 cents, nothing beyond.
+  - ITD: Split 100 % left = the input delayed exactly by the centre time.
+  - TakeCare: no Regen = the burst returns once and stops; Regen 50 % rings, then dies out under −90 dB by 5 s.
+  - Classic: depth 50 % dips to half; autopan sums to one for every shape.
+  - 2-band: depth 0 exact; low and high bands anticorrelated (< −0.8), > 6 dB swing.
+  - 3-band: flat within 0.1 dB at depth 0; low and high bands peak at different times.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.93 ms).
+- Not heard yet.
+
+**Try.** `just run`, then drop a **Chorus** (Modulation) after Input.
+- BBD clock matrix: lower the BBD clock to 6–8 kHz for gritty foldback; raise Feedback for the Electric Mistress hollowness.
+- Switch variants: Velvet ensemble (wide, no sweep), Juno (classic lush), Supersaw animator (Detune 30+ for a JP-8000 tuba), Wide ITD (Split 100 % on headphones), TakeCare (Buffer and Regen for an ambient wash).
+- **Tremolo** Harmonic 2-band: the note pumps low ↔ high, following your pitch. Harmonic 3-band: the colour rotates while the level stays. Classic with Spread 100 %: autopan.
+
+**Gotchas for next session.**
+- TakeCare's lines are long: the default Buffer (50 %) puts ~0.3 s of matrix delay on the wet path, and 100 % puts ~2 s.
+  - At Buffer 100 % or Regen > 90 %, the source's |avg| feedback term and ±π clamp can sustain the tail indefinitely. Regen 100 % with a short Buffer self-oscillates near −3 dBFS.
+  - Its tail estimate is fitted to measured decays and capped at 12 s.
+- The harmonic tremolos raise peaks (the pumping band reaches 1 + depth): about +3 dB on the fixture.
+- Chorus latency isn't reported (the modulated delay is the effect; the dry inside mix is undelayed), so `latencyMeasurable` is false for every Chorus. The tremolos are measurable at 0.
+- Role tags: Chorus variants share rate (Hz), depth, mix, width; TakeCare's Speed is a 0–100 % knob, so it has its own role. Tremolo variants share rate, depth, shape, width.
+- Next in PLAN_EFFECTS: 7k (Flanger, Phaser, Rotary / Vibe).

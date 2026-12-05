@@ -9,6 +9,8 @@
 #include "engine/blocks/Filter/PortedFilters.h"
 #include "engine/blocks/Filter/Resonators.h"
 #include "engine/blocks/Gain/GainBlock.h"
+#include "engine/blocks/Modulation/ChorusBlocks.h"
+#include "engine/blocks/Modulation/TremoloBlocks.h"
 #include "engine/blocks/IO/IOBlocks.h"
 #include "engine/blocks/Modulators/ModulatorBlocks.h"
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
@@ -42,6 +44,7 @@ BlockRegistry::BlockRegistry()
     const char* dyn = blockCategories[2];
     const char* eq = blockCategories[3];
     const char* pitch = blockCategories[4];
+    const char* modulation = blockCategories[5];
     const char* drive = blockCategories[6];
     const char* space = blockCategories[7];
     entries = {
@@ -88,6 +91,15 @@ BlockRegistry::BlockRegistry()
         { "Pitch Shifter", "Shifter", &make<DelayPitchShifter>, pitch },
         { "Freq Shifter", "Bode SSB", &make<BodeShifter>, pitch },
         { "Freq Shifter", "Space shift", &make<SpaceShifter>, pitch },
+        { "Chorus", "BBD clock matrix", &make<BbdChorus>, modulation },
+        { "Chorus", "Velvet ensemble", &make<VelvetChorus>, modulation },
+        { "Chorus", "Juno", &make<JunoChorus>, modulation },
+        { "Chorus", "Supersaw animator", &make<SupersawChorus>, modulation },
+        { "Chorus", "Wide ITD", &make<ItdChorus>, modulation },
+        { "Chorus", "TakeCare", &make<TakeCareChorus>, modulation },
+        { "Tremolo", "Harmonic 2-band", &make<HarmonicTremolo2>, modulation },
+        { "Tremolo", "Harmonic 3-band", &make<HarmonicTremolo3>, modulation },
+        { "Tremolo", "Classic", &make<ClassicTremolo>, modulation },
         { "Overdrive", "Simper", &make<SimperOverdrive>, drive },
         { "Overdrive", "Tape", &make<TapeOverdrive>, drive },
         { "Delay", "Digital", &make<DelayBlock>, space },

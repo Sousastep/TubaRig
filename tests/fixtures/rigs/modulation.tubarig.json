@@ -1,0 +1,283 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Modulation"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "trem2",
+          "type": "Tremolo",
+          "variant": "Harmonic 2-band",
+          "x": 0,
+          "y": 40
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "bbd",
+          "type": "Chorus",
+          "variant": "BBD clock matrix",
+          "x": 0,
+          "y": 80
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 30.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "velvet",
+          "type": "Chorus",
+          "variant": "Velvet ensemble",
+          "x": 0,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 30.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "juno",
+          "type": "Chorus",
+          "variant": "Juno",
+          "x": 0,
+          "y": 160
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 30.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "saw",
+          "type": "Chorus",
+          "variant": "Supersaw animator",
+          "x": 0,
+          "y": 200
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "voices",
+              "value": 40.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "itd",
+          "type": "Chorus",
+          "variant": "Wide ITD",
+          "x": 0,
+          "y": 240
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "blend",
+              "value": 30.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "care",
+          "type": "Chorus",
+          "variant": "TakeCare",
+          "x": 0,
+          "y": 280
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 20.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "trem3",
+          "type": "Tremolo",
+          "variant": "Harmonic 3-band",
+          "x": 0,
+          "y": 320
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "classic",
+          "type": "Tremolo",
+          "variant": "Classic",
+          "x": 0,
+          "y": 360
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "width",
+              "value": 100.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "depth",
+              "value": 30.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 400
+        },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "trem2",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "trem2",
+          "fromPort": 0,
+          "to": "bbd",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "bbd",
+          "fromPort": 0,
+          "to": "velvet",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "velvet",
+          "fromPort": 0,
+          "to": "juno",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "juno",
+          "fromPort": 0,
+          "to": "saw",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "saw",
+          "fromPort": 0,
+          "to": "itd",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "itd",
+          "fromPort": 0,
+          "to": "care",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "care",
+          "fromPort": 0,
+          "to": "trem3",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "trem3",
+          "fromPort": 0,
+          "to": "classic",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "classic",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      }
+    ]
+  }
+}

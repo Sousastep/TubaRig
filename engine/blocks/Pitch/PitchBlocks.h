@@ -7,7 +7,7 @@
 // Octaver Sub and Pitch Shifter Shifter written for TubaRig.
 #pragma once
 
-#include "engine/core/EffectNode.h"
+#include "engine/blocks/StereoFxBlock.h"
 #include "engine/dsp/Svf.h"
 
 #include <array>
@@ -28,46 +28,13 @@ struct HilbertPair
     void reset() noexcept { *this = {}; }
 };
 
-/** What the 7i blocks share: audio in, an optional `mod` inlet, stereo out, a base-rate
-    per-sample tick; the tuba's pitch (7b, held between notes; 0 before the first note) is
-    read once per block. None of them is a filtered copy of its input, so their latency
-    isn't measurable by correlation (BlockInfo::latencyMeasurable). */
-class PitchFxBlock : public EffectNode
-{
-public:
-    BlockInfo info() const override;
-    void prepare (double sampleRate, int maxBlockSize) override;
-    void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
-    void reset() noexcept override;
-
-protected:
-    virtual const char* familyName() const = 0;
-    virtual const char* variantName() const = 0;
-    virtual const char* modInletName() const { return nullptr; }
-    virtual std::vector<ParamSpec> paramSpecs() const = 0;
-    virtual void prepareCore() {}
-    virtual void resetCore() noexcept = 0;
-    virtual void beginBlock() noexcept {}
-    virtual void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept = 0;
-
-    /** Every block param, smoothed (20 ms linear; rule 2): call next (i) once per sample for
-        each param the tick uses. */
-    float next (int param) noexcept { return smooth[static_cast<std::size_t> (param)].next(); }
-
-    double sr = 48000.0, pitchHz = 0.0;
-    bool playing = false;
-
-private:
-    std::array<LinearSmoother, 12> smooth;
-};
-
 //==============================================================================
 /** Octaver Sub: written for TubaRig. A sine-to-square oscillator on the tracked pitch at
     −1 and −2 octaves (and the 12th above, f0 x 3, as SousaFX plays over a solo), all three
     from one phase so they stay locked, under a tone lowpass, at the level of the input's own
     envelope (5 / 60 ms), faded in and out with isPlaying (20 ms), added to the dry. Pitch
     glides (glide_ms, one-pole on the log). */
-class SubOctaver final : public PitchFxBlock
+class SubOctaver final : public StereoFxBlock
 {
 public:
     enum Param { sub1Db, sub2Db, twelfthDb, shape, toneHz, glideMs, dryDb };
@@ -95,7 +62,7 @@ private:
     tempo milestone will sync it). J0..J10 by Miller's recurrence every 32 samples. Blend's
     dry is the Hilbert real branch, so it doesn't comb (so it isn't the plain input: the
     param is "blend", not "mix"). */
-class SidebandGrowl final : public PitchFxBlock
+class SidebandGrowl final : public StereoFxBlock
 {
 public:
     enum Param { cmRatio, index, lowHigh, oddEven, barMorph, morphDiv, blend, outGainDb };
@@ -122,7 +89,7 @@ private:
     track_ratio x f0 (or fixed_hz before the first note) isolates the fundamental, a half- to
     full-wave rectifier folds it up an octave, then a tanh fuzz with antiderivative
     anti-aliasing (Parker et al., DAFx-16). */
-class OctaveFuzz final : public PitchFxBlock
+class OctaveFuzz final : public StereoFxBlock
 {
 public:
     enum Param { octavePct, trackRatio, fixedHz, fuzzDb, mix, outputDb };
@@ -178,7 +145,7 @@ struct PsolaEngine
     cents (one per side, breathing by `motion` on an internal 0.13 Hz drift), pre-delayed,
     spread by width, against the dry (Hoffman & Cook DAFx-08; Das DAFx-24). The grain
     length follows the tuba's pitch (fallback_hz before the first note). */
-class MicroshiftPitch final : public PitchFxBlock
+class MicroshiftPitch final : public StereoFxBlock
 {
 public:
     enum Param { detuneCents, preDelayMs, width, mix, motion, fallbackHz };
@@ -202,7 +169,7 @@ private:
     fades out under half a semitone (it would only beat with the dry). Grains are two
     periods long (TD-PSOLA): the source's 2 x max (period, hop) made each downward grain hold
     several periods, so a steady tone kept its pitch (changed at the human's request). */
-class IntervalPitch final : public PitchFxBlock
+class IntervalPitch final : public StereoFxBlock
 {
 public:
     enum Param { interval, mix, grainSmooth, width, driftCents, fallbackHz };
@@ -227,7 +194,7 @@ private:
     intonation (5-limit) or equal temperament, gliding on note changes. Key, mode (major,
     natural minor, dorian, mixolydian, harmonic minor). Both voices read the mono sum.
     Two-period grains, as Interval (voices go up here, but glides and drift pass below). */
-class ScalePitch final : public PitchFxBlock
+class ScalePitch final : public StereoFxBlock
 {
 public:
     enum Param { key, mode, degree, degree2, mix, glideMs, driftCents, tuning };
@@ -253,7 +220,7 @@ private:
     so a tap's jump back lands on the same phase (a plain window puts sidebands at ± the
     tap rate around every partial) and the two taps are in phase (no comb at small shifts).
     The window glides (50 ms) when the note changes. */
-class DelayPitchShifter final : public PitchFxBlock
+class DelayPitchShifter final : public StereoFxBlock
 {
 public:
     enum Param { semitones, fineCents, windowMs, mix };
@@ -279,7 +246,7 @@ private:
     moved by the same Hz, tapered near 0 for slow barber-pole shifts, optionally scaled with
     the tuba's pitch (f0 / 55 Hz); L up / R down or both one way; 12 Hz DC blocker. The
     `shift` mod inlet adds mod_depth Hz (before the taper). */
-class BodeShifter final : public PitchFxBlock
+class BodeShifter final : public StereoFxBlock
 {
 public:
     enum Param { shiftHz, f0Track, upDownStereo, mix, modDepth };
@@ -303,7 +270,7 @@ private:
     stays in key while the partials go bell-like; up or down (as the source, up moves twice
     the fraction), glide, and tanh feedback for barber-pole sidebands. The `shift` mod inlet
     adds mod_depth Hz. */
-class SpaceShifter final : public PitchFxBlock
+class SpaceShifter final : public StereoFxBlock
 {
 public:
     enum Param { interval, direction, glide, feedback, mix, outGainDb, modDepth };
