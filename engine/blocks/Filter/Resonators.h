@@ -39,6 +39,7 @@ protected:
     virtual std::vector<ParamSpec> paramSpecs() const = 0;
     virtual int mixIndex() const = 0;
     virtual int oversampling() const { return 1; }
+    virtual bool latencyMeasurable() const { return true; }
 
     /** Allocate for the core rate (base rate x oversampling()). */
     virtual void prepareCore() {}
@@ -77,6 +78,7 @@ public:
 protected:
     const char* familyName() const override { return "Formant"; }
     const char* modInletName() const override { return "vowel"; }
+    bool latencyMeasurable() const override { return false; }  // a formant filter is all phase
     std::vector<ParamSpec> paramSpecs() const override;
     virtual std::vector<ParamSpec> extraParams() const { return {}; }
     int mixIndex() const override { return mix; }
@@ -176,6 +178,7 @@ protected:
     const char* familyName() const override { return "Formant"; }
     const char* variantName() const override { return "Wah"; }
     const char* modInletName() const override { return "vowel"; }
+    bool latencyMeasurable() const override { return false; }
     std::vector<ParamSpec> paramSpecs() const override;
     int mixIndex() const override { return mix; }
     int oversampling() const override { return 2; }

@@ -27,6 +27,7 @@ BlockInfo ResonatorBlock::info() const
     b.outputs = { { "out", 2 } };
     b.params = paramSpecs();
     b.tailPolicy = TailPolicy::crossfade;
+    b.latencyMeasurable = latencyMeasurable();
     return b;
 }
 

@@ -12,6 +12,7 @@
 #include "engine/blocks/IO/IOBlocks.h"
 #include "engine/blocks/Modulators/ModulatorBlocks.h"
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
+#include "engine/blocks/Pitch/PitchBlocks.h"
 #include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
 #include "engine/blocks/Reverb/ReverbBlock.h"
 #include "engine/blocks/Routing/RoutingBlocks.h"
@@ -78,6 +79,15 @@ BlockRegistry::BlockRegistry()
         { "Comb", "Allpass", &make<AllpassComb>, eq },
         { "Comb", "Lowpass loop", &make<LowpassComb>, eq },
         { "Pitch Tracker", "", &make<PitchTrackerBlock>, pitch },
+        { "Octaver", "Sub", &make<SubOctaver>, pitch },
+        { "Octaver", "Sideband growl", &make<SidebandGrowl>, pitch },
+        { "Octaver", "Octave-up fuzz", &make<OctaveFuzz>, pitch },
+        { "Pitch Shifter", "Microshift", &make<MicroshiftPitch>, pitch },
+        { "Pitch Shifter", "Interval", &make<IntervalPitch>, pitch },
+        { "Pitch Shifter", "Scale harmonizer", &make<ScalePitch>, pitch },
+        { "Pitch Shifter", "Shifter", &make<DelayPitchShifter>, pitch },
+        { "Freq Shifter", "Bode SSB", &make<BodeShifter>, pitch },
+        { "Freq Shifter", "Space shift", &make<SpaceShifter>, pitch },
         { "Overdrive", "Simper", &make<SimperOverdrive>, drive },
         { "Overdrive", "Tape", &make<TapeOverdrive>, drive },
         { "Delay", "Digital", &make<DelayBlock>, space },

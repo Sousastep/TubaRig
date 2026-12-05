@@ -1265,3 +1265,56 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - The source makeups make Parallel and Wah louder than their input on tuba (+2 to +6 dB RMS in the fixture). Trim the output if needed.
 - Formant and Comb share role tags `mix`, `width`, `mod_depth`, `feedback` and `vowel`. Comb mod depth is in octaves and Formant mod depth in %, so a cross-family copy never happens (role copies are within a family only).
 - Next in PLAN_EFFECTS: 7i (Octaver / Sub, Pitch Shifter, Freq Shifter).
+
+## 7i. Octaver, Pitch Shifter, Freq Shifter — 2026-12-04
+
+**Built** (`engine/blocks/Pitch/PitchBlocks`, Pitch & synth section). Nine variants: seven ports of the human's sources and two written for TubaRig. All have stereo out and read the 7b pitch (held between notes).
+- **Engine/test:** `BlockInfo::latencyMeasurable`. False for blocks whose wet path isn't a filtered copy of the input: the formants (replacing 7h's role hack) and all 7i blocks. The conformance latency check skips them.
+- **Octaver**
+  - **Sub** (scratch, default): one phase at f0/4 drives sine-to-square oscillators at −1 and −2 octaves and the 12th (f0 × 3), phase-locked.
+    - Tone lowpass, glide, and the dry level. Levels at −60 dB are off.
+    - The synth follows the input's own envelope (5 / 60 ms) and fades with isPlaying (20 ms).
+  - **Sideband growl** (`sideband_sub_growl` [5]): split-sideband PM of the analytic horn.
+    - Controls: C:M ratio, index (opened by the envelope), lower/upper, odd/even, bar morph on an internal 2 s bar (until the tempo milestone), output.
+    - Its dry is the Hilbert real branch, so the dry/wet param is `blend`, not `mix`.
+  - **Octave-up fuzz** (`octave_fwr_fuzz` [4]): a pitch-tracked lowpass, half- to full-wave rectifier, then ADAA tanh fuzz.
+- **Pitch Shifter**
+  - Microshift, Interval and Scale harmonizer share a `PsolaEngine` port of the sources' grain engine.
+  - **Microshift** (`harmonizer_minishift_doubler` [5], default): ±detune cents per side, breathing on the internal 0.13 Hz drift. Pre-delay, width, mix.
+  - **Interval** (`harmonizer_psola_interval` [4]): ±12 st, drift, width, grain smooth.
+  - **Scale harmonizer** (`harmonizer_scale_degree` [4]): key, mode (5 modes), two voices by scale steps (voice 2 can be off), just or equal tuning, glide.
+  - **Shifter** (scratch, ±24 st + fine): a two-tap delay shifter.
+    - Pitch-synchronous once the tuba has a pitch: the window snaps to an even number of periods (glides 50 ms on a note change).
+    - Without that, a plain 40 ms window put sidebands at ±25 Hz around every partial (measured: 440 Hz itself vanished, energy at 420 / 470).
+- **Freq Shifter** (orange `shift` mod inlet, mod depth in Hz)
+  - **Bode SSB** (`11_bode_ssb_freq_shifter` [5]): cubic-tapered shift ±500 Hz, pitch scaling, down / split / up.
+  - **Space shift** (`ssb_space_shift` [5]): shift = f0/4 … 3f0/4. As in the source, up moves twice the fraction. Glide, tanh feedback.
+- **Mix behaviour:** every Pitch Shifter and Freq Shifter crossfades dry → wet linearly, as the sources do, so at 50 % an unrelated voice sums ~3 dB down. Rule 2: every param is smoothed (20 ms) in the shared base.
+- Fixture `pitch.tubarig.json` (all nine in series, an LFO on both shifters), rendered by `just rtsan`. 14 s renders in 0.35 s.
+- Fixed in passing: four `-Wdouble-promotion` warnings in `AnalysisTests.cpp` that only the rtsan clang reports.
+
+**Gates.**
+- `just test`: +6 tests, + conformance for all nine.
+  - Sub: −1 / −2 octaves and the 12th at the input's level (±1.5 dB), silent when not playing.
+  - Growl: index 0 = the allpassed dry; at index 3 the upper odd sideband (165 Hz) is present and the lower one (55 Hz) is 30 dB under it.
+  - Fuzz: full-wave puts the energy an octave up; half-wave keeps the fundamental.
+  - Interval +7 and +5 land within 0.5 Hz. Microshift's sides land at ±12 cents (±0.3 Hz). Scale harmonizer in C: a just major third above C and a minor third above D.
+  - Shifter: ±12 st, no tap-rate sidebands, and no comb at 0 st.
+  - Bode: up / down 28 Hz (the taper) with > 25 dB sideband rejection; the mod inlet adds its Hz.
+  - Space shift: up 2 × f0/2, down f0/2.
+- `just rtsan` clean.
+- `just swap-test` PASS.
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet.
+
+**Try.** `just run`.
+- **Octaver** Sub after Input: a sub octave under your notes. Add −2 octaves or the 12th; Shape toward square for synth bass.
+- Switch to Sideband growl (try Lower/upper −100 for sub multiphonics, and Bar morph) or Octave-up fuzz.
+- **Pitch Shifter**: Microshift for width, Interval +7 for fifths, Scale harmonizer (set the Key) for diatonic thirds and fifths. Shifter ±12 for octaves.
+- **Freq Shifter** Bode SSB for barber-pole width; Space shift for bell-like space bass. Patch an LFO into `shift`.
+
+**Gotchas for next session.**
+- **Downward PSOLA intervals barely shift.** In Interval and Scale harmonizer, the sources make grains 2 × max(period, hop) long. Going down, a grain holds several periods, so a steady tone keeps its pitch (at −12, hop = 2 periods and grain = 4 periods: identity). Upward intervals work. Fixing this means a deviation from the source (grain = 2 periods); waiting on the human.
+- The Hilbert pair's coefficients are fixed, so its quadrature band starts an octave higher at 96 kHz: the lowest tuba fundamentals shift less cleanly there.
+- Sideband growl's bar and the PSOLA drifts run on internal clocks until the tempo milestone.
+- Next in PLAN_EFFECTS: 7j (Chorus, Tremolo).

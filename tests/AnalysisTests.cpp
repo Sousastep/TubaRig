@@ -98,7 +98,7 @@ Score score (const std::vector<float>& pitch, const std::vector<Note>& notes, do
     for (const auto& q : notes)
     {
         const auto a = static_cast<std::size_t> (q.on * sr), b = std::min (pitch.size(), static_cast<std::size_t> (q.off * sr));
-        const auto ok = [&] (std::size_t i) { return std::abs (cents (pitch[i], q.hz)) < 50.0; };
+        const auto ok = [&] (std::size_t i) { return std::abs (cents (static_cast<double> (pitch[i]), q.hz)) < 50.0; };
         bool found = false;
         for (std::size_t i = a; i < b && ! found; ++i)
         {
@@ -115,7 +115,7 @@ Score score (const std::vector<float>& pitch, const std::vector<Note>& notes, do
         std::size_t good = 0, octave = 0, total = 0;
         for (auto i = std::max (a, static_cast<std::size_t> (q.stable * sr)); i < b; ++i, ++total)
         {
-            const double c = cents (pitch[i], q.hz);
+            const double c = cents (static_cast<double> (pitch[i]), q.hz);
             good += std::abs (c) < 50.0 ? 1u : 0u;
             octave += std::abs (std::abs (c) - 1200.0) < 300.0 ? 1u : 0u;
         }
@@ -197,7 +197,7 @@ TEST (Analysis, TrackerIsAccurateAtEveryRate)
             TubaAnalyzer a;
             a.prepare (sr);
             a.process (x.data(), static_cast<int> (x.size()));
-            EXPECT_NEAR (cents (a.getContext().pitchHz, hz), 0.0, 5.0) << sr << " Hz rate, " << hz << " Hz tone";
+            EXPECT_NEAR (cents (static_cast<double> (a.getContext().pitchHz), hz), 0.0, 5.0) << sr << " Hz rate, " << hz << " Hz tone";
             EXPECT_GT (a.getContext().confidence, 0.8f) << sr << " " << hz;
             EXPECT_TRUE (a.getContext().isPlaying);
             EXPECT_NEAR (a.getContext().envelope, 0.2f * 1.7f, 0.25f);  // peak of the 1/n series ~1.7
@@ -293,7 +293,7 @@ TEST (Analysis, EngineAnalysesTheInputChannelAndHandsItToBlocks)
         if (pos == 96000)
             pitchAt2s = engine.getAnalysis().pitchHz;
     }
-    EXPECT_NEAR (cents (pitchAt2s, 46.3), 0.0, 50.0);  // the first note (lab: 46.3 Hz)
+    EXPECT_NEAR (cents (static_cast<double> (pitchAt2s), 46.3), 0.0, 50.0);  // the first note (lab: 46.3 Hz)
     EXPECT_EQ (probeSeen.load(), engine.getAnalysis().pitchHz);
     EXPECT_EQ (engine.getOnsetCount(), 5u);  // five attacked notes
 }

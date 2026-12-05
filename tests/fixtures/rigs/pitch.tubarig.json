@@ -1,0 +1,313 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Pitch"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "sub",
+          "type": "Octaver",
+          "variant": "Sub",
+          "x": 0,
+          "y": 40
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "twelfth_db",
+              "value": -12.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "growl",
+          "type": "Octaver",
+          "variant": "Sideband growl",
+          "x": 0,
+          "y": 80
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "blend",
+              "value": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "fuzz",
+          "type": "Octaver",
+          "variant": "Octave-up fuzz",
+          "x": 0,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 30.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "micro",
+          "type": "Pitch Shifter",
+          "variant": "Microshift",
+          "x": 0,
+          "y": 160
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "interval",
+          "type": "Pitch Shifter",
+          "variant": "Interval",
+          "x": 0,
+          "y": 200
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "scale",
+          "type": "Pitch Shifter",
+          "variant": "Scale harmonizer",
+          "x": 0,
+          "y": 240
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "key",
+              "value": 5.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "shifter",
+          "type": "Pitch Shifter",
+          "variant": "Shifter",
+          "x": 0,
+          "y": 280
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 30.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "bode",
+          "type": "Freq Shifter",
+          "variant": "Bode SSB",
+          "x": 0,
+          "y": 320
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 40.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "space",
+          "type": "Freq Shifter",
+          "variant": "Space shift",
+          "x": 0,
+          "y": 360
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 40.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 400
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "lfo",
+          "type": "LFO",
+          "variant": "Classic",
+          "x": 0,
+          "y": 0
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "rate_hz",
+              "value": 0.5
+            }
+          }
+        ]
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "sub",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "sub",
+          "fromPort": 0,
+          "to": "growl",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "growl",
+          "fromPort": 0,
+          "to": "fuzz",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "fuzz",
+          "fromPort": 0,
+          "to": "micro",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "micro",
+          "fromPort": 0,
+          "to": "interval",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "interval",
+          "fromPort": 0,
+          "to": "scale",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "scale",
+          "fromPort": 0,
+          "to": "shifter",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "shifter",
+          "fromPort": 0,
+          "to": "bode",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "bode",
+          "fromPort": 0,
+          "to": "space",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "space",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "bode",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "space",
+          "toPort": 1
+        }
+      }
+    ]
+  }
+}

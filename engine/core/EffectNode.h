@@ -47,6 +47,10 @@ struct BlockInfo
     std::vector<PortSpec> outputs;
     std::vector<ParamSpec> params;  // block-specific params; the common ones are added by EffectNode
     TailPolicy tailPolicy = TailPolicy::crossfade;
+    /** False when the wet path isn't a filtered copy of the input (a formant filter's
+        phase, a pitch or frequency shifter, an octaver): its delay can't be measured by
+        correlating with the input, so the conformance latency check skips it. */
+    bool latencyMeasurable = true;
 };
 
 /** The device's audio, for Input and Output blocks. Valid only during process(). */

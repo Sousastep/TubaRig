@@ -353,6 +353,8 @@ TEST_P (Conformance, ReportedLatencyMatchesTheWetPath)
         GTEST_SKIP() << "ring-out block";
     if (! probe.audioPath())
         GTEST_SKIP() << "no audio path";
+    if (! probe.get().getInfo().latencyMeasurable)
+        GTEST_SKIP() << "the wet path isn't a filtered copy of the input";
 
     // A filter's group delay isn't latency: its cutoff goes to the top and its resonance to
     // 0 (the default lowpass at 800 Hz delays tuba-band noise by ~12 samples, all of it phase)
@@ -371,8 +373,6 @@ TEST_P (Conformance, ReportedLatencyMatchesTheWetPath)
             params.push_back ({ spec.id, spec.min });
         if (std::string (spec.role) == "feedback")  // a comb with no feedback is its dry path
             params.push_back ({ spec.id, std::clamp (0.0f, spec.min, spec.max) });
-        if (std::string (spec.role) == "vowel")  // a formant filter is all phase: nothing to measure
-            GTEST_SKIP() << "formant filter: its group delay isn't latency";
     }
     for (const double sr : { 48000.0, 96000.0 })
     {
