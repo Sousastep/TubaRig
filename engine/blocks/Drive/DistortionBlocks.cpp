@@ -43,11 +43,11 @@ double tanhAdaa (double& u1, double u)
 } // namespace
 
 //==============================================================================
-std::vector<ParamSpec> DistortionBlock::paramSpecs() const
+std::vector<ParamSpec> DriveFxBlock::paramSpecs() const
 {
     std::vector<ParamSpec> p {
         driveSpec(),
-        { "mod_db", "Mod depth", -24.0f, 24.0f, 12.0f, Taper::linear, "dB", lin, 20.0f, "mod_depth" },
+        modSpec(),
         { "mix", "Mix", 0.0f, 100.0f, mixDefault(), Taper::linear, "%", lin, 20.0f, "mix" },
     };
     for (auto& e : extraParams())
@@ -55,13 +55,18 @@ std::vector<ParamSpec> DistortionBlock::paramSpecs() const
     return p;
 }
 
-void DistortionBlock::prepareCore()
+ParamSpec DriveFxBlock::modSpec() const
+{
+    return { "mod_db", "Mod depth", -24.0f, 24.0f, 12.0f, Taper::linear, "dB", lin, 20.0f, "mod_depth" };
+}
+
+void DriveFxBlock::prepareCore()
 {
     for (auto& s : smooth)
         s.prepare (sr, 20.0f);
 }
 
-void DistortionBlock::resetCore() noexcept
+void DriveFxBlock::resetCore() noexcept
 {
     const int count = std::min (numBlockParams(), static_cast<int> (smooth.size()));
     for (int i = 0; i < count; ++i)
@@ -73,14 +78,14 @@ void DistortionBlock::resetCore() noexcept
         smooth[static_cast<std::size_t> (i)].reset (getParam (i));
 }
 
-void DistortionBlock::beginBlock (int) noexcept
+void DriveFxBlock::beginBlock (int) noexcept
 {
     const int count = std::min (numBlockParams(), static_cast<int> (smooth.size()));
     for (int i = 0; i < count; ++i)
         smooth[static_cast<std::size_t> (i)].setTarget (getParam (i));
 }
 
-void DistortionBlock::controlTick (double inL, double inR, double mod) noexcept
+void DriveFxBlock::controlTick (double inL, double inR, double mod) noexcept
 {
     const double d = next (driveDb);
     driveNow = d + next (modDb) * mod;
@@ -207,7 +212,7 @@ std::vector<ParamSpec> HighGainDistortion::extraParams() const
 
 void HighGainDistortion::prepareCore()
 {
-    DistortionBlock::prepareCore();
+    DriveFxBlock::prepareCore();
     for (std::size_t s = 0; s < 3; ++s)
         ggLp[s] = tptGain (stageLpHz[s], coreRate);
     ggHp = tptGain (25.0, coreRate);

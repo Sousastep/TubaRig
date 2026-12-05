@@ -12,13 +12,14 @@
 namespace tubarig
 {
 
-/** What the Distortion ports share: audio in + a `drive` mod inlet, stereo out, the core 2x
-    oversampled (rule 4; ResonatorBlock's path, latency reported, the dry inside mix delayed
-    to match). Common params drive_db (role drive; each variant keeps its source's range),
-    mod_db (role mod_depth: the mod inlet x mod_db adds to the drive at audio rate, bipolar)
-    and mix. The sources' output gains are the common trim_out. Every param is smoothed per
-    base-rate sample (rule 2): next (i). */
-class DistortionBlock : public ResonatorBlock
+/** What the Distortion, Wavefolder and Bitcrusher ports share: audio in + a mod inlet
+    (`drive` / `fold` / `crush`), stereo out, the core 2x oversampled by default (rule 4;
+    ResonatorBlock's path, latency reported, the dry inside mix delayed to match). Common
+    params: the drive (driveSpec: each variant keeps its source's range and unit), its mod
+    depth (modSpec, role mod_depth, bipolar, in the drive's unit: the mod inlet x depth adds
+    to the drive at audio rate) and mix. The sources' output gains are the common trim_out.
+    Every param is smoothed per base-rate sample (rule 2): next (i). */
+class DriveFxBlock : public ResonatorBlock
 {
 public:
     enum CommonParam { driveDb, modDb, mix, firstExtra };
@@ -30,6 +31,7 @@ protected:
     int mixIndex() const override { return mix; }
     std::vector<ParamSpec> paramSpecs() const override;
     virtual ParamSpec driveSpec() const = 0;
+    virtual ParamSpec modSpec() const;
     virtual float mixDefault() const { return 100.0f; }
     virtual std::vector<ParamSpec> extraParams() const = 0;
 
@@ -39,7 +41,7 @@ protected:
     void controlTick (double inL, double inR, double mod) noexcept override;
 
     virtual void resetVariant() noexcept = 0;
-    /** Once per base-rate sample, after driveNow (dB, the mod included) is set. */
+    /** Once per base-rate sample, after driveNow (the drive, the mod included) is set. */
     virtual void controlVariant (double inL, double inR) noexcept { (void) inL; (void) inR; }
 
     double next (int param) noexcept { return static_cast<double> (smooth[static_cast<std::size_t> (param)].next()); }
@@ -54,7 +56,7 @@ private:
     resistance (Sag) and recharges over Recovery: the attack hits at full voltage, the
     sustain compresses and clips harder (gain follows the rail's square root, headroom the
     rail), and it blooms back after. Both sides share one supply; 10 Hz DC block. */
-class RectifierDistortion final : public DistortionBlock
+class RectifierDistortion final : public DriveFxBlock
 {
 public:
     enum Param { sagPct = firstExtra, recoveryMs };
@@ -77,7 +79,7 @@ private:
     DAFx-23): a slow op amp (gain branch above 60 Hz, closed-loop bandwidth GBW / gain, ±4.5 V
     rails, Slew limit) into hard silicon diodes to ground (ADAA hard clip), then the Filter
     knob's lowpass; 0.6 V is -6 dBFS, so the level hardly moves with the drive. */
-class RatDistortion final : public DistortionBlock
+class RatDistortion final : public DriveFxBlock
 {
 public:
     enum Param { slewVus = firstExtra, filterHz };
@@ -105,7 +107,7 @@ private:
     Sena DAFx-23): a 6505-type preamp. Tight pre-high-pass, three asymmetric (biased ADAA
     tanh) gain stages with 8 / 6 / 5 kHz lowpasses and 25 Hz coupling caps, then a bass /
     mid / treble stack (shelf 100 Hz, peak 650 Hz, shelf 3 kHz). No cab. */
-class HighGainDistortion final : public DistortionBlock
+class HighGainDistortion final : public DriveFxBlock
 {
 public:
     enum Param { tightHz = firstExtra, bassDb, midDb, trebleDb };
@@ -143,7 +145,7 @@ private:
     DAFx-10): a class B / AB pentode pair, each tube amplifying one half of the wave, so low
     idle Bias leaves a crossover notch (spitty, gated decays); Mismatch adds even harmonics;
     global negative feedback (a one-sample loop) tightens. Plate limit -6 dBFS; DC block. */
-class PushPullDistortion final : public DistortionBlock
+class PushPullDistortion final : public DriveFxBlock
 {
 public:
     enum Param { biasPct = firstExtra, mismatchPct, negFbPct };
@@ -171,7 +173,7 @@ private:
     Shift moves them, Invert mirrors their order (1 <-> 4, 2 <-> 3), Tilt weights odd/even.
     Real part left, imaginary right (a 90° stereo image). Not a filtered copy of the input,
     so its latency isn't measurable by correlation. */
-class HeterodyneDistortion final : public DistortionBlock
+class HeterodyneDistortion final : public DriveFxBlock
 {
 public:
     enum Param { decayMs = firstExtra, invertPct, shiftSt, tiltPct };

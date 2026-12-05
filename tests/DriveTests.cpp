@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace tubarig;
@@ -259,4 +260,103 @@ TEST (Distortion, HeterodyneMovesTheModes)
     EXPECT_GT (db (levelAt (up, 220.0)), db (levelAt (up, 110.0)) + 20.0);
     const auto inv = run ({ { "drive_db", 0.0f }, { "mix", 100.0f }, { "invert", 100.0f } });
     EXPECT_GT (db (levelAt (inv, 440.0)), db (levelAt (inv, 110.0)) + 20.0);
+}
+
+// 7l2 ------------------------------------------------------------------------------------
+
+// Every Wavefolder and the Bitcrusher: the mod inlet at 1 (default depth) brightens/crushes
+// more than at 0; patched at 0 is exactly unpatched
+TEST (Drive, FoldAndCrushInlets)
+{
+    const std::vector<std::tuple<const char*, const char*, double>> blocks {
+        { "Wavefolder", "Buchla 259", 220.0 }, { "Wavefolder", "Chebyshev", 220.0 },
+        { "Wavefolder", "Liquid", 440.0 }, { "Bitcrusher", "Pitch-hold crush", 220.0 },
+    };
+    for (const auto& [type, variant, f] : blocks)
+    {
+        SCOPED_TRACE (variant);
+        const Params p { { "mix", 100.0f } };
+        const auto in = sine (f, 1.0, 0.05);
+        NodeRunner bare (type, variant, p, sr, 64, 2);
+        const auto ref = bare.run (in);
+        NodeRunner zero (type, variant, p, sr, 64, 2);
+        zero.mod.assign (in.size(), 0.0f);
+        const auto z = zero.run (in);
+        EXPECT_TRUE (std::equal (ref.begin(), ref.end(), z.begin()));
+        NodeRunner one (type, variant, p, sr, 64, 2);
+        one.mod.assign (in.size(), 1.0f);
+        EXPECT_GT (thdDb (one.run (in), f), thdDb (z, f) + 3.0);
+    }
+}
+
+// Buchla 259: the cells are odd-symmetric, so no even harmonics until Symmetry offsets them
+TEST (Wavefolder, BuchlaSymmetry)
+{
+    const auto h2 = [] (float symmetry)
+    {
+        NodeRunner r ("Wavefolder", "Buchla 259", { { "symmetry_v", symmetry }, { "wobble", 0.0f }, { "env_amount", 0.0f } }, sr, 64, 2);
+        const auto y = r.run (sine (220.0, 1.0, 0.5));
+        return db (levelAt (y, 440.0)) - db (levelAt (y, 220.0));
+    };
+    EXPECT_LT (h2 (0.0f), -60.0);
+    EXPECT_GT (h2 (1.0f), -30.0);
+}
+
+// Chebyshev: the Lockhart folder is odd, so Asymmetry is what makes its even harmonics (the
+// Chebyshev side has T2 and T4 of its own)
+TEST (Wavefolder, ChebyshevAsymmetry)
+{
+    const auto h2 = [] (float asym)
+    {
+        NodeRunner r ("Wavefolder", "Chebyshev", { { "asymmetry", asym }, { "sub_keep", 0.0f }, { "fold_cheby", 0.0f } }, sr, 64, 2);
+        const auto y = r.run (sine (220.0, 1.0, 0.1));
+        return db (levelAt (y, 440.0)) - db (levelAt (y, 220.0));
+    };
+    EXPECT_LT (h2 (0.0f), -60.0);
+    EXPECT_GT (h2 (30.0f), -30.0);
+}
+
+// Liquid: the band under the crossover passes untouched, the band above folds, so a low
+// note keeps far more of itself than a high one
+TEST (Wavefolder, LiquidKeepsTheLows)
+{
+    const auto thdOf = [] (double f)
+    {
+        NodeRunner r ("Wavefolder", "Liquid", { { "drive_db", 30.0f }, { "bar_swell", 0.0f } }, sr, 64, 2);
+        return thdDb (r.run (sine (f, 1.0, 0.1)), f);
+    };
+    EXPECT_GT (thdOf (880.0), -20.0);
+    EXPECT_LT (thdOf (30.0), thdOf (880.0) - 10.0);
+}
+
+// Pitch-hold crush: locked to 16 x the pitch, every alias is a harmonic of the note; a free
+// clock puts them between; silence stays exactly silent
+TEST (Bitcrusher, PitchLockPutsAliasesOnHarmonics)
+{
+    const auto in = sine (110.0, 1.0, 0.25);
+    NodeRunner locked ("Bitcrusher", "Pitch-hold crush", { { "bits", 16.0f } }, sr, 64, 2);
+    locked.analysis = tubaAt (110.0);
+    const auto a = locked.run (in);
+    EXPECT_GT (db (levelAt (a, 1650.0)), db (levelAt (a, 110.0)) - 40.0);  // 1760 - 110, harmonic 15
+    EXPECT_LT (db (levelAt (a, 1590.0)), db (levelAt (a, 110.0)) - 60.0);
+    NodeRunner free ("Bitcrusher", "Pitch-hold crush", { { "bits", 16.0f }, { "pitch_lock", 0.0f }, { "hold_hz", 1700.0f } }, sr, 64, 2);
+    const auto b = free.run (in);
+    EXPECT_GT (db (levelAt (b, 1590.0)), db (levelAt (b, 110.0)) - 40.0);  // 1700 - 110
+    NodeRunner quiet ("Bitcrusher", "Pitch-hold crush", { { "bits", 2.0f } }, sr, 64, 2);
+    const auto s = quiet.run (std::vector<float> (4800, 0.0f));
+    EXPECT_TRUE (std::all_of (s.begin(), s.end(), [] (float v) { return v == 0.0f; }));
+}
+
+// Cab: loud low notes push the cone into its nonlinear range (compressed), highs stay
+// linear; a sealed box's air spring raises the resonance and its Q
+TEST (Cab, ExcursionCompressesLowsOnly)
+{
+    const auto gainAt = [] (double f, double amp, float closed)
+    {
+        NodeRunner r ("Cab", "Speaker excursion", { { "closed", closed } }, sr, 64, 2);
+        return db (levelAt (r.run (sine (f, 1.0, amp)), f)) - db (amp);
+    };
+    EXPECT_LT (gainAt (80.0, 0.3, 70.0f), gainAt (80.0, 0.001, 70.0f) - 3.0);
+    EXPECT_NEAR (gainAt (1000.0, 0.3, 70.0f), gainAt (1000.0, 0.001, 70.0f), 1.0);
+    EXPECT_GT (gainAt (140.0, 0.001, 100.0f), gainAt (140.0, 0.001, 0.0f) + 6.0);
 }

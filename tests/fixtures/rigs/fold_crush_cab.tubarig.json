@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Fold, crush, cab"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "buchla",
+          "type": "Wavefolder",
+          "variant": "Buchla 259",
+          "x": 0,
+          "y": 40
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "cheby",
+          "type": "Wavefolder",
+          "variant": "Chebyshev",
+          "x": 0,
+          "y": 80
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 60.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "liquid",
+          "type": "Wavefolder",
+          "variant": "Liquid",
+          "x": 0,
+          "y": 120
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "crush",
+          "type": "Bitcrusher",
+          "variant": "Pitch-hold crush",
+          "x": 0,
+          "y": 160
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "bits",
+              "value": 10.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "cab",
+          "type": "Cab",
+          "variant": "Speaker excursion",
+          "x": 0,
+          "y": 200
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 240
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "lfo",
+          "type": "LFO",
+          "variant": "Classic",
+          "x": 200,
+          "y": 40
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "rate_hz",
+              "value": 2.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "buchla",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "buchla",
+          "fromPort": 0,
+          "to": "cheby",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "cheby",
+          "fromPort": 0,
+          "to": "liquid",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "liquid",
+          "fromPort": 0,
+          "to": "crush",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "crush",
+          "fromPort": 0,
+          "to": "cab",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "cab",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "buchla",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "liquid",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "crush",
+          "toPort": 1
+        }
+      }
+    ]
+  }
+}

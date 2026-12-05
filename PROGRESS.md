@@ -1506,3 +1506,51 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - Role tags: Overdrive variants share drive (dB, ranges differ: a copy clamps), mix, mod_depth, tone; Console and Tape 2 share release and auto_gain. Distortion shares drive, mod_depth, mix.
 - Integer params (Stages, Model, Speed, EQ, Tape, Mode) step when changed.
 - Next: 7l2 (Wavefolder: Buchla 259, Chebyshev, Liquid; Bitcrusher: Pitch-hold crush; Cab: Speaker excursion), each with a mod inlet on fold / crush per PLAN_EFFECTS.
+
+## 7l2. Wavefolder, Bitcrusher, Cab — 2026-12-04
+
+**Built** (`engine/blocks/Drive/WavefolderBlocks`, Drive section). Five ports of the human's sources.
+- **Shared base:** 7l1's `DistortionBlock` became `DriveFxBlock`. It now takes a per-variant mod depth (`modSpec`, in the drive's own unit) and family / inlet names.
+  - ResonatorBlock (7h) gained an optional mod inlet (nullptr = none) and `coreLatency()` (added to the oversampler's; the dry inside mix follows).
+- **Wavefolder** (`fold` mod inlet, 2× oversampled, every folder ADAA as in the sources):
+  - **Buchla 259** (`buchla259_parallel_wavefolder` [4], default): five parallel folding cells at the 259's thresholds, then the summing amp's lowpass.
+    - Timbre is the drive in volts (0.2–10 V); Mod depth is in volts too (±10, default +3).
+    - Envelope adds the input's own level × 5 V.
+    - Symmetry offsets L and R oppositely; Wobble sweeps it on an internal 0.5 Hz cycle (the source's bar, until the tempo milestone).
+  - **Chebyshev** (`12_adaa_chebyshev_wavefolder` [4]): a Lockhart sine folder morphed (Fold / Cheby) into a weighted T1..T5 Chebyshev shaper. Asymmetry (opposite on L/R), Sub keep (clean lows under 95 Hz). Mix added (the source had none).
+  - **Liquid** (`adaa_fold_liquid` [4]): a sine folder on the band above a one-pole crossover; the lows are untouched.
+    - The drive follows the input's level and eases off on high notes (Key track, 7b pitch; 55 Hz before the first note).
+    - It swells over an internal 2 s bar (Swell, Swells per cycle).
+    - The common mix is exactly the source's high-band blend (lows + blend × (folded − high) = dry + mix × (wet − dry)).
+- **Bitcrusher Pitch-hold crush** (`bitcrush_pitch_hold` [4]): requantize to Bits (mid-tread: silence stays silence), held by a clock at Pitch ratio × the 7b pitch, so every alias is a harmonic. Free rate when Pitch lock is off or before the first note.
+  - Steps land at their sub-sample time with a two-sample polyBLEP; 1 sample of latency (reported). Base rate: the aliasing is the effect.
+  - The `crush` mod inlet × Mod depth (bits, ±15, default −8) replaces the source's bar sweep (which needed a bar phasor).
+- **Cab Speaker excursion** (`cab_speaker_excursion` [5]): a nonlinear cone (force factor falls and suspension stiffens with excursion), open/closed box, cone breakup peak and rolloff, off-axis mic lowpass. 2× oversampled. No mod inlet (PLAN_EFFECTS lists drive / fold / crush). An IR loader comes later.
+- `latencyMeasurable` false for Buchla 259 (its lowpass), Bitcrusher (a hold lags by half its period) and Cab (all filters). Chebyshev and Liquid pass the latency check.
+- The sources' bar inputs, in3/in5 envelope inputs and output gains are dropped (internal clocks and followers; `trim_out`).
+- Fixture `fold_crush_cab.tubarig.json` (the five in series, an LFO on the fold/crush inlets), rendered by `just rtsan`. 14 s renders in 0.37 s.
+
+**Gates.**
+- `just test`: +6 tests, + conformance for all five.
+  - The three wavefolders and the bitcrusher: the mod inlet at 1 raises THD by > 3 dB; patched at 0 is bit-identical to unpatched.
+  - Buchla: no 2nd harmonic at Symmetry 0 (< −60 dB), present at 1 V (> −30).
+  - Chebyshev (folder side): no 2nd harmonic at Asymmetry 0, present at 30 %.
+  - Liquid: 880 Hz folds (THD > −20 dB); 30 Hz has > 10 dB less THD.
+  - Bitcrusher: locked to 16 × 110 Hz the alias sits on harmonic 15 (1650 Hz) with nothing at 1590 (< −60 dB); a free 1700 Hz clock puts it at 1590; silence in = exact silence.
+  - Cab: loud 80 Hz compressed > 3 dB against quiet, 1 kHz linear within 1 dB; a closed back's resonance at 140 Hz is > 6 dB over the open back's.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet.
+
+**Try.** `just run`.
+- Drop a **Wavefolder** after Input. Buchla 259: raise Timbre and play louder (Envelope opens it), try Symmetry for even harmonics. Chebyshev: sweep Fold / Cheby. Liquid: liquid bass, the low end stays put; Key track tames high notes.
+- **Bitcrusher**: Bits 4 with Pitch lock on: crunchy but in tune; turn Pitch lock off and set Free rate to hear inharmonic aliasing.
+- **Cab** after a Distortion High-gain amp: the classic amp + cab. Excursion up for loud low notes to flub; Closed back 0 for an open-back cab.
+- Patch an LFO into the orange `fold` / `crush` inlets.
+
+**Gotchas for next session.**
+- **Levels (tuba fixture, −28 dB RMS in, defaults):** Buchla 259 +11.5 dB (peaks near 0 dBFS), Chebyshev +11.2, Liquid +5.5, Cab +2.2, Bitcrusher 0. Use `trim_out`.
+- Within the Wavefolder family, Buchla's mod depth is in volts and the others' in dB, but all share the `mod_depth` role, so a variant swap copies the number across units (3 V → 3 dB). Harmless, but worth knowing.
+- Liquid's swell and Buchla's wobble run on internal clocks until the tempo milestone.
+- Next in PLAN_EFFECTS: 7m (Delay variants, Granular).

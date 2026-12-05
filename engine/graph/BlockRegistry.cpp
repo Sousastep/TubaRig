@@ -16,6 +16,7 @@
 #include "engine/blocks/IO/IOBlocks.h"
 #include "engine/blocks/Modulators/ModulatorBlocks.h"
 #include "engine/blocks/Drive/DistortionBlocks.h"
+#include "engine/blocks/Drive/WavefolderBlocks.h"
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
 #include "engine/blocks/Overdrive/OverdriveVariants.h"
 #include "engine/blocks/Pitch/PitchBlocks.h"
@@ -124,6 +125,11 @@ BlockRegistry::BlockRegistry()
         { "Distortion", "High-gain amp", &make<HighGainDistortion>, drive },
         { "Distortion", "Push-pull", &make<PushPullDistortion>, drive },
         { "Distortion", "Heterodyne inverter", &make<HeterodyneDistortion>, drive },
+        { "Wavefolder", "Buchla 259", &make<BuchlaWavefolder>, drive },
+        { "Wavefolder", "Chebyshev", &make<ChebyshevWavefolder>, drive },
+        { "Wavefolder", "Liquid", &make<LiquidWavefolder>, drive },
+        { "Bitcrusher", "Pitch-hold crush", &make<PitchHoldBitcrusher>, drive },
+        { "Cab", "Speaker excursion", &make<SpeakerCab>, drive },
         { "Delay", "Digital", &make<DelayBlock>, space },
         { "Reverb", "Plate", &make<PlateReverb>, space },
         { "Reverb", "Freeverb", &make<FreeverbReverb>, space },

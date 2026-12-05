@@ -35,11 +35,15 @@ public:
 protected:
     virtual const char* familyName() const = 0;
     virtual const char* variantName() const = 0;
+    /** The mod inlet's name, or nullptr for none. */
     virtual const char* modInletName() const = 0;
     virtual std::vector<ParamSpec> paramSpecs() const = 0;
     virtual int mixIndex() const = 0;
     virtual int oversampling() const { return 1; }
     virtual bool latencyMeasurable() const { return true; }
+    /** The core's own delay in base-rate samples, added to the oversampler's (reported; the dry
+        inside mix is delayed to match). */
+    virtual int coreLatency() const { return 0; }
 
     /** Allocate for the core rate (base rate x oversampling()). */
     virtual void prepareCore() {}

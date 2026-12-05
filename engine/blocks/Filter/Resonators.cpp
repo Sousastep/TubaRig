@@ -23,7 +23,9 @@ BlockInfo ResonatorBlock::info() const
     BlockInfo b;
     b.type = familyName();
     b.variant = variantName();
-    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation (modInletName()) };
+    b.inputs = { { "in", PortSpec::autoChannels } };
+    if (modInletName() != nullptr)
+        b.inputs.push_back (PortSpec::modulation (modInletName()));
     b.outputs = { { "out", 2 } };
     b.params = paramSpecs();
     b.tailPolicy = TailPolicy::crossfade;
@@ -43,6 +45,7 @@ void ResonatorBlock::prepare (double sampleRate, int maxBlockSize)
         os.prepare (sampleRate, maxPortChannels, maxBlockSize, design);
         latency = os.getLatencyInSamples();
     }
+    latency += coreLatency();
     for (auto& r : dryRing)
         r.assign (static_cast<std::size_t> (latency + 1), 0.0f);
     mixSmooth.prepare (sampleRate, 20.0f);
