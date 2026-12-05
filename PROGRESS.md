@@ -1554,3 +1554,47 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - Within the Wavefolder family, Buchla's mod depth is in volts and the others' in dB, but all share the `mod_depth` role, so a variant swap copies the number across units (3 V → 3 dB). Harmless, but worth knowing.
 - Liquid's swell and Buchla's wobble run on internal clocks until the tempo milestone.
 - Next in PLAN_EFFECTS: 7m (Delay variants, Granular).
+
+## 7m. Delay variants, Granular — 2026-12-04
+
+**Built** (`engine/blocks/Delay/EchoBlocks`, Time & space section). Five ports of the human's sources.
+- **Shared base:** `EchoBlock` on StereoFxBlock's per-sample path (every param smoothed), stereo out, ring-out tails.
+  - The sources are 100 % wet; the dry joins through Digital's mix law (dry at unity up to 50 %, wet at unity from 50 %), default mix 35 % like Digital (Grain cloud 50 %).
+  - Tail estimates: repeats to −80 dB at the loop gain, 12 s cap. Shared role tags with Digital: time, feedback (%), tone, hp (low cut), mix.
+  - The sources' output gains are `trim_out`.
+- **Delay** (new variants after Digital):
+  - **BBD** (`dly_bbd_echo` [5]): a 4096-stage bucket brigade clocked at 2048 / time, so long echoes are darker (anti-alias and reconstruction lowpasses track the clock) and grittier (the hold aliasing kept). NE570 compander; Drive clips the input node, which holds self-oscillation above 100 % feedback. Clock wobble (L/R antiphase) and bucket hiss. 20–600 ms.
+  - **Reverse** (`dly_reverse_echo` [5]): a forward echo loop of one Slice feeds two Hann heads sweeping backwards (short-time time-reversal), so every repeat plays reversed. Swell, Spread, tone and low cut. 50–2000 ms.
+  - **Freq-shift spiral** (`dly_freqshift_spiral` [5]): an SSB frequency shifter on the way back into the loop, so each repeat moves Shift Hz further (±200 Hz): harmonic notes spiral away. Ping-pong, tone, low cut. 10–2000 ms.
+  - **Dub** (`dly_dub_echo` [4]): repeats that darken and thin on every pass, smeared by a diffusion allpass, ping-pong cross-feed. The time glides like tape (never backwards, at most double speed). The output is normalised by the loop gain.
+- **Granular Grain cloud** (`dly_grain_cloud` [5]): up to 16 Hann grains from the last Time ms (random offset, pan, detune; Reverse = the chance of a backwards grain; Pitch −24..+12 st), fed back into its buffer. The loop gain never exceeds Feedback. Deterministic random, so renders repeat.
+- **Changed from the sources:**
+  - Dub's time is free in ms (20–2000, default 500 = the source's 1/4 on its 2 s bar) until the tempo milestone; its slew is the source's 0.0004 per sample at 48 kHz made rate-independent.
+  - BBD's clock modulation params are `clock_mod_hz` / `clock_mod` (not `mod_depth`, which means a mod inlet's depth here).
+  - Buffers are sized from the sample rate in `prepare()` (the sources' fixed 524288 samples), so the full ranges work at 96 kHz.
+- Fixture `echoes.tubarig.json` (the five in series), rendered by `just rtsan` with a 4 s tail; 18 s renders in 0.28 s.
+
+**Gates.**
+- `just test`: +6 tests, + conformance for all five (ring-out tails retire within the estimates).
+  - BBD: 3 kHz is > 12 dB darker at 600 ms than at 100 ms; the repeat arrives at 300 ms (±10 ms); at 110 % feedback it sings on, bounded under 2.
+  - Reverse: a struck note's echo rises more than twice as long as it falls.
+  - Spiral: the first repeat at 440 Hz, the second at 490 Hz (shift +50, > 10 dB).
+  - Dub: the repeat arrives at 500 ms; the second repeat's 3 kHz / 300 Hz balance is > 3 dB darker than the first's.
+  - Grain cloud: Pitch +12 puts 880 Hz > 20 dB over 440; feedback 95 % at 10 ms stays under 2 for 6 s.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet.
+
+**Try.** `just run`, then select the Delay box and switch its variant.
+- BBD: Time 500+ for dark, gritty echoes; Feedback past 100 % for runaway that stays musical.
+- Reverse: Slice 600, play phrases; Swell 100 % for violin-like swells.
+- Freq-shift spiral: Shift −12 (the default) for a falling spiral; +30 for rising, Feedback 90 %.
+- Dub: Feedback 80 %, Smear 50 %, Ping-pong 100 %.
+- **Granular** (Time & space): Grain cloud at Pitch +12 for a shimmer, Reverse 60 %, Density 40.
+
+**Gotchas for next session.**
+- Every echo is stereo out (Digital follows its input), so the chain after it widens.
+- Changing Slice / Time glides (pitch bends while it moves), as in the sources.
+- Grain cloud's grains are picked at onset: moving Time, Grain, Pitch only affects new grains.
+- Next in PLAN_EFFECTS: 7n (Reverb variants: Spring, Room, Velvet, Cloud, Dark hall, Coupled rooms, Thick, Tiny).

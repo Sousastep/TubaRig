@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Echoes"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "bbd",
+          "type": "Delay",
+          "variant": "BBD",
+          "x": 0,
+          "y": 40
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "rev",
+          "type": "Delay",
+          "variant": "Reverse",
+          "x": 0,
+          "y": 80
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "spiral",
+          "type": "Delay",
+          "variant": "Freq-shift spiral",
+          "x": 0,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 25.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "dub",
+          "type": "Delay",
+          "variant": "Dub",
+          "x": 0,
+          "y": 160
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "grain",
+          "type": "Granular",
+          "variant": "Grain cloud",
+          "x": 0,
+          "y": 200
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 30.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 240
+        },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "bbd",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "bbd",
+          "fromPort": 0,
+          "to": "rev",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "rev",
+          "fromPort": 0,
+          "to": "spiral",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "spiral",
+          "fromPort": 0,
+          "to": "dub",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "dub",
+          "fromPort": 0,
+          "to": "grain",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "grain",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Delay variants and Granular (PLAN_EFFECTS 7m). Ports from sousa_fx_generator (the human's
+// own work): ai_reverb_opus/dly_bbd_echo [5], dly_reverse_echo [5], dly_freqshift_spiral
+// [5], dly_grain_cloud [5]; ai_reverb/dly_dub_echo [4].
+#pragma once
+
+#include "engine/blocks/StereoFxBlock.h"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace tubarig
+{
+
+/** What the 7m echoes share: StereoFxBlock's per-sample path (every param smoothed), stereo
+    out, ring-out tails. The sources are 100 % wet; the dry joins here through Digital's mix
+    law (dry at unity up to 50 %, wet at unity from 50 %), so mix 0 is the exact input. The
+    sources' output gains are the common trim_out. Modulated / filtered loops: latency isn't
+    measurable by correlation. */
+class EchoBlock : public StereoFxBlock
+{
+protected:
+    const char* familyName() const override { return "Delay"; }
+    TailPolicy tailPolicy() const override { return TailPolicy::ringOut; }
+    virtual int mixParam() const = 0;
+    /** The wet (repeats only) for this sample. Call next () once for each param but mix. */
+    virtual void wet (double xl, double xr, double& wl, double& wr) noexcept = 0;
+    void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept override;
+
+    /** Repeats to -80 dB at loop gain g, each `period` seconds, plus `extra` (12 s cap). */
+    static float echoTail (double period, double g, double extra = 0.0);
+};
+
+/** Delay BBD (dly_bbd_echo [5]; Raffel & Smith DAFx-10, Gabrielli et al. DAFx-25): a
+    4096-stage bucket brigade (2048 transfers per pass) clocked at 2048 / time, so long
+    echoes are darker (4th-order anti-alias and reconstruction lowpasses track 0.42 x the
+    clock) and grittier (the zero-order-hold aliasing kept on purpose). NE570 compander
+    around it, op-amp clipping at the input node (Drive) bounds self-oscillation above 100 %
+    feedback; the clock wobbles (L/R in antiphase); bucket hiss breathes with the expander. */
+class BbdDelay final : public EchoBlock
+{
+public:
+    enum Param { timeMs, feedback, driveDb, clockModHz, clockMod, hissDb, lowcutHz, mix };
+
+protected:
+    const char* variantName() const override { return "BBD"; }
+    std::vector<ParamSpec> paramSpecs() const override;
+    int mixParam() const override { return mix; }
+    float tailEstimateSeconds() const override;
+    void resetCore() noexcept override;
+    void wet (double xl, double xr, double& wl, double& wr) noexcept override;
+
+private:
+    struct Chan
+    {
+        std::array<float, 2048> bbd {};
+        std::array<double, 4> ic1 {}, ic2 {};
+        int head = 0;
+        double clkPh = 0.0, held = 0.0, prevAa = 0.0, avgC = 0.0, avgE = 0.0, fb = 0.0, hpX = 0.0, hpY = 0.0;
+    };
+    std::array<Chan, 2> chans {};
+    double timeS = 0.3, lfoPh = 0.0;
+    std::uint32_t noise = 22222u;
+};
+
+/** Delay Reverse (dly_reverse_echo [5]; Kim & Smith DAFx-14/15, short-time time-reversal): a
+    forward echo loop of one slice feeds two Hann read heads at 50 % overlap that sweep
+    backwards through the last slice, so every repeat plays reversed. Swell ramps each slice
+    up into its end; Spread offsets the right side's slice boundaries. Tone and low cut in
+    the loop (low cut on the input too). */
+class ReverseDelay final : public EchoBlock
+{
+public:
+    enum Param { sliceMs, feedback, swell, spread, toneHz, lowcutHz, mix };
+
+protected:
+    const char* variantName() const override { return "Reverse"; }
+    std::vector<ParamSpec> paramSpecs() const override;
+    int mixParam() const override { return mix; }
+    float tailEstimateSeconds() const override;
+    void prepareCore() override;
+    void resetCore() noexcept override;
+    void wet (double xl, double xr, double& wl, double& wr) noexcept override;
+
+private:
+    std::vector<float> bufL, bufR;
+    int mask = 0, wIdx = 0;
+    double sliceS = 1.0, ph = 0.0, lpL = 0.0, lpR = 0.0, hxL = 0.0, hyL = 0.0, hxR = 0.0, hyR = 0.0;
+    double ixL = 0.0, iyL = 0.0, ixR = 0.0, iyR = 0.0;
+};
+
+/** Delay Freq-shift spiral (dly_freqshift_spiral [5]; Wardle DAFx-98, Esqueda et al. DAFx-15):
+    an echo with a single-sideband shifter on the way back into the loop, so each repeat
+    moves by Shift Hz: harmonic notes spiral into inharmonic ones, rising or falling forever.
+    Ping-pong cross-feeds the sides; tone and low cut in the loop. */
+class SpiralDelay final : public EchoBlock
+{
+public:
+    enum Param { timeMs, feedback, shiftHz, pingpong, toneHz, lowcutHz, mix };
+
+protected:
+    const char* variantName() const override { return "Freq-shift spiral"; }
+    std::vector<ParamSpec> paramSpecs() const override;
+    int mixParam() const override { return mix; }
+    float tailEstimateSeconds() const override;
+    void prepareCore() override;
+    void resetCore() noexcept override;
+    void wet (double xl, double xr, double& wl, double& wr) noexcept override;
+
+private:
+    struct Hilbert
+    {
+        std::array<double, 4> reX {}, reY {}, imX {}, imY {};
+        double shift (double x, double cosW, double sinW) noexcept;
+    };
+    std::vector<float> bufL, bufR;
+    std::array<Hilbert, 2> hilbert {};
+    int mask = 0, wIdx = 0;
+    double timeS = 1.0, oscPh = 0.0, lpL = 0.0, lpR = 0.0, hxL = 0.0, hyL = 0.0, hxR = 0.0, hyR = 0.0;
+};
+
+/** Delay Dub (dly_dub_echo [4]; de Boer DAFx-01): repeats that darken (tone lowpass) and
+    thin (low cut) on every pass, smeared by a diffusion allpass on the way back in, with
+    ping-pong cross-feed (above 50 % a mono input alternates sides). The time glides like
+    tape (the head never runs backwards or above double speed). Free time in ms until the
+    tempo milestone (the source's bar subdivisions); output normalised by the loop gain. */
+class DubDelay final : public EchoBlock
+{
+public:
+    enum Param { timeMs, feedback, toneHz, lowcutHz, smear, pingpong, mix };
+
+protected:
+    const char* variantName() const override { return "Dub"; }
+    std::vector<ParamSpec> paramSpecs() const override;
+    int mixParam() const override { return mix; }
+    float tailEstimateSeconds() const override;
+    void prepareCore() override;
+    void resetCore() noexcept override;
+    void wet (double xl, double xr, double& wl, double& wr) noexcept override;
+
+private:
+    std::vector<float> dlyL, dlyR, apL, apR;
+    int mask = 0, apMask = 0, wIdx = 0, apIdx = 0;
+    double dSlew = 1.0, slewK = 0.0, lpL = 0.0, lpR = 0.0, hxL = 0.0, hyL = 0.0, hxR = 0.0, hyR = 0.0;
+    bool started = false;
+};
+
+/** Granular Grain cloud (dly_grain_cloud [5]; López DAFx-98, Sanganeria NIME-13): an
+    asynchronous cloud of up to 16 Hann grains from the last Time ms (random offset, pan,
+    detune; Reverse = the chance a grain plays backwards; Pitch transposes), fed back into
+    its buffer. Output scaled by 1 / sqrt (overlap); the feedback by the window sum, so the
+    loop gain never exceeds Feedback. Deterministic random (renders repeat). */
+class GrainCloud final : public EchoBlock
+{
+public:
+    enum Param { timeMs, grainMs, densityHz, pitchSt, detuneCents, reversePct, feedback, lowcutHz, mix };
+
+protected:
+    const char* familyName() const override { return "Granular"; }
+    const char* variantName() const override { return "Grain cloud"; }
+    std::vector<ParamSpec> paramSpecs() const override;
+    int mixParam() const override { return mix; }
+    float tailEstimateSeconds() const override;
+    void prepareCore() override;
+    void resetCore() noexcept override;
+    void wet (double xl, double xr, double& wl, double& wr) noexcept override;
+
+private:
+    struct Voice
+    {
+        bool on = false;
+        double pos = 0.0, inc = 1.0, age = 0.0, len = 1.0, panL = 0.0, panR = 0.0;
+    };
+    double nextRand() noexcept;
+    std::vector<float> buf;
+    std::array<Voice, 16> voices {};
+    int mask = 0, wIdx = 0;
+    double sched = 1.0, rng = 4242.0, fbL = 0.0, fbR = 0.0, hxA = 0.0, hyA = 0.0, hxB = 0.0, hyB = 0.0;
+};
+
+} // namespace tubarig

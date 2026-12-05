@@ -2,6 +2,7 @@
 #include "BlockRegistry.h"
 
 #include "engine/blocks/Delay/DelayBlock.h"
+#include "engine/blocks/Delay/EchoBlocks.h"
 #include "engine/blocks/Dynamics/CompressorBlocks.h"
 #include "engine/blocks/Dynamics/LimiterBlocks.h"
 #include "engine/blocks/EQ/EqBlock.h"
@@ -131,6 +132,11 @@ BlockRegistry::BlockRegistry()
         { "Bitcrusher", "Pitch-hold crush", &make<PitchHoldBitcrusher>, drive },
         { "Cab", "Speaker excursion", &make<SpeakerCab>, drive },
         { "Delay", "Digital", &make<DelayBlock>, space },
+        { "Delay", "BBD", &make<BbdDelay>, space },
+        { "Delay", "Reverse", &make<ReverseDelay>, space },
+        { "Delay", "Freq-shift spiral", &make<SpiralDelay>, space },
+        { "Delay", "Dub", &make<DubDelay>, space },
+        { "Granular", "Grain cloud", &make<GrainCloud>, space },
         { "Reverb", "Plate", &make<PlateReverb>, space },
         { "Reverb", "Freeverb", &make<FreeverbReverb>, space },
     };
