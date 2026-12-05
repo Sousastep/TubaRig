@@ -5,6 +5,7 @@
 // chorus_psychoacoustic_hyperbolic_itd [4]. Each keeps its own internal modulators (PLAN_EFFECTS §6).
 #pragma once
 
+#include "engine/blocks/Modulation/ModulationDsp.h"
 #include "engine/blocks/StereoFxBlock.h"
 
 #include <array>
@@ -13,35 +14,6 @@
 namespace tubarig
 {
 
-namespace chorus
-{
-/** A delay ring read the way the sources read theirs: RNBO's `cubicinterp` at
-    (write index − delay), after the current sample is written. */
-struct CubicRing
-{
-    std::vector<float> buf;
-    int mask = 0, w = 0;
-    void prepare (int minSize);
-    void reset() noexcept;
-    void write (double x) noexcept { buf[static_cast<std::size_t> (w)] = static_cast<float> (x); }
-    double read (double delay) const noexcept;
-    void advance() noexcept { w = (w + 1) & mask; }
-};
-
-/** RNBO's `onepole`: y += (1 − e^(−2π f / sr)) (x − y). */
-struct OnePole
-{
-    double y = 0.0;
-    double tick (double x, double a) noexcept { return y += a * (x - y); }
-};
-
-/** First-order antiderivative anti-aliasing of tanh (Parker et al., DAFx-16; rule 4). */
-struct TanhAdaa
-{
-    double x1 = 0.0;
-    double tick (double x) noexcept;
-};
-} // namespace chorus
 
 //==============================================================================
 /** Chorus BBD clock matrix (chorus_bbd_blep_clock_matrix [5]; Gabrielli, D'Angelo &
@@ -69,8 +41,8 @@ private:
         std::array<double, 256> bucket {};
         int rIdx = 0;
         double clkPh = 0.0, prevIn = 0.0, hold = 0.0, naivePrev = 0.0, pend = 0.0, fb = 0.0;
-        chorus::OnePole lfo, rec1, rec2;
-        chorus::TanhAdaa sat;
+        modfx::OnePole lfo, rec1, rec2;
+        modfx::TanhAdaa sat;
         double run (double x, double tri, double depth, double curve, double clockHz, double fbAmt,
                     double recA, double lfoA, double sr) noexcept;
     };
@@ -98,7 +70,7 @@ protected:
 
 private:
     static constexpr int taps = 16;
-    chorus::CubicRing ringL, ringR;
+    modfx::CubicRing ringL, ringR;
     std::array<double, taps> posL {}, posR {}, signR {};
     double ph1 = 0.0, ph2 = 0.0;
     int ctl = 0;
@@ -125,9 +97,9 @@ protected:
 private:
     struct Side
     {
-        chorus::CubicRing ring;
-        chorus::OnePole aa1, aa2, rec1, rec2;
-        chorus::TanhAdaa sat;
+        modfx::CubicRing ring;
+        modfx::OnePole aa1, aa2, rec1, rec2;
+        modfx::TanhAdaa sat;
         double compEnv = 0.1, compPrev = 0.0, expEnv = 0.1, td = 160.0, dcX = 0.0, dcY = 0.0;
     };
     std::array<Side, 2> side;
@@ -158,7 +130,7 @@ private:
         double u1 = 0.0;
         double tick (double u, double c) noexcept;
     };
-    chorus::CubicRing ringL, ringR;
+    modfx::CubicRing ringL, ringR;
     std::array<double, 4> ramp {};
     std::array<Comparator, 4> comp;
     double t1 = 0.0, t2 = 0.0, t3 = 0.0, pkL = 0.0, pkR = 0.0, dcXL = 0.0, dcYL = 0.0, dcXR = 0.0, dcYR = 0.0;
@@ -184,7 +156,7 @@ protected:
     void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept override;
 
 private:
-    chorus::CubicRing ringL, ringR;
+    modfx::CubicRing ringL, ringR;
     double ph1 = 0.0, ph2 = 0.0, rate = 3.2;
 };
 

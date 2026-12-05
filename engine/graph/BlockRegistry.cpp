@@ -10,6 +10,8 @@
 #include "engine/blocks/Filter/Resonators.h"
 #include "engine/blocks/Gain/GainBlock.h"
 #include "engine/blocks/Modulation/ChorusBlocks.h"
+#include "engine/blocks/Modulation/FlangerPhaserBlocks.h"
+#include "engine/blocks/Modulation/RotaryBlocks.h"
 #include "engine/blocks/Modulation/TremoloBlocks.h"
 #include "engine/blocks/IO/IOBlocks.h"
 #include "engine/blocks/Modulators/ModulatorBlocks.h"
@@ -99,6 +101,15 @@ BlockRegistry::BlockRegistry()
         { "Tremolo", "Classic", &make<ClassicTremolo>, modulation },
         { "Tremolo", "Harmonic 2-band", &make<HarmonicTremolo2>, modulation },
         { "Tremolo", "Harmonic 3-band", &make<HarmonicTremolo3>, modulation },
+        { "Flanger", "Through-zero", &make<ThroughZeroFlanger>, modulation },
+        { "Flanger", "SSB", &make<SsbFlanger>, modulation },
+        { "Flanger", "Barberpole", &make<BarberpoleFlanger>, modulation },
+        { "Phaser", "Allpass", &make<AllpassPhaser>, modulation },
+        { "Phaser", "Harmonic-tracked", &make<HarmonicPhaser>, modulation },
+        { "Phaser", "Barberpole comb", &make<BarberpolePhaser>, modulation },
+        { "Rotary", "Leslie", &make<LeslieRotary>, modulation },
+        { "Rotary", "Univibe", &make<UnivibeRotary>, modulation },
+        { "Rotary", "Scanner", &make<ScannerRotary>, modulation },
         { "Overdrive", "Simper", &make<SimperOverdrive>, drive },
         { "Overdrive", "Tape", &make<TapeOverdrive>, drive },
         { "Delay", "Digital", &make<DelayBlock>, space },

@@ -1382,3 +1382,65 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - Chorus latency isn't reported (the modulated delay is the effect; the dry inside mix is undelayed), so `latencyMeasurable` is false for every Chorus. The tremolos are measurable at 0.
 - Role tags: Chorus variants share rate (Hz), depth, mix, width. Tremolo variants share rate, depth, shape, width.
 - Next in PLAN_EFFECTS: 7k (Flanger, Phaser, Rotary / Vibe).
+
+## 7k. Flanger, Phaser, Rotary / Vibe — 2026-12-04
+
+**Built** (`engine/blocks/Modulation/FlangerPhaserBlocks`, `RotaryBlocks`, Modulation section). Nine ports of the human's sources. All have stereo out and keep their own internal sweeps (no mod inlets, PLAN_EFFECTS §6). The small DSP pieces 7j and 7k share (cubic ring, one-pole, first-order allpass, ADAA tanh) moved to `ModulationDsp.h`.
+- **Flanger**
+  - **Through-zero** (`flanger_through_zero_jet` [5], default): two taps swept apart from one centre and averaged. At the sweep's ends they meet, so the comb passes through zero with no dry path. Damped feedback; the default −90 % is the jet. Stereo offset.
+  - **SSB** (`flanger_ssb_shift` [5]): a fixed delay whose copy is frequency-shifted one way (the IIR Hilbert pair), against a dispersion-matched dry. The notches march steadily up or down (Direction) at the shift rate.
+  - **Barberpole** (`barberpole_comb_ssb_flanger` [4]): an endless comb; negative Rate falls.
+    - Mode blends the dual-sawtooth flanger (each reset hidden by a crossfade) into the SSB + allpass-warped engine.
+    - The centre leans toward the tuba's half period once there is a pitch.
+    - Input tanh with ADAA.
+- **Phaser**
+  - **Allpass** (`phaser_allpass_feedback` [5], default): 2–8 notches from 4–16 first-order allpasses swept ± depth/2 octaves, with feedback; the output is (dry + chain) / 2.
+  - **Harmonic-tracked** (`phaser_harmonic_track` [5]): notches on chosen partials of the played note (lowest, step, count, width × f0), gliding with the pitch, with a slow wobble.
+  - **Barberpole comb** (`barberpole_comb_phaser` [5]): a comb at Comb ratio × the tuba's period with an SSB shift inside its loop, so the peaks climb or fall forever, in key.
+    - The loop's own phase delay at f0 is subtracted analytically.
+    - Tuning holds while the horn is silent (isPlaying), so the tail rings on the last note.
+    - Ring-out tail policy (estimate from loop time and feedback).
+- **Rotary**
+  - **Leslie** (`chorus_leslie_doppler_sdf` [5], default):
+    - growl (ADAA), level-matched at −12 dBFS;
+    - 800 Hz crossover;
+    - horn as two opposite Doppler taps plus a 4-stage spectral delay; bass drum as a 3-stage one;
+    - directional AM, cabinet cross-mix;
+    - Speed from chorale 0.85 Hz to tremolo 6.2 Hz, with motor inertia (horn ~0.8 s, drum ~2.5 s).
+  - **Univibe** (`chorus_univibe_optical_throb` [5]): four staggered phase stages swept by the lamp/LDR light curve. Throb shades them from ideal allpasses to the measured stages. Grit is per-stage saturation (ADAA). Chorus ↔ Vibrato.
+  - **Scanner** (`chorus_hammond_scanner_lc` [4]): Hammond scanner vibrato. An 18-section LC line box read by the rotor sweeping across its taps. Depth 1–3 runs continuously over the V1/V2/V3 tap tables. Chorus ↔ Vibrato.
+- **Changed from the sources:**
+  - Rates are in Hz everywhere. Barberpole comb's cycles per bar became `rate_hz` (±4 Hz; the default 1 Hz = its 2 cycles on the internal 2 s bar).
+  - Barberpole comb's −4.5 dB output gain now applies to the wet only, so mix 0 is the exact dry.
+  - Bar phasors, the in3 envelope/throw inputs and the 0 dB out-gain params are dropped (use `trim_out`; bindings can throw the Leslie's Speed).
+  - SSB's quadrature trim is fixed at 1.
+- Fixture `flanger_phaser_rotary.tubarig.json` (all nine in series), rendered by `just rtsan`. 14 s renders in 0.6 s.
+
+**Gates.**
+- `just test`: +9 tests, + conformance for all nine.
+  - Through-zero: the full tone at the sweep's ends, < −30 dB in the null.
+  - SSB: f + 6 Hz at −6 dB; the other sideband > 25 dB down; Direction flips it.
+  - Barberpole: the comb moves up for positive rate, down for negative (> 25 dB).
+  - Allpass: exactly 2 and 4 notches, unity at the centre.
+  - Harmonic-tracked: partials 2–4 of 55 and 110 Hz notched > 20 dB; f0 and partial 6 pass.
+  - Barberpole comb: with no shift, comb peaks fall on the note (> 10 dB over between-peaks) at 110 and 82.4 Hz.
+  - Leslie: fast-rotor sidebands at ± 6.2 Hz, > 15 dB over the slow rotor's.
+  - Univibe: Chorus throbs > 6 dB; ideal-stage Vibrato < 1.5 dB.
+  - Scanner: Vibrato sidebands at the scanner rate; Chorus throbs.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.93 ms).
+- Not heard yet.
+
+**Try.** `just run`, then drop a **Flanger** (Modulation) after Input.
+- Through-zero: the jet sweep; raise Rate, try Feedback +90 vs −90.
+- SSB: notches marching up; flip Direction.
+- Barberpole: endless rise; negative Rate falls.
+- **Phaser**: Allpass (classic; Notches 8 and Feedback up for a deep swirl), Harmonic-tracked (notches that follow your notes), Barberpole comb (endless in-key phasing; the tail rings after you stop).
+- **Rotary**: Leslie (Speed 25 % chorale → 100 % tremolo and hear it spin up), Univibe (throb; Vibrato 100 % for pitch wobble), Scanner (Hammond chorus C3; Vibrato 100 % for V3).
+
+**Gotchas for next session.**
+- Several sources come out quieter than their input on the tuba fixture (RMS): Barberpole flanger −6 dB, Allpass phaser −3.7, Univibe −3, Harmonic-tracked −2.8 (it notches partials), SSB −2.9. Leslie is +2.5 (growl). Trim if needed.
+- Integer params (Notches, partials, Direction) step when changed, so moving one while playing can click (as in the sources).
+- Barberpole flanger's Stereo counter jumps from offset to mirrored when it crosses 50 % (the source's switch).
+- Next in PLAN_EFFECTS: 7l (Drive: Overdrive variants, Distortion, Wavefolder, Bitcrusher, Cab).

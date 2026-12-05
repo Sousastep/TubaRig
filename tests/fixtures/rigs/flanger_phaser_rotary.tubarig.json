@@ -1,0 +1,236 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Flanger, Phaser, Rotary"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "tz",
+          "type": "Flanger",
+          "variant": "Through-zero",
+          "x": 0,
+          "y": 40
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "ssbf",
+          "type": "Flanger",
+          "variant": "SSB",
+          "x": 0,
+          "y": 80
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "bpf",
+          "type": "Flanger",
+          "variant": "Barberpole",
+          "x": 0,
+          "y": 120
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "ap",
+          "type": "Phaser",
+          "variant": "Allpass",
+          "x": 0,
+          "y": 160
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "hp",
+          "type": "Phaser",
+          "variant": "Harmonic-tracked",
+          "x": 0,
+          "y": 200
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "bpp",
+          "type": "Phaser",
+          "variant": "Barberpole comb",
+          "x": 0,
+          "y": 240
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 40.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "leslie",
+          "type": "Rotary",
+          "variant": "Leslie",
+          "x": 0,
+          "y": 280
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 60.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "vibe",
+          "type": "Rotary",
+          "variant": "Univibe",
+          "x": 0,
+          "y": 320
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "scan",
+          "type": "Rotary",
+          "variant": "Scanner",
+          "x": 0,
+          "y": 360
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 400
+        },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "tz",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "tz",
+          "fromPort": 0,
+          "to": "ssbf",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "ssbf",
+          "fromPort": 0,
+          "to": "bpf",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "bpf",
+          "fromPort": 0,
+          "to": "ap",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "ap",
+          "fromPort": 0,
+          "to": "hp",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "hp",
+          "fromPort": 0,
+          "to": "bpp",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "bpp",
+          "fromPort": 0,
+          "to": "leslie",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "leslie",
+          "fromPort": 0,
+          "to": "vibe",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "vibe",
+          "fromPort": 0,
+          "to": "scan",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "scan",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      }
+    ]
+  }
+}

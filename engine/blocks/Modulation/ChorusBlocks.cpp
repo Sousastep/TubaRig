@@ -32,7 +32,7 @@ double constantPowerWet (double mix) { return std::sin (mix * 0.5 * pi); }
 } // namespace
 
 //==============================================================================
-namespace chorus
+namespace modfx
 {
 void CubicRing::prepare (int minSize)
 {
@@ -70,7 +70,7 @@ double TanhAdaa::tick (double x) noexcept
     x1 = x;
     return y;
 }
-} // namespace chorus
+} // namespace modfx
 
 //==============================================================================
 std::vector<ParamSpec> BbdChorus::paramSpecs() const
