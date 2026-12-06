@@ -23,19 +23,25 @@ void MeterBank::update()
         m.latency = v.latency;
         const auto in = v.node->getInputMeter().take();
         const auto out = v.node->getOutputMeter().take();
-        m.inPeak = std::max (in.peak, m.inPeak * 0.85f);
-        m.outPeak = std::max (out.peak, m.outPeak * 0.85f);
+        const auto& outs = v.node->getInfo().outputs;
+        m.modulator = ! outs.empty() && outs[0].kind == PortKind::mod;
+        // A modulator's meter shows exactly what it outputs: no decay, no smoothing, no latch
+        const float decay = m.modulator ? 0.0f : 0.85f;
+        m.inPeak = std::max (in.peak, m.inPeak * decay);
+        m.outPeak = std::max (out.peak, m.outPeak * decay);
         const float gr = v.node->takeGainReductionDb();
         m.grDb = gr < 0.0f ? -1.0f : std::max (gr, std::max (0.0f, m.grDb) * 0.85f);
         const auto& level = v.node->getInfo().outputs.empty() ? in : out;
-        m.levelRms = level.rms > m.levelRms ? level.rms : m.levelRms + (level.rms - m.levelRms) * 0.15f;
-        if (level.peak >= m.levelHold || now > m.holdUntil)
+        m.levelRms = level.rms > m.levelRms || m.modulator ? level.rms : m.levelRms + (level.rms - m.levelRms) * 0.15f;
+        if (m.modulator)
+            m.levelHold = 0.0f;
+        else if (level.peak >= m.levelHold || now > m.holdUntil)
         {
             m.levelHold = level.peak;
             m.holdUntil = now + 1.5;
         }
-        m.clipped = in.clipped || out.clipped;
-        m.hot = m.hot || out.peak > 0.891f || in.peak > 0.891f;  // -1 dBFS
+        m.clipped = ! m.modulator && (in.clipped || out.clipped);
+        m.hot = ! m.modulator && (m.hot || out.peak > 0.891f || in.peak > 0.891f);  // -1 dBFS
         order.push_back (v.id);
         next[v.id] = m;
     }

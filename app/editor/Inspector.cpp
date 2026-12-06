@@ -11,7 +11,8 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &fill = theme::colors.fill, &dim = theme::colors.dim;
+const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &fill = theme::colors.fill, &dim = theme::colors.dim,
+                 &blue = theme::colors.blue;
 constexpr float rowHeight = 20.0f, headerHeight = 44.0f, labelWidth = 92.0f;
 
 std::string prop (const yup::DataTree& t, const yup::Identifier& p) { return t.getProperty (p).toString().toStdString(); }
@@ -51,6 +52,21 @@ void Inspector::show (const std::string& blockId)
         repaint();
     }
     shownRevision = session.getRevision();
+    refreshBound();
+}
+
+void Inspector::refreshBound()
+{
+    std::map<std::string, float> now;
+    if (! id.empty())
+        for (const auto& b : engine.getBoundParams())
+            if (b.node == id)
+                now[b.param] = b.value;
+    if (now != bound)
+    {
+        bound = std::move (now);
+        repaint();
+    }
 }
 
 const std::vector<ParamSpec>* Inspector::specs() const
@@ -127,9 +143,11 @@ void Inspector::paint (yup::Graphics& g)
         if (r.getBottom() < headerHeight || r.getY() > getHeight())
             continue;
         const auto& spec = (*s)[i];
-        const float v = valueOf (spec);
+        const auto live = bound.find (spec.id);
+        const bool isBound = live != bound.end();
+        const float v = isBound ? live->second : valueOf (spec);
 
-        g.setFillColor (ink);
+        g.setFillColor (isBound ? blue : ink);
         g.fillFittedText (yup::String (spec.name), font, { 10.0f, r.getY(), labelWidth - 12.0f, rowHeight }, yup::Justification::centerLeft);
 
         auto bar = yup::Rectangle<float> (labelWidth, r.getY() + 3.0f, getWidth() - labelWidth - 10.0f, rowHeight - 6.0f);
@@ -151,11 +169,21 @@ void Inspector::paint (yup::Graphics& g)
             g.fillRect (bar.withWidth (bar.getWidth() * t));
             g.setStrokeColor (ink);
             g.strokeLine (bar.getX() + bar.getWidth() * t, bar.getY(), bar.getX() + bar.getWidth() * t, bar.getBottom());
-            g.setFillColor (static_cast<int> (i) == dragRow ? ink : (std::abs (v - spec.def) > 1.0e-6f ? ink : dim));
+            g.setFillColor (isBound || static_cast<int> (i) == dragRow ? ink : (std::abs (v - spec.def) > 1.0e-6f ? ink : dim));
             g.fillFittedText (format (spec, v), font, bar.reduced (4.0f, 0.0f), yup::Justification::centerRight);
         }
-        g.setStrokeColor (ink);
-        g.strokeRect (bar);
+        if (isBound)
+        {
+            g.setStrokeColor (blue);
+            g.setStrokeWidth (2.0f);
+            g.strokeRect (bar.reduced (-1.0f));
+            g.setStrokeWidth (1.0f);
+        }
+        else
+        {
+            g.setStrokeColor (ink);
+            g.strokeRect (bar);
+        }
     }
 }
 

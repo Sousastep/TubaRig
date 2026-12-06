@@ -39,6 +39,9 @@ public:
     /** Whether a new block of this item can be inserted into a cord (blue) or not (red). */
     std::function<bool (const Item& item, int cord)> canDropOnCord;
 
+    /** Wide enough for the longest label, header and the title on one line. */
+    float getPreferredWidth() const;
+
     void paint (yup::Graphics& g) override;
     void mouseDown (const yup::MouseEvent& e) override;
     void mouseDrag (const yup::MouseEvent& e) override;

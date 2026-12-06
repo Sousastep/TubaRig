@@ -1717,3 +1717,40 @@ The last planned sub-step of milestone 7: the three sound-design variants on the
 - VPS and the Reese saws run at the base rate (as in the sources); VPS's corner can alias faintly on high notes with large Inflection y (the tone lowpass doesn't remove aliasing).
 - Changing VPS's Orbit rate or Lissajous ratio jumps the orbit position (integer params, as in the source).
 - **Milestone 7's planned sub-steps are all built.** Still logged: the UX pass (7g2's three notes), the Ducker (sidechain inputs), and the "later, on request" variants in PLAN_EFFECTS §4.
+
+## UX pass: palette width, modulator meters, bound params — 2026-12-06
+
+The three notes the human logged after 7g2 (2026-12-04).
+
+**Built.**
+- **Palette never wraps:** `Palette::getPreferredWidth()` measures the title, every section
+  header and every item label (JetBrains Mono, 0.6 em at 12 px, plus the row insets), and both
+  editors size the palette with it (was a fixed 120 / 140 px). The Rig palette is now ~150 px
+  ("Transient Shaper" is the longest label); it grows by itself if a longer name is added.
+- **Modulator meters** (`MeterBank::Meter::modulator`: output 0 is a mod port, e.g. LFO, Env
+  Follower): no peak decay, no RMS smoothing, no peak-hold tick, never red (no clip latch, no
+  hot latch). On the canvas their output bar is drawn **linearly** (0..1, the mod value
+  itself) in the mod colour, instead of the audio bars' 60 dB scale; their input bar (Env
+  Follower's sidechain) stays an audio meter. In the Gain Strip ("all") they get no stage
+  delta. Audio blocks are unchanged.
+- **Bound params in the inspector:** a parameter a binding Target writes (from
+  `Engine::getBoundParams()`, refreshed every frame for the selected block) has a blue label
+  and a 2 px blue outline, and shows the live node's value, so the bar and number move while
+  the Target drives it. Unbound rows still show the rig's value.
+
+**Gates.** `just test`, `just rtsan` clean, `just swap-test` PASS (32/64/128), `just
+canvas-fps` PASS. Seen in the app: the palette is wide enough, nothing wraps. Not checked in
+the app (automation clicks don't reach the window in the background, and `--no-audio` has no
+meters or bindings ticking): the modulator meters and the blue bound rows; the human checks.
+
+**Try.** `just run`, Load rig → `tests/fixtures/rigs/modulators.tubarig.json`: the LFO's
+orange bar rises and falls with the wave (fast, no decay tail), never turns red. View: perform,
+Load perf... → `Dub Delay Solo`, View: rig, select the Delay box: Feedback, Freeze, the loop lowpass and Mix are outlined
+blue; push the left stick up and the Feedback bar climbs.
+
+**Gotchas for next session.**
+- Dragging a bound parameter in the inspector writes the rig, but the Target re-asserts its
+  value every block, so the row snaps back to the live value (as before, now visible).
+- `getBoundParams()` takes the compile lock and allocates; fine at 60 Hz on the main thread
+  (Active Bindings does the same).
+- The palette width is an estimate of the font's advance; a different font needs a new 0.6.

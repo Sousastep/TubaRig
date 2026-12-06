@@ -4,7 +4,7 @@ The first milestone after the mini-rig (PLAN_APPENDIX §A8, "Effect library"). I
 the ★ families of §A5 into blocks, then the rest. Sources are ported from
 `sousa_fx_generator` (§A1), picked by the human's `ratings.json`.
 
-**Status: agreed 2026-12-03, updated 2026-12-04** (decisions in §6). 7a–7o done (PROGRESS.md): every planned sub-step of milestone 7 is built.
+**Status: agreed 2026-12-03, updated 2026-12-04** (decisions in §6). 7a–7o done (PROGRESS.md): every planned sub-step of milestone 7 is built. The UX pass from 7g2's notes is done (2026-12-06).
 
 ## 1. Rules for this milestone
 

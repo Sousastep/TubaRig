@@ -147,6 +147,9 @@ void GainStrip::paint (yup::Graphics& g)
         g.setFillColor (ink);
         g.fillFittedText (yup::String (id), font, { cx - slot * 0.5f, getHeight() - labelH - 2.0f, slot, labelH }, yup::Justification::center);
 
+        if (m->modulator)
+            continue;  // not a gain stage: no delta to or from it
+
         // Stage gain: this block's level minus the previous one's
         if (hasPrev && rmsDb > -80.0f && prevDb > -80.0f)
         {

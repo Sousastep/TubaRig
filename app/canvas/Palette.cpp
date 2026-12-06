@@ -2,6 +2,9 @@
 #include "Palette.h"
 #include "app/ui/Theme.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace tubarig
 {
 
@@ -16,6 +19,23 @@ Palette::Palette (Canvas& c, yup::String t, std::vector<Section> s)
     , title (std::move (t))
     , sections (std::move (s))
 {
+}
+
+float Palette::getPreferredWidth() const
+{
+    // JetBrains Mono advances 0.6 em; 12 px text. Items inset 8 + 6 px a side, headers 8.
+    constexpr float advance = 0.6f * 12.0f, slack = 4.0f;
+    const auto width = [&] (std::size_t chars, float inset) { return static_cast<float> (chars) * advance + 2.0f * inset + slack; };
+    float w = width (static_cast<std::size_t> (title.length()), 8.0f);
+    for (const auto& section : sections)
+    {
+        if (section.items.empty())
+            continue;
+        w = std::max (w, width (section.name.size() + 2, 8.0f));
+        for (const auto& item : section.items)
+            w = std::max (w, width (item.label.size(), 14.0f));
+    }
+    return std::ceil (w);
 }
 
 std::vector<Palette::Row> Palette::layoutRows() const

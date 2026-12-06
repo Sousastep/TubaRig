@@ -144,7 +144,7 @@ void BindingEditor::resized()
 {
     auto area = getLocalBounds();
     area.removeFromBottom (statusHeight);
-    palette.setBounds (area.removeFromLeft (140.0f));
+    palette.setBounds (area.removeFromLeft (palette.getPreferredWidth()));
     settings.setBounds (area.removeFromRight (240.0f));
     canvas.setBounds (area);
     if (shownRevision < 0)

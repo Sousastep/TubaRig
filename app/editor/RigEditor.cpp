@@ -111,7 +111,7 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
 void RigEditor::resized()
 {
     auto area = getLocalBounds();
-    palette.setBounds (area.removeFromLeft (120.0f));
+    palette.setBounds (area.removeFromLeft (palette.getPreferredWidth()));
     inspector.setBounds (area.removeFromRight (240.0f));
     canvas.setBounds (area);
     if (shownRevision < 0)
@@ -303,10 +303,13 @@ void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectan
     const float z = canvas.getZoom();
     const float w = 3.0f * z, gap = 3.0f * z;
     float x = r.getRight() + gap;
-    for (const float v : { m->inPeak, m->outPeak })
+    for (const bool isOut : { false, true })
     {
-        const float h = r.getHeight() * meterFill (v);
-        g.setFillColor (m->clipped ? red : ink);
+        const float v = isOut ? m->outPeak : m->inPeak;
+        // A modulator's output is its 0..1 value, drawn linearly in the mod colour
+        const bool modOut = isOut && m->modulator;
+        const float h = r.getHeight() * (modOut ? std::clamp (v, 0.0f, 1.0f) : meterFill (v));
+        g.setFillColor (modOut ? theme::colors.mod : (m->clipped ? red : ink));
         g.fillRect (x, r.getBottom() - h, w, h);
         x += w + 1.0f;
     }
