@@ -39,7 +39,7 @@ protected:
         each param the tick uses. */
     float next (int param) noexcept { return smooth[static_cast<std::size_t> (param)].next(); }
 
-    double sr = 48000.0, pitchHz = 0.0, envelope = 0.0;
+    double sr = 48000.0, pitchHz = 0.0, envelope = 0.0, confidence = 0.0;
     bool playing = false;
 
 private:

@@ -35,7 +35,7 @@ void StereoFxBlock::reset() noexcept
     const int count = std::min (numBlockParams(), static_cast<int> (smooth.size()));
     for (int i = 0; i < count; ++i)
         smooth[static_cast<std::size_t> (i)].reset (getParam (i));
-    pitchHz = envelope = 0.0;
+    pitchHz = envelope = confidence = 0.0;
     playing = false;
     resetCore();
 }
@@ -54,6 +54,7 @@ void StereoFxBlock::process (AudioPorts& audio, ControlPorts& control, int n) no
     pitchHz = static_cast<double> (control.analysis->pitchHz);
     playing = control.analysis->isPlaying;
     envelope = static_cast<double> (control.analysis->envelope);
+    confidence = static_cast<double> (control.analysis->confidence);
     beginBlock();
 
     float* ol = out.channel (0);

@@ -1667,3 +1667,53 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - Room's geometry glides over ~150 ms, so moving Room bends the reflections (Doppler), as in the source.
 - Thick/Tiny's undersampling follows Airwindows' rate scaling (one reverb step per 2 samples at 44.1/48 kHz, per 3 at 96 kHz), so their grid is ~8 % shorter at 48 kHz than at 44.1; the decay mapping accounts for it.
 - Next in PLAN_EFFECTS: 7o (Tuba Synth, PD Shaper).
+
+## 7o. Tuba Synth, PD Shaper — 2026-12-06
+
+The last planned sub-step of milestone 7: the three sound-design variants on the human's list (PLAN_EFFECTS §6). (`engine/blocks/Synth/SynthBlocks`; Tuba Synth in Pitch & synth, PD Shaper opens the Sound design section.) All three are on StereoFxBlock: every param smoothed, stereo out, base rate.
+- **StereoFxBlock** now also reads the 7b pitch confidence (`confidence`).
+- **Tuba Synth Reese** (`reese_liquid_5limit` [5]): three polyBLEP saws on the tuba's pitch (held between notes; 55 Hz before the first).
+  - The core is at f0; two voices sit at a 5-limit comma ratio r and r². Detune snaps to unison, 81/80, 128/125, 25/24 or 16/15, so the beating is a just comma beat, never an equal-tempered detune.
+  - Stereo fans the two detuned voices apart. Motion dips the two-pole Tone on a slow sine. Glide.
+  - The voice breathes with the horn (its own 3 / 80 ms follower). Mix crossfades dry → voice (default 100 %, as in the source).
+- **Tuba Synth VPS orbit** (`vps_liquid_orbit` [5]): vector phaseshaping of a phase ramp at the tuba's pitch.
+  - p = (Inflection x, Inflection y): (0.5, 0.5) is the plain fundamental; y > 1 grows a formant near (2y − 1) f0, with non-integral y by the paper's two-oscillator crossfade.
+  - p orbits a Lissajous path (Orbit, Lissajous ratio), Orbit rate 1/4–4 cycles per bar of an internal 2 s bar.
+  - Low pitch confidence (7b, glided 5 ms) fades the voice back to the fundamental. Own gate; Mix.
+- **PD Shaper Quadrature Chebyshev** (`quadrature_chebyshev_shaper` [5]): the analytic tuba (the 7i IIR Hilbert pair, after the source's warm 450 Hz pre-emphasis) on the unit circle.
+  - Harmonics 2–6 come from Chebyshev polynomials of the first kind (cos kθ) and second kind (sin kθ), so amplitudes (Even, Odd, High-order tilt, Drive) and phases (Angle: φ_k = k × Angle) are set apart.
+  - Spin rotates the harmonics' phases (a barberpole swirl). Spread puts L/R in quadrature.
+  - The orange **`phase` mod inlet** × Mod depth (in π, ±2, default +1) turns the angle (the source's in3).
+  - Level is restored from the analytic magnitude; DC blocker; tanh out.
+- **Changed from the sources:**
+  - The phase-locked tuba phasor inputs (in5) don't exist here: the synths run their own phase at f0.
+  - Bar phasors → internal clocks until the tempo milestone. Reese's free 0.12 Hz LFO became `motion_hz` (0.02–2 Hz).
+  - VPS's orbit-per-bar snapping became an integer menu (`1/4|1/2|1|2|3|4`).
+  - Quadrature Chebyshev:
+    - Angle is in degrees.
+    - Spin is fixed at the documented "turns per half bar" (1 Hz × Spin on the 2 s bar; the source's own fallback ran at half that).
+    - Mix added.
+    - It runs at the base rate: the Hilbert pair's coefficients are tuned for 44.1/48 kHz, and 2× would move its band an octave up, out of the tuba's low notes.
+- Fixture `synths.tubarig.json` (Reese 50 % → VPS 50 % → PD Shaper 70 %, an LFO on its `phase` inlet), rendered by `just rtsan`. 14 s renders in 0.23 s.
+
+**Gates.**
+- `just test`: +4 tests, + conformance for all three.
+  - Reese: unison = one saw at 110 Hz (2nd harmonic within 9 dB, nothing at the comma); Detune 70 puts voices at 110 × 25/24 and × (25/24)², > 15 dB over the gaps; silence in = silence out.
+  - VPS: (0.5, 0.5) with no orbit is a pure fundamental (harmonics < −40 dB); y = 3 makes 5 f0 within 6 dB of the fundamental; confidence 0 returns to the fundamental.
+  - Quadrature Chebyshev: Even 0 leaves the odd harmonics (H2, H4 > 25 dB under H3), Odd 0 the even ones; Angle −90° keeps every harmonic's level within 1.5 dB; the `phase` inlet at 1 × depth 0.5 equals Angle + 90° sample for sample.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` PASS.
+- Not heard yet.
+
+**Try.** `just run`.
+- Drop a **Tuba Synth** after Input. Reese: Detune 70 for the wide Reese shimmer, Tone 1500 for deep dubstep, Mix 50 to keep the horn under it.
+- VPS orbit: the talking, liquid formant follows your notes; Orbit 0 freezes the vowel, Inflection y sets it; Orbit rate 4 for faster vowel motion.
+- **PD Shaper** (Sound design section): sweep Angle and hear the waveshape change at the same brightness; Spin for a swirl; Drive for upper harmonics; patch an LFO or Env Follower into its orange `phase` inlet.
+
+**Gotchas for next session.**
+- **Levels (tuba fixture, −29.6 dB RMS in, defaults, mix 100):** Reese −20.7 dB (+8.9), VPS orbit −17.0 (+12.6), Quadrature Chebyshev −31.5 (−1.9). The synths' levels are the sources'; use `trim_out`.
+- The synth voices' gates follow the input's own level (not the 7b isPlaying), as in the sources; they also open on non-tuba sound at the input.
+- VPS and the Reese saws run at the base rate (as in the sources); VPS's corner can alias faintly on high notes with large Inflection y (the tone lowpass doesn't remove aliasing).
+- Changing VPS's Orbit rate or Lissajous ratio jumps the orbit position (integer params, as in the source).
+- **Milestone 7's planned sub-steps are all built.** Still logged: the UX pass (7g2's three notes), the Ducker (sidechain inputs), and the "later, on request" variants in PLAN_EFFECTS §4.

@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Synths"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "reese",
+          "type": "Tuba Synth",
+          "variant": "Reese",
+          "x": 0,
+          "y": 40
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 50
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "vps",
+          "type": "Tuba Synth",
+          "variant": "VPS orbit",
+          "x": 0,
+          "y": 80
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 50
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "pd",
+          "type": "PD Shaper",
+          "variant": "Quadrature Chebyshev",
+          "x": 0,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 70
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 160
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "lfo",
+          "type": "LFO",
+          "variant": "Classic",
+          "x": 200,
+          "y": 80
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "rate_hz",
+              "value": 0.5
+            }
+          }
+        ]
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "reese",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "reese",
+          "fromPort": 0,
+          "to": "vps",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "vps",
+          "fromPort": 0,
+          "to": "pd",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "pd",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "pd",
+          "toPort": 1
+        }
+      }
+    ]
+  }
+}

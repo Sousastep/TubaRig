@@ -24,6 +24,7 @@
 #include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
 #include "engine/blocks/Reverb/ReverbBlock.h"
 #include "engine/blocks/Reverb/ReverbVariants.h"
+#include "engine/blocks/Synth/SynthBlocks.h"
 #include "engine/blocks/Routing/RoutingBlocks.h"
 
 namespace tubarig
@@ -54,6 +55,7 @@ BlockRegistry::BlockRegistry()
     const char* modulation = blockCategories[5];
     const char* drive = blockCategories[6];
     const char* space = blockCategories[7];
+    const char* design = blockCategories[8];
     entries = {
         { "Input", "", &make<InputBlock>, io },
         { "Output", "", &make<OutputBlock>, io },
@@ -98,6 +100,8 @@ BlockRegistry::BlockRegistry()
         { "Pitch Shifter", "Shifter", &make<DelayPitchShifter>, pitch },
         { "Freq Shifter", "Bode SSB", &make<BodeShifter>, pitch },
         { "Freq Shifter", "Space shift", &make<SpaceShifter>, pitch },
+        { "Tuba Synth", "Reese", &make<ReeseSynth>, pitch },
+        { "Tuba Synth", "VPS orbit", &make<VpsSynth>, pitch },
         { "Chorus", "BBD clock matrix", &make<BbdChorus>, modulation },
         { "Chorus", "Velvet ensemble", &make<VelvetChorus>, modulation },
         { "Chorus", "Juno", &make<JunoChorus>, modulation },
@@ -148,6 +152,7 @@ BlockRegistry::BlockRegistry()
         { "Reverb", "Coupled rooms", &make<CoupledReverb>, space },
         { "Reverb", "Thick", &make<ThickReverb>, space },
         { "Reverb", "Tiny", &make<TinyReverb>, space },
+        { "PD Shaper", "Quadrature Chebyshev", &make<QuadratureChebyshev>, design },
     };
 }
 

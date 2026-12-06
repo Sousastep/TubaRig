@@ -49,6 +49,7 @@ rtsan:
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/fold_crush_cab.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-fold_crush_cab.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/echoes.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-echoes.wav --block 64 --tail 4
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/reverbs.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-reverbs.wav --block 64 --tail 6
+    ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/synths.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-synths.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/full_chain.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-full-chain.wav --block 64 --tail 4
 
 # Swap/click test at 32, 64 and 128 samples: optimised RTSan build, so timing is real and the swap path is checked for RT safety
