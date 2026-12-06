@@ -4,6 +4,7 @@
 #include "engine/core/EffectNode.h"
 #include "engine/dsp/DelayLine.h"
 #include "engine/dsp/RbjBand.h"
+#include "engine/dsp/TempoSync.h"
 
 namespace tubarig
 {
@@ -12,13 +13,16 @@ namespace tubarig
     limiter, so feedback above 100 % swells into a bounded self-oscillation instead of
     exploding. Freeze mutes the input to the loop and holds what is in it (feedback 100 %,
     filters out of the loop), crossfaded over 20 ms. Delay time glides (one-pole, ~80 ms),
-    which repitches like tape while it moves. Mono or stereo. */
+    which repitches like tape while it moves. Mono or stereo.
+    Tempo sync (8e): with `sync` on, the time is the `subdiv` at the engine tempo (up to 4 s,
+    so 1 bar reaches down to 60 BPM); tempo and subdiv changes glide (repitch) like a knob. */
 class DelayBlock final : public EffectNode
 {
 public:
-    enum Param { timeMs, feedback, hpHz, lpHz, limitDb, freeze, mix };
+    enum Param { timeMs, feedback, hpHz, lpHz, limitDb, freeze, mix, sync, subdiv };
 
-    static constexpr float maxTimeMs = 2000.0f;
+    static constexpr float maxTimeMs = 2000.0f;    // the Time knob
+    static constexpr double maxBufferMs = 4000.0;  // synced times (1 bar at 60 BPM)
 
     BlockInfo info() const override;
     void prepare (double sampleRate, int maxBlockSize) override;
@@ -32,6 +36,10 @@ private:
     RbjBand hp, lp;
     LinearSmoother feedbackGain, freezeAmount, mixAmount;
     float limiterEnv = 0.0f, limiterRelease = 0.999f;
+    bool snapTime = true;  // the first block after prepare() starts at its time (no glide)
+    tempo::TempoMemo tempoMemo;
+
+    double effectiveMs (const TempoContext& t) const noexcept;
 };
 
 } // namespace tubarig

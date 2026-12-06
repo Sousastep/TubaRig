@@ -1,0 +1,64 @@
+{
+ "schemaVersion": 1,
+ "kind": "bindings",
+ "bindings": {
+  "type": "Bindings",
+  "properties": {
+   "name": "Stutter every other bar"
+  },
+  "children": [
+   {
+    "type": "Block",
+    "properties": {
+     "id": "clock",
+     "type": "Clock",
+     "x": 0,
+     "y": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "toggle",
+     "type": "Toggle",
+     "x": 0,
+     "y": 60
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "active",
+     "type": "Target",
+     "x": 0,
+     "y": 120,
+     "node": "stutter",
+     "param": "active"
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "clock",
+     "fromPort": 3,
+     "to": "toggle",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "toggle",
+     "fromPort": 0,
+     "to": "active",
+     "toPort": 0
+    },
+    "children": []
+   }
+  ]
+ }
+}

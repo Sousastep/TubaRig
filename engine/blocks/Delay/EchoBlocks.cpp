@@ -63,6 +63,27 @@ void EchoBlock::tick (double xl, double xr, double, double& yl, double& yr) noex
     yr = xr * dry + wr * w;
 }
 
+void EchoBlock::beginBlock() noexcept
+{
+    const auto& t = beats.tempo();
+    tempoMemo.store (t);
+    const int s = syncParamIndex();
+    syncedMsNow = s >= 0 && getParam (s) >= 0.5f ? subdivisionMs (static_cast<int> (getParam (s + 1)), t.bpm, beats.beatsPerBar()) : -1.0;
+}
+
+double EchoBlock::echoMs (int timeParam, double lo, double hi) noexcept
+{
+    const double knob = static_cast<double> (next (timeParam));
+    return std::clamp (syncedMsNow >= 0.0 ? syncedMsNow : knob, lo, hi);
+}
+
+double EchoBlock::echoMsNow (int timeParam, double lo, double hi) const noexcept
+{
+    const int s = syncParamIndex();
+    const bool synced = s >= 0 && getParam (s) >= 0.5f;
+    return tempo::syncedMs (synced, static_cast<double> (getParam (timeParam)), synced ? static_cast<int> (getParam (s + 1)) : 0, tempoMemo.context(), lo, hi);
+}
+
 float EchoBlock::echoTail (double period, double g, double extra)
 {
     if (g >= 0.999)
@@ -83,18 +104,21 @@ std::vector<ParamSpec> BbdDelay::paramSpecs() const
         { "hiss_db", "Hiss", -90.0f, -40.0f, -70.0f, Taper::linear, "dB", lin, 20.0f, "" },
         { "lowcut_hz", "Low cut", 20.0f, 600.0f, 80.0f, Taper::logarithmic, "Hz", mul, 20.0f, "hp" },
         { "mix", "Mix", 0.0f, 100.0f, 35.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        tempo::syncParam(),
+        tempo::subdivParam(),
     };
 }
 
 float BbdDelay::tailEstimateSeconds() const
 {
-    return echoTail (static_cast<double> (getParam (timeMs)) * 0.001, static_cast<double> (getParam (feedback)) * 0.01, 0.2);
+    return echoTail (echoMsNow (timeMs, 20.0, 600.0) * 0.001, static_cast<double> (getParam (feedback)) * 0.01, 0.2);
 }
 
 void BbdDelay::resetCore() noexcept
 {
     chans = {};
     timeS = std::clamp (static_cast<double> (getParam (timeMs)), 20.0, 600.0) * 0.001;
+    snapTime = true;
     lfoPh = 0.0;
     noise = 22222u;
 }
@@ -102,7 +126,14 @@ void BbdDelay::resetCore() noexcept
 void BbdDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
 {
     // The echo time glides like the knob of a real unit (~150 ms)
-    timeS += glide (0.15, sr) * (static_cast<double> (std::clamp (next (timeMs), 20.0f, 600.0f)) * 0.001 - timeS);
+    // Synced, the time is the subdivision clamped to the brigade's 600 ms
+    const double target = echoMs (timeMs, 20.0, 600.0) * 0.001;
+    if (snapTime)
+    {
+        timeS = target;
+        snapTime = false;
+    }
+    timeS += glide (0.15, sr) * (target - timeS);
     lfoPh = modWrap (lfoPh + static_cast<double> (next (clockModHz)) / sr);
     const double depth = static_cast<double> (next (clockMod)) * 0.01 * 0.03;
     const double drv = dbToGain (static_cast<double> (next (driveDb)));
@@ -177,19 +208,21 @@ std::vector<ParamSpec> ReverseDelay::paramSpecs() const
         { "tone_hz", "Tone", 500.0f, 16000.0f, 4000.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
         { "lowcut_hz", "Low cut", 20.0f, 600.0f, 100.0f, Taper::logarithmic, "Hz", mul, 20.0f, "hp" },
         { "mix", "Mix", 0.0f, 100.0f, 35.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        tempo::syncParam(),
+        tempo::subdivParam(),
     };
 }
 
 float ReverseDelay::tailEstimateSeconds() const
 {
-    const double slice = static_cast<double> (getParam (sliceMs)) * 0.001;
+    const double slice = echoMsNow (sliceMs, 50.0, maxSyncedMs) * 0.001;
     return echoTail (slice, static_cast<double> (getParam (feedback)) * 0.01, 2.0 * slice);
 }
 
 void ReverseDelay::prepareCore()
 {
-    // A slice needs two slices of history
-    const int size = pow2AtLeast (2.0 * 2.0 * sr + 8.0);
+    // A slice needs two slices of history (synced slices reach 4 s)
+    const int size = pow2AtLeast (2.0 * maxSyncedMs * 0.001 * sr + 8.0);
     bufL.assign (static_cast<std::size_t> (size), 0.0f);
     bufR.assign (static_cast<std::size_t> (size), 0.0f);
     mask = size - 1;
@@ -201,13 +234,19 @@ void ReverseDelay::resetCore() noexcept
     std::fill (bufR.begin(), bufR.end(), 0.0f);
     wIdx = 0;
     sliceS = std::clamp (static_cast<double> (getParam (sliceMs)) * 0.001 * sr, 64.0, static_cast<double> (mask) * 0.5 - 4.0);
+    snapTime = true;
     ph = lpL = lpR = hxL = hyL = hxR = hyR = ixL = iyL = ixR = iyR = 0.0;
 }
 
 void ReverseDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
 {
     // Slice length glides (~100 ms), so a change never clicks
-    const double target = std::clamp (static_cast<double> (next (sliceMs)) * 0.001 * sr, 64.0, static_cast<double> (mask) * 0.5 - 4.0);
+    const double target = std::clamp (echoMs (sliceMs, 50.0, maxSyncedMs) * 0.001 * sr, 64.0, static_cast<double> (mask) * 0.5 - 4.0);
+    if (snapTime)
+    {
+        sliceS = target;
+        snapTime = false;
+    }
     sliceS += glide (0.1, sr) * (target - sliceS);
     const double n = sliceS;
     const double fb = std::clamp (static_cast<double> (next (feedback)) * 0.01, 0.0, 0.95);
@@ -286,17 +325,19 @@ std::vector<ParamSpec> SpiralDelay::paramSpecs() const
         { "tone_hz", "Tone", 500.0f, 16000.0f, 6000.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
         { "lowcut_hz", "Low cut", 20.0f, 600.0f, 80.0f, Taper::logarithmic, "Hz", mul, 20.0f, "hp" },
         { "mix", "Mix", 0.0f, 100.0f, 35.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        tempo::syncParam(),
+        tempo::subdivParam(),
     };
 }
 
 float SpiralDelay::tailEstimateSeconds() const
 {
-    return echoTail (static_cast<double> (getParam (timeMs)) * 0.001, static_cast<double> (getParam (feedback)) * 0.01, 0.2);
+    return echoTail (echoMsNow (timeMs, 10.0, maxSyncedMs) * 0.001, static_cast<double> (getParam (feedback)) * 0.01, 0.2);
 }
 
 void SpiralDelay::prepareCore()
 {
-    const int size = pow2AtLeast (2.0 * sr + 8.0);
+    const int size = pow2AtLeast (maxSyncedMs * 0.001 * sr + 8.0);
     bufL.assign (static_cast<std::size_t> (size), 0.0f);
     bufR.assign (static_cast<std::size_t> (size), 0.0f);
     mask = size - 1;
@@ -309,13 +350,19 @@ void SpiralDelay::resetCore() noexcept
     hilbert = {};
     wIdx = 0;
     timeS = std::clamp (static_cast<double> (getParam (timeMs)) * 0.001 * sr, 2.0, static_cast<double> (mask) - 4.0);
+    snapTime = true;
     oscPh = lpL = lpR = hxL = hyL = hxR = hyR = 0.0;
 }
 
 void SpiralDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
 {
     // Echo time glides (~80 ms, tape-like)
-    const double target = std::clamp (static_cast<double> (next (timeMs)) * 0.001 * sr, 2.0, static_cast<double> (mask) - 4.0);
+    const double target = std::clamp (echoMs (timeMs, 10.0, maxSyncedMs) * 0.001 * sr, 2.0, static_cast<double> (mask) - 4.0);
+    if (snapTime)
+    {
+        timeS = target;
+        snapTime = false;
+    }
     timeS += glide (0.08, sr) * (target - timeS);
     const double dL = readLinear (bufL, mask, wIdx, timeS), dR = readLinear (bufR, mask, wIdx, timeS);
     const double fb = std::clamp (static_cast<double> (next (feedback)) * 0.01, 0.0, 0.98);
@@ -360,17 +407,19 @@ std::vector<ParamSpec> DubDelay::paramSpecs() const
         { "smear", "Smear", 0.0f, 100.0f, 25.0f, Taper::linear, "%", lin, 20.0f, "" },
         { "pingpong", "Ping-pong", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "pingpong" },
         { "mix", "Mix", 0.0f, 100.0f, 35.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        tempo::syncParam(),
+        tempo::subdivParam(),
     };
 }
 
 float DubDelay::tailEstimateSeconds() const
 {
-    return echoTail (static_cast<double> (getParam (timeMs)) * 0.001, static_cast<double> (getParam (feedback)) * 0.01, 0.2);
+    return echoTail (echoMsNow (timeMs, 20.0, maxSyncedMs) * 0.001, static_cast<double> (getParam (feedback)) * 0.01, 0.2);
 }
 
 void DubDelay::prepareCore()
 {
-    const int size = pow2AtLeast (2.0 * sr + 8.0);
+    const int size = pow2AtLeast (maxSyncedMs * 0.001 * sr + 8.0);
     dlyL.assign (static_cast<std::size_t> (size), 0.0f);
     dlyR.assign (static_cast<std::size_t> (size), 0.0f);
     mask = size - 1;
@@ -393,7 +442,7 @@ void DubDelay::resetCore() noexcept
 void DubDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
 {
     // The read point slews: changes glide like tape, never backwards or above double speed
-    const double target = std::clamp (static_cast<double> (next (timeMs)) * 0.001 * sr, 4.0, static_cast<double> (mask) - 4.0);
+    const double target = std::clamp (echoMs (timeMs, 20.0, maxSyncedMs) * 0.001 * sr, 4.0, static_cast<double> (mask) - 4.0);
     if (! started)
     {
         dSlew = target;

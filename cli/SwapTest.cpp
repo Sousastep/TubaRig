@@ -10,7 +10,8 @@
 //     and after the swap (and of the rigs whose ring-out tails may still be sounding). The same script with fades off must trip it (detector check).
 //  2. No NaN/Inf, and no block slower than its real-time budget.
 //     TUBARIG_SWAP_VERBOSE=1 lists every frame over the margin.
-//  3. Ring-out: after deleting or swapping a delay or reverb, the level of the next 200 ms
+//  3. Ring-out: after deleting or swapping a delay or reverb (or deleting a Stutter holding a
+//     slice), the level of the next 200 ms
 //     relative to the 200 ms before is within 3 dB of the same ratio with no swap (the
 //     tail carries on as if nothing happened), and every tail retires by itself.
 
@@ -443,8 +444,11 @@ int runSwapTest (int block)
     // 1-2. Clicks, NaN/Inf, load (the 21-state script: 0, 7 and 14 start the three inputs)
     pass = clickSection (inputs, swapScript(), block) && pass;
 
-    // 3. Ring-out: tuba for 1.5 s, then silence; swap 250 ms into the silence
-    Samples ringIn (inputs[0].second.begin(), inputs[0].second.begin() + static_cast<long> (1.5 * sampleRate));
+    // 3. Ring-out: tuba for 1.5 s (3.0-4.5 s of the F-major fixture), then silence; swap 250 ms into the silence
+    // From 3.0 s: the fixture's first note starts at 3.2 s (its first 3 s are room noise at
+    // -80..-95 dBFS, which is what the ring-out cases measured before 8e)
+    const auto ringFrom = static_cast<long> (3.0 * sampleRate);
+    Samples ringIn (inputs[0].second.begin() + ringFrom, inputs[0].second.begin() + ringFrom + static_cast<long> (1.5 * sampleRate));
     for (int i = 0; i < 480; ++i)
         ringIn[ringIn.size() - 1 - static_cast<std::size_t> (i)] *= static_cast<float> (i) / 480.0f;
     ringIn.resize (ringIn.size() + static_cast<std::size_t> (5.5 * sampleRate), 0.0f);
@@ -461,14 +465,33 @@ int runSwapTest (int block)
         { "delete Reverb after Delay", simpleRig ({ delay, reverb }), simpleRig ({ delay }) },  // the Delay's tail must not jump
         { "Reverb Plate->Freeverb", simpleRig ({ reverb }), simpleRig ({ { "Reverb", "Freeverb", plate } }) },
     };
-    for (const auto& c : cases)
+    // Stutter (8e): engaged on the tuba at 1 s (a param change on the same node: Immediate, 1/4),
+    // then deleted while it holds its slice; the ghost keeps repeating, then retires by itself
+    const int engageAt = static_cast<int> (1.0 * sampleRate) / block * block;
+    const Fx stutterIdle { "Stutter", "", { { "quantize", 0.0f }, { "subdiv", 4.0f } } };
+    const Fx stutterHeld { "Stutter", "", { { "quantize", 0.0f }, { "subdiv", 4.0f }, { "active", 1.0f } } };
+    struct Run
     {
-        const auto soft = render (ringIn, block, c.before, { { swapAt, c.after } }, true);
-        const auto hard = render (ringIn, block, c.before, { { swapAt, c.after } }, false);
+        const char* name;
+        RigDescription first;
+        std::vector<Swap> lead;  // swaps before the one tested
+        RigDescription after;
+    };
+    std::vector<Run> runs;
+    for (const auto& c : cases)
+        runs.push_back ({ c.name, c.before, {}, c.after });
+    runs.push_back ({ "delete held Stutter", simpleRig ({ stutterIdle }), { { engageAt, simpleRig ({ stutterHeld }) } }, simpleRig ({}) });
+
+    for (const auto& c : runs)
+    {
+        auto swaps = c.lead;
+        swaps.push_back ({ swapAt, c.after });
+        const auto soft = render (ringIn, block, c.first, swaps, true);
+        const auto hard = render (ringIn, block, c.first, swaps, false);
         const double before = rms (soft, swapAt - window, swapAt);
         const double ratio = rms (soft, swapAt, swapAt + window) / before;
         const double hardRatio = rms (hard, swapAt, swapAt + window) / before;
-        const auto still = render (ringIn, block, c.before, {}, true);
+        const auto still = render (ringIn, block, c.first, c.lead, true);
         const double stillRatio = rms (still, swapAt, swapAt + window) / rms (still, swapAt - window, swapAt);
         // Clicks right at the swap, against both rigs played without swapping
         const auto afterStill = render (ringIn, block, c.after, {}, true);

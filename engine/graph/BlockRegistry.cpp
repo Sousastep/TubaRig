@@ -3,6 +3,7 @@
 
 #include "engine/blocks/Delay/DelayBlock.h"
 #include "engine/blocks/Delay/EchoBlocks.h"
+#include "engine/blocks/Delay/StutterBlock.h"
 #include "engine/blocks/Dynamics/CompressorBlocks.h"
 #include "engine/blocks/Dynamics/LimiterBlocks.h"
 #include "engine/blocks/EQ/EqBlock.h"
@@ -142,6 +143,7 @@ BlockRegistry::BlockRegistry()
         { "Delay", "Freq-shift spiral", &make<SpiralDelay>, space },
         { "Delay", "Dub", &make<DubDelay>, space },
         { "Granular", "Grain cloud", &make<GrainCloud>, space },
+        { "Stutter", "", &make<StutterBlock>, space },
         { "Reverb", "Plate", &make<PlateReverb>, space },
         { "Reverb", "Freeverb", &make<FreeverbReverb>, space },
         { "Reverb", "Spring", &make<SpringReverb>, space },

@@ -174,6 +174,116 @@ SyncedResult runSynced (bool tremolo, double sr, int block, double bpm)
     }
     return r;
 }
+
+/** Synced echoes (8e), run on their own for 5 minutes like runSynced(). Delay Digital (sync
+    1/4, no feedback, mix 100): a click on every beat's first sample comes back exactly one
+    beat (a fractional number of samples) later. Stutter (1/4, quantized to the beat, engaged
+    between beats 1 and 2): one click at beat 1.5 is in the slice [1, 2), and every repeat
+    plays it one beat after the last, for the whole 5 minutes. Each echo's position is the
+    centroid of the samples around it (the Hermite reads reproduce linear functions, so that
+    is the exact fractional delay), against the analytic time. */
+SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
+{
+    auto node = stutter ? tubarig::BlockRegistry::getInstance().create ("Stutter", "")
+                        : tubarig::BlockRegistry::getInstance().create ("Delay", "Digital");
+    SyncedResult r;
+    if (node == nullptr)
+    {
+        r.maxError = 1.0e9;
+        return r;
+    }
+    const auto set = [&node] (const char* id, float v) { node->setParam (node->findParam (id), v); };
+    set ("subdiv", static_cast<float> (tubarig::subdivQuarter));
+    if (stutter)
+        set ("quantize", 2.0f);  // Beat
+    else
+    {
+        set ("sync", 1.0f);
+        set ("feedback", 0.0f);
+        set ("mix", 100.0f);
+    }
+    node->prepareNode (sr, block);
+    tubarig::TempoClock clock;
+    clock.setBpm (bpm);
+    clock.prepare (sr);
+
+    tubarig::ChannelBuffer in, out;
+    in.allocate (1, block);
+    out.allocate (stutter ? 2 : 1, block);
+    tubarig::AnalysisContext analysis;
+    tubarig::ControlPorts control;
+    control.analysis = &analysis;
+    tubarig::AudioPorts audio;
+    audio.inputs[0] = &in;
+    audio.numInputs = 1;
+    audio.outputs[0] = &out;
+    audio.numOutputs = 1;
+
+    const auto total = static_cast<long long> (minutes * 60.0 * sr);
+    const long double samplesPerBeat = 60.0L * static_cast<long double> (sr) / static_cast<long double> (bpm);
+    const long long stutterClick = static_cast<long long> (std::ceil (1.5L * samplesPerBeat));
+    long long nextClick = stutter ? stutterClick : analyticStart (1, bpm, sr);
+    long long clickBeat = 1;  // Delay: the beat of nextClick
+    long long echo = 0;       // the echo being looked for
+    const auto expectedAt = [&] (long long k) -> long double
+    {
+        return stutter ? static_cast<long double> (stutterClick) + static_cast<long double> (k + 1) * samplesPerBeat
+                       : static_cast<long double> (analyticStart (k + 1, bpm, sr)) + samplesPerBeat;
+    };
+    constexpr int half = 6;
+    std::vector<float> history (64, 0.0f);  // the last 64 output samples, by absolute index & 63
+    double firstError = 0.0;
+    bool engaged = false;
+    for (long long pos = 0; pos < total; pos += block)
+    {
+        const int n = static_cast<int> (std::min<long long> (block, total - pos));
+        if (stutter && ! engaged && static_cast<long double> (pos) >= 1.3L * samplesPerBeat)
+        {
+            set ("active", 1.0f);
+            engaged = true;
+        }
+        float* x = in.channel (0);
+        std::fill_n (x, n, 0.0f);
+        while (nextClick < pos + n)
+        {
+            if (nextClick >= pos)
+                x[nextClick - pos] = 1.0f;
+            if (stutter)
+                nextClick = total;
+            else
+                nextClick = analyticStart (++clickBeat, bpm, sr);
+        }
+        const auto tempo = clock.advance (n);
+        control.tempo = &tempo;
+        node->processNode (audio, control, n);
+        const float* o = out.channel (0);
+        for (int i = 0; i < n; ++i)
+        {
+            const long long s = pos + i;
+            history[static_cast<std::size_t> (s & 63)] = o[i];
+            const long double expected = expectedAt (echo);
+            const auto centre = static_cast<long long> (std::llround (static_cast<double> (expected)));
+            if (s == centre + half)
+            {
+                long double sum = 0.0L, weight = 0.0L;
+                for (long long k = centre - half; k <= centre + half; ++k)
+                {
+                    const auto v = static_cast<long double> (history[static_cast<std::size_t> (k & 63)]);
+                    sum += static_cast<long double> (k) * v;
+                    weight += v;
+                }
+                const double error = weight != 0.0L ? static_cast<double> (sum / weight - expected) : 1.0e9;
+                if (echo == 0)
+                    firstError = error;
+                r.maxError = std::max (r.maxError, std::fabs (error));
+                r.drift = std::fabs (error - firstError) / minutes;
+                ++r.crossings;
+                ++echo;
+            }
+        }
+    }
+    return r;
+}
 } // namespace
 
 int runDriftTest()
@@ -245,6 +355,30 @@ int runDriftTest()
                                  r.maxError, r.crossings);
             }
         std::printf ("    worst drift %.3g samples/min, worst error %.3g samples, %lld crossings checked\n", worst, worstMaxSynced, crossings);
+    }
+
+    // Synced Delay Digital and Stutter (8e)
+    for (const bool stutter : { false, true })
+    {
+        std::printf ("  Synced %s (1/4; every echo's position):\n", stutter ? "Stutter" : "Delay Digital");
+        double worst = 0.0, worstMaxEcho = 0.0;
+        long long echoes = 0;
+        for (const double sr : rates)
+            for (const int block : blocks)
+            {
+                const double bpm = tempos[static_cast<std::size_t> (block) % 3];
+                const auto r = runEchoes (stutter, sr, block, bpm);
+                worst = std::max (worst, r.drift);
+                worstMaxEcho = std::max (worstMaxEcho, r.maxError);
+                echoes += r.crossings;
+                const auto expected = static_cast<long long> (minutes * bpm) - 3;
+                const bool ok = r.drift < 1.0 && r.maxError < 1.0 && r.crossings >= expected;
+                pass = pass && ok;
+                if (! ok)
+                    std::printf ("    FAIL %6.0f Hz block %d %.3f BPM: drift %.3g smp/min, max %.3g smp, %lld echoes\n", sr, block, bpm, r.drift, r.maxError,
+                                 r.crossings);
+            }
+        std::printf ("    worst drift %.3g samples/min, worst error %.3g samples, %lld echoes checked\n", worst, worstMaxEcho, echoes);
     }
 
     std::printf ("drift-test: %s\n", pass ? "PASS" : "FAIL");

@@ -7,6 +7,8 @@
 #include "engine/core/Subdivision.h"
 #include "engine/core/Tempo.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 
@@ -89,6 +91,37 @@ inline double rateHz (bool sync, double freeHz, int subdiv, const TempoContext& 
 {
     return sync ? subdivisionHz (subdiv, t.bpm, t.beatsPerBar) : freeHz;
 }
+
+/** A synced time (8e): the free value, or the subdivision's length at the context's tempo,
+    clamped to the block's range (ms). */
+inline double syncedMs (bool sync, double freeMs, int subdiv, const TempoContext& t, double lo, double hi) noexcept
+{
+    return std::clamp (sync ? subdivisionMs (subdiv, t.bpm, t.beatsPerBar) : freeMs, lo, hi);
+}
+
+/** The tempo a synced block last ran at (audio thread), for tailEstimateSeconds() on the
+    compile thread. Relaxed atomics; 120 BPM 4/4 until the first block. */
+class TempoMemo
+{
+public:
+    void store (const TempoContext& t) noexcept
+    {
+        bpm.store (t.bpm, std::memory_order_relaxed);
+        bpb.store (t.beatsPerBar > 0.0 ? t.beatsPerBar : 4.0, std::memory_order_relaxed);
+    }
+
+    /** The context it last saw (bpm and beatsPerBar only). */
+    TempoContext context() const noexcept
+    {
+        TempoContext t;
+        t.bpm = bpm.load (std::memory_order_relaxed);
+        t.beatsPerBar = bpb.load (std::memory_order_relaxed);
+        return t;
+    }
+
+private:
+    std::atomic<double> bpm { 120.0 }, bpb { 4.0 };
+};
 
 /** Synced phase with Max/MSP rate~'s sync modes (PLAN_TEMPO §1.4.1). The cycle position is
     (beat - origin) / L + delta, where L is the subdivision in beats; delta is 0 while in

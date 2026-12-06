@@ -2028,3 +2028,91 @@ and the beat cells follow. **Button x** → **Transport** (toggle_play) starts/s
 - Barberpole comb's synced rate is frequency-only: its SSB shift has no beat phase to lock.
 - 8e reuses `tempo::syncParam()`/`subdivParam()` and `rateHz()` for the Delay variants
   (roles `sync`, `subdiv`).
+
+## 8e. Synced Delay & Stutter — 2026-12-06
+
+**Built.**
+- **Delay sync, all five variants** (Digital, BBD, Reverse, Freq-shift spiral, Dub): role-tagged
+  `sync` (Free|Sync, default Free) + `subdiv` (default 1/4), appended after the existing params.
+  - Synced, the time is `subdivisionMs` at the engine tempo, clamped to the variant's range. Tempo
+    and subdiv changes glide through each variant's own time glide (Repitch only, §7 #2).
+  - Buffers now 4 s on Digital, Dub, Reverse (8 s: two slices) and Freq-shift spiral, so 1 bar
+    works down to 60 BPM. The Time knobs keep their old ranges. BBD clamps to its 600 ms.
+  - `tailEstimateSeconds()` uses the synced period at the last tempo the block ran at
+    (`tempo::TempoMemo`, relaxed atomics, since the compile thread reads it).
+  - Every variant now starts at its time after `reset()` instead of gliding in from the prepare value
+    (identical for Free).
+  - Shared code: `tempo::syncedMs()` and `TempoMemo` (`TempoSync.h`); `EchoBlock::echoMs()` /
+    `echoMsNow()` and `syncParamIndex()` for the 7m variants.
+- **Stutter** (`engine/blocks/Delay/StutterBlock`, Time & space, ring-out; written for TubaRig):
+  - Records all the time into a preallocated stereo ring (≥ 2 × (4 s + margins)).
+  - `active` on: the slice of `subdiv` that *ends* at the capture point repeats from there, one
+    repeat per subdiv on the beat grid. `quantize` Immediate (engage point), Subdiv or Beat (next line).
+  - While held the ring stops recording once the slice and a 40 ms margin are in, so nothing
+    overwrites it. It records again on release.
+  - Each repeat is a voice reading the slice at a sub-sample position derived from the beat
+    position, so repeats stay locked to the TempoContext (no accumulation).
+  - Repeats meet in 5 ms raised-cosine unity-sum crossfades. The outgoing repeat plays on into the
+    audio that followed the slice, so a constant-tempo repeat is seamless. The dry fades out over
+    the same 5 ms as the first repeat fades in.
+  - Latched per repeat (never clicks): `reverse`, the length (`subdiv`), the rate (× `accel`,
+    0.5–2×, per repeat, clamped 0.25–4×: a pitch ramp), the level (× `decay` per repeat: 100 %
+    holds, 0 % plays one repeat) and the pan (`autopan` alternates L/R). Content that runs out (fast
+    rates, slices > 4 s) fades over 5 ms and leaves silence until the next repeat.
+  - `gate` (10–100 %) shuts each repeat after that share (5 ms fade). `mix` (default 100 %) blends
+    the repeats with the dry while held.
+  - Release: the playing repeat finishes on its grid line, with the dry back at once. Bypass counts
+    as a release (so a ring-out bypass ends). The tail estimate is the rest of one repeat, so a
+    deleted Stutter (ghost) plays ~1.5 repeats, then fades.
+- `tubarig-render --bindings FILE` (bindings ticked every block, idle pad).
+- Fixtures: `stutter.tubarig.json` (Stutter 1/16, gate 75 %, decay 85 %, autopan 60 % → synced
+  Digital 1/4. → synced Dub 1 bar) with `bindings/stutter_bars.tubabind.json` (Clock bar →
+  Toggle → `stutter.active`: engages every other bar). Rendered by `just rtsan` at 137 BPM.
+- **Swap-test ring-out section fixed:** it used the F-major fixture's first 1.5 s, which is room noise
+  (−80..−95 dBFS; the first note is at 3.2 s). So every ring-out case measured near-silence (and the
+  new Stutter case retired on silence). It now uses 3.0–4.5 s. All cases pass with real tails (soft
+  = no-swap ratio within 0.2 dB; hard swaps −40 dB). New case: delete a held Stutter (engaged on the
+  tuba by a param change, then deleted).
+
+**Gates.**
+- `just test`: +15 tests (`SyncedDelay.*`, `Stutter.*`), + conformance for Stutter (the five Delay
+  variants' new params are covered by their existing conformance runs).
+  - At 120 BPM 1/8 every synced variant is sample for sample its free self at 250 ms.
+  - Digital, Dub, Spiral echoes land on 1/4 and 1/8 at 137 BPM and 1 bar at 60 BPM (4 s) within 1 sample.
+  - BBD at 1/8 arrives on time (±10 ms), and 1/2 at 137 BPM clamps to 600 ms.
+  - A tempo change settles on the new time. Tail estimates follow the tempo. All five survive
+    44.1/48/96 × blocks 1/7/333/2048 at 4 bar (clamped).
+  - Stutter: repeats on the grid at 137 BPM (< 0.05 sample); Immediate repeats the last slice;
+    reverse flips it; gate 50 % is silent in each repeat's second half; decay 50 % halves each
+    repeat; accel 2× halves the content offset per repeat; autopan alternates hard L/R; release plays
+    to the grid line, then exact silence, within the tail estimate. Engage, crossfades, a
+    reverse/subdiv change and release on a running 110 Hz sine stay within 6× the dry's second difference.
+- `just drift-test` PASS: synced Delay Digital worst drift 3e-10 samples/min (error 1e-7), Stutter
+  6e-9 samples/min (error 3e-8), ~11 100 echoes each, 3 rates × 6 block sizes × 3 tempos.
+- `just rtsan` clean (stutter render included). `just swap-test` PASS (32/64/128, run twice).
+- Not run: `just canvas-fps` (no UI change beyond the palette entry). Not heard yet.
+
+**Try.** `just run`.
+- Select the Delay box, set **Sync: Sync**, Subdivision 1/4. — the echoes follow the toolbar BPM; drag
+  the BPM and the time glides with it. Switch the variant (Dub, Spiral, BBD, Reverse): sync and
+  subdivision carry over.
+- Drop a **Stutter** (Time & space) after Input. Play, click **Active**: on the next 1/8 line the
+  last 1/8 repeats in time; click again to release. Try Quantize Immediate, Reverse, Gate 50 %,
+  Accel 1.5 (rising), Decay 70 % (fading roll), Autopan 100 %.
+- Bind it: View: bindings, Learn a Button → **Target** `stutter.active` (absolute) for
+  hold-to-stutter, or Button → Toggle → Target to latch.
+- Offline: `just rtsan` writes `build-rtsan/render-stutter.wav` (stutters every other bar).
+
+**Gotchas for next session.**
+- Stutter's `subdiv` change while held applies at the next repeat. A longer repeat than the
+  captured slice plays the slice then silence; switching to a longer note off its grid line drifts
+  off that grid (still on the shorter one).
+- The engage/release is block-rate (the param is read once per block), so Immediate captures at
+  the block start. Bindings are block-rate too.
+- A Stutter held with decay 100 % never goes quiet. If deleted, its ghost retires by the
+  time cap (1.5 repeats + 500 ms fade). If bypassed, it releases.
+- Re-engaging right after a release can capture across the ring's gap (it doesn't record while held).
+- Digital's `snapTime` happens in `reset()`: a bypass fade-back starts at the current time.
+- The tail estimates read the tempo of the last processed block; a node that hasn't run yet
+  assumes 120 BPM 4/4.
+- Next: 8f (Ableton Link).

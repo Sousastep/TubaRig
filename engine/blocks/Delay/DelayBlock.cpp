@@ -30,6 +30,8 @@ BlockInfo DelayBlock::info() const
         { "limit_db", "Feedback limit", -24.0f, 0.0f, -3.0f, Taper::linear, "dB", lin, 20.0f, "" },
         { "freeze", "Freeze", 0.0f, 1.0f, 0.0f, Taper::toggle, "", lin, 20.0f, "freeze" },
         { "mix", "Mix", 0.0f, 100.0f, 35.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        tempo::syncParam(),
+        tempo::subdivParam(),
     };
     b.tailPolicy = TailPolicy::ringOut;
     return b;
@@ -38,7 +40,7 @@ BlockInfo DelayBlock::info() const
 void DelayBlock::prepare (double sampleRate, int)
 {
     sr = sampleRate;
-    line.allocate (static_cast<int> (std::ceil (static_cast<double> (maxTimeMs) * 0.001 * sr)) + sub + 8);
+    line.allocate (static_cast<int> (std::ceil (maxBufferMs * 0.001 * sr)) + sub + 8);
     timeK = 1.0 - std::exp (-1.0 / (0.08 * sr));
     timeSamples = std::max (minTimeMs, static_cast<double> (getParam (timeMs))) * 0.001 * sr;
     hp.prepare (sr, yup::FilterMode::highpass);
@@ -63,6 +65,7 @@ void DelayBlock::reset() noexcept
     hp.reset();
     lp.reset();
     limiterEnv = 0.0f;
+    snapTime = true;  // the line is empty: start at the time, no glide
 }
 
 float DelayBlock::tailEstimateSeconds() const
@@ -71,16 +74,28 @@ float DelayBlock::tailEstimateSeconds() const
         return 12.0f;
     const float g = std::clamp (getParam (feedback) * 0.01f, 0.0f, 0.999f);
     const float repeats = g > 0.0f ? 80.0f / (-20.0f * std::log10 (g)) : 1.0f;  // to -80 dB
-    return std::min (12.0f, (repeats + 1.0f) * getParam (timeMs) * 0.001f);
+    return std::min (12.0f, (repeats + 1.0f) * static_cast<float> (effectiveMs (tempoMemo.context())) * 0.001f);
 }
 
-void DelayBlock::process (AudioPorts& audio, ControlPorts&, int n) noexcept
+double DelayBlock::effectiveMs (const TempoContext& t) const noexcept
+{
+    return tempo::syncedMs (getParam (sync) >= 0.5f, static_cast<double> (getParam (timeMs)), static_cast<int> (getParam (subdiv)), t, minTimeMs,
+                            maxBufferMs);
+}
+
+void DelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcept
 {
     const auto& in = *audio.inputs[0];
     auto& out = *audio.outputs[0];
     const int channels = out.getNumChannels();
 
-    const double timeTarget = std::clamp (static_cast<double> (getParam (timeMs)), minTimeMs, static_cast<double> (maxTimeMs)) * 0.001 * sr;
+    tempoMemo.store (*control.tempo);
+    const double timeTarget = effectiveMs (*control.tempo) * 0.001 * sr;
+    if (snapTime)
+    {
+        timeSamples = timeTarget;
+        snapTime = false;
+    }
     hp.setTarget (getParam (hpHz), 0.7071f, 0.0f);
     lp.setTarget (getParam (lpHz), 0.7071f, 0.0f);
     feedbackGain.setTarget (getParam (feedback) * 0.01f);

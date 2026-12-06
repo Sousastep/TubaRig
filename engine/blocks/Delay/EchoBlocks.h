@@ -17,10 +17,22 @@ namespace tubarig
     out, ring-out tails. The sources are 100 % wet; the dry joins here through Digital's mix
     law (dry at unity up to 50 %, wet at unity from 50 %), so mix 0 is the exact input. The
     sources' output gains are the common trim_out. Modulated / filtered loops: latency isn't
-    measurable by correlation. */
+    measurable by correlation.
+    Tempo sync (8e): a variant with `sync` + `subdiv` params (role-tagged, so variant swaps
+    keep them) takes its echo time from the subdivision at the engine tempo while synced; the
+    time still glides like its knob (repitch). */
 class EchoBlock : public StereoFxBlock
 {
 protected:
+    /** The index of the variant's `sync` param (its `subdiv` follows it), or -1. */
+    virtual int syncParamIndex() const { return -1; }
+    void beginBlock() noexcept override;
+    /** The echo time (ms) for this sample, in place of next (timeParam): the smoothed knob, or
+        while synced the subdivision at the tempo; clamped to lo..hi. */
+    double echoMs (int timeParam, double lo, double hi) noexcept;
+    /** The same from the params and the last tempo seen (for tailEstimateSeconds()). */
+    double echoMsNow (int timeParam, double lo, double hi) const noexcept;
+
     const char* familyName() const override { return "Delay"; }
     TailPolicy tailPolicy() const override { return TailPolicy::ringOut; }
     virtual int mixParam() const = 0;
@@ -30,21 +42,32 @@ protected:
 
     /** Repeats to -80 dB at loop gain g, each `period` seconds, plus `extra` (12 s cap). */
     static float echoTail (double period, double g, double extra = 0.0);
+
+    /** Synced variants' longest time (1 bar at 60 BPM); their buffers are sized for it. */
+    static constexpr double maxSyncedMs = 4000.0;
+
+    bool snapTime = true;  // set by resetCore(): the first sample jumps to the time (no glide)
+
+private:
+    tempo::TempoMemo tempoMemo;
+    double syncedMsNow = -1.0;  // this block's synced time, or -1 (free)
 };
 
 /** Delay BBD (dly_bbd_echo [5]; Raffel & Smith DAFx-10, Gabrielli et al. DAFx-25): a
     4096-stage bucket brigade (2048 transfers per pass) clocked at 2048 / time, so long
     echoes are darker (4th-order anti-alias and reconstruction lowpasses track 0.42 x the
-    clock) and grittier (the zero-order-hold aliasing kept on purpose). NE570 compander
+    clock) and grittier (the zero-order-hold aliasing kept on purpose). Synced times clamp
+    to its 20..600 ms range (the bucket brigade's physical limit). NE570 compander
     around it, op-amp clipping at the input node (Drive) bounds self-oscillation above 100 %
     feedback; the clock wobbles (L/R in antiphase); bucket hiss breathes with the expander. */
 class BbdDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, driveDb, clockModHz, clockMod, hissDb, lowcutHz, mix };
+    enum Param { timeMs, feedback, driveDb, clockModHz, clockMod, hissDb, lowcutHz, mix, sync, subdiv };
 
 protected:
     const char* variantName() const override { return "BBD"; }
+    int syncParamIndex() const override { return sync; }
     std::vector<ParamSpec> paramSpecs() const override;
     int mixParam() const override { return mix; }
     float tailEstimateSeconds() const override;
@@ -72,10 +95,11 @@ private:
 class ReverseDelay final : public EchoBlock
 {
 public:
-    enum Param { sliceMs, feedback, swell, spread, toneHz, lowcutHz, mix };
+    enum Param { sliceMs, feedback, swell, spread, toneHz, lowcutHz, mix, sync, subdiv };
 
 protected:
     const char* variantName() const override { return "Reverse"; }
+    int syncParamIndex() const override { return sync; }
     std::vector<ParamSpec> paramSpecs() const override;
     int mixParam() const override { return mix; }
     float tailEstimateSeconds() const override;
@@ -97,10 +121,11 @@ private:
 class SpiralDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, shiftHz, pingpong, toneHz, lowcutHz, mix };
+    enum Param { timeMs, feedback, shiftHz, pingpong, toneHz, lowcutHz, mix, sync, subdiv };
 
 protected:
     const char* variantName() const override { return "Freq-shift spiral"; }
+    int syncParamIndex() const override { return sync; }
     std::vector<ParamSpec> paramSpecs() const override;
     int mixParam() const override { return mix; }
     float tailEstimateSeconds() const override;
@@ -123,15 +148,16 @@ private:
 /** Delay Dub (dly_dub_echo [4]; de Boer DAFx-01): repeats that darken (tone lowpass) and
     thin (low cut) on every pass, smeared by a diffusion allpass on the way back in, with
     ping-pong cross-feed (above 50 % a mono input alternates sides). The time glides like
-    tape (the head never runs backwards or above double speed). Free time in ms until the
-    tempo milestone (the source's bar subdivisions); output normalised by the loop gain. */
+    tape (the head never runs backwards or above double speed). Free time in ms, or synced to
+    the tempo (the source's bar subdivisions); output normalised by the loop gain. */
 class DubDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, toneHz, lowcutHz, smear, pingpong, mix };
+    enum Param { timeMs, feedback, toneHz, lowcutHz, smear, pingpong, mix, sync, subdiv };
 
 protected:
     const char* variantName() const override { return "Dub"; }
+    int syncParamIndex() const override { return sync; }
     std::vector<ParamSpec> paramSpecs() const override;
     int mixParam() const override { return mix; }
     float tailEstimateSeconds() const override;

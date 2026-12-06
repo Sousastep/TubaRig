@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Stutter"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "stutter",
+          "type": "Stutter",
+          "x": 0,
+          "y": 40
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "subdiv",
+              "value": 6
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "quantize",
+              "value": 1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "gate",
+              "value": 75
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "decay",
+              "value": 85
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "autopan",
+              "value": 60
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "reverse",
+              "value": 0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "delay",
+          "type": "Delay",
+          "variant": "Digital",
+          "x": 0,
+          "y": 80
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "sync",
+              "value": 1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "subdiv",
+              "value": 10
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "feedback",
+              "value": 35
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 30
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "dub",
+          "type": "Delay",
+          "variant": "Dub",
+          "x": 0,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "sync",
+              "value": 1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "subdiv",
+              "value": 2
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 20
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 160
+        },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "stutter",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "stutter",
+          "fromPort": 0,
+          "to": "delay",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "delay",
+          "fromPort": 0,
+          "to": "dub",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "dub",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      }
+    ]
+  }
+}
