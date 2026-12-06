@@ -14,6 +14,13 @@ constexpr auto mul = SmoothMode::multiplicative;
 constexpr double pi = 3.141592653589793;
 constexpr double twoPi = 2.0 * pi;
 
+// The sources' voices sit well over the dry tuba (Reese +8.9 dB, VPS +12.6 dB RMS on the
+// fixture): trimmed so a voice at mix 100 is about as loud as the horn it replaces
+constexpr double reeseTrim = 0.35481338923357547;  // -9 dB
+constexpr double vpsTrim = 0.23713737056616552;    // -12.5 dB
+// Quadrature Chebyshev's wet sits ~3.8 dB under its input on the fixtures: +3.5 dB after its tanh
+constexpr double shaperTrim = 1.4962356560944334;
+
 double wrap01 (double x) { return x - std::floor (x); }
 double follow (double sr, double seconds) { return 1.0 - std::exp (-1.0 / (seconds * sr)); }
 double onePole (double sr, double hz) { return 1.0 - std::exp (-twoPi * hz / sr); }
@@ -115,8 +122,8 @@ void ReeseSynth::tick (double xl, double xr, double, double& yl, double& yr) noe
     followEnv (env, std::abs (0.5 * (xl + xr)), atk, rel);
     const double gate = std::clamp (std::sqrt (std::max (env, 0.0)) * 1.7, 0.0, 1.0);
 
-    yl = (1.0 - w) * xl + w * lp2L * gate;
-    yr = (1.0 - w) * xr + w * lp2R * gate;
+    yl = (1.0 - w) * xl + w * lp2L * gate * reeseTrim;
+    yr = (1.0 - w) * xr + w * lp2R * gate * reeseTrim;
 }
 
 //==============================================================================
@@ -205,7 +212,7 @@ void VpsSynth::tick (double xl, double xr, double, double& yl, double& yr) noexc
     const double a = onePole (sr, tone);
     lp1 += a * (voice - lp1);
     lp2 += a * (lp1 - lp2);
-    const double out = lp2 * gate * 0.7;
+    const double out = lp2 * gate * 0.7 * vpsTrim;
 
     yl = (1.0 - w) * xl + w * out;
     yr = (1.0 - w) * xr + w * out;
@@ -277,7 +284,7 @@ double QuadratureChebyshev::shape (Chan& c, double x, double baseAngle, double s
     const double out = y - c.dcX + dcPole * c.dcY;
     c.dcX = y;
     c.dcY = out;
-    return std::tanh (out * 1.15);
+    return std::tanh (out * 1.15) * shaperTrim;
 }
 
 void QuadratureChebyshev::tick (double xl, double xr, double mod, double& yl, double& yr) noexcept

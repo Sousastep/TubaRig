@@ -1712,7 +1712,7 @@ The last planned sub-step of milestone 7: the three sound-design variants on the
 - **PD Shaper** (Sound design section): sweep Angle and hear the waveshape change at the same brightness; Spin for a swirl; Drive for upper harmonics; patch an LFO or Env Follower into its orange `phase` inlet.
 
 **Gotchas for next session.**
-- **Levels (tuba fixture, −29.6 dB RMS in, defaults, mix 100):** Reese −20.7 dB (+8.9), VPS orbit −17.0 (+12.6), Quadrature Chebyshev −31.5 (−1.9). The synths' levels are the sources'; use `trim_out`.
+- **Levels matched to the dry tuba (after 7o, at the human's request):** the sources' voices sat well off the horn (Reese +8.9 dB, VPS orbit +12.6, Quadrature Chebyshev −3.8 RMS against their input), so their wet is trimmed −9, −12.5 and +3.5 dB (the shaper's after its tanh). At mix 100 on the two fixtures they now land within ±1.7 dB of their input (Reese −1.7 / +1.0, VPS −1.5 / +0.9, shaper 0.0 / −0.6).
 - The synth voices' gates follow the input's own level (not the 7b isPlaying), as in the sources; they also open on non-tuba sound at the input.
 - VPS and the Reese saws run at the base rate (as in the sources); VPS's corner can alias faintly on high notes with large Inflection y (the tone lowpass doesn't remove aliasing).
 - Changing VPS's Orbit rate or Lissajous ratio jumps the orbit position (integer params, as in the source).
