@@ -16,7 +16,7 @@ constexpr int signatureBeats[] = { 2, 3, 4, 5, 6, 7 };
 
 yup::String TransportBar::timeSignatureName (int beatsPerBar)
 {
-    return yup::String (beatsPerBar) + (beatsPerBar == 6 || beatsPerBar == 7 ? "/8" : "/4");
+    return yup::String (beatsPerBar) + "/4";
 }
 
 //==============================================================================

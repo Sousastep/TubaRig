@@ -1842,7 +1842,7 @@ NodeRunner). `just drift-test` PASS: worst drift 1e-9 samples/min, worst error 5
   **BPM** readout (drag up/down: 0.5 BPM per pixel, shift = 0.1; double-click types a value
   with `InPlaceTextEditor`; 20–300), **Tap** (also the **T** key: `MainComponent::keyDown`
   receives it when the focused view doesn't take it), a **time signature** menu (2/4 3/4 4/4 5/4
-  6/8 7/8 → `beatsPerBar` 2–7) and one cell per beat of the bar (current beat filled, beat 1 red,
+  6/4 7/4 → `beatsPerBar` 2–7) and one cell per beat of the bar (current beat filled, beat 1 red,
   nothing lit while stopped). All read `Engine::getTempoSnapshot()` at 60 Hz; colours from
   `theme::colors`, so both themes work.
 - **Performance schemaVersion 2**: `"tempo": { bpm, beatsPerBar, swing, linkEnabled }` inside
@@ -1871,5 +1871,5 @@ BPM, then load another preset and reload yours: 100 BPM comes back.
 - Loading any preset (even v1) resets the tempo to the file's; there's no "keep my tempo" option.
 - With `--no-audio` the engine never drains its command queue, so the strip doesn't change.
 - The toolbar's status text shrinks by 416 px; a narrow window truncates it.
-- 6/8 and 7/8 mean 6 and 7 counted beats (beatsPerBar), not eighth-note beats; the clock beat is
-  a quarter note.
+- The menu offers only x/4 signatures (6/4 and 7/4 instead of 6/8 and 7/8, at the human's
+  request); a beat is always a quarter note.

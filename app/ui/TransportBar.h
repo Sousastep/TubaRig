@@ -13,8 +13,8 @@ namespace tubarig
     indicator that follows Engine::getTempoSnapshot() at 60 Hz (beat 1 is accented). Colours
     come from theme::colors, so it follows light and dark. Main thread.
 
-    The time signature menu offers 2/4 3/4 4/4 5/4 6/8 7/8 and sets beatsPerBar to its
-    numerator (2, 3, 4, 5, 6, 7): a beat is one counted pulse of the bar. */
+    The time signature menu offers 2/4 3/4 4/4 5/4 6/4 7/4 and sets beatsPerBar to its
+    numerator (2..7): a beat is one quarter note, the clock's beat. */
 class TransportBar final : public yup::Component
 {
 public:
@@ -32,7 +32,7 @@ public:
     void resized() override;
     void paint (yup::Graphics& g) override;
 
-    /** "4/4" for 4 beats per bar, "6/8" for 6, "7/8" for 7, else "N/4". */
+    /** "N/4" for N beats per bar. */
     static yup::String timeSignatureName (int beatsPerBar);
 
 private:
