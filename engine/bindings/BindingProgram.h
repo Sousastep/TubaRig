@@ -25,7 +25,7 @@ public:
 
     /** Audio thread, once per device block, before the RenderPlan runs: evaluates every
         block in order, then writes the combined parameter values. */
-    void tick (const ControllerState& pad, float dt, GraphActionQueue* actions) noexcept TUBARIG_NONBLOCKING;
+    void tick (const ControllerState& pad, float dt, GraphActionQueue* actions, const BindingEnvironment& env = {}) noexcept TUBARIG_NONBLOCKING;
 
     std::vector<Step> steps;
     std::vector<std::string> ids;         // parallel to steps

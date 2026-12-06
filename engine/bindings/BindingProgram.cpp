@@ -9,12 +9,12 @@
 namespace tubarig
 {
 
-void BindingProgram::tick (const ControllerState& pad, float dt, GraphActionQueue* actions) noexcept TUBARIG_NONBLOCKING
+void BindingProgram::tick (const ControllerState& pad, float dt, GraphActionQueue* actions, const BindingEnvironment& env) noexcept TUBARIG_NONBLOCKING
 {
     for (auto& s : slots)
         s.written = false;
 
-    const TickContext ctx { pad, dt, slots.data(), actions };
+    const TickContext ctx { pad, dt, slots.data(), actions, *env.tempo, *env.analysis, env.tempoSink, env.time, env.samples };
     for (auto& step : steps)
         step.block->tick (step.config, inputs.data() + step.firstInput, outputs.data() + step.firstOutput, ctx);
 

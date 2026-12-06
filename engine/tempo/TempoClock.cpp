@@ -47,6 +47,7 @@ void TempoClock::apply (const TempoCommand& c) noexcept
         case TempoCommand::Type::togglePlay: togglePlay(); break;
         case TempoCommand::Type::setLinkEnabled: setLinkEnabled (c.value != 0.0); break;
         case TempoCommand::Type::alignBeatOne: alignBeatOne(); break;
+        case TempoCommand::Type::setBeatPosition: setBeatPosition (c.value); break;
     }
 }
 
@@ -154,6 +155,12 @@ void TempoClock::alignBeatOne() noexcept
     jumpTo (p > 0.0 ? std::ceil (p / bar) * bar : 0.0);
 }
 
+void TempoClock::setBeatPosition (double beat) noexcept
+{
+    if (std::isfinite (beat))
+        jumpTo (std::max (0.0, beat));
+}
+
 int TempoClock::findStart (double unit, std::int64_t s0, int n, double lastSamplePos) const noexcept
 {
     // The first multiple of unit not yet started at the previous sample
@@ -171,7 +178,7 @@ int TempoClock::findStart (double unit, std::int64_t s0, int n, double lastSampl
     return i;
 }
 
-TempoContext TempoClock::advance (int n) noexcept
+TempoContext TempoClock::peek (int n) const noexcept
 {
     n = std::max (1, n);
     TempoContext c;
@@ -186,15 +193,21 @@ TempoContext TempoClock::advance (int n) noexcept
     c.beatAtBlockStart = positionAt (s0);
     c.beatsPerSample = playing ? beatsPerSample : 0.0;
 
-    const double lastSamplePos = positionAt (s0 + n - 1);
     if (playing)
     {
+        const double lastSamplePos = positionAt (s0 + n - 1);
         c.beatSample = findStart (1.0, s0, n, lastSamplePos);
         if (c.beatSample >= 0)
             c.barSample = findStart (c.beatsPerBar, s0, n, lastSamplePos);
     }
+    return c;
+}
 
-    lastPosition = lastSamplePos;
+TempoContext TempoClock::advance (int n) noexcept
+{
+    n = std::max (1, n);
+    const TempoContext c = peek (n);
+    lastPosition = positionAt (sampleCount + n - 1);
     sampleCount += n;
     return c;
 }

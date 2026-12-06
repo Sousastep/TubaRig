@@ -50,9 +50,16 @@ public:
     /** The next sample becomes beat 1 of a bar (the next bar line, so the count never goes back). */
     void alignBeatOne() noexcept;
     void setLinkEnabled (bool enabled) noexcept { linkEnabled = enabled; }
+    /** The next sample is at this beat position (>= 0): a phase jump (bumps the generation). A
+        whole-number position starts that beat on the next sample. */
+    void setBeatPosition (double beat) noexcept;
 
     /** The context for the next n samples (n >= 1), then moves on by n. */
     TempoContext advance (int n) noexcept;
+
+    /** The context advance (n) would return, without moving on (the bindings' view of a device
+        block, before its chunks run). */
+    TempoContext peek (int n) const noexcept;
 
     double getBpm() const noexcept { return bpm; }
     int getBeatsPerBar() const noexcept { return beatsPerBar; }

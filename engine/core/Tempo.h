@@ -3,6 +3,8 @@
 
 #include "engine/io/SpscQueue.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace tubarig
@@ -58,7 +60,8 @@ struct TempoCommand
         stop,            // freeze the beat position
         togglePlay,
         setLinkEnabled,  // value = 0/1; stored for the snapshot until Link arrives (8f)
-        alignBeatOne     // the next sample becomes beat 1 of a bar
+        alignBeatOne,    // the next sample becomes beat 1 of a bar
+        setBeatPosition  // value = beat position (>= 0) at the next sample (a phase jump; Tap Tempo binding)
     };
 
     Type type = Type::setBpm;
@@ -66,6 +69,28 @@ struct TempoCommand
 };
 
 using TempoCommandQueue = SpscQueue<TempoCommand, 64>;
+
+/** Tempo commands from the bindings (Tap Tempo, Transport): collected on the audio thread
+    during a bindings tick, then applied by the Engine to its clock before the block's audio
+    runs, so they take effect on sample 0 of the same block (PLAN_TEMPO §1.1). Fixed capacity;
+    a command past it is dropped. */
+struct TempoCommandSink
+{
+    static constexpr int capacity = 32;
+
+    bool push (TempoCommand command) noexcept
+    {
+        if (count >= capacity)
+            return false;
+        commands[static_cast<std::size_t> (count++)] = command;
+        return true;
+    }
+
+    void clear() noexcept { count = 0; }
+
+    std::array<TempoCommand, capacity> commands {};
+    int count = 0;
+};
 
 /** The tempo as the UI sees it (Engine::getTempoSnapshot()), as of the last audio block. */
 struct TempoSnapshot

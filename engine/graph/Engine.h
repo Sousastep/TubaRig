@@ -233,10 +233,12 @@ private:
     std::atomic<float> shownPitch { 0.0f }, shownConfidence { 0.0f }, shownEnvelope { 0.0f };
     std::atomic<bool> shownPlaying { false };
     std::atomic<unsigned> onsetCount { 0 };
+    AnalysisContext bindingAnalysis;  // audio thread: the last device block's analysis, as the bindings see it (8c)
 
     // Tempo clock (PLAN_TEMPO 8a): audio thread, published for readers
     TempoClock tempoClock;
     TempoCommandQueue tempoCommands;  // main -> audio
+    TempoCommandSink bindingTempoCommands;  // audio thread: from the bindings tick, applied before the block's audio
     std::atomic<double> shownBpm { defaultBpm }, shownSwing { 0.0 }, shownBeatPhase { 0.0 }, shownBarPhase { 0.0 };
     std::atomic<int> shownBeatsPerBar { 4 };
     std::atomic<bool> shownTransport { true }, shownLink { false };

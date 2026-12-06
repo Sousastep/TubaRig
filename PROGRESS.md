@@ -1873,3 +1873,72 @@ BPM, then load another preset and reload yours: 100 BPM comes back.
 - The toolbar's status text shrinks by 416 px; a narrow window truncates it.
 - The menu offers only x/4 signatures (6/4 and 7/4 instead of 6/8 and 7/8, at the human's
   request); a beat is always a quarter note.
+
+## 8c. Tempo binding blocks & Engine Input — 2026-12-06
+
+**Built.**
+- `TickContext` gains `tempo` (the clock over the whole device block, `TempoClock::peek (n)`),
+  `analysis` (the previous device block's 7b analysis; `onset` set if any chunk had one),
+  `tempoSink` (`TempoCommandSink`, fixed 32), `time` (s since `prepare()`) and `samples`.
+  `BindingProgram::tick` takes them as a `BindingEnvironment` (defaults = no engine). The Engine
+  applies the sink's commands to its clock right after the tick, before the chunk loop, so a
+  tap or transport trigger takes effect on **sample 0 of the same block**.
+- `TempoClock::peek (n)` (advance without moving) and `setBeatPosition (beat)` (a phase jump;
+  new `TempoCommand::Type::setBeatPosition`).
+- Six blocks (`engine/bindings/blocks/TempoBindingBlocks`, palette section **Tempo**):
+  - **EngineInput**: `signal` tempo | beat_phase | bar_phase | beat | bar | playing | envelope |
+    is_playing | pitch_hz | pitch_conf | onset. Outlets `value` and `trigger` (port types are
+    fixed per block type, so one outlet couldn't be both): beat/bar/onset fire, beat_phase and
+    bar_phase fire on each beat/bar, the gates (playing, is_playing) fire on their rising edge.
+    `envelope` is the tuba level over −60..0 dBFS → 0..1 (as LFO env_scale).
+  - **TapTempo**: `tap` → `bpm`, `tapped`; `round_bpm`, `timeout_s` 2, `max_taps` 4 (2–16). Its
+    own tap history (so its settings apply), then `setBpm` + `setBeatPosition`: the run's first
+    tap is the nearest bar line, each tap since the next beat (as the toolbar's Tap).
+  - **Subdivision**: `index` → `ms`, `hz`, `beats`, `subdiv` (the full-table index, for 8d's
+    synced params); `table` all | straight | dotted | triplet | quintuplet, `offset`; clamps.
+  - **Clock**: `reset` → `beat_phase`, `bar_phase`, `beat`, `bar`, `subdiv` triggers; `subdiv`
+    (default 1/8), `swing` 0–100 % (every second note late by swing × 2/3 of a note: 50 % =
+    triplet). A trigger fires on the tick whose block holds the event's first sample (the
+    clock's tie rule); contiguous ticks share their boundary, so nothing is missed or doubled.
+    `reset` makes that block beat 0 until the next reset or transport jump.
+  - **ControlLFO**: `reset` → `value` 0..1; `sync` free | sync, `sync_mode` off | lock | cycle
+    (rate~, §1.4.1), `rate_hz`, `subdiv` (1/4), `shape` sine | tri | saw_up | saw_down | square,
+    `phase`. Synced phase = beat position / subdiv length + an offset that only off/cycle keep
+    after a subdiv change (no accumulation); cycle clears it on the first block starting at or
+    after the next bar line.
+  - **Transport** (sink): `action` tap | play | stop | toggle_play | align_beat_1.
+- Choice settings can default to something other than their first choice (`SettingSpec::defText`,
+  `defaultChoice()`; used by the settings panel and box labels). `BindingBlockInfo::group`
+  names a palette section; the right-click Add menu puts named groups in submenus.
+
+**Gates.** `just test` (+10 `TempoBindings`: registry/defaults/refusals; EngineInput on tempo
+and analysis; TapTempo exact 100 BPM, 99.778 vs rounded 100, max_taps 2 vs 4, timeout, beat 3 on
+sample 0 of the 4th tap and bar 1 one beat later; Subdivision all five tables with offsets and
+clamping; Clock beat/bar/swung-1/8 triggers matched one-to-one to the analytic first samples at
+44.1/48/96 kHz × blocks 1/7/64/333/2048 × swing 0/50 % at 137 BPM; Clock phases, reset and a
+mid-run recompile; ControlLFO locked through a tempo change, then off/lock/cycle on a live
+1/4 → 1/8 change; free LFO, shapes, reset, phase survives recompile, synced holds while stopped;
+Transport actions on sample 0; all six through `Engine::process`: taps → 100 BPM, Subdivision →
+delay time 250 → 300 ms, ControlLFO → gain, EngineInput pitch 55 Hz, Transport stops on the
+pressing block's sample 0), `just drift-test` PASS, `just rtsan` clean (the Engine test ticks all
+six under RTSan), `just swap-test` PASS (32/64/128), `just canvas-fps` 60.1 fps (paint 0.93 ms).
+Not seen in the app: the Tempo palette section, the Add submenu and the settings panel defaults.
+
+**Try.** `just run`, **View: bindings**. From **Tempo**: drop a **Subdivision** (table
+straight, offset 5 = 1/8) and wire `ms` into a Target on `delay.time_ms` (absolute): the echo
+follows the toolbar BPM. Drop **Button a** → **TapTempo** and tap A in time: the BPM readout
+and the beat cells follow. **Button x** → **Transport** (toggle_play) starts/stops the clock.
+**ControlLFO** (sync, 1/8, saw_down) → Scale → Target `gain.gain_db` for a synced pump.
+
+**Gotchas for next session.**
+- The bindings see the clock *before* their own commands: on the tapping tick TapTempo's `bpm`
+  outlet shows the new tempo, but every other block still sees the old one until the next tick.
+- Analysis signals are one device block late (the bindings run before the block's audio).
+- Triggers are once per tick: notes shorter than a device block (e.g. 1/32 at 300 BPM with
+  2048-sample blocks) coalesce.
+- Synced ControlLFO and Clock phases freeze while the transport is stopped. The Clock's swing
+  is its own setting; the engine's `swing` (TempoContext) is still unused.
+- A Button → Transport/TapTempo press needs a released tick between presses (Button's press
+  trigger is edge-detected), which matters in tests that press on consecutive blocks.
+- 8d reuses ControlLFO's sync_mode logic for LFO Classic via `engine/dsp/TempoSync.h`; move it
+  there rather than duplicating.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The mini-rig binding blocks (PLAN.md §4.2; semantics PLAN_APPENDIX §A3, §A4).
 #include "engine/bindings/BindingBlock.h"
+#include "engine/bindings/blocks/TempoBindingBlocks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -595,16 +596,22 @@ BindingRegistry::Entry entry()
 //==============================================================================
 const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
 {
-    static const std::vector<Entry> all {
-        entry<ButtonBlock>(), entry<AnalogTriggerBlock>(), entry<StickBlock>(), entry<DPadBlock>(),
-        entry<DeadzoneBlock>(), entry<SplitAxesBlock>(),
-        entry<ToggleBlock>(), entry<LongPressBlock>(),
-        entry<LogicBlock>(), entry<SelectBlock>(),
-        entry<ScaleBlock>(), entry<CurveBlock>(),
-        entry<SmoothBlock>(),
-        entry<MenuBlock>(),
-        entry<TargetBlock>(), entry<GraphActionBlock>(),
-    };
+    static const std::vector<Entry> all = []
+    {
+        std::vector<Entry> v {
+            entry<ButtonBlock>(), entry<AnalogTriggerBlock>(), entry<StickBlock>(), entry<DPadBlock>(),
+            entry<DeadzoneBlock>(), entry<SplitAxesBlock>(),
+            entry<ToggleBlock>(), entry<LongPressBlock>(),
+            entry<LogicBlock>(), entry<SelectBlock>(),
+            entry<ScaleBlock>(), entry<CurveBlock>(),
+            entry<SmoothBlock>(),
+            entry<MenuBlock>(),
+            entry<TargetBlock>(), entry<GraphActionBlock>(),
+        };
+        for (auto& e : tempoBindingEntries())
+            v.push_back (std::move (e));
+        return v;
+    }();
     return all;
 }
 

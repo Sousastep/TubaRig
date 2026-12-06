@@ -111,7 +111,7 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
         if (isDefault)
         {
             if (spec.kind == SettingSpec::Kind::choice)
-                v = yup::String (split (spec.choices).front());
+                v = yup::String (spec.defaultChoice());
             else if (spec.kind == SettingSpec::Kind::number)
                 v = yup::String (spec.def, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
             else

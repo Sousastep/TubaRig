@@ -265,7 +265,7 @@ std::string summary (const yup::DataTree& block)
             continue;
         auto v = str (block, yup::Identifier (spec.key));
         if (v.empty() && spec.kind == SettingSpec::Kind::choice)
-            v = std::string (spec.choices).substr (0, std::string (spec.choices).find ('|'));
+            v = spec.defaultChoice();
         if (v.empty())
             continue;
         s += (s.empty() || spec.kind == SettingSpec::Kind::param ? (s.empty() ? "" : ".") : " ") + v;

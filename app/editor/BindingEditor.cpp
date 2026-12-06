@@ -2,6 +2,7 @@
 #include "BindingEditor.h"
 #include "app/ui/Theme.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace tubarig
@@ -72,10 +73,17 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     , engine (e)
     , settings (s, e)
     , palette (canvas, "bindings", [] {
-        Palette::Section all;
-        for (const auto& type : blockTypes())
-            all.items.push_back ({ type, {}, type });
-        return std::vector<Palette::Section> { all };
+        // One section per block group, in registry order (the mini-rig blocks unnamed first)
+        std::vector<Palette::Section> sections;
+        for (const auto& e : BindingRegistry::entries())
+        {
+            const std::string group = bedits::infoForType (e.type)->group;
+            auto it = std::find_if (sections.begin(), sections.end(), [&] (const Palette::Section& s) { return s.name == group; });
+            if (it == sections.end())
+                it = sections.insert (sections.end(), Palette::Section { group, {} });
+            it->items.push_back ({ e.type, {}, e.type });
+        }
+        return sections;
     }())
 {
     addAndMakeVisible (palette);
@@ -333,10 +341,25 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
 
 void BindingEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen)
 {
+    // The unnamed group's blocks directly, then one submenu per named group (as the palette)
     const auto types = blockTypes();
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
+    std::vector<std::pair<std::string, yup::PopupMenu::Ptr>> groups;
     for (std::size_t i = 0; i < types.size(); ++i)
-        menu->addItem ("Add " + yup::String (types[i]), static_cast<int> (i) + 1);
+    {
+        const std::string group = bedits::infoForType (types[i])->group;
+        if (group.empty())
+        {
+            menu->addItem ("Add " + yup::String (types[i]), static_cast<int> (i) + 1);
+            continue;
+        }
+        auto it = std::find_if (groups.begin(), groups.end(), [&] (const auto& g) { return g.first == group; });
+        if (it == groups.end())
+            it = groups.insert (groups.end(), { group, yup::PopupMenu::create() });
+        it->second->addItem ("Add " + yup::String (types[i]), static_cast<int> (i) + 1);
+    }
+    for (auto& [name, sub] : groups)
+        menu->addSubMenu (yup::String (name), sub);
     menu->show ([this, types, canvasPos] (int chosen)
     {
         if (chosen > 0)

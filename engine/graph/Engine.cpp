@@ -91,6 +91,7 @@ void Engine::prepare (double newSampleRate, int maxBlockSize)
         powerInputs.assign (static_cast<std::size_t> (maxDeviceChannels * maxBlock), 0.0f);
         analyzer.prepare (newSampleRate);
         tempoClock.prepare (newSampleRate);
+        bindingAnalysis = {};
     }
     compileAndPublish (nullptr);
 }
@@ -504,7 +505,24 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
     {
         auto& plan = *snapshot->plan;
         if (snapshot->bindings != nullptr)
-            snapshot->bindings->tick (pad != nullptr ? *pad : idlePad, static_cast<float> (n / plan.sampleRate), &graphActions);
+        {
+            // The bindings see the clock over this whole device block and the last block's
+            // analysis; their tempo commands (Tap Tempo, Transport) apply before the audio, so
+            // they take effect on sample 0 of this block (PLAN_TEMPO §1.1)
+            const TempoContext blockTempo = tempoClock.peek (n);
+            BindingEnvironment env;
+            env.tempo = &blockTempo;
+            env.analysis = &bindingAnalysis;
+            env.tempoSink = &bindingTempoCommands;
+            env.time = static_cast<double> (tempoClock.getSampleCount()) / plan.sampleRate;
+            env.samples = n;
+            bindingTempoCommands.clear();
+            snapshot->bindings->tick (pad != nullptr ? *pad : idlePad, static_cast<float> (n / plan.sampleRate), &graphActions, env);
+            for (int i = 0; i < bindingTempoCommands.count; ++i)
+                tempoClock.apply (bindingTempoCommands.commands[static_cast<std::size_t> (i)]);
+            bindingTempoCommands.clear();
+        }
+        bool onsetInBlock = false;
         numInputs = std::min (numInputs, maxDeviceChannels);
         numOutputs = std::min (numOutputs, maxDeviceChannels);
 
@@ -538,7 +556,10 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
             }
             analyzer.process (analysed, chunk);
             if (analyzer.getContext().onset >= 0)
+            {
                 onsetCount.fetch_add (1, std::memory_order_relaxed);
+                onsetInBlock = true;
+            }
 
             const TempoContext tempo = tempoClock.advance (chunk);
             DeviceIO device { inChunk, numInputs, outChunk, numOutputs };
@@ -551,6 +572,8 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
                             outChunk[ch][i] *= powerGains[static_cast<std::size_t> (i)];
             offset += chunk;
         }
+        bindingAnalysis = analyzer.getContext();
+        bindingAnalysis.onset = onsetInBlock ? 0 : -1;
     }
     else if (on)
     {

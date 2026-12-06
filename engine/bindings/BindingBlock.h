@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "engine/core/Analysis.h"
 #include "engine/core/EffectNode.h"
+#include "engine/core/Tempo.h"
 #include "engine/io/ControllerState.h"
 #include "engine/io/SpscQueue.h"
 
@@ -47,10 +49,19 @@ struct SettingSpec
     enum class Kind { choice, number, node, param, arg, text };
     const char* key;
     Kind kind;
-    const char* choices = "";  // choice: "a|b|c" (first = default)
+    const char* choices = "";  // choice: "a|b|c" (first = default, unless defText names one)
     float def = 0.0f;          // number
-    const char* defText = "";  // text, node, param, arg
+    const char* defText = "";  // text, node, param, arg; choice: the default if not the first
     bool inLabel = false;      // shown on the box after the type ("Button a")
+
+    /** A choice setting's default: defText if given, else the first choice. */
+    std::string defaultChoice() const
+    {
+        if (defText != nullptr && *defText != 0)
+            return defText;
+        const std::string all (choices);
+        return all.substr (0, all.find ('|'));
+    }
 };
 
 struct BindingBlockInfo
@@ -59,6 +70,7 @@ struct BindingBlockInfo
     std::vector<BindingPort> inputs, outputs;
     std::vector<SettingSpec> settings;
     const char* description = "";  // one line, for the palette and the settings panel
+    const char* group = "";        // palette section ("" = the unnamed first section)
 };
 
 /** A request from the audio thread to change the Rig (PLAN.md §3): applied on the main
@@ -103,6 +115,18 @@ struct ParamSlot
     float value = 0.0f, priority = 0.0f;
 };
 
+/** What the Engine hands a bindings tick besides the pad (PLAN_TEMPO §1.1, 8c). The defaults
+    are "no engine": noTempo (120 BPM, held at beat 0), no analysis, nowhere to send
+    tempo commands. */
+struct BindingEnvironment
+{
+    const TempoContext* tempo = &noTempo;         // the clock over this device block (before the bindings' commands)
+    const AnalysisContext* analysis = &noAnalysis;  // the previous device block's analysis (onset: any in that block)
+    TempoCommandSink* tempoSink = nullptr;        // Tap Tempo / Transport commands; applied before this block's audio
+    double time = 0.0;                            // seconds since prepare(), at sample 0 of this tick
+    int samples = 0;                              // samples this tick covers (0 = unknown)
+};
+
 /** What a tick sees. Audio thread. */
 struct TickContext
 {
@@ -110,8 +134,20 @@ struct TickContext
     float dt;  // seconds this tick covers
     ParamSlot* slots;
     GraphActionQueue* actions;
+    const TempoContext& tempo;
+    const AnalysisContext& analysis;
+    TempoCommandSink* tempoSink;
+    double time;  // seconds since prepare(), at sample 0 of this tick
+    int samples;  // samples this tick covers
 
     void write (int slot, float value, Combine mode, float priority) const noexcept;
+
+    /** Queues a tempo command for sample 0 of this block (dropped if there is no sink). */
+    void sendTempo (TempoCommand command) const noexcept
+    {
+        if (tempoSink != nullptr)
+            tempoSink->push (command);
+    }
 };
 
 /** A binding block (PLAN.md §4.2, §A3). One instance per block id: successive programs share
