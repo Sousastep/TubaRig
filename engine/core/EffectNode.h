@@ -5,6 +5,7 @@
 #include "engine/core/ChannelBuffer.h"
 #include "engine/core/Meter.h"
 #include "engine/core/Params.h"
+#include "engine/core/Tempo.h"
 
 #include <algorithm>
 #include <atomic>
@@ -79,6 +80,8 @@ struct ControlPorts
 {
     /** The engine-wide tuba analysis for this block. Never null. */
     const AnalysisContext* analysis = &noAnalysis;
+    /** The engine's tempo clock for this chunk (PLAN_TEMPO §1.2). Never null. */
+    const TempoContext* tempo = &noTempo;
 };
 
 /** One block instance. Not derived from yup::AudioProcessor (PLAN.md §3).

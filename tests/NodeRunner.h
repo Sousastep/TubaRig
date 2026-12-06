@@ -2,6 +2,7 @@
 #pragma once
 
 #include "engine/graph/BlockRegistry.h"
+#include "engine/tempo/TempoClock.h"
 
 #include <gtest/gtest.h>
 
@@ -28,6 +29,7 @@ public:
             node->setParam (index, value);
         }
         node->prepareNode (sr, maxBlock);
+        tempoClock.prepare (sr);
         inBuf.allocate (1, maxBlock);
         modBuf.allocate (1, maxBlock);
         outBuf.allocate (outChannels, maxBlock);
@@ -61,6 +63,8 @@ public:
             for (std::size_t p = 0; p < extraBufs.size(); ++p)
                 audio.outputs[p + 1] = &extraBufs[p];
             audio.numOutputs = 1 + static_cast<int> (extraBufs.size());
+            lastTempo = tempoClock.advance (n);
+            control.tempo = &lastTempo;
             node->processNode (audio, control, n);
             for (std::size_t p = 0; p < extraBufs.size(); ++p)
                 std::copy_n (extraBufs[p].channel (0), n, extra[p].data() + pos);
@@ -78,6 +82,11 @@ public:
     const std::vector<float>& modOut() const { return extra.at (0); }  // output port 1
     std::vector<float> mod;    // if set (as long as the input): fed to input port 1 (a mod inlet)
     AnalysisContext analysis;  // every block sees this
+    /** Advanced per block like the Engine's (120 BPM, 4/4, playing, from beat 0 at
+        construction); set the tempo with tempoClock.setBpm() etc. before run(). It carries on
+        across run() calls. */
+    TempoClock tempoClock;
+    TempoContext lastTempo;  // the context of the last block run
 
 private:
     EffectNodePtr node;

@@ -90,6 +90,7 @@ void Engine::prepare (double newSampleRate, int maxBlockSize)
         powerGains.assign (static_cast<std::size_t> (maxBlock), 1.0f);
         powerInputs.assign (static_cast<std::size_t> (maxDeviceChannels * maxBlock), 0.0f);
         analyzer.prepare (newSampleRate);
+        tempoClock.prepare (newSampleRate);
     }
     compileAndPublish (nullptr);
 }
@@ -473,11 +474,16 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
         if (outputs[ch] != nullptr)
             std::memset (outputs[ch], 0, sizeof (float) * static_cast<std::size_t> (n));
 
+    // Tempo commands from the UI take effect on sample 0 of this block (also while off)
+    for (TempoCommand command; tempoCommands.pop (command);)
+        tempoClock.apply (command);
+
     // Power off and faded out: run nothing
     const bool on = powered.load (std::memory_order_acquire);
     if (! on && powerPhase <= 0.0)
     {
         silent.store (true, std::memory_order_release);
+        publishTempo();
         return;
     }
     if (on && silent.load (std::memory_order_relaxed))
@@ -534,8 +540,9 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
             if (analyzer.getContext().onset >= 0)
                 onsetCount.fetch_add (1, std::memory_order_relaxed);
 
+            const TempoContext tempo = tempoClock.advance (chunk);
             DeviceIO device { inChunk, numInputs, outChunk, numOutputs };
-            plan.process (device, chunk, analyzer.getContext());
+            plan.process (device, chunk, analyzer.getContext(), tempo);
 
             if (fading)
                 for (int ch = 0; ch < numOutputs; ++ch)
@@ -548,7 +555,9 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
     else if (on)
     {
         powerPhase = 0.0;  // nothing to play yet (powering up): fade in once a plan arrives
+        tempoClock.advance (n);  // the clock keeps time
     }
+    publishTempo();
 
     const auto& analysis = analyzer.getContext();
     shownPitch.store (analysis.pitchHz, std::memory_order_relaxed);
@@ -567,6 +576,33 @@ AnalysisContext Engine::getAnalysis() const noexcept
     c.envelope = shownEnvelope.load (std::memory_order_relaxed);
     c.isPlaying = shownPlaying.load (std::memory_order_relaxed);
     return c;
+}
+
+void Engine::publishTempo() noexcept
+{
+    const auto t = tempoClock.snapshot();
+    shownBpm.store (t.bpm, std::memory_order_relaxed);
+    shownBeatsPerBar.store (t.beatsPerBar, std::memory_order_relaxed);
+    shownSwing.store (t.swing, std::memory_order_relaxed);
+    shownBeatPhase.store (t.beatPhase, std::memory_order_relaxed);
+    shownBarPhase.store (t.barPhase, std::memory_order_relaxed);
+    shownTransport.store (t.playing, std::memory_order_relaxed);
+    shownLink.store (t.linkEnabled, std::memory_order_relaxed);
+    shownBeatCount.store (t.beatCount, std::memory_order_relaxed);
+}
+
+TempoSnapshot Engine::getTempoSnapshot() const noexcept
+{
+    TempoSnapshot t;
+    t.bpm = shownBpm.load (std::memory_order_relaxed);
+    t.beatsPerBar = shownBeatsPerBar.load (std::memory_order_relaxed);
+    t.swing = shownSwing.load (std::memory_order_relaxed);
+    t.beatPhase = shownBeatPhase.load (std::memory_order_relaxed);
+    t.barPhase = shownBarPhase.load (std::memory_order_relaxed);
+    t.playing = shownTransport.load (std::memory_order_relaxed);
+    t.linkEnabled = shownLink.load (std::memory_order_relaxed);
+    t.beatCount = shownBeatCount.load (std::memory_order_relaxed);
+    return t;
 }
 
 bool Engine::computePowerGains (int n) noexcept

@@ -80,7 +80,7 @@ struct RenderPlan
     const EffectNode* analysisInput = nullptr;
 
     /** Audio thread. n <= maxBlock. Device outputs must already be cleared. */
-    void process (DeviceIO& device, int n, const AnalysisContext& analysis) noexcept;
+    void process (DeviceIO& device, int n, const AnalysisContext& analysis, const TempoContext& tempo = noTempo) noexcept;
 };
 
 /** Adds src into dest, up/down-mixing mono <-> stereo at the wire (PLAN.md §3). */

@@ -7,6 +7,7 @@
 #include "engine/graph/RenderPlan.h"
 #include "engine/graph/RigCompiler.h"
 #include "engine/graph/RigDescription.h"
+#include "engine/tempo/TempoClock.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -147,6 +148,22 @@ public:
     AnalysisContext getAnalysis() const noexcept;
     unsigned getOnsetCount() const noexcept { return onsetCount.load (std::memory_order_relaxed); }
 
+    /** Tempo (PLAN_TEMPO §1.1). Main thread only (the single producer of the command queue):
+        each call queues a command that the audio thread applies at the start of its next
+        block. The clock survives recompiles and power off/on; prepare() resets its position
+        to beat 0 and keeps the tempo. Returns false if the queue was full (command dropped). */
+    bool sendTempoCommand (TempoCommand command) noexcept { return tempoCommands.push (command); }
+    bool setBpm (double bpm) noexcept { return sendTempoCommand ({ TempoCommand::Type::setBpm, bpm }); }
+    bool setBeatsPerBar (int beats) noexcept { return sendTempoCommand ({ TempoCommand::Type::setBeatsPerBar, static_cast<double> (beats) }); }
+    bool setSwing (double amount) noexcept { return sendTempoCommand ({ TempoCommand::Type::setSwing, amount }); }
+    bool tapTempo() noexcept { return sendTempoCommand ({ TempoCommand::Type::tap, 0.0 }); }
+    bool setPlaying (bool play) noexcept { return sendTempoCommand ({ play ? TempoCommand::Type::play : TempoCommand::Type::stop, 0.0 }); }
+    bool togglePlaying() noexcept { return sendTempoCommand ({ TempoCommand::Type::togglePlay, 0.0 }); }
+    bool alignBeatOne() noexcept { return sendTempoCommand ({ TempoCommand::Type::alignBeatOne, 0.0 }); }
+
+    /** The tempo as of the last audio block (any thread; fields read one by one). */
+    TempoSnapshot getTempoSnapshot() const noexcept;
+
     double getSampleRate() const noexcept { return sampleRate; }
     int getMaxBlockSize() const noexcept { return maxBlock; }
 
@@ -207,6 +224,15 @@ private:
     std::atomic<float> shownPitch { 0.0f }, shownConfidence { 0.0f }, shownEnvelope { 0.0f };
     std::atomic<bool> shownPlaying { false };
     std::atomic<unsigned> onsetCount { 0 };
+
+    // Tempo clock (PLAN_TEMPO 8a): audio thread, published for readers
+    TempoClock tempoClock;
+    TempoCommandQueue tempoCommands;  // main -> audio
+    std::atomic<double> shownBpm { defaultBpm }, shownSwing { 0.0 }, shownBeatPhase { 0.0 }, shownBarPhase { 0.0 };
+    std::atomic<int> shownBeatsPerBar { 4 };
+    std::atomic<bool> shownTransport { true }, shownLink { false };
+    std::atomic<std::int64_t> shownBeatCount { 0 };
+    void publishTempo() noexcept;
 
     // Audio thread scratch for chunking
     static constexpr int maxDeviceChannels = 64;

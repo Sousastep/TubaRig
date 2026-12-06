@@ -1782,3 +1782,55 @@ of a block with many params (Plate), and over the canvas again (it pans, no clic
   only needs `mouseWheel` returning true; nothing needs focus.
 - Popup menus and the Audio settings window are other windows: the filter only sees them if they
   share the Desktop; it consults whatever is under the pointer in that window, as YUP would.
+
+## 8a. Tempo core, TempoContext, Subdivision table, drift gate — 2026-12-06
+
+First sub-step of milestone 8 (PLAN_TEMPO.md). No block reads the tempo yet (8d); nothing to hear.
+
+**Built.**
+- `engine/core/Tempo.h`: `TempoContext` (PLAN_TEMPO §1.2), `noTempo` (120 BPM, 4/4, playing:
+  the Milestone-7 ports' 2 s bar), `TempoCommand` + `TempoCommandQueue` (SPSC, 64),
+  `TempoSnapshot`. `ControlPorts::tempo` (never null) reaches every block, ghosts included.
+- `engine/core/Subdivision.h`: the 19-entry table (straight, dotted, triplet, quintuplet;
+  4/2/1 bar scale with beatsPerBar), constexpr `subdivisionBeats/Seconds/Ms/Hz`,
+  `subdivisionChoices` for `ParamSpec::choices`, `subdivQuarter` (index 4).
+- `engine/tempo/TempoClock`: the position is `anchorBeat + (s - anchorSample) × beatsPerSample`
+  from the integer sample counter, re-anchored only on tempo/phase changes, so nothing
+  accumulates (stricter than the plan's per-chunk accumulator, same result). Beat k starts at
+  the first sample whose position reaches k (ties within 1e-9 beats land on their sample);
+  `beatSample`/`barSample` are exact at any block size, never twice across a tempo change.
+  Play restarts at beat 0 with beat 1 on sample 0; stop freezes the position
+  (`beatsPerSample` 0, no beats). Tap: 2–4 taps rolling average, 2 s timeout (settable),
+  clamp 20–300; the run's first tap becomes the nearest bar line and each tap since the next
+  beat. `alignBeatOne` jumps to the next bar line. Phase jumps bump `generation`.
+- `Engine` owns the clock: drains the queue at the top of `process()` (also while off),
+  advances per chunk, passes the context through `RenderPlan::process()`. Main-thread setters
+  `setBpm`, `setBeatsPerBar`, `setSwing`, `tapTempo`, `setPlaying`, `togglePlaying`,
+  `alignBeatOne`; `getTempoSnapshot()` (relaxed atomics, like `getAnalysis()`). The clock
+  survives recompiles; power off pauses it; `prepare()` resets the position, keeps the tempo.
+- `NodeRunner` advances a `TempoClock` per block (`runner.tempoClock`, `runner.lastTempo`).
+- `tubarig-render --bpm N` (the full-chain render in `just rtsan` uses 137) and
+  `--drift-test` (`cli/DriftTest.cpp`); `just drift-test` (optimised rtsan tree).
+
+**Gates.** `just test` (+12: subdivision table at 60/120/137 BPM in 3/4 and 4/4 and the
+choices string; beat/bar starts equal the analytic ones at 44.1/48/96 kHz × 97.3/137/300 BPM ×
+blocks 1/7/64/333/2048; continuity across tempo changes; no double beat when the tempo jumps
+60↔300 every 7 samples; stop/play/toggle; align; taps (average, rolling window, timeout,
+alignment, clamp); snapshot; the Engine's queue, recompile survival, power off, prepare;
+NodeRunner). `just drift-test` PASS: worst drift 1e-9 samples/min, worst error 5e-9 samples,
+32 220 beat starts checked, 0 wrong; through the Engine 3e-9 samples after 5 min.
+`just rtsan` clean. `just swap-test` PASS (swap and edit at 32/64/128).
+
+**Try.** `./build-rtsan/tubarig-render --drift-test`; renders now print their tempo
+(`--bpm 137`).
+
+**Gotchas for next session.**
+- While stopped, `beatsPerSample` is 0 and the position is frozen: a synced block that should
+  keep moving while stopped must use `bpm` itself. Outside the engine `noTempo` has
+  `beatsPerSample` 0 while playing: use `TempoContext::beatsPerSampleAt (sampleRate)`.
+- Only the first beat/bar start in a chunk is reported (one per chunk is guaranteed up to
+  ~8800-sample chunks at 300 BPM; maxBlock is far below).
+- UI taps go through the queue, so they land on the next device block start (≤ 1.3 ms
+  late at 64). 8c's binding taps will apply on the audio thread directly.
+- `setLinkEnabled` only sets the snapshot flag until 8f. Bindings don't see the tempo yet (8c).
+- Changing beatsPerBar keeps the beat position, so the bar phase may jump.

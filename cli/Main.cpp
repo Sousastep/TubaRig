@@ -2,9 +2,11 @@
 // tubarig-render: renders a Rig (.tubarig.json) over a WAV, offline, through the same
 // Engine the app runs live. Prints each block's meters.
 //
-//   tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2]
+//   tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2] [--bpm 120]
 //   tubarig-render --swap-test [--block 64]     (run from the repository root; SwapTest.cpp)
+//   tubarig-render --drift-test                 (tempo clock drift; DriftTest.cpp)
 
+#include "DriftTest.h"
 #include "SwapTest.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigModel.h"
@@ -36,9 +38,10 @@ bool hasFlag (int argc, char* argv[], const char* name)
 
 int usage()
 {
-    std::fprintf (stderr, "usage: tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2]\n"
+    std::fprintf (stderr, "usage: tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2] [--bpm 120]\n"
                           "       tubarig-render --swap-test [--block 64]\n"
                           "       tubarig-render --edit-test [--block 64]\n"
+                          "       tubarig-render --drift-test\n"
                           "       tubarig-render --version\n");
     return 2;
 }
@@ -57,6 +60,9 @@ int main (int argc, char* argv[])
         return 0;
     }
 
+    if (hasFlag (argc, argv, "--drift-test"))
+        return runDriftTest();
+
     if (hasFlag (argc, argv, "--edit-test"))
         return runEditTest (std::atoi (argValue (argc, argv, "--block", "64")));
 
@@ -70,8 +76,9 @@ int main (int argc, char* argv[])
     const char* outPath = argValue (argc, argv, "--out");
     const int block = std::atoi (argValue (argc, argv, "--block", "64"));
     const double tailSeconds = std::atof (argValue (argc, argv, "--tail", "0"));
+    const double bpm = std::atof (argValue (argc, argv, "--bpm", "120"));
 
-    if (rigPath == nullptr || inPath == nullptr || outPath == nullptr || block < 1)
+    if (rigPath == nullptr || inPath == nullptr || outPath == nullptr || block < 1 || bpm < tubarig::minBpm || bpm > tubarig::maxBpm)
         return usage();
 
     const auto cwd = yup::File::getCurrentWorkingDirectory();
@@ -117,6 +124,7 @@ int main (int argc, char* argv[])
     }
     if (const auto warnings = engine.getLastWarnings(); ! warnings.empty())
         std::fprintf (stderr, "tubarig-render: %s", warnings.c_str());
+    engine.setBpm (bpm);  // fixed tempo for the render; applied at the first block
 
     std::vector<const float*> inPtrs (static_cast<std::size_t> (inChannels));
     std::vector<float*> outPtrs (outChannels);
@@ -162,8 +170,8 @@ int main (int argc, char* argv[])
     writer->flush();
 
     // Report
-    std::printf ("rendered %s -> %s: %.2f s at %.0f Hz, %d-sample blocks\n", inPath, outPath,
-                 totalLength / sampleRate, sampleRate, block);
+    std::printf ("rendered %s -> %s: %.2f s at %.0f Hz, %d-sample blocks, %g BPM\n", inPath, outPath,
+                 totalLength / sampleRate, sampleRate, block, engine.getTempoSnapshot().bpm);
     for (const auto& view : engine.getNodes())
     {
         const auto inR = view.node->getInputMeter().take();
