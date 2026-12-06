@@ -32,6 +32,8 @@ yup::File AudioEngine::getSettingsDirectory()
 
 yup::String AudioEngine::start (bool withPassThrough)
 {
+    started = true;
+
     const auto stateFile = getSettingsDirectory().getChildFile ("audio-device.xml");
     std::unique_ptr<yup::XmlElement> saved;
     if (stateFile.existsAsFile())

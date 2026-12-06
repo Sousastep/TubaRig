@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // TubaRig app. Modes:
-//   TubaRig [--rig FILE] [--bindings FILE]
+//   TubaRig [--rig FILE] [--bindings FILE] [--no-audio]
 //                                   the app (a .tubarig.json / .tubabind.json; default: the last ones)
+//   TubaRig --no-audio              open the UI without starting CoreAudio (never triggers macOS Mic prompt)
 //   TubaRig --view bindings         start in the Binding editor (or --view perform)
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
 //   TubaRig --canvas-fps [secs]     Rig editor frame rate with 20 boxes and meters (just canvas-fps)
@@ -323,6 +324,9 @@ private:
 
     yup::String deviceStatus() const
     {
+        if (! audio.isStarted())
+            return "no audio (--no-audio)";
+
         auto* device = audio.getDeviceManager().getCurrentAudioDevice();
         if (device == nullptr)
             return "no audio device";
@@ -358,6 +362,9 @@ private:
 
     void showAudioSettings()
     {
+        if (! audio.isStarted())
+            audio.start();
+
         if (settingsWindow == nullptr)
             settingsWindow = std::make_unique<yup::AudioDeviceManagerWindow> (audio.getDeviceManager());
 
@@ -735,9 +742,12 @@ public:
             rig->loadStartupBindings();
         }
 
-        const auto error = audio->start();
-        if (error.isNotEmpty())
-            yup::Logger::outputDebugString ("TubaRig: audio device error: " + error);
+        if (! args.contains ("--no-audio"))
+        {
+            const auto error = audio->start();
+            if (error.isNotEmpty())
+                yup::Logger::outputDebugString ("TubaRig: audio device error: " + error);
+        }
 
         window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *rig);
         window->centreWithSize ({ 1280, 760 });
@@ -763,8 +773,8 @@ public:
         rateRun.reset();
         fpsRun.reset();
 
-        // A latency run changes the device temporarily; never save that
-        if (audio != nullptr && latencyRun == nullptr)
+        // Neither a latency run nor --no-audio should overwrite the user's saved device state
+        if (audio != nullptr && latencyRun == nullptr && audio->isStarted())
             audio->saveDeviceState();
 
         latencyRun.reset();

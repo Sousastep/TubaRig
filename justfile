@@ -7,13 +7,22 @@ default:
 configure:
     cmake --preset default
 
+# One-time macOS setup: create & trust 'TubaRig Local Dev' in Keychain so Mic permission persists across rebuilds
+setup-codesign:
+    ./scripts/setup-codesign.sh
+
 # Build app, CLI and tests (Debug)
 build: _configured
     cmake --build --preset default
+    ./scripts/codesign-app.sh build/Debug/TubaRig.app
 
 # Launch the app
 run: build
     open build/Debug/TubaRig.app
+
+# Launch the app without starting CoreAudio (never prompts for Mic, even on an ad-hoc-signed/sandboxed build)
+run-no-audio: build
+    open build/Debug/TubaRig.app --args --no-audio
 
 # GoogleTest suite
 test: build
@@ -53,10 +62,10 @@ swap-test:
     ./build-rtsan/tubarig-render --edit-test --block 128
 
 # Rig editor canvas frame rate with 20 boxes and meters running (Step 4a gate)
-canvas-fps seconds="5": build
+canvas-fps seconds="5" flags="": build
     #!/usr/bin/env bash
     out="$(mktemp -t tubarig-fps)"
-    open -W -n --stdout "$out" build/Debug/TubaRig.app --args --canvas-fps {{seconds}}
+    open -W -n --stdout "$out" build/Debug/TubaRig.app --args --canvas-fps {{seconds}} {{flags}}
     cat "$out"
     grep -q "canvas-fps: PASS" "$out"
 

@@ -25,6 +25,7 @@ public:
     /** Opens the saved device (or the default one) and starts audio. With pass-through,
         device changes are saved as they happen. Main thread. */
     yup::String start (bool withPassThrough = true);
+    bool isStarted() const noexcept { return started; }
 
     /** Saves the current device setup. Main thread. */
     void saveDeviceState() const;
@@ -53,6 +54,7 @@ private:
     GamepadQueue& gamepadQueue;
     ControllerState audioControllerState;  // audio thread only
     std::atomic<std::uint64_t> eventsDrained { 0 };
+    bool started = false;
 };
 
 } // namespace tubarig
