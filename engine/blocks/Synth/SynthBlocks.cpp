@@ -61,11 +61,14 @@ std::vector<ParamSpec> ReeseSynth::paramSpecs() const
         { "glide_ms", "Glide", 0.0f, 200.0f, 9.0f, Taper::linear, "ms", lin, 20.0f, "glide" },
         { "stereo", "Stereo", 0.0f, 100.0f, 40.0f, Taper::linear, "%", lin, 20.0f, "width" },
         { "mix", "Mix", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        tempo::syncParam(),
+        tempo::subdivParam (0),  // 4 bar: 0.125 Hz at 120 BPM, near the free 0.12 Hz
     };
 }
 
 void ReeseSynth::resetCore() noexcept
 {
+    motionPhase.reset();
     ph1 = ph2 = ph3 = lfoPh = env = 0.0;
     lp1L = lp2L = lp1R = lp2R = 0.0;
     f0 = f0Hold = 55.0;
@@ -77,6 +80,10 @@ void ReeseSynth::beginBlock() noexcept
 {
     if (pitchHz > 15.0 && pitchHz < 1200.0)
         f0Hold = pitchHz;  // the last valid pitch is held
+    synced = getParam (sync) >= 0.5f;
+    if (synced)
+        motionPhase.begin (beat, subdivisionBeats (static_cast<int> (getParam (subdiv)), beats.beatsPerBar()),
+                           tempo::SyncedPhase::off, beats.tempo().barSample, beats.tempo().generation);
 }
 
 void ReeseSynth::tick (double xl, double xr, double, double& yl, double& yr) noexcept
@@ -109,7 +116,8 @@ void ReeseSynth::tick (double xl, double xr, double, double& yl, double& yr) noe
     const double stackR = 0.34 * (v1 + (0.5 - 0.4 * sp) * v2 + (0.5 + 0.4 * sp) * v3);
 
     // Liquid motion: the tone filter dips with a slow sine
-    lfoPh = wrap01 (lfoPh + rate / sr);
+    // (synced: one cycle per subdivision, locked to the beat; a subdiv change never jumps)
+    lfoPh = synced ? wrap01 (motionPhase.position (beat)) : wrap01 (lfoPh + rate / sr);
     const double lfo = 0.5 + 0.5 * std::sin (twoPi * lfoPh);
     const double cut = std::clamp (tone * (1.0 - 0.55 * mot * (1.0 - lfo)), 80.0, sr * 0.42);
     const double a = onePole (sr, cut);
@@ -158,9 +166,8 @@ std::vector<ParamSpec> VpsSynth::paramSpecs() const
 void VpsSynth::resetCore() noexcept
 {
     f0 = f0Target = 55.0;
-    ph = bar = env = lp1 = lp2 = 0.0;
+    ph = env = lp1 = lp2 = 0.0;
     conf = confTarget = 1.0;
-    barCount = 0;
     atk = follow (sr, 0.003);
     rel = follow (sr, 0.080);
     f0Glide = follow (sr, 0.004);
@@ -186,14 +193,9 @@ void VpsSynth::tick (double xl, double xr, double, double& yl, double& yr) noexc
     ph = wrap01 (ph + std::clamp (f0, 20.0, 1000.0) / sr);
     conf += (confTarget - conf) * confGlide;
 
-    // The internal 2 s bar, counted over four bars so every orbit rate lands on the bar line
-    bar += 0.5 / sr;
-    if (bar >= 1.0)
-    {
-        bar -= 1.0;
-        barCount = (barCount + 1) % 4;
-    }
-    const double theta = wrap01 ((barCount + bar) * orbitRates[rateIdx]);
+    // Orbit rate cycles per bar of the engine tempo (8d), from the continuous beat position,
+    // so every rate lands on the bar line and a tempo change never jumps
+    const double theta = wrap01 (beat / beats.beatsPerBar() * orbitRates[rateIdx]);
 
     followEnv (env, 0.5 * (std::abs (xl) + std::abs (xr)), atk, rel);
     const double gate = std::clamp (std::sqrt (std::max (env, 0.0)) * 1.6, 0.0, 1.0);
@@ -302,8 +304,8 @@ void QuadratureChebyshev::tick (double xl, double xr, double mod, double& yl, do
     // The mod inlet rotates the angle (smoothed 5 ms, as the source's in3)
     modSm += (mod * depth - modSm) * aMod;
 
-    // Spin: Spin turns per half bar of the internal 2 s bar, integrated (never jumps)
-    spin = wrap01 (spin + spinAmt / sr);
+    // Spin: Spin turns per half bar of the engine tempo (8d), integrated (never jumps)
+    spin = wrap01 (spin + spinAmt * 2.0 * beats.beatsPerSample() / beats.beatsPerBar());
     const double spinAngle = twoPi * spin;
     const double base = angle + modSm * pi;
 

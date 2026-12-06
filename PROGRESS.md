@@ -1942,3 +1942,89 @@ and the beat cells follow. **Button x** → **Transport** (toggle_play) starts/s
   trigger is edge-detected), which matters in tests that press on consecutive blocks.
 - 8d reuses ControlLFO's sync_mode logic for LFO Classic via `engine/dsp/TempoSync.h`; move it
   there rather than duplicating.
+
+## 8d. Synced LFO, Tremolo & bar-locked effects — 2026-12-06
+
+**Built.**
+- `engine/dsp/TempoSync.h`:
+  - `BeatTracker`: a block's beat position per sample. While the transport runs it is the
+    clock's (`beatAtBlockStart + i × beatsPerSample`, never accumulated). While stopped, or
+    outside the engine, it runs on at the tempo from where it was, so tempo-locked motion
+    never freezes. When the clock runs again, the clock's position takes over (a jump).
+  - `SyncedPhase`: Max `rate~` sync modes (§1.4.1). Cycle position = (beat − origin) / L + delta.
+    - Off keeps the phase on a live subdiv change.
+    - Lock jumps in phase at once.
+    - Cycle jumps in phase on the bar line's own sample.
+    - `restart (beat)` makes that beat phase 0 (retriggers stay tempo-locked).
+    - A transport jump (generation) re-anchors at beat 0.
+  - `rateHz()` and the role-tagged param specs `syncParam()` (Free|Sync, default Free),
+    `subdivParam()` and `syncModeParam()`.
+  - The 8c ControlLFO binding now uses `SyncedPhase` (same behaviour, its tests unchanged).
+- `StereoFxBlock` and `ResonatorBlock` (so DriveFxBlock) expose `beat`, `barPhase` and `beats`
+  per (base-rate) sample.
+- **LFO Classic**:
+  - New `sync`, `subdiv` (default 1/4), `sync_mode` (Off|Lock|Cycle, default Off).
+  - Retrigger gains Bar and Beat: they restart on the clock's lines, synced or free.
+  - Synced S&H draws a new value on each cycle.
+- **Tremolo** (all three variants): `sync` + `subdiv` (default 1/8), shared `TremoloSync`.
+  Synced, the LFO's peak (full level) sits on the grid; a subdiv change keeps the phase.
+- **Bar-locked ports now on the engine tempo** (the internal 2 s bars are gone):
+  - Sideband growl's bar morph, Buchla 259's wobble and Liquid's swell use `barPhase`.
+  - VPS orbit uses the continuous `beat / beatsPerBar × rate`, so it no longer wraps at 4 bars.
+  - Quadrature Chebyshev's spin integrates `spin × 2 × beatsPerSample / beatsPerBar`.
+- **Barberpole comb**: `sync` + `subdiv` (default 1/2 = its 1 Hz at 120 BPM). Synced, only
+  the shift's rate is synced, in Rate's sign; the SSB phase stays integrated.
+- **Reese**: `sync` + `subdiv` (default 4 bar ≈ its 0.12 Hz). Synced, the motion LFO is
+  phase-locked to the beat (Off mode).
+- Kept free-Hz: Chorus, Flanger, Allpass Phaser and the PSOLA micro-drifts (§7 #3).
+- Fixture `tempo_sync.tubarig.json`, rendered by `just rtsan` at `--bpm 137`:
+  - Tremolo 1/8 → Filter SVF, with an LFO on its cutoff (1/8, Cycle, Bar retrigger);
+  - → Barberpole comb (1 bar) → Reese (1 bar) → Sideband growl → Liquid.
+- `just drift-test` adds synced LFO Classic and Tremolo Classic (1/4) at 3 rates × 6 block
+  sizes for 5 minutes each. Every quarter-beat crossing of 0.5 is checked against the
+  analytic time.
+
+**Gates.**
+- `just test`: +7 `TempoSync` tests.
+  - `SyncedPhase`'s three modes and its restarts.
+  - The LFO at 137 BPM 1/8 wraps on the grid (±0.05 sample after the smoother's constant lag)
+    at 44.1/48/96 kHz × blocks 1/7/64/333/2048.
+  - Off/Lock/Cycle on a live 1/4 → 1/8 change: the raw phase matches each mode's expectation
+    within 0.015, and Off and Cycle don't jump.
+  - Bar and Beat retriggers.
+  - Synced Tremolo: full level on every beat and silence half way at 137 BPM. In all three
+    variants, 1/4 at 120 BPM = 1/8 at 60 BPM (and ≠ 1/8 at 120).
+  - The 5 bar-locked ports, Barberpole comb and Reese: a 2 s bar at 60 BPM 2/4 = 120 BPM 4/4 =
+    180 BPM 6/4, so the rate scales with BPM; a 4 s bar (60 BPM 4/4) differs.
+  - With Free (the default), LFO, Tremolos, Barberpole comb and Reese don't change with the tempo.
+  - Conformance passes for every modified block (new params at min/max included).
+- `just drift-test` PASS: synced LFO worst drift 1.2e-4 samples/min, Tremolo 3.4e-5
+  (interpolation noise), 11 133 crossings each.
+- `just rtsan` clean. `just swap-test` PASS (32/64/128).
+- **Prior 120 BPM output**, checked with a render before and after on the F-major fixture:
+  - Quadrature Chebyshev is bit-identical.
+  - Sideband growl, VPS orbit, Buchla 259 and Liquid differ by −92 / −71 / −67 / −80 dB residual.
+  - The cause: the old counters stepped before use, a 1–2-sample phase lead. With the phase
+    shifted back by one sample, growl and VPS match to −156 / −134 dB.
+- Not heard yet.
+
+**Try.** `just run`, then:
+- Drop an **LFO** onto a Filter's orange inlet, Sync: Sync, Subdivision 1/8: the wobble locks
+  to the toolbar BPM. Drag the BPM and it follows.
+- Switch Subdivision 1/8 ↔ 1/16 while playing, in each Sync mode:
+  - Off: smooth, but drifts off the grid;
+  - Lock: jumps onto the grid;
+  - Cycle: lands back on the grid at the next bar.
+- **Tremolo** Sync on (1/8): the pulses fall on the beat cells.
+- Load `tests/fixtures/rigs/tempo_sync.tubarig.json` and change the tempo: everything moves
+  with it, including Liquid's swell and the growl's morph.
+
+**Gotchas for next session.**
+- Synced blocks keep moving at the tempo while the transport is stopped, unlike the 8c
+  ControlLFO/Clock bindings, which hold. On Play the clock restarts at beat 0, and synced
+  phases jump to it. The LFO's 1.5 ms smoother covers the jump; a tremolo can step there.
+- Switching Sync Free ↔ Sync jumps the phase (no crossfade), and so does Lock mode.
+- `sync`/`subdiv` read `getParam` once per block (integer params, not smoothed).
+- Barberpole comb's synced rate is frequency-only: its SSB shift has no beat phase to lock.
+- 8e reuses `tempo::syncParam()`/`subdivParam()` and `rateHz()` for the Delay variants
+  (roles `sync`, `subdiv`).

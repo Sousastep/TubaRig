@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "DriftTest.h"
 
+#include "engine/core/Subdivision.h"
+#include "engine/graph/BlockRegistry.h"
 #include "engine/graph/Engine.h"
 #include "engine/tempo/TempoClock.h"
 
@@ -96,6 +98,82 @@ double runEngine (double sr, int block, double bpm)
     const long double position = static_cast<long double> (t.beatCount) + static_cast<long double> (t.beatPhase);
     return std::fabs (static_cast<double> (position - analyticBeat (total, bpm, sr))) * 60.0 * sr / bpm;
 }
+/** A synced block (8d) run on its own for 5 minutes, block by block, with a TempoClock like
+    the Engine's: the times its wave crosses 0.5 (interpolated) against the analytic times of
+    the same phase. The error at the first crossing (the LFO's smoother lag, a constant) is
+    taken off; what remains must stay under a sample. LFO Classic: synced sine 1/4, rising
+    through 0.5 at a quarter of each beat. Tremolo Classic: synced 1/4, depth 100 % on a
+    constant input, falling through 0.5 at a quarter of each beat. */
+struct SyncedResult
+{
+    double drift = 0.0, maxError = 0.0;
+    long long crossings = 0;
+};
+
+SyncedResult runSynced (bool tremolo, double sr, int block, double bpm)
+{
+    auto node = tremolo ? tubarig::BlockRegistry::getInstance().create ("Tremolo", "Classic")
+                        : tubarig::BlockRegistry::getInstance().create ("LFO", "Classic");
+    SyncedResult r;
+    if (node == nullptr)
+    {
+        r.maxError = 1.0e9;
+        return r;
+    }
+    const auto set = [&node] (const char* id, float v) { node->setParam (node->findParam (id), v); };
+    set ("sync", 1.0f);
+    set ("subdiv", static_cast<float> (tubarig::subdivQuarter));
+    if (tremolo)
+        set ("depth", 100.0f);
+    node->prepareNode (sr, block);
+    tubarig::TempoClock clock;
+    clock.setBpm (bpm);
+    clock.prepare (sr);
+
+    tubarig::ChannelBuffer in, out;
+    in.allocate (1, block);
+    out.allocate (2, block);
+    std::fill_n (in.channel (0), block, 1.0f);
+    tubarig::AnalysisContext analysis;
+    tubarig::ControlPorts control;
+    control.analysis = &analysis;
+    tubarig::AudioPorts audio;
+    audio.inputs[0] = &in;
+    audio.numInputs = tremolo ? 1 : 0;
+    audio.outputs[0] = &out;
+    audio.numOutputs = 1;
+
+    const auto total = static_cast<long long> (minutes * 60.0 * sr);
+    const long double samplesPerBeat = 60.0L * static_cast<long double> (sr) / static_cast<long double> (bpm);
+    double last = tremolo ? 1.0 : 0.0, firstError = 0.0;
+    for (long long pos = 0; pos < total; pos += block)
+    {
+        const int n = static_cast<int> (std::min<long long> (block, total - pos));
+        const auto tempo = clock.advance (n);
+        control.tempo = &tempo;
+        node->processNode (audio, control, n);
+        const float* o = out.channel (0);
+        for (int i = 0; i < n; ++i)
+        {
+            const double v = static_cast<double> (o[i]);
+            const bool crossed = tremolo ? (last > 0.5 && v <= 0.5) : (last < 0.5 && v >= 0.5);
+            if (crossed && pos + i > 0)
+            {
+                const double t = static_cast<double> (pos + i - 1) + (last - 0.5) / (last - v);
+                const auto k = static_cast<long double> (r.crossings);
+                const double expected = static_cast<double> ((k + 0.25L) * samplesPerBeat);
+                const double error = t - expected;
+                if (r.crossings == 0)
+                    firstError = error;
+                r.maxError = std::max (r.maxError, std::fabs (error - firstError));
+                r.drift = std::fabs (error - firstError) / minutes;
+                ++r.crossings;
+            }
+            last = v;
+        }
+    }
+    return r;
+}
 } // namespace
 
 int runDriftTest()
@@ -144,6 +222,30 @@ int runDriftTest()
                 std::printf ("    FAIL %6.0f Hz block %d %.3f BPM: %.3g samples after %.0f min\n", sr, block, bpm, err, minutes);
         }
     std::printf ("    worst %.3g samples after %.0f min\n", worstEngine, minutes);
+
+    // Synced LFO Classic and Tremolo Classic (8d) at every rate and block size
+    for (const bool tremolo : { false, true })
+    {
+        std::printf ("  Synced %s (1/4; every quarter-beat crossing):\n", tremolo ? "Tremolo Classic" : "LFO Classic");
+        double worst = 0.0, worstMaxSynced = 0.0;
+        long long crossings = 0;
+        for (const double sr : rates)
+            for (const int block : blocks)
+            {
+                const double bpm = tempos[static_cast<std::size_t> (block) % 3];
+                const auto r = runSynced (tremolo, sr, block, bpm);
+                worst = std::max (worst, r.drift);
+                worstMaxSynced = std::max (worstMaxSynced, r.maxError);
+                crossings += r.crossings;
+                const auto expected = static_cast<long long> (minutes * bpm) - 1;
+                const bool ok = r.drift < 1.0 && r.maxError < 1.0 && r.crossings >= expected;
+                pass = pass && ok;
+                if (! ok)
+                    std::printf ("    FAIL %6.0f Hz block %d %.3f BPM: drift %.3g smp/min, max %.3g smp, %lld crossings\n", sr, block, bpm, r.drift,
+                                 r.maxError, r.crossings);
+            }
+        std::printf ("    worst drift %.3g samples/min, worst error %.3g samples, %lld crossings checked\n", worst, worstMaxSynced, crossings);
+    }
 
     std::printf ("drift-test: %s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;

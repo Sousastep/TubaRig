@@ -61,6 +61,8 @@ void ResonatorBlock::reset() noexcept
         std::fill (r.begin(), r.end(), 0.0f);
     ringPos = 0;
     lastEnv = env = 0.0;
+    beat = barPhase = 0.0;
+    beats.reset();
     mixSmooth.reset (getParam (mixIndex()) * 0.01f);
     resetCore();
 }
@@ -78,6 +80,13 @@ void ResonatorBlock::process (AudioPorts& audio, ControlPorts& control, int n) n
     // The analysis envelope is per block: glide across it
     const double envTarget = envNorm (static_cast<double> (analysis->envelope));
     const double envStep = (envTarget - lastEnv) / static_cast<double> (std::max (1, n));
+    beats.begin (*control.tempo, sr, n);
+    const auto tempoAt = [this] (int i)
+    {
+        beat = beats.beatAt (static_cast<double> (i));
+        barPhase = tempo::frac (beat / beats.beatsPerBar());
+    };
+    tempoAt (0);
     beginBlock (n);
 
     const float* inL = in.channel (0);
@@ -91,6 +100,7 @@ void ResonatorBlock::process (AudioPorts& audio, ControlPorts& control, int n) n
         for (int i = 0; i < n; ++i)
         {
             env = lastEnv + envStep * static_cast<double> (i + 1);
+            tempoAt (i);
             const double xl = static_cast<double> (inL[i]), xr = static_cast<double> (inR[i]);
             controlTick (xl, xr, modAt (i));
             double yl = 0.0, yr = 0.0;
@@ -108,6 +118,7 @@ void ResonatorBlock::process (AudioPorts& audio, ControlPorts& control, int n) n
         for (int i = 0; i < n; ++i)
         {
             env = lastEnv + envStep * static_cast<double> (i + 1);
+            tempoAt (i);
             controlTick (static_cast<double> (inL[i]), static_cast<double> (inR[i]), modAt (i));
             for (int k = 0; k < 2; ++k)
             {

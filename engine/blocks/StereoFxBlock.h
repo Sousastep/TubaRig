@@ -3,6 +3,7 @@
 #pragma once
 
 #include "engine/core/EffectNode.h"
+#include "engine/dsp/TempoSync.h"
 
 #include <array>
 #include <vector>
@@ -13,6 +14,9 @@ namespace tubarig
 /** What the 7i and 7j blocks share: audio in, an optional `mod` inlet, stereo out, a
     base-rate per-sample tick (a mono input feeds both sides); the tuba's pitch (7b, held
     between notes; 0 before the first note), isPlaying and envelope are read once per block.
+    The engine tempo (8d) is per sample: `beat` and `barPhase` are set before each tick (the
+    clock's position; running on at the tempo while the transport is stopped, BeatTracker),
+    `sampleIndex` is the tick's sample within the block.
     Most aren't a filtered copy of their input, so by default their latency isn't measurable
     by correlation (BlockInfo::latencyMeasurable). */
 class StereoFxBlock : public EffectNode
@@ -41,6 +45,9 @@ protected:
 
     double sr = 48000.0, pitchHz = 0.0, envelope = 0.0, confidence = 0.0;
     bool playing = false;
+    double beat = 0.0, barPhase = 0.0;  // this sample's beat position and phase in the bar (0..1)
+    int sampleIndex = 0;
+    tempo::BeatTracker beats;  // the block's tempo (beats.tempo(), beats.beatsPerSample())
 
 private:
     std::array<LinearSmoother, 12> smooth;

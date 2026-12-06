@@ -14,8 +14,8 @@ namespace tubarig
     Parker, DAFx-17): five parallel op-amp folding cells at the 259's resistor thresholds,
     summed with their inverted weights (ADAA on the piecewise-linear transfer), then the
     summing amp's lowpass. Timbre is the drive in volts; Envelope adds the input's own level
-    (x 5 V); Symmetry offsets L and R oppositely, Wobble sweeps it on an internal 0.5 Hz
-    cycle (the source's bar, until the tempo milestone). The resting output is removed, so
+    (x 5 V); Symmetry offsets L and R oppositely, Wobble sweeps it once per bar of the
+    engine tempo (8d; the source's bar). The resting output is removed, so
     symmetry never leaks as DC. */
 class BuchlaWavefolder final : public DriveFxBlock
 {
@@ -36,7 +36,7 @@ protected:
 
 private:
     std::array<double, 2> v1 {}, f1 {}, lp {}, dcX {}, dcY {};
-    double env = 0.0, wobblePh = 0.0, effDrive = 4.2, sym = 0.0, aLp = 0.0, dcPole = 0.0;
+    double env = 0.0, effDrive = 4.2, sym = 0.0, aLp = 0.0, dcPole = 0.0;
 };
 
 /** Wavefolder Chebyshev (12_adaa_chebyshev_wavefolder [4]; Bilbao, Esqueda, Parker &
@@ -68,8 +68,8 @@ private:
 /** Wavefolder Liquid (adaa_fold_liquid [4]): an ADAA sine folder on the band above a
     complementary one-pole crossover; the lows pass untouched, so the sub never moves. The
     drive follows the input's level, eases off on high notes (Key track, 7b pitch; 55 Hz
-    before the first note) and swells Swells-per-cycle times over an internal 2 s bar (until
-    the tempo milestone); makeup 1 / sqrt (gain). Mix acts on the high band only, exactly
+    before the first note) and swells Swells-per-cycle times per bar of the engine tempo
+    (8d; the source's bar); makeup 1 / sqrt (gain). Mix acts on the high band only, exactly
     the source's blend. */
 class LiquidWavefolder final : public DriveFxBlock
 {
@@ -90,7 +90,7 @@ private:
     double run (int ch, double x, double biasSign) noexcept;
     std::array<double, 2> u1 {};
     std::array<modfx::OnePole, 2> low, dc;
-    double f0 = 55.0, bar = 0.0, envInt = 0.0, gSm = 4.0, g = 4.0, makeup = 0.5, bs = 0.15, rest = 0.0;
+    double f0 = 55.0, envInt = 0.0, gSm = 4.0, g = 4.0, makeup = 0.5, bs = 0.15, rest = 0.0;
     double aLow = 0.0, aDc = 0.0;
 };
 

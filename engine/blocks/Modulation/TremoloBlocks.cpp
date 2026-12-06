@@ -16,6 +16,7 @@ constexpr auto lin = SmoothMode::linear;
 constexpr auto mul = SmoothMode::multiplicative;
 
 double wrap01 (double x) { return x - std::floor (x); }
+constexpr int subdivEighth = 5;  // 1/8 of the table (PLAN_TEMPO §1.3)
 double pct (float v) { return 0.01 * static_cast<double> (v); }
 double slew (double seconds, double sr) { return 1.0 - std::exp (-1.0 / (seconds * sr)); }
 
@@ -35,6 +36,8 @@ std::vector<ParamSpec> ClassicTremolo::paramSpecs() const
         { "depth", "Depth", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "depth" },
         { "shape", "Sine / tri / square", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "shape" },
         { "width", "Spread (autopan)", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "width" },
+        tempo::syncParam(),
+        tempo::subdivParam (subdivEighth),
     };
 }
 
@@ -44,7 +47,7 @@ void ClassicTremolo::tick (double xl, double xr, double, double& yl, double& yr)
     const double d = pct (next (depth));
     const double s = pct (next (shape));
     const double spread = pct (next (width));
-    phase = wrap01 (phase + rate / sr);
+    const double phase = lfo.next (freePhase, rate, sr, beat);
 
     // Sine → triangle (s = 0.5) → soft square (s = 1), all −1..1 on the same phase
     const auto wave = [s] (double ph)
@@ -73,13 +76,16 @@ std::vector<ParamSpec> HarmonicTremolo2::paramSpecs() const
         { "split", "Split", 0.0f, 5.0f, 1.0f, Taper::integer, "x f0", lin, 20.0f, "split" },
     };
     p[split].choices = "2/1|3/1|5/2|4/1|6/1|8/1";
+    p.push_back (tempo::syncParam());
+    p.push_back (tempo::subdivParam (subdivEighth));
     return p;
 }
 
 void HarmonicTremolo2::resetCore() noexcept
 {
     lo = {};
-    phase = 0.0;
+    freePhase = 0.0;
+    lfo.reset();
     f0 = 55.0;
     xo = 165.0;
 }
@@ -95,7 +101,7 @@ void HarmonicTremolo2::tick (double xl, double xr, double, double& yl, double& y
 
     followPitch (f0, pitchHz, sr);
     xo += (std::clamp (f0 * mult, 30.0, sr * 0.45) - xo) * slew (0.03, sr);
-    phase = wrap01 (phase + rate / sr);
+    const double phase = lfo.next (freePhase, rate, sr, beat);
 
     // Sine → cube: lingers at the extremes, a squarer tremolo from the same phase
     const auto wave = [s] (double ph)
@@ -124,13 +130,16 @@ std::vector<ParamSpec> HarmonicTremolo3::paramSpecs() const
         { "low_split", "Low split", 3.0f, 6.0f, 4.0f, Taper::linear, "x f0", lin, 20.0f, "low_split" },
         { "high_split", "High split", 7.0f, 12.0f, 8.0f, Taper::linear, "x f0", lin, 20.0f, "high_split" },
         { "sub_hold", "Sub hold", 0.0f, 100.0f, 70.0f, Taper::linear, "%", lin, 20.0f, "sub_hold" },
+        tempo::syncParam(),
+        tempo::subdivParam (subdivEighth),
     };
 }
 
 void HarmonicTremolo3::resetCore() noexcept
 {
     bands = {};
-    phase = 0.0;
+    freePhase = 0.0;
+    lfo.reset();
     f0 = 55.0;
     spLo = 220.0;
     spHi = 440.0;
@@ -166,7 +175,7 @@ void HarmonicTremolo3::tick (double xl, double xr, double, double& yl, double& y
     hiC.set (std::clamp (std::max (spHi, fLo * 1.05), 25.0, sr * 0.45), sr, butterworth);
 
     // Three phases; at rotation 1 a third of a cycle apart, so the gains sum to 3
-    phase = wrap01 (phase + rate / sr);
+    const double phase = lfo.next (freePhase, rate, sr, beat);
     const double rot = rotAmt / 3.0;
     const double sA = std::sin (twoPi * phase), sB = std::sin (twoPi * (phase + rot)), sC = std::sin (twoPi * (phase + 2.0 * rot));
     const double eNet = (1.0 - hold) * sA + sB + sC;

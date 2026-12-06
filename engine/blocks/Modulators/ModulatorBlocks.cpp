@@ -31,11 +31,14 @@ BlockInfo LfoBlock::info() const
         { "depth", "Depth", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "depth" },
         { "offset", "Floor", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "offset" },
         { "phase", "Phase", 0.0f, 360.0f, 0.0f, Taper::linear, "deg", lin, 20.0f, "phase" },
-        { "retrigger", "Retrigger", 0.0f, 2.0f, 0.0f, Taper::integer, "", lin, 20.0f, "retrigger" },
+        { "retrigger", "Retrigger", 0.0f, 4.0f, 0.0f, Taper::integer, "", lin, 20.0f, "retrigger" },
         { "env_scale", "Env scale", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "env_scale" },
+        tempo::syncParam(),
+        tempo::subdivParam(),
+        tempo::syncModeParam(),
     };
     b.params[shape].choices = "Sine|Tri|Saw Down|Saw Up|Square|S&H";
-    b.params[retrigger].choices = "Off|Onset|Play start";
+    b.params[retrigger].choices = "Off|Onset|Play start|Bar|Beat";
     b.tailPolicy = TailPolicy::crossfade;
     return b;
 }
@@ -62,7 +65,10 @@ void LfoBlock::reset() noexcept
     envScaleSmooth.reset (getParam (envScale) * 0.01f);
     env = 0.0;
     held = 0.5f;
-    wasPlaying = false;
+    wasPlaying = wasSynced = false;
+    lastWhole = 0.0;
+    beats.reset();
+    phaser.reset();
     rng = 0x9e3779b9u;
     out = std::clamp (static_cast<double> (offsetSmooth.getCurrent()
                                            + depthSmooth.getCurrent() * (1.0f - envScaleSmooth.getCurrent())
@@ -110,25 +116,62 @@ void LfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcep
     envScaleSmooth.setTarget (getParam (envScale) * 0.01f);
     const double envTarget = envNorm (static_cast<double> (a.envelope));
 
+    const auto& t = *control.tempo;
+    beats.begin (t, sr, n);
     int restartAt = -1;
     if (retrig == retriggerOnset)
         restartAt = a.onset;
     else if (retrig == retriggerPlay && a.isPlaying && ! wasPlaying)
         restartAt = 0;
+    else if (retrig == retriggerBar)
+        restartAt = t.barSample;
+    else if (retrig == retriggerBeat)
+        restartAt = t.beatSample;
     wasPlaying = a.isPlaying;
+
+    // Synced: in phase with the grid from beat 0 when sync turns on (or the first block)
+    const bool synced = getParam (sync) >= 0.5f;
+    if (synced)
+    {
+        const double L = subdivisionBeats (static_cast<int> (getParam (subdiv)), beats.beatsPerBar());
+        phaser.begin (beats.beatAt (0.0), L, static_cast<int> (getParam (syncMode)), t.barSample, t.generation, ! wasSynced, 0.0);
+        if (! wasSynced)
+            lastWhole = std::floor (phaser.position (beats.beatAt (0.0)));
+    }
+    wasSynced = synced;
 
     float* o = audio.outputs[0]->channel (0);
     for (int i = 0; i < n; ++i)
     {
-        if (i == restartAt)
+        double pos = cycle;
+        if (synced)
         {
-            cycle = 0.0;
+            const double beat = beats.beatAt (static_cast<double> (i));
+            phaser.advance (i);
+            if (i == restartAt)
+            {
+                phaser.restart (beat);
+                lastWhole = 0.0;
+                held = nextRandom();
+            }
+            pos = phaser.position (beat);
+            const double whole = std::floor (pos);
+            if (whole != lastWhole)
+            {
+                lastWhole = whole;
+                held = nextRandom();
+            }
+            pos -= whole;
+        }
+        else if (i == restartAt)
+        {
+            cycle = pos = 0.0;
             held = nextRandom();
         }
         rate += (targetRate - rate) * rateCoeff;
         env += (envTarget - env) * envCoeff;
 
-        double p = cycle + static_cast<double> (phaseSmooth.next());
+        double p = pos + static_cast<double> (phaseSmooth.next());
         p -= std::floor (p);
         const float w = wave (sh, static_cast<float> (p), skewSmooth.next(), held);
         const float es = envScaleSmooth.next();
@@ -137,6 +180,8 @@ void LfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcep
         out += (target - out) * outCoeff;
         o[i] = static_cast<float> (out);
 
+        if (synced)
+            continue;
         cycle += rate / sr;
         if (cycle >= 1.0)
         {

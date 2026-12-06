@@ -124,7 +124,7 @@ void SidebandGrowl::resetCore() noexcept
     bessel (0.0);
     dcL = {};
     f0Smooth = 55.0;
-    freeBar = envInt = modPh = oeSm = 0.0;
+    envInt = modPh = oeSm = 0.0;
     lhSm = -0.6;
     ctlCount = 0;
     dcA = 1.0 - std::exp (-twoPi * 10.0 / sr);
@@ -190,9 +190,6 @@ void SidebandGrowl::tick (double xl, double xr, double, double& yl, double& yr) 
     f0Smooth += (f0Target - f0Smooth) * (1.0 - std::exp (-1.0 / (0.004 * sr)));
     const double f0 = std::clamp (f0Smooth, 20.0, 1000.0);
 
-    // Bar: the internal 2 s bar (120 BPM 4/4) until the tempo milestone
-    freeBar = wrap01 (freeBar + 0.5 / sr);
-
     // The source's own envelope follower (5 / 120 ms) opens the index
     const double absMono = 0.5 * (std::abs (xl) + std::abs (xr));
     const double atk = 1.0 - std::exp (-1.0 / (0.005 * sr)), rel = 1.0 - std::exp (-1.0 / (0.120 * sr));
@@ -209,7 +206,7 @@ void SidebandGrowl::tick (double xl, double xr, double, double& yl, double& yr) 
 
     const double div = std::round (std::clamp (static_cast<double> (next (morphDiv)), 1.0, 16.0));
     const double lhT = std::clamp (static_cast<double> (next (lowHigh)) * 0.01
-                                       + static_cast<double> (next (barMorph)) * 0.01 * std::sin (twoPi * wrap01 (freeBar * div)),
+                                       + static_cast<double> (next (barMorph)) * 0.01 * std::sin (twoPi * wrap01 (barPhase * div)),
                                    -1.0, 1.0);
     const double ctl = 1.0 - std::exp (-1.0 / (0.01 * sr));
     lhSm += (lhT - lhSm) * ctl;

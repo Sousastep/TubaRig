@@ -37,6 +37,9 @@ void StereoFxBlock::reset() noexcept
         smooth[static_cast<std::size_t> (i)].reset (getParam (i));
     pitchHz = envelope = confidence = 0.0;
     playing = false;
+    beat = barPhase = 0.0;
+    sampleIndex = 0;
+    beats.reset();
     resetCore();
 }
 
@@ -55,12 +58,19 @@ void StereoFxBlock::process (AudioPorts& audio, ControlPorts& control, int n) no
     playing = control.analysis->isPlaying;
     envelope = static_cast<double> (control.analysis->envelope);
     confidence = static_cast<double> (control.analysis->confidence);
+    beats.begin (*control.tempo, sr, n);
+    beat = beats.beatAt (0.0);
+    barPhase = beats.barPhaseAt (0.0);
+    sampleIndex = 0;
     beginBlock();
 
     float* ol = out.channel (0);
     float* orr = out.channel (1);
     for (int i = 0; i < n; ++i)
     {
+        sampleIndex = i;
+        beat = beats.beatAt (static_cast<double> (i));
+        barPhase = tempo::frac (beat / beats.beatsPerBar());
         double yl = 0.0, yr = 0.0;
         const double m = mod != nullptr ? static_cast<double> (std::clamp (mod[i], 0.0f, 1.0f)) : 0.0;
         tick (static_cast<double> (l[i]), static_cast<double> (r[i]), m, yl, yr);

@@ -6,6 +6,7 @@
 #include "TempoBindingBlocks.h"
 
 #include "engine/core/Subdivision.h"
+#include "engine/dsp/TempoSync.h"
 
 #include <algorithm>
 #include <cmath>
@@ -378,49 +379,12 @@ public:
         else
         {
             const auto& t = ctx.tempo;
-            const int mode = static_cast<int> (c.num[1]);
             const double L = subdivisionBeats (static_cast<int> (c.num[3]), t.beatsPerBar);
-            if (reset || ! synced || t.generation != generation)
-            {
-                // A (re)start: in phase from this block (reset) or from the clock's beat 0
-                origin = reset ? t.beatAtBlockStart : 0.0;
-                delta = 0.0;
-                snapPending = snapNext = false;
-            }
-            else if (L != lastL)
-            {
-                const double rel = t.beatAtBlockStart - origin;
-                if (mode == lock)
-                    delta = 0.0;
-                else
-                {
-                    // Keep the phase where it is, at the new rate
-                    delta = frac (rel / lastL + delta - rel / L);
-                    snapPending = mode == cycle;
-                    snapNext = false;
-                }
-            }
-            if (mode == lock)
-            {
-                delta = 0.0;
-                snapPending = false;
-            }
-
-            // cycle: back in phase on the first tick that starts at or after the next bar line
-            if (snapPending)
-            {
-                if (snapNext || t.barSample == 0)
-                {
-                    delta = 0.0;
-                    snapPending = snapNext = false;
-                }
-                else if (t.barSample > 0)
-                    snapNext = true;
-            }
-
-            cyclePos = (t.beatAtBlockStart - origin) / L + delta;
-            lastL = L;
-            generation = t.generation;
+            // A (re)start: in phase from this block (reset) or from the clock's beat 0
+            phaser.begin (t.beatAtBlockStart, L, static_cast<int> (c.num[1]), t.barSample, t.generation, reset || ! synced,
+                          reset ? t.beatAtBlockStart : 0.0);
+            phaser.advance (0);
+            cyclePos = phaser.position (t.beatAtBlockStart);
             synced = true;
         }
         out[0].x = static_cast<float> (wave (static_cast<int> (c.num[4]), frac (cyclePos + static_cast<double> (c.num[5]))));
@@ -428,9 +392,8 @@ public:
 
 private:
     double freePhase = 0.0;
-    double origin = 0.0, delta = 0.0, lastL = 1.0;
-    std::uint64_t generation = 0;
-    bool synced = false, snapPending = false, snapNext = false;
+    tempo::SyncedPhase phaser;
+    bool synced = false;
 };
 
 //==============================================================================

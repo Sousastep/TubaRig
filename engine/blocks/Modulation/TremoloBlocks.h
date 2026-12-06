@@ -12,24 +12,54 @@
 namespace tubarig
 {
 
+/** The Tremolo variants' tempo sync (8d): with `sync` on, the LFO's phase comes from the
+    engine's beat position, one cycle per `subdiv`, its peak (full level) on the grid; a
+    subdiv change keeps the phase (rate~ off). Free (the default) runs on Rate as before. */
+struct TremoloSync
+{
+    tempo::SyncedPhase phaser;
+    bool on = false;
+
+    void reset() noexcept { phaser.reset(); on = false; }
+
+    void begin (float syncValue, float subdivValue, const tempo::BeatTracker& beats, double beat) noexcept
+    {
+        on = syncValue >= 0.5f;
+        if (on)
+            phaser.begin (beat, subdivisionBeats (static_cast<int> (subdivValue), beats.beatsPerBar()), tempo::SyncedPhase::off,
+                          beats.tempo().barSample, beats.tempo().generation);
+    }
+
+    /** The phase 0..1 at this sample: synced from the beat (sin peaks on the grid), else free. */
+    double next (double& freePhase, double rate, double sampleRate, double beat) const noexcept
+    {
+        if (on)
+            return tempo::frac (phaser.position (beat) + 0.25);
+        freePhase = tempo::frac (freePhase + rate / sampleRate);
+        return freePhase;
+    }
+};
+
 /** Tremolo Classic: written for TubaRig. One LFO (Shape: sine → triangle → soft square)
     dips the level by up to Depth; Spread offsets the right side's phase up to half a cycle,
     which at 100 % is an autopan (the two gains sum to one). Never louder than the input. */
 class ClassicTremolo final : public StereoFxBlock
 {
 public:
-    enum Param { rateHz, depth, shape, width };
+    enum Param { rateHz, depth, shape, width, sync, subdiv };
 
 protected:
     const char* familyName() const override { return "Tremolo"; }
     const char* variantName() const override { return "Classic"; }
     std::vector<ParamSpec> paramSpecs() const override;
     bool latencyMeasurable() const override { return true; }
-    void resetCore() noexcept override { phase = 0.0; }
+    void resetCore() noexcept override { freePhase = 0.0; lfo.reset(); }
+    void beginBlock() noexcept override { lfo.begin (getParam (sync), getParam (subdiv), beats, beat); }
     void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept override;
 
 private:
-    double phase = 0.0;
+    double freePhase = 0.0;
+    TremoloSync lfo;
 };
 
 /** Tremolo Harmonic 2-band (harmonic_two_band_tremolo [5]; Disch & Zölzer DAFx-99, Pekonen &
@@ -40,7 +70,7 @@ private:
 class HarmonicTremolo2 final : public StereoFxBlock
 {
 public:
-    enum Param { rateHz, depth, shape, width, split };
+    enum Param { rateHz, depth, shape, width, split, sync, subdiv };
 
 protected:
     const char* familyName() const override { return "Tremolo"; }
@@ -48,11 +78,13 @@ protected:
     std::vector<ParamSpec> paramSpecs() const override;
     bool latencyMeasurable() const override { return true; }
     void resetCore() noexcept override;
+    void beginBlock() noexcept override { lfo.begin (getParam (sync), getParam (subdiv), beats, beat); }
     void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept override;
 
 private:
     std::array<double, 4> lo {};  // L1, L2, R1, R2
-    double phase = 0.0, f0 = 55.0, xo = 165.0;
+    double freePhase = 0.0, f0 = 55.0, xo = 165.0;
+    TremoloSync lfo;
 };
 
 /** Tremolo Harmonic 3-band (harmonic_triband_tremolo [4]; Disch & Zölzer DAFx-99 §5): three
@@ -63,13 +95,14 @@ private:
 class HarmonicTremolo3 final : public StereoFxBlock
 {
 public:
-    enum Param { rateHz, depth, rotation, lowSplit, highSplit, subHold };
+    enum Param { rateHz, depth, rotation, lowSplit, highSplit, subHold, sync, subdiv };
 
 protected:
     const char* familyName() const override { return "Tremolo"; }
     const char* variantName() const override { return "Harmonic 3-band"; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;
+    void beginBlock() noexcept override { lfo.begin (getParam (sync), getParam (subdiv), beats, beat); }
     void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept override;
 
 private:
@@ -80,7 +113,8 @@ private:
     };
     std::array<Bands, 2> bands;
     SvfCoeffs loC, hiC;
-    double phase = 0.0, f0 = 55.0, spLo = 220.0, spHi = 440.0;
+    double freePhase = 0.0, f0 = 55.0, spLo = 220.0, spHi = 440.0;
+    TremoloSync lfo;
 };
 
 } // namespace tubarig

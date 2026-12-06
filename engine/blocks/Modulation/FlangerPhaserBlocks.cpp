@@ -350,6 +350,8 @@ std::vector<ParamSpec> BarberpolePhaser::paramSpecs() const
         { "width", "Width", 0.0f, 100.0f, 2.0f, Taper::linear, "%", lin, 20.0f, "width" },
         { "mix", "Mix", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "mix" },
         { "output_db", "Output", -24.0f, 12.0f, -4.5f, Taper::decibels, "dB", lin, 20.0f, "output" },
+        tempo::syncParam(),
+        tempo::subdivParam (3),  // 1/2: 1 Hz at 120 BPM, the free default (the source's 2 cycles per bar)
     };
 }
 
@@ -383,7 +385,11 @@ void BarberpolePhaser::resetCore() noexcept
 
 void BarberpolePhaser::tick (double xl, double xr, double, double& yl, double& yr) noexcept
 {
-    const double shift = static_cast<double> (next (rateHz));
+    // Synced: one cycle per subdivision at the engine tempo, in Rate's direction (8d)
+    const double freeShift = static_cast<double> (next (rateHz));
+    const double shift = getParam (sync) >= 0.5f
+                             ? (freeShift < 0.0 ? -1.0 : 1.0) * tempo::rateHz (true, 0.0, static_cast<int> (getParam (subdiv)), beats.tempo())
+                             : freeShift;
     const double ratio = static_cast<double> (next (combRatio));
     const double fb = pct (next (feedback));
     const double a = -0.9 * pct (next (warp));

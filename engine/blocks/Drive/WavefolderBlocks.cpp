@@ -89,7 +89,7 @@ void BuchlaWavefolder::resetVariant() noexcept
     lp.fill (0.0);
     dcX.fill (0.0);
     dcY.fill (0.0);
-    env = wobblePh = 0.0;
+    env = 0.0;
     dcPole = 1.0 - 2.0 * pi * 10.0 / coreRate;
 }
 
@@ -100,8 +100,8 @@ void BuchlaWavefolder::controlVariant (double inL, double inR) noexcept
     env += (peak - env) * (1.0 - std::exp (-1.0 / ((peak > env ? 0.002 : 0.150) * sr)));
     const double envIn = std::clamp (env * 3.0, 0.0, 1.5);
     effDrive = std::clamp (driveNow + std::clamp (next (envAmount), 0.0, 100.0) * 0.01 * envIn * 5.0, 0.2, 11.0);
-    wobblePh = modfx::wrap01 (wobblePh + 0.5 / sr);
-    sym = std::clamp (next (symmetryV), -2.5, 2.5) + std::sin (2.0 * pi * wobblePh) * std::clamp (next (wobble), 0.0, 100.0) * 0.014;
+    // Wobble: once per bar of the engine tempo (8d; the source's bar)
+    sym = std::clamp (next (symmetryV), -2.5, 2.5) + std::sin (2.0 * pi * barPhase) * std::clamp (next (wobble), 0.0, 100.0) * 0.014;
     aLp = modfx::onePoleCoeff (std::clamp (next (lowpassHz), 300.0, 16000.0), coreRate);
 }
 
@@ -221,7 +221,7 @@ void LiquidWavefolder::resetVariant() noexcept
     low = {};
     dc = {};
     f0 = 55.0;
-    bar = envInt = 0.0;
+    envInt = 0.0;
     gSm = g = dbToGain (static_cast<double> (getParam (driveDb)));
     aDc = modfx::onePoleCoeff (10.0, coreRate);
 }
@@ -231,8 +231,6 @@ void LiquidWavefolder::controlVariant (double inL, double inR) noexcept
     // f0: the 7b pitch (held between notes), 55 Hz before the first
     const double pitch = static_cast<double> (analysis->pitchHz);
     f0 += ((pitch > 0.0 ? std::clamp (pitch, 20.0, 1000.0) : 55.0) - f0) * (1.0 - std::exp (-1.0 / (0.004 * sr)));
-    // The internal 2 s bar (120 BPM 4/4) until the tempo milestone
-    bar = modfx::wrap01 (bar + 0.5 / sr);
     // The input's own envelope (5 / 120 ms)
     const double absMono = 0.5 * (std::abs (inL) + std::abs (inR));
     envInt += (absMono - envInt) * (1.0 - std::exp (-1.0 / ((absMono > envInt ? 0.005 : 0.120) * sr)));
@@ -240,7 +238,7 @@ void LiquidWavefolder::controlVariant (double inL, double inR) noexcept
 
     // Drive: base x key tracking x bar swell x envelope
     const double div = std::round (std::clamp (next (swellDiv), 1.0, 16.0));
-    const double shape = 0.5 - 0.5 * std::cos (2.0 * pi * modfx::wrap01 (bar * div));
+    const double shape = 0.5 - 0.5 * std::cos (2.0 * pi * modfx::wrap01 (barPhase * div));
     const double sw = std::clamp (next (barSwell), 0.0, 100.0) * 0.01;
     const double kt = std::clamp (next (keytrack), 0.0, 100.0) * 0.01;
     const double gT = dbToGain (driveNow) * std::pow (55.0 / f0, 0.5 * kt) * (1.0 - sw + sw * shape) * (0.5 + 0.5 * env);

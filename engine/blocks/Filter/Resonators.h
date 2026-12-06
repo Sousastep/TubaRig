@@ -8,6 +8,7 @@
 
 #include "engine/core/EffectNode.h"
 #include "engine/dsp/Svf.h"
+#include "engine/dsp/TempoSync.h"
 
 #include <yup_dsp/yup_dsp.h>
 
@@ -56,6 +57,8 @@ protected:
     virtual void tickFrame (double xl, double xr, bool mono, double& yl, double& yr) noexcept = 0;
 
     double sr = 48000.0, coreRate = 48000.0, env = 0.0;  // env: the tuba envelope 0..1, glided per sample
+    double beat = 0.0, barPhase = 0.0;  // the engine tempo (8d) at this base-rate sample: beat position, phase in the bar
+    tempo::BeatTracker beats;
     const AnalysisContext* analysis = &noAnalysis;
 
 private:

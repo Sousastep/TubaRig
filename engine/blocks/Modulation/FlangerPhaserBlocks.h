@@ -138,12 +138,12 @@ private:
     loop, so the peaks climb (or fall: negative rate) forever, in key. The loop's own phase
     delay at f0 is subtracted so it resonates exactly on the note; tuning holds while the horn
     is silent, so the tail keeps ringing on the last note; band-limited, soft-saturating
-    feedback. Rate is the shift in Hz (the source's cycles per bar on its internal 2 s bar,
-    until the tempo milestone). */
+    feedback. Rate is the shift in Hz; with Sync, one cycle per Subdivision of the engine
+    tempo (8d; the source's cycles per bar), in Rate's direction. */
 class BarberpolePhaser final : public StereoFxBlock
 {
 public:
-    enum Param { rateHz, combRatio, feedback, warp, width, mix, outputDb };
+    enum Param { rateHz, combRatio, feedback, warp, width, mix, outputDb, sync, subdiv };
 
 protected:
     const char* familyName() const override { return "Phaser"; }

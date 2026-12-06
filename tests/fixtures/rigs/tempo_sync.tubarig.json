@@ -1,0 +1,334 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Tempo sync"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "trem",
+          "type": "Tremolo",
+          "variant": "Classic",
+          "x": 0,
+          "y": 40
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "sync",
+              "value": 1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "subdiv",
+              "value": 5
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "depth",
+              "value": 60
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "filter",
+          "type": "Filter",
+          "variant": "SVF",
+          "x": 0,
+          "y": 80
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "cutoff_hz",
+              "value": 400
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "resonance",
+              "value": 40
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "comb",
+          "type": "Phaser",
+          "variant": "Barberpole comb",
+          "x": 0,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "sync",
+              "value": 1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "subdiv",
+              "value": 2
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 40
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "reese",
+          "type": "Tuba Synth",
+          "variant": "Reese",
+          "x": 0,
+          "y": 160
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "sync",
+              "value": 1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "subdiv",
+              "value": 2
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "motion",
+              "value": 80
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 35
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "growl",
+          "type": "Octaver",
+          "variant": "Sideband growl",
+          "x": 0,
+          "y": 200
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "bar_morph",
+              "value": 60
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "blend",
+              "value": 40
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "liquid",
+          "type": "Wavefolder",
+          "variant": "Liquid",
+          "x": 0,
+          "y": 240
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "bar_swell",
+              "value": 60
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 40
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 280
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "lfo",
+          "type": "LFO",
+          "variant": "Classic",
+          "x": 200,
+          "y": 320
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "sync",
+              "value": 1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "subdiv",
+              "value": 5
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "sync_mode",
+              "value": 2
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "retrigger",
+              "value": 3
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "shape",
+              "value": 0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "trem",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "trem",
+          "fromPort": 0,
+          "to": "filter",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "filter",
+          "fromPort": 0,
+          "to": "comb",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "comb",
+          "fromPort": 0,
+          "to": "reese",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "reese",
+          "fromPort": 0,
+          "to": "growl",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "growl",
+          "fromPort": 0,
+          "to": "liquid",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "liquid",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "filter",
+          "toPort": 1
+        }
+      }
+    ]
+  }
+}

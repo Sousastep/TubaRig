@@ -58,8 +58,8 @@ private:
     (Lazzarini, Timoney & Lysaght, DAFx-08): the analytic tuba times a phase modulator at
     f0 / C:M ratio, each Bessel sideband weighted lower (sub) / upper (screech) and odd /
     even; with every weight at 1 it is plain PM. The index opens with the input's envelope
-    (the source's own follower), a bar morph swings low/high on an internal 2 s bar (the
-    tempo milestone will sync it). J0..J10 by Miller's recurrence every 32 samples. Blend's
+    (the source's own follower), a bar morph swings low/high Morphs-per-bar times per bar of
+    the engine tempo (8d; the source's bar phasor). J0..J10 by Miller's recurrence every 32 samples. Blend's
     dry is the Hilbert real branch, so it doesn't comb (so it isn't the plain input: the
     param is "blend", not "mix"). */
 class SidebandGrowl final : public StereoFxBlock
@@ -81,7 +81,7 @@ private:
     std::array<HilbertPair, 2> hilbert;
     std::array<double, 11> jn {};
     std::array<double, 2> dcL {};
-    double f0Smooth = 55.0, freeBar = 0.0, envInt = 0.0, modPh = 0.0, lhSm = -0.6, oeSm = 0.0, dcA = 0.0;
+    double f0Smooth = 55.0, envInt = 0.0, modPh = 0.0, lhSm = -0.6, oeSm = 0.0, dcA = 0.0;
     int ctlCount = 0;
 };
 

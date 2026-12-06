@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/core/EffectNode.h"
+#include "engine/dsp/TempoSync.h"
 
 #include <cstdint>
 
@@ -15,13 +16,21 @@ namespace tubarig
     wave, where depth is scaled by the tuba's envelope by env_scale (0 = fixed depth, 100 % =
     depth follows the envelope from -60 dBFS to 0). Retrigger restarts the cycle (at `phase`)
     on each onset or when playing starts (7b analysis). The output is smoothed over ~1.5 ms so
-    Square and S&H edges and retriggers never click. No inputs. */
+    Square and S&H edges and retriggers never click. No inputs.
+
+    Tempo sync (8d): with Sync on, one cycle per Subdivision of the engine tempo, the phase
+    taken from the clock's beat position (so it follows tempo changes, never drifts, and runs
+    on at the tempo while the transport is stopped). Sync mode (Max's rate~, PLAN_TEMPO
+    §1.4.1) for a live subdiv change: Off keeps the phase (out of phase from then on), Lock
+    jumps in phase at once, Cycle jumps in phase at the next bar line. A retrigger (Onset,
+    Play start, Bar, Beat) restarts the cycle from that sample's beat, so it stays locked to
+    the tempo after it. Bar and Beat restart on the clock's bar / beat lines (synced or free). */
 class LfoBlock final : public EffectNode
 {
 public:
-    enum Param { rateHz, shape, skew, depth, offset, phase, retrigger, envScale };
+    enum Param { rateHz, shape, skew, depth, offset, phase, retrigger, envScale, sync, subdiv, syncMode };
     enum Shape { sine, triangle, sawDown, sawUp, square, sampleHold, numShapes };
-    enum Retrigger { retriggerOff, retriggerOnset, retriggerPlay };
+    enum Retrigger { retriggerOff, retriggerOnset, retriggerPlay, retriggerBar, retriggerBeat };
 
     BlockInfo info() const override;
     void prepare (double sampleRate, int maxBlockSize) override;
@@ -37,7 +46,10 @@ private:
     double sr = 48000.0, cycle = 0.0, rate = 2.0, rateCoeff = 0.0, envCoeff = 0.0, outCoeff = 0.0;
     double env = 0.0, out = 0.0;
     float held = 0.5f;
-    bool wasPlaying = false;
+    bool wasPlaying = false, wasSynced = false;
+    double lastWhole = 0.0;  // synced: the cycle count at the last sample (S&H draws on each new cycle)
+    tempo::BeatTracker beats;
+    tempo::SyncedPhase phaser;
     std::uint32_t rng = 0x9e3779b9u;
     LinearSmoother depthSmooth, offsetSmooth, phaseSmooth, skewSmooth, envScaleSmooth;
 };
