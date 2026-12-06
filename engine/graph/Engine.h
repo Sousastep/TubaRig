@@ -158,8 +158,17 @@ public:
     bool setSwing (double amount) noexcept { return sendTempoCommand ({ TempoCommand::Type::setSwing, amount }); }
     bool tapTempo() noexcept { return sendTempoCommand ({ TempoCommand::Type::tap, 0.0 }); }
     bool setPlaying (bool play) noexcept { return sendTempoCommand ({ play ? TempoCommand::Type::play : TempoCommand::Type::stop, 0.0 }); }
+    bool setLinkEnabled (bool enabled) noexcept { return sendTempoCommand ({ TempoCommand::Type::setLinkEnabled, enabled ? 1.0 : 0.0 }); }
     bool togglePlaying() noexcept { return sendTempoCommand ({ TempoCommand::Type::togglePlay, 0.0 }); }
     bool alignBeatOne() noexcept { return sendTempoCommand ({ TempoCommand::Type::alignBeatOne, 0.0 }); }
+
+    /** Applies a Performance's tempo defaults (main thread). The saved BPM is skipped while
+        Ableton Link is enabled with at least one peer, so TubaRig stays on the band's tempo
+        (PLAN_TEMPO §7 #6); the rest always applies. Returns whether the BPM was applied. */
+    bool applyTempoDefaults (const TempoDefaults& defaults) noexcept;
+
+    /** The tempo as of the last audio block, in the form a Performance saves. */
+    TempoDefaults captureTempoDefaults() const noexcept;
 
     /** The tempo as of the last audio block (any thread; fields read one by one). */
     TempoSnapshot getTempoSnapshot() const noexcept;

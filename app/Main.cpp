@@ -22,6 +22,7 @@
 #include "app/ui/GamepadView.h"
 #include "app/ui/WheelUnderPointer.h"
 #include "app/ui/Theme.h"
+#include "app/ui/TransportBar.h"
 
 #include <yup_audio_gui/yup_audio_gui.h>
 #include <yup_gui_widgets/yup_gui_widgets.h>
@@ -94,7 +95,9 @@ public:
         , gainStrip (rigSession, meterBank)
         , activeBindings (rigSession, audioEngine.getEngine())
         , gamepadView (gamepadInput.getState())
+        , transportBar (audioEngine.getEngine())
     {
+        addAndMakeVisible (transportBar);
         powerButton.onClick = [this] { togglePower(); };
         updatePowerButton();
         addAndMakeVisible (powerButton);
@@ -176,6 +179,8 @@ public:
         viewButton.setBounds (toolbar.removeFromLeft (120.0f));
         toolbar.removeFromLeft (8.0f);
         learnButton.setBounds (toolbar.removeFromLeft (100.0f));
+        toolbar.removeFromLeft (16.0f);
+        transportBar.setBounds (toolbar.removeFromLeft (tubarig::TransportBar::preferredWidth));
         themeButton.setBounds (toolbar.removeFromRight (90.0f));
         auto right = area.removeFromRight (340.0f);
         if (view == View::perform)
@@ -194,6 +199,16 @@ public:
         bindingEditor.setBounds (area);
     }
 
+    /** T taps the tempo (the canvas and the other views pass unused keys up to here). */
+    bool keyDown (const yup::KeyPress& key, const yup::Point<float>&) override
+    {
+        const auto mods = key.getModifiers();
+        if (mods.isCommandDown() || mods.isControlDown() || mods.isAltDown() || key.getTextCharacter() != U't')
+            return false;
+        transportBar.tap();
+        return true;
+    }
+
     void paint (yup::Graphics& g) override
     {
         const auto& colors = tubarig::theme::colors;
@@ -201,7 +216,7 @@ public:
         g.fillAll();
 
         auto toolbar = getLocalBounds().removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
-        toolbar.removeFromLeft (90.0f + 80.0f + 110.0f + 110.0f + 120.0f + 100.0f + 8.0f * 4.0f + 16.0f + 8.0f);
+        toolbar.removeFromLeft (90.0f + 80.0f + 110.0f + 110.0f + 120.0f + 100.0f + 8.0f * 4.0f + 16.0f + 8.0f + 16.0f + tubarig::TransportBar::preferredWidth);
         toolbar.removeFromRight (90.0f + 8.0f);
 
         const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
@@ -339,6 +354,7 @@ private:
     void timerCallback() override
     {
         gamepad.pollUi();
+        transportBar.update();
         bindingEditor.learnFromGamepad (gamepad.getState());
 
         if (redrawing)
@@ -382,6 +398,7 @@ private:
     GainStrip gainStrip;
     ActiveBindings activeBindings;
     GamepadView gamepadView;
+    tubarig::TransportBar transportBar;
     View view = View::rig;
     yup::TextButton powerButton, settingsButton, loadButton, saveButton, viewButton, learnButton, themeButton;
     yup::String flashText;

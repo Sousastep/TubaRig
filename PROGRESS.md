@@ -1834,3 +1834,42 @@ NodeRunner). `just drift-test` PASS: worst drift 1e-9 samples/min, worst error 5
   late at 64). 8c's binding taps will apply on the audio thread directly.
 - `setLinkEnabled` only sets the snapshot flag until 8f. Bindings don't see the tempo yet (8c).
 - Changing beatsPerBar keeps the beat position, so the bar phase may jump.
+
+## 8b. Tempo toolbar & Performance v2 — 2026-12-06
+
+**Built.**
+- `app/ui/TransportBar` in the toolbar (after Learn): **Play/Stop** (`Engine::togglePlaying`), the
+  **BPM** readout (drag up/down: 0.5 BPM per pixel, shift = 0.1; double-click types a value
+  with `InPlaceTextEditor`; 20–300), **Tap** (also the **T** key: `MainComponent::keyDown`
+  receives it when the focused view doesn't take it), a **time signature** menu (2/4 3/4 4/4 5/4
+  6/8 7/8 → `beatsPerBar` 2–7) and one cell per beat of the bar (current beat filled, beat 1 red,
+  nothing lit while stopped). All read `Engine::getTempoSnapshot()` at 60 Hz; colours from
+  `theme::colors`, so both themes work.
+- **Performance schemaVersion 2**: `"tempo": { bpm, beatsPerBar, swing, linkEnabled }` inside
+  `"performance"`. `TempoDefaults` lives in `engine/core/Tempo.h`. `perf_v1_to_v2.cpp` +
+  `PerformanceMigrations.h/.cpp` give a v1 file the defaults (120 BPM, 4/4, 0, off); the five factory
+  presets stay v1 on disk on purpose. Loading clamps out-of-range values.
+- `Engine::applyTempoDefaults()` / `captureTempoDefaults()` / `setLinkEnabled()`. `RigSession`
+  applies a loaded Performance's tempo and saves the engine's current tempo. When Link is
+  enabled with ≥ 1 peer the saved BPM is skipped (the rest still applies).
+
+**Gates.** `just test` (+3: v1 migrates to v2 with the defaults and saves as v2; v2 tempo
+round-trips byte for byte in memory and via a file, wild values clamp; the engine applies and
+captures tempo defaults), `just drift-test` PASS, `just rtsan` clean, `just swap-test` PASS
+(swap and edit at 32/64/128), `just canvas-fps` 60.0 fps (paint 0.93 ms). Not seen in the app (no
+screenshot taken): the strip's layout and look in both themes, the drag, the menu and the T key.
+
+**Try.** `just run`: drag the BPM number up and down; double-click it, type 90, Return; press
+Tap four times (or T); pick 3/4 from the menu: the cells change and beat 1 stays red; Stop
+freezes the cells, Play restarts at beat 1. View: perform, Load perf... → any factory preset:
+the tempo returns to 120 BPM 4/4 (v1 files carry the defaults). Save perf... after setting 100
+BPM, then load another preset and reload yours: 100 BPM comes back.
+
+**Gotchas for next session.**
+- The Link skip can't be exercised yet: `linkPeers` is always 0 until 8f (the test covers Link
+  enabled alone). 8f must publish the peer count into the snapshot.
+- Loading any preset (even v1) resets the tempo to the file's; there's no "keep my tempo" option.
+- With `--no-audio` the engine never drains its command queue, so the strip doesn't change.
+- The toolbar's status text shrinks by 416 px; a narrow window truncates it.
+- 6/8 and 7/8 mean 6 and 7 counted beats (beatsPerBar), not eighth-note beats; the clock beat is
+  a quarter note.

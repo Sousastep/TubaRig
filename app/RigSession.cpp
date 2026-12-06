@@ -66,6 +66,7 @@ yup::Result RigSession::loadPerformanceFile (const yup::File& file)
     BindingModel::fromJsonString (loaded.bindings.toJsonString(), bindings);
     performanceName = loaded.name.isNotEmpty() ? loaded.name : file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false);
     performanceNotes = loaded.notes;
+    engine.applyTempoDefaults (loaded.tempo);
     commit();
     commitBindings();
     return yup::Result::ok();
@@ -74,7 +75,7 @@ yup::Result RigSession::loadPerformanceFile (const yup::File& file)
 yup::Result RigSession::savePerformanceAs (const yup::File& file)
 {
     const auto name = file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false);
-    if (! file.replaceWithText (Performance::toJsonString (model, bindings, name, performanceNotes)))
+    if (! file.replaceWithText (Performance::toJsonString (model, bindings, name, performanceNotes, engine.captureTempoDefaults())))
         return yup::Result::fail ("could not write " + file.getFullPathName());
     performanceName = name;
     return yup::Result::ok();

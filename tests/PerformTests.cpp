@@ -208,3 +208,106 @@ TEST (Presets, FactoryPresetsLoadAndPlay)
         EXPECT_LT (rmsDb (loud, loud.size() / 2), 6.0f);
     }
 }
+
+namespace tubarig
+{
+namespace
+{
+// v1 (what every factory file on disk still is): the payload has no "tempo"
+yup::String v1Performance()
+{
+    return yup::File (TUBARIG_FACTORY_DIR).getChildFile ("Clean Tuba.tubaperf.json").loadFileAsString();
+}
+} // namespace
+
+// 8b gate: a v1 Performance migrates to v2 with the engine defaults, and saves as v2
+TEST (Presets, PerformanceV1MigratesToV2WithDefaultTempo)
+{
+    const auto v1 = v1Performance();
+    yup::var doc;
+    ASSERT_TRUE (yup::JSON::parse (v1, doc).wasOk());
+    ASSERT_EQ (static_cast<int> (doc.getProperty ("schemaVersion", 0)), 1);
+    ASSERT_TRUE (doc.getProperty ("performance", {}).getProperty ("tempo", {}).isVoid());
+
+    Performance p;
+    ASSERT_TRUE (Performance::fromJsonString (v1, p).wasOk());
+    EXPECT_EQ (p.tempo, TempoDefaults {});
+    EXPECT_EQ (p.tempo.bpm, 120.0);
+    EXPECT_EQ (p.tempo.beatsPerBar, 4);
+    EXPECT_EQ (p.tempo.swing, 0.0);
+    EXPECT_FALSE (p.tempo.linkEnabled);
+
+    // Its rig and bindings are untouched by the migration, and it saves as v2, then round-trips
+    const auto saved = p.toJsonString();
+    yup::var out;
+    ASSERT_TRUE (yup::JSON::parse (saved, out).wasOk());
+    EXPECT_EQ (static_cast<int> (out.getProperty ("schemaVersion", 0)), 2);
+    EXPECT_FALSE (out.getProperty ("performance", {}).getProperty ("tempo", {}).isVoid());
+    Performance again;
+    ASSERT_TRUE (Performance::fromJsonString (saved, again).wasOk());
+    EXPECT_EQ (again.rig.toJsonString(), p.rig.toJsonString());
+    EXPECT_EQ (again.bindings.toJsonString(), p.bindings.toJsonString());
+    EXPECT_EQ (saved, again.toJsonString());
+}
+
+// 8b gate: v2 tempo defaults round-trip byte for byte, in memory and through a file; bad values clamp
+TEST (Presets, PerformanceV2TempoRoundTripIsIdentical)
+{
+    RigModel rig;
+    BindingModel bindings;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/full_chain.tubarig.json"), rig).wasOk());
+    ASSERT_TRUE (BindingModel::loadFromFile (fixture ("bindings/full_chain_demo.tubabind.json"), bindings).wasOk());
+    const TempoDefaults tempo { 137.5, 7, 0.25, true };
+    const auto first = Performance::toJsonString (rig, bindings, "Tempo", "notes", tempo);
+
+    Performance p;
+    ASSERT_TRUE (Performance::fromJsonString (first, p).wasOk());
+    EXPECT_EQ (p.tempo, tempo);
+    EXPECT_EQ (first, p.toJsonString());
+
+    const auto file = yup::File::getSpecialLocation (yup::File::tempDirectory).getChildFile ("tubarig-test-tempo.tubaperf.json");
+    ASSERT_TRUE (file.replaceWithText (first));
+    Performance q;
+    ASSERT_TRUE (Performance::loadFromFile (file, q).wasOk());
+    EXPECT_EQ (q.tempo, tempo);
+    EXPECT_EQ (first, q.toJsonString());
+    file.deleteFile();
+
+    // A hand-edited file can't put the clock out of range
+    auto wild = first.replace ("137.5", "9000.0").replace ("\"beatsPerBar\": 7", "\"beatsPerBar\": 0");
+    Performance w;
+    ASSERT_TRUE (Performance::fromJsonString (wild, w).wasOk());
+    EXPECT_EQ (w.tempo.bpm, maxBpm);
+    EXPECT_EQ (w.tempo.beatsPerBar, minBeatsPerBar);
+}
+
+// 8b gate: the engine takes a Performance's tempo, and reports what it will save
+TEST (Presets, EngineAppliesAndCapturesTempoDefaults)
+{
+    Engine engine;
+    engine.prepare (48000.0, 64);
+    RigModel dry;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/dry.tubarig.json"), dry).wasOk());
+    ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (dry)), "");
+    std::vector<float> in (64, 0.0f), outL (64), outR (64);
+    const auto runBlock = [&] {
+        const float* i[] = { in.data() };
+        float* o[] = { outL.data(), outR.data() };
+        engine.process (i, 1, o, 2, 64);
+    };
+    runBlock();
+    EXPECT_EQ (engine.captureTempoDefaults(), TempoDefaults {});
+
+    const TempoDefaults tempo { 93.0, 3, 0.4, false };
+    EXPECT_TRUE (engine.applyTempoDefaults (tempo));  // no Link peers: the BPM applies
+    runBlock();
+    EXPECT_EQ (engine.captureTempoDefaults(), tempo);
+
+    // Link enabled but alone (no peers): still the Performance's BPM
+    EXPECT_TRUE (engine.applyTempoDefaults ({ 101.0, 4, 0.0, true }));
+    runBlock();
+    const auto t = engine.getTempoSnapshot();
+    EXPECT_EQ (t.bpm, 101.0);
+    EXPECT_TRUE (t.linkEnabled);
+}
+} // namespace tubarig

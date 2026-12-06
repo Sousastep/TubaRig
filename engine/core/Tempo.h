@@ -81,4 +81,15 @@ struct TempoSnapshot
     std::int64_t beatCount = 0;  // whole beats since transport start
 };
 
+/** The tempo a Performance preset saves and applies when it loads (PLAN_TEMPO §1.8). */
+struct TempoDefaults
+{
+    double bpm = 120.0;
+    int beatsPerBar = 4;
+    double swing = 0.0;
+    bool linkEnabled = false;
+
+    bool operator== (const TempoDefaults&) const = default;
+};
+
 } // namespace tubarig

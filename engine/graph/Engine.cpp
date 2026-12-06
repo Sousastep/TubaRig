@@ -605,6 +605,24 @@ TempoSnapshot Engine::getTempoSnapshot() const noexcept
     return t;
 }
 
+bool Engine::applyTempoDefaults (const TempoDefaults& defaults) noexcept
+{
+    const auto now = getTempoSnapshot();
+    const bool followLink = now.linkEnabled && now.linkPeers > 0;
+    if (! followLink)
+        setBpm (defaults.bpm);
+    setBeatsPerBar (defaults.beatsPerBar);
+    setSwing (defaults.swing);
+    setLinkEnabled (defaults.linkEnabled);
+    return ! followLink;
+}
+
+TempoDefaults Engine::captureTempoDefaults() const noexcept
+{
+    const auto t = getTempoSnapshot();
+    return { t.bpm, t.beatsPerBar, t.swing, t.linkEnabled };
+}
+
 bool Engine::computePowerGains (int n) noexcept
 {
     const double target = powered.load (std::memory_order_relaxed) ? 1.0 : 0.0;
