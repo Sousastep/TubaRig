@@ -318,7 +318,7 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
 - **Built:**
   - Toolbar transport controls (`app/Main.cpp` or `app/ui/TransportBar.h/.cpp`): BPM numeric
     readout (drag up/down or double-click `InPlaceTextEditor`), **Tap** button (and keyboard
-    shortcut), time-signature selector (`2/4`, `3/4`, `4/4`, `5/4`, `6/8`, `7/8` — sets
+    shortcut), time-signature selector (`2/4`, `3/4`, `4/4`, `5/4`, `6/4`, `7/4` — sets
     `beatsPerBar`), **Play/Stop** toggle, and a small beat/bar indicator (accented on beat 1)
     updated at 60 Hz from `Engine::getTempoSnapshot()`. Uses `theme::colors` (light & dark).
   - `Performance` (`engine/presets/Performance.h/.cpp`): bump `schemaVersion` 1 → 2; add
