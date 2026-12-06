@@ -29,6 +29,8 @@ public:
 protected:
     virtual const char* variantName() const = 0;
     virtual ParamSpec decaySpec() const = 0;
+    /** A variant may change the common params' ranges and defaults (indices CommonParam). */
+    virtual void adjustCommon (std::vector<ParamSpec>&) const {}
     virtual std::vector<ParamSpec> variantParams() const = 0;
     virtual void prepareCore (double sampleRate) = 0;
     virtual void resetCore() noexcept = 0;

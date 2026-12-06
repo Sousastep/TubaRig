@@ -23,6 +23,7 @@
 #include "engine/blocks/Pitch/PitchBlocks.h"
 #include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
 #include "engine/blocks/Reverb/ReverbBlock.h"
+#include "engine/blocks/Reverb/ReverbVariants.h"
 #include "engine/blocks/Routing/RoutingBlocks.h"
 
 namespace tubarig
@@ -139,6 +140,14 @@ BlockRegistry::BlockRegistry()
         { "Granular", "Grain cloud", &make<GrainCloud>, space },
         { "Reverb", "Plate", &make<PlateReverb>, space },
         { "Reverb", "Freeverb", &make<FreeverbReverb>, space },
+        { "Reverb", "Spring", &make<SpringReverb>, space },
+        { "Reverb", "Room", &make<RoomReverb>, space },
+        { "Reverb", "Velvet", &make<VelvetReverb>, space },
+        { "Reverb", "Cloud", &make<CloudReverb>, space },
+        { "Reverb", "Dark hall", &make<DarkHallReverb>, space },
+        { "Reverb", "Coupled rooms", &make<CoupledReverb>, space },
+        { "Reverb", "Thick", &make<ThickReverb>, space },
+        { "Reverb", "Tiny", &make<TinyReverb>, space },
     };
 }
 

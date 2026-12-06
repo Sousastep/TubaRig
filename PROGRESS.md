@@ -1598,3 +1598,72 @@ mod inlet with Mod depth −12 dB for a ducking effect.
 - Changing Slice / Time glides (pitch bends while it moves), as in the sources.
 - Grain cloud's grains are picked at onset: moving Time, Grain, Pitch only affects new grains.
 - Next in PLAN_EFFECTS: 7n (Reverb variants: Spring, Room, Velvet, Cloud, Dark hall, Coupled rooms, Thick, Tiny).
+
+## 7n. Reverb variants — 2026-12-06
+
+**Built** (`engine/blocks/Reverb/ReverbVariants`, Time & space section). Eight new Reverb variants after Plate and Freeverb: six ports of the human's sources and two Airwindows ports (MIT, ported from the C++).
+- **Shared base:** they all run inside the existing `ReverbBlock`.
+  - Its predelay (glides, never clicks) replaces the sources' own; its mix law replaces their 100 % wet output; their output gains are `trim_out`.
+  - Common params mix, decay_s, predelay_ms, damp_hz, width. A new `adjustCommon` hook lets a variant set their ranges and defaults (e.g. Dark hall's Damping is 250–8000 Hz, default 1500, as in its source).
+  - Params are read per block and glided per sample where a jump would click.
+- **Spring** (`rev_spring_dispersion_tank_v2` [5]): one tank per side whose loop holds 12 first-order allpasses, so every echo chirps downward like a drip.
+  - The spring has mass: moving Spring glides, overshoots and bends the echoes' pitch (Elastic); moving it also rattles the tank (Whack).
+  - Loop delay compensated, so Spring is the true echo spacing. Dispersion 0 = a plain comb.
+- **Room** (`rev_sdn_room` [5]): a shoebox room as a scattering delay network. One node per wall at its first-reflection point, so early reflections land at their true times.
+  - Decay sets the walls' absorption through Sabine's formula for the room size (the source's absorb, clamped to 0.05–0.9). So a 6 m room tops out near 2.2 s; bigger rooms go longer. The tail estimate follows the clamp.
+  - Damping = the wall lowpass; Width = the spacing of the two omni receivers; Distance = the source's position.
+- **Velvet** (`rev_velvet_grain` [5]): four velvet-noise branches (sparse signed clicks, 97–140 ms) recirculating through lowpass loops, sign-mixed into decorrelated sides. Each click has a random width (dark velvet noise). Low Grain turns the tail into crackle.
+- **Cloud** (`rev_kron_cloud` [5]): a 16-line FDN whose feedback matrix is four 2×2 rotations (Kronecker), swung by a slow LFO (Swirl), so resonances move without pitch wobble.
+  - Freeze: lossless loop, input muted.
+  - Size scales the lines (glides 50 ms). Decay 1–60 s, default 12 s.
+- **Dark hall** (`rev_fdn4_dark_hall` [4]): Dattorro input diffusers, a 12 dB/oct low cut, four Hadamard-mixed lines (1 : 1.31 : 1.71 : 2.13 × Size).
+  - A per-second-calibrated lowpass and DC blocker in every line: at Damping and at Low cut the tail dies an extra 45 dB/s, whatever the size.
+  - Motion = the slow line wobble.
+- **Coupled rooms** (`rev_coupled_rooms` [4]): a grouped FDN, a tight small room (Room decay) spilling through an aperture (Coupling) into a big dark hall (decay_s = Hall decay, Damping). This gives the double-slope decay. Diffusion = the mixing angle inside each room.
+- **Thick / Tiny** (Airwindows `VerbThic` / `VerbTiny`): two cross-coupled 4×4 Householder grids per side (main and dual-mono), undersampled by Airwindows' Bezier reconstruction and Bezier-filtered after. Thick is a 358-seat club grid with purest-sine output saturation; Tiny is a 436-seat theatre grid without it.
+- **Changed from the sources:**
+  - Room: Decay replaces absorb (Sabine).
+  - Thick / Tiny:
+    - Replace is solved from decay_s (each hop through a grid has gain 16 × reg4n, over the grid's mean loop of sum(d)/4 + 4 steps, measured at the actual undersampling period). Long decays take in less input, as in the source.
+    - Filter is set from Damping: the Bezier filter's fraction is round(sr / (4 × damp)), so it moves in coarse steps.
+    - Wider = Width × 2 (width default 0 = the source's default).
+    - Their wet is trimmed **−10 dB**: the sources' wet sits ~8 dB over the dry tuba, the other reverbs ~3 dB under, and a variant swap would jump ~11 dB.
+    - The 32-bit float dither and its denormal guard are dropped.
+  - Cloud and Coupled rooms gained the common width (M/S); the sources have none.
+  - Parameter ids avoid `mod_depth` (Cloud's `swirl` / `swirl_hz`, Dark hall's `motion`), which here means a mod inlet's depth.
+- Not ported: Ultralight2 (unrated, experimental, on request).
+- Fixture `reverbs.tubarig.json` (the eight in series at mix 25 %, Cloud at 4 s), rendered by `just rtsan` with a 6 s tail. 20 s renders in 0.7 s.
+
+**Gates.**
+- `just test`: +7 tests, + conformance for all eight.
+  - RT60 within 30 % of decay_s at 1.5 and 4 s for Spring, Velvet, Cloud, Dark hall, Thick, Tiny (measured 10–20 % short with damping at 8 kHz; Thick/Tiny ~10 % long), Room at 0.375 and 1 s.
+  - Spring: with Dispersion 0 the first echo arrives at 45.0 ms (±0.5); full dispersion lowers the peak > 6 dB (the chirp).
+  - Room: first reflection < 12 ms in a 3 m room, > 2.5× later in a 20 m one.
+  - Velvet: tail kurtosis at Grain 40 > 2× that at 1200.
+  - Cloud: frozen, the held level stays within 1 dB over 3 s while new input is ignored; released, it falls > 30 dB in 3 s.
+  - Dark hall: in the tail, 25–45 Hz and 4–6 kHz are > 15 dB under 300–500 Hz.
+  - Coupled rooms: at 1.5–2 s, coupling 35 % is > 20 dB over coupling 0.
+  - Thick / Tiny: Derez 0.3 halves the brightness.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet.
+
+**Try.** `just run`, select a Reverb box (Plate by default) and switch its variant.
+- Spring: Dispersion up for the drip; move Spring while playing for the boing (Elastic 100 % wobbles, Whack rattles).
+- Room: Room 3 m for a booth, 20 m for a warehouse; Decay short for punch without wash.
+- Velvet: Grain 60 for lo-fi crackle, 1000 for smooth.
+- Cloud: Decay 20 s+, hold a note and turn on Freeze, play over the pad; Swirl rate 2 Hz for shimmer.
+- Dark hall: big and dark, the sub stays dry; raise Low cut to 200 Hz to keep the tail out of the low end entirely.
+- Coupled rooms: Coupling 0 = the small room alone, 50 % brings in the hall's second slope.
+- Thick / Tiny: Width 50 % (dual mono) or 100 % (widest); Derez 0.4 for a dark, lo-fi tail.
+
+**Gotchas for next session.**
+- **Wet levels on the tuba fixture (−29.6 dB RMS in, mix 100):** Velvet −28.9, Spring −30.1, Dark hall −32.7, Cloud −33.0, Room −33.6, Coupled −34.0, Thick/Tiny ~−31 after their −10 dB trim (Plate −32.4, Freeverb −27.5 for comparison).
+- Cloud's lines read with linear interpolation (as in the source), so a frozen cloud slowly dulls its very top; the tuba range holds.
+- Cloud's tail estimate is capped at 12 s (the swap engine's cap); longer decays fade out at the cap after a delete.
+- Velvet's Grain rebuilds the click tables (block rate), which can tick while a tail rings (as in the source).
+- Spring's Elastic 0 makes Spring jump (the source's "instant" mode): moving it then clicks by design (with Whack).
+- Room's geometry glides over ~150 ms, so moving Room bends the reflections (Doppler), as in the source.
+- Thick/Tiny's undersampling follows Airwindows' rate scaling (one reverb step per 2 samples at 44.1/48 kHz, per 3 at 96 kHz), so their grid is ~8 % shorter at 48 kHz than at 44.1; the decay mapping accounts for it.
+- Next in PLAN_EFFECTS: 7o (Tuba Synth, PD Shaper).

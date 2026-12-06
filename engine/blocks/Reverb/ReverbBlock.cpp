@@ -27,6 +27,7 @@ BlockInfo ReverbBlock::info() const
         { "damp_hz", "Damping", 500.0f, 16000.0f, 6000.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
         { "width", "Width", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "width" },
     };
+    adjustCommon (b.params);
     for (auto& p : variantParams())
         b.params.push_back (p);
     b.tailPolicy = TailPolicy::ringOut;
