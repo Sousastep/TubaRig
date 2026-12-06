@@ -1754,3 +1754,31 @@ blue; push the left stick up and the Feedback bar climbs.
 - `getBoundParams()` takes the compile lock and allocates; fine at 60 Hz on the main thread
   (Active Bindings does the same).
 - The palette width is an estimate of the font's advance; a different font needs a new 0.6.
+
+## UX pass: wheel under the pointer — 2026-12-06
+
+Two more notes from the human: the canvas only scrolled after a click on it, and the palette
+couldn't be scrolled when its sections are taller than the window.
+
+**Built.** Both had one cause: YUP sends wheel events to the last clicked or the keyboard-focused
+component before the one under the pointer (YUP_UPSTREAM.md), and the canvas takes keyboard
+focus, so it took every wheel event, including those over the palette (whose wheel scrolling
+from 7a was never reached). `app/ui/WheelUnderPointer.h`, a `DesktopInputFilter` added by the
+main window, now sends each wheel event to the component under the pointer (bubbling up to its
+parents until one takes it). So the canvas scrolls (and cmd+scroll zooms) without a click, the
+palette scrolls when it's taller than the window (clamped to its content), and the inspector's
+long lists too. Directions unchanged.
+
+**Gates.** `just test`, `just rtsan` clean, `just swap-test` PASS, `just canvas-fps` PASS. Not
+checked in the app: automation's scroll events don't reach the window (nothing moved for
+the filter or before it); the human checks.
+
+**Try.** `just run`, don't click anything: two-finger scroll over the canvas (it pans), over the
+palette with every section expanded (it scrolls to the last item and stops), over the inspector
+of a block with many params (Plate), and over the canvas again (it pans, no click needed).
+
+**Gotchas for next session.**
+- Every wheel event in the main window goes through the filter, so a new scrollable component
+  only needs `mouseWheel` returning true; nothing needs focus.
+- Popup menus and the Audio settings window are other windows: the filter only sees them if they
+  share the Desktop; it consults whatever is under the pointer in that window, as YUP would.

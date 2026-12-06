@@ -47,3 +47,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: `yup_gui` is split into `yup_gui_widgets`, `yup_gui_dialogs`, `yup_gui_theme` and `yup_gui_code`; `yup_core` loses `yup_javascript` and `yup_yaml`; `yup_audio_mpe` leaves `yup_audio_basics`. `yup_gui_theme` no longer embeds the monospace font by default (it loads it from the system).
 - Our workaround: the app target adds `yup_gui_widgets`, `yup_gui_theme` and `yup_gui_dialogs`; app headers include `yup_gui_widgets`; `YUP_EMBED_DEFAULT_THEME_TEXT_MONOSPACE_FONT=1` keeps JetBrains Mono, which the canvas layout depends on. The engine, CLI and tests needed no change.
 - Suggested message: none needed.
+
+## Mouse wheel goes to the focused component, not the one under the pointer
+- Kind: bug
+- Status: open (worked around)
+- Upstream? yes
+- YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
+- What happens / what we need: `SDLComponentNative::handleMouseWheel` sends the wheel to `lastComponentClicked`, else `lastComponentFocused`, else the component under the mouse. So a component that has keyboard focus takes every wheel event in the window: our canvas scrolled only after being clicked, and the palette beside it never scrolled while the canvas had focus. Desktop apps (and JUCE) send the wheel to the component under the pointer.
+- Our workaround: `app/ui/WheelUnderPointer.h`, a `DesktopInputFilter` that finds the component under the pointer, offers the wheel to it and its parents (as `internalMouseWheel` does) and consumes the event.
+- Suggested message: Wheel events go to the last clicked or the focused component before the one under the pointer, so a focused view takes the wheel even when the pointer is over a different scrollable panel. Would you dispatch the wheel to the component under the pointer (bubbling to parents), as JUCE does? We use a DesktopInputFilter for now.

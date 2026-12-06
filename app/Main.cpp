@@ -20,6 +20,7 @@
 #include "app/ui/GainStrip.h"
 #include "app/ui/ActiveBindings.h"
 #include "app/ui/GamepadView.h"
+#include "app/ui/WheelUnderPointer.h"
 #include "app/ui/Theme.h"
 
 #include <yup_audio_gui/yup_audio_gui.h>
@@ -400,7 +401,10 @@ public:
     {
         setTitle ("TubaRig");
         addAndMakeVisible (content);
+        yup::Desktop::getInstance()->addInputFilter (&wheel);
     }
+
+    ~MainWindow() override { yup::Desktop::getInstance()->removeInputFilter (&wheel); }
 
     MainComponent& getContent() noexcept { return content; }
 
@@ -412,6 +416,7 @@ public:
     }
 
 private:
+    tubarig::WheelUnderPointer wheel;
     MainComponent content;
 };
 
