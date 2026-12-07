@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <atomic>
 #include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace tubarig
@@ -39,6 +41,19 @@ struct PortSpec
     static PortSpec modulation (const char* portName) noexcept { return { portName, 1, PortKind::mod }; }
 };
 
+/** A file a block loads (a sample), named by a node's `File` child in the Rig (PLAN_TEMPO 8i).
+    `def` is the path used when the Rig names none: "factory:<path>" (under the factory sample
+    folder), "builtin:" (the block's own synthesized fallback) or an absolute path. */
+struct FileSlot
+{
+    const char* id;
+    const char* name;
+    const char* def = "builtin:";
+};
+
+/** (slot id, path), one per FileSlot of a block, in its order. */
+using FileValues = std::vector<std::pair<std::string, std::string>>;
+
 /** Static description of a block type + variant. */
 struct BlockInfo
 {
@@ -47,6 +62,7 @@ struct BlockInfo
     std::vector<PortSpec> inputs;
     std::vector<PortSpec> outputs;
     std::vector<ParamSpec> params;  // block-specific params; the common ones are added by EffectNode
+    std::vector<FileSlot> files;    // loaded in prepare(); a change makes a new instance (a swap)
     TailPolicy tailPolicy = TailPolicy::crossfade;
     /** False when the wet path isn't a filtered copy of the input (a formant filter's
         phase, a pitch or frequency shifter, an octaver): its delay can't be measured by
@@ -120,6 +136,10 @@ public:
     virtual int latencySamples() const { return 0; }
     virtual int maxLatencySamples() const { return latencySamples(); }
 
+    /** After prepare(): true when the file of slot `slot` (its index in info().files) couldn't
+        be loaded and the block uses its built-in fallback instead. Any thread. */
+    virtual bool isFileMissing (int slot) const noexcept { (void) slot; return false; }
+
     /** Dynamics blocks: the largest gain reduction (dB, >= 0) since the last call, for the
         UI's GR meter (one reader). -1 = not a dynamics block. */
     virtual float takeGainReductionDb() noexcept { return -1.0f; }
@@ -127,6 +147,14 @@ public:
     //==============================================================================
     /** Called once after construction (by the registry): builds the parameter table. */
     void initialise();
+
+    /** Every file slot of `info`, with the path `given` names for it, else the slot's default. */
+    static FileValues normaliseFiles (const BlockInfo& info, const FileValues& given);
+
+    /** Engine side, non-audio thread, before prepareNode(): the block's files (normalised).
+        A node's files never change after that: the compiler makes a new instance instead. */
+    void setFiles (const FileValues& given) { files = normaliseFiles (cachedInfo, given); }
+    const FileValues& getFiles() const noexcept { return files; }
 
     /** Engine side, non-audio thread: prepares common state, then calls prepare(). */
     void prepareNode (double sampleRate, int maxBlockSize);
@@ -162,10 +190,14 @@ protected:
     /** Number of block-specific params (the common ones follow). */
     int numBlockParams() const noexcept { return getNumParams() - numCommonParams; }
 
+    /** The path for a file slot (its default until setFiles()). */
+    std::string filePath (const char* slotId) const;
+
 private:
     BlockInfo cachedInfo;
     std::vector<ParamSpec> specs;
     std::unique_ptr<ParamState[]> params;
+    FileValues files;
 
     double sampleRate = 48000.0;
     LinearSmoother trimInGain, trimOutGain, bypassMix;

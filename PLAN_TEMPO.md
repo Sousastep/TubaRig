@@ -250,8 +250,8 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
   monitor output channel assignment (hardware/device preference in `audio-device.xml`), and
   power state (always starts on).
 - **What Rig JSON (`*.tubarig.json`) saves for new blocks:** normal parameters for Stutter,
-  Metronome, Looper, Drum Sampler; Drum Sampler's 4 sample paths as node properties (empty =
-  built-in synth fallback).
+  Metronome, Looper, Drum Sampler; Drum Sampler's 4 sample paths as `File { id, path }` node
+  children (none = the factory kit; `builtin:` = the synthesized fallback; built in 8i).
 
 ---
 
@@ -556,6 +556,11 @@ Planned 2026-12-07 (§7 #8–#13). Built after 8i, before 8j.
 - Gates: §2 (drift-test gains an Overdub line: a 4-bar loop < 1 sample/min over 5 min).
 
 ### 8i. Drum Sampler (Opus)
+
+> **Done 2026-12-07** (PROGRESS.md). Differences from the list below: samples play at file
+> rate × 2^(tune/12) (no resample on load); the paths are `File` children of the node, and a
+> changed file makes a new instance (a normal swap) instead of an atomic buffer swap; pads are
+> params driven by Targets (no Transport pad actions, §7 #12).
 
 - **Built:**
   - **Drum Sampler** (`engine/blocks/Performance/DrumSamplerBlock.h/.cpp`, `Performance`

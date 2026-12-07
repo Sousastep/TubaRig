@@ -22,7 +22,13 @@ const char* schemaJson = R"({
         "x": { "type": "number", "default": 0 },
         "y": { "type": "number", "default": 0 }
       },
-      "children": { "allowedTypes": ["Param"] }
+      "children": { "allowedTypes": ["Param", "File"] }
+    },
+    "File": {
+      "properties": {
+        "id": { "type": "string", "required": true },
+        "path": { "type": "string", "required": true }
+      }
     },
     "Param": {
       "properties": {
@@ -211,6 +217,34 @@ void RigModel::setParam (const yup::String& nodeId, const yup::String& paramId, 
     t.addChild (p);
 }
 
+void RigModel::setFile (const yup::String& nodeId, const yup::String& fileId, const yup::String& path)
+{
+    auto node = findNode (nodeId);
+    if (! node.isValid())
+        return;
+
+    auto file = node.findChild ([&] (const yup::DataTree& c)
+    {
+        return c.getType() == ids::File && c.getProperty (ids::id).toString() == fileId;
+    });
+
+    if (file.isValid())
+    {
+        auto t = file.beginTransaction (&undoManager);
+        t.setProperty (ids::path, path);
+        return;
+    }
+
+    yup::DataTree f (ids::File);
+    {
+        auto t = f.beginTransaction();
+        t.setProperty (ids::id, fileId);
+        t.setProperty (ids::path, path);
+    }
+    auto t = node.beginTransaction (&undoManager);
+    t.addChild (f);
+}
+
 } // namespace tubarig
 
 //==============================================================================
@@ -240,6 +274,9 @@ RigDescription RigDescription::fromModel (const RigModel& model)
                 if (param.getType() == ids::Param)
                     n.params.emplace_back (param.getProperty (ids::id).toString().toStdString(),
                                            static_cast<float> (static_cast<double> (param.getProperty (ids::value))));
+                else if (param.getType() == ids::File)
+                    n.files.emplace_back (param.getProperty (ids::id).toString().toStdString(),
+                                          param.getProperty (ids::path).toString().toStdString());
             }
             d.nodes.push_back (std::move (n));
         }

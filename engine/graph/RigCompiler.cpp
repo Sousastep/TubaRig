@@ -105,7 +105,8 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
         {
             previous = it->second;
             const auto& info = previous->getInfo();
-            if (desc.type == info.type && (desc.variant.empty() || desc.variant == info.variant) && rebuild.count (desc.id) == 0)
+            if (desc.type == info.type && (desc.variant.empty() || desc.variant == info.variant) && rebuild.count (desc.id) == 0
+                && EffectNode::normaliseFiles (info, desc.files) == previous->getFiles())  // a new file: a new instance
                 node = previous;
         }
 
@@ -152,7 +153,10 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
         }
 
         if (created)
-            node->prepareNode (sampleRate, maxBlock);  // after params, so smoothers start at their values
+        {
+            node->setFiles (desc.files);
+            node->prepareNode (sampleRate, maxBlock);  // after params, so smoothers start at their values; loads the files
+        }
 
         newNodes[desc.id] = node;
         nodes.push_back (node);

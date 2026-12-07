@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": { "name": "Drum Sampler" },
+    "children": [
+      { "type": "Node", "properties": { "id": "in", "type": "Input", "x": 0, "y": 0 }, "children": [] },
+      { "type": "Node", "properties": { "id": "gain", "type": "Gain", "x": 0, "y": 60 },
+        "children": [ { "type": "Param", "properties": { "id": "mod_db", "value": -9 } } ] },
+      { "type": "Node", "properties": { "id": "drums", "type": "Drum Sampler", "x": 160, "y": 0 },
+        "children": [
+          { "type": "Param", "properties": { "id": "pad4_roll", "value": 3 } },
+          { "type": "Param", "properties": { "id": "pad1_level_db", "value": -6 } },
+          { "type": "Param", "properties": { "id": "pad3_level_db", "value": -9 } },
+          { "type": "Param", "properties": { "id": "pad4_level_db", "value": -15 } },
+          { "type": "Param", "properties": { "id": "pad3_pan", "value": 40 } },
+          { "type": "File", "properties": { "id": "pad2", "path": "builtin:" } }
+        ] },
+      { "type": "Node", "properties": { "id": "out", "type": "Output", "x": 0, "y": 120 }, "children": [] },
+      { "type": "Cord", "properties": { "from": "in", "fromPort": 0, "to": "gain", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "gain", "fromPort": 0, "to": "out", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "drums", "fromPort": 0, "to": "out", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "drums", "fromPort": 1, "to": "gain", "toPort": 1 } }
+    ]
+  }
+}

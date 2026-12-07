@@ -93,6 +93,8 @@ file (GLOB_RECURSE engine_sources CONFIGURE_DEPENDS
 set (engine_modules
     yup::yup_core
     yup::yup_audio_basics
+    yup::yup_audio_formats
+    yup::dr_libs
     yup::yup_dsp
     yup::yup_data_model)
 
@@ -102,6 +104,8 @@ function (tubarig_add_sources target)
     set_source_files_properties (${engine_sources} ${ARGN} TARGET_DIRECTORY ${target}
         PROPERTIES COMPILE_OPTIONS "${strict_warnings}")
     set_target_properties (${target} PROPERTIES FOLDER "TubaRig")
+    # Drum Sampler's factory kit ("factory:" paths) loads from the source tree until packaging
+    target_compile_definitions (${target} PRIVATE TUBARIG_SAMPLES_DIR="${CMAKE_CURRENT_FUNCTION_LIST_DIR}/presets/samples")
     if (TUBARIG_ENABLE_LINK)
         target_link_libraries (${target} PRIVATE Ableton::Link)
         target_compile_definitions (${target} PRIVATE TUBARIG_ENABLE_LINK=1)
@@ -153,9 +157,7 @@ yup_standalone_app (
     TARGET_APP_NAMESPACE "quest.sousastep"
     TARGET_CONSOLE ON
     MODULES
-        ${engine_modules}
-        yup::yup_audio_formats
-        yup::dr_libs)
+        ${engine_modules})
 file (GLOB_RECURSE cli_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/cli/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/cli/*.h")
 tubarig_add_sources (tubarig-render ${cli_sources})
@@ -168,9 +170,7 @@ yup_standalone_app (
     TARGET_APP_NAMESPACE "quest.sousastep"
     TARGET_CONSOLE ON
     MODULES
-        ${engine_modules}
-        yup::yup_audio_formats
-        yup::dr_libs)
+        ${engine_modules})
 file (GLOB_RECURSE test_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/tests/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/tests/*.h")
 tubarig_add_sources (tubarig-tests ${test_sources})

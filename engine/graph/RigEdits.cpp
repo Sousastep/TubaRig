@@ -20,7 +20,7 @@ const std::vector<CatalogEntry>& blockCatalog()
             const auto node = e.create();
             node->initialise();  // builds the parameter table (BlockRegistry::create does this too)
             const auto info = node->info();
-            CatalogEntry entry { e.type, e.variant, e.category, e.experimental, static_cast<int> (info.inputs.size()), static_cast<int> (info.outputs.size()), {}, {}, info.tailPolicy, node->getParamSpecs() };
+            CatalogEntry entry { e.type, e.variant, e.category, e.experimental, static_cast<int> (info.inputs.size()), static_cast<int> (info.outputs.size()), {}, {}, info.tailPolicy, node->getParamSpecs(), info.files };
             for (const auto& p : info.inputs)
                 entry.inputKinds.push_back (p.kind);
             for (const auto& p : info.outputs)
@@ -360,6 +360,33 @@ void setParam (RigModel& model, const std::string& id, const std::string& param,
     {
         model.setParam (yup::String (id), yup::String (param), value);
     }
+}
+
+void setFile (RigModel& model, const std::string& id, const std::string& slot, const std::string& path)
+{
+    if (! model.findNode (yup::String (id)).isValid())
+        return;
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Change sample");
+    model.setFile (yup::String (id), yup::String (slot), yup::String (path));
+}
+
+std::string filePath (const RigModel& model, const std::string& id, const std::string& slot)
+{
+    const auto node = model.findNode (yup::String (id));
+    if (! node.isValid())
+        return {};
+    const auto file = node.findChild ([&] (const yup::DataTree& c)
+    {
+        return c.getType() == ids::File && c.getProperty (ids::id).toString() == yup::String (slot);
+    });
+    if (file.isValid())
+        return file.getProperty (ids::path).toString().toStdString();
+    if (const auto* entry = findCatalogEntry (node.getProperty (ids::type).toString().toStdString(),
+                                              node.getProperty (ids::variant).toString().toStdString()))
+        for (const auto& f : entry->files)
+            if (slot == f.id)
+                return f.def;
+    return {};
 }
 
 Clip copyBlocks (const RigModel& model, const std::vector<std::string>& blockIds)

@@ -1,0 +1,150 @@
+{
+ "schemaVersion": 1,
+ "kind": "bindings",
+ "bindings": {
+  "type": "Bindings",
+  "properties": {
+   "name": "Drums on the clock"
+  },
+  "children": [
+   {
+    "type": "Block",
+    "properties": {
+     "id": "clock",
+     "type": "Clock",
+     "x": 0,
+     "y": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "beat",
+     "type": "Logic",
+     "x": 160,
+     "y": 60,
+     "op": "or"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "kick",
+     "type": "Target",
+     "x": 0,
+     "y": 120,
+     "node": "drums",
+     "param": "pad1"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "bar",
+     "type": "Logic",
+     "x": 160,
+     "y": 180,
+     "op": "or"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "clap",
+     "type": "Target",
+     "x": 0,
+     "y": 240,
+     "node": "drums",
+     "param": "pad3"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "toggle",
+     "type": "Toggle",
+     "x": 160,
+     "y": 300
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "tom",
+     "type": "Target",
+     "x": 0,
+     "y": 360,
+     "node": "drums",
+     "param": "pad4"
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "clock",
+     "fromPort": 2,
+     "to": "beat",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "beat",
+     "fromPort": 0,
+     "to": "kick",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "clock",
+     "fromPort": 3,
+     "to": "bar",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bar",
+     "fromPort": 0,
+     "to": "clap",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "clock",
+     "fromPort": 3,
+     "to": "toggle",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "toggle",
+     "fromPort": 0,
+     "to": "tom",
+     "toPort": 0
+    },
+    "children": []
+   }
+  ]
+ }
+}

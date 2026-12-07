@@ -21,6 +21,7 @@
 #include "engine/blocks/Drive/DistortionBlocks.h"
 #include "engine/blocks/Drive/WavefolderBlocks.h"
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
+#include "engine/blocks/Performance/DrumSamplerBlock.h"
 #include "engine/blocks/Performance/MetronomeBlock.h"
 #include "engine/blocks/Overdrive/OverdriveVariants.h"
 #include "engine/blocks/Pitch/PitchBlocks.h"
@@ -160,6 +161,7 @@ BlockRegistry::BlockRegistry()
         { "Reverb", "Tiny", &make<TinyReverb>, space },
         { "PD Shaper", "Quadrature Chebyshev", &make<QuadratureChebyshev>, design },
         { "Metronome", "", &make<MetronomeBlock>, performance },
+        { "Drum Sampler", "", &make<DrumSamplerBlock>, performance },
     };
 }
 

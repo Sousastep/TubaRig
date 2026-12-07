@@ -3,6 +3,7 @@
 
 #include "app/RigSession.h"
 
+#include <yup_gui_dialogs/yup_gui_dialogs.h>
 #include <yup_gui_widgets/yup_gui_widgets.h>
 
 #include <functional>
@@ -21,7 +22,11 @@ namespace tubarig
     so it moves while the Target controls it.
 
     An Output block's `first_channel` is a stereo-pair menu (1-2, 3-4, ... of the device, with
-    its channel names; 1-2 to 15-16 without a device) instead of a slider. */
+    its channel names; 1-2 to 15-16 without a device) instead of a slider.
+
+    A block's file slots (a Drum Sampler's samples) follow its parameters as menu rows: the
+    factory sample, the built-in sound, or a WAV file chosen from disk. A file that can't be
+    read is shown in red (the block plays its built-in sound). */
 class Inspector final : public yup::Component
 {
 public:
@@ -52,6 +57,10 @@ public:
 
 private:
     const std::vector<ParamSpec>* specs() const;
+    const std::vector<FileSlot>* fileSlots() const;
+    int numRows() const;
+    bool liveFileMissing (int slot) const;
+    void chooseFile (int slot, yup::Rectangle<float> area);
     float valueOf (const ParamSpec& spec) const;
     void refreshBound();
     void write (const ParamSpec& spec, float value, bool newTransaction);
@@ -73,6 +82,7 @@ private:
     float dragStartX = 0.0f, dragStartNorm = 0.0f;
     bool dragged = false;
     yup::PopupMenu::Ptr menu;
+    yup::FileChooser::Ptr chooser;
 
     mutable const std::vector<ParamSpec>* laidOut = nullptr;
     mutable std::vector<float> tops;

@@ -3,6 +3,7 @@
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
+#include "engine/dsp/SampleFile.h"
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
@@ -137,6 +138,77 @@ const std::vector<ParamSpec>* Inspector::specs() const
     return entry != nullptr ? &entry->params : nullptr;
 }
 
+const std::vector<FileSlot>* Inspector::fileSlots() const
+{
+    const auto node = session.getModel().findNode (yup::String (id));
+    if (! node.isValid())
+        return nullptr;
+    const auto* entry = findCatalogEntry (prop (node, ids::type), prop (node, ids::variant));
+    return entry != nullptr && ! entry->files.empty() ? &entry->files : nullptr;
+}
+
+int Inspector::numRows() const
+{
+    const auto* s = specs();
+    const auto* f = fileSlots();
+    return (s != nullptr ? static_cast<int> (s->size()) : 0) + (f != nullptr ? static_cast<int> (f->size()) : 0);
+}
+
+bool Inspector::liveFileMissing (int slot) const
+{
+    for (const auto& n : engine.getNodes())
+        if (n.id == id)
+            return n.node->isFileMissing (slot);
+    return false;
+}
+
+void Inspector::chooseFile (int slot, yup::Rectangle<float> area)
+{
+    const auto* f = fileSlots();
+    if (f == nullptr || slot < 0 || slot >= static_cast<int> (f->size()))
+        return;
+    const auto& fileSlot = (*f)[static_cast<std::size_t> (slot)];
+    const std::string slotId = fileSlot.id, def = fileSlot.def;
+    const auto current = edits::filePath (session.getModel(), id, slotId);
+
+    const auto apply = [this, slotId] (const std::string& path)
+    {
+        edits::setFile (session.getModelForEdit(), id, slotId, path);
+        session.commit();
+        if (onCommitted)
+            onCommitted();
+        repaint();
+    };
+
+    menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (area));
+    if (def.rfind ("factory:", 0) == 0)
+        menu->addItem ("Factory: " + yup::String (samples::displayName (def)), 1, true, current == def);
+    menu->addItem ("Built-in sound", 2, true, current.rfind ("builtin:", 0) == 0);
+    const bool custom = current != def && current.rfind ("builtin:", 0) != 0;
+    menu->addItem (custom ? "File: " + yup::String (samples::displayName (current)) : yup::String ("File..."), 3, true, custom);
+    if (custom)
+        menu->addItem ("Choose another file...", 4);
+    menu->show ([this, apply, def, custom, current] (int chosen)
+    {
+        if (chosen == 1)
+            apply (def);
+        else if (chosen == 2)
+            apply ("builtin:");
+        else if (chosen == 4 || (chosen == 3 && ! custom))
+        {
+            const auto folder = custom ? yup::File (yup::String (current)).getParentDirectory()
+                                       : yup::File::getSpecialLocation (yup::File::userMusicDirectory);
+            chooser = yup::FileChooser::create ("Choose a sample (WAV)", folder, "*.wav");
+            chooser->browseForFileToOpen ([apply, alive = SafePointer<yup::Component> (this)] (bool success, const yup::Array<yup::File>& results)
+            {
+                if (alive == nullptr || ! success || results.isEmpty())
+                    return;
+                apply (results[0].getFullPathName().toStdString());
+            });
+        }
+    });
+}
+
 float Inspector::valueOf (const ParamSpec& spec) const
 {
     const auto node = session.getModel().findNode (yup::String (id));
@@ -170,11 +242,16 @@ const std::vector<float>& Inspector::rowTops() const
         {
             const auto font = labelFont();
             const float line = text::lineHeight (font);
-            for (const auto& spec : *s)
+            const auto add = [&] (const char* name)
             {
-                const int lines = text::numLines (yup::String (spec.name), font, labelWidth - 12.0f);
+                const int lines = text::numLines (yup::String (name), font, labelWidth - 12.0f);
                 tops.push_back (tops.back() + (lines > 1 ? std::max (rowHeight, static_cast<float> (lines) * line + 8.0f) : rowHeight));
-            }
+            };
+            for (const auto& spec : *s)
+                add (spec.name);
+            if (const auto* f = fileSlots())
+                for (const auto& slot : *f)
+                    add (slot.name);
         }
     }
     return tops;
@@ -197,7 +274,7 @@ int Inspector::rowAt (yup::Point<float> p) const
     const float y = p.getY() - headerHeight + scroll;
     const auto it = std::upper_bound (t.begin(), t.end(), y);
     const int row = static_cast<int> (it - t.begin()) - 1;
-    return row >= 0 && row < static_cast<int> (s->size()) ? row : -1;
+    return row >= 0 && row < numRows() ? row : -1;
 }
 
 void Inspector::paint (yup::Graphics& g)
@@ -283,6 +360,31 @@ void Inspector::paint (yup::Graphics& g)
             g.strokeRect (bar);
         }
     }
+
+    // File slots: a menu row each (the sample's file name; red if it can't be read)
+    if (const auto* f = fileSlots())
+        for (std::size_t k = 0; k < f->size(); ++k)
+        {
+            const auto r = rowBounds (static_cast<int> (s->size() + k));
+            if (r.getBottom() < headerHeight || r.getY() > getHeight())
+                continue;
+            const auto& slot = (*f)[k];
+            const auto path = edits::filePath (session.getModel(), id, slot.id);
+            const bool named = ! path.empty() && path.rfind ("builtin:", 0) != 0;
+            const bool missing = named && (liveFileMissing (static_cast<int> (k)) || ! yup::File (yup::String (samples::resolve (path))).existsAsFile());
+            g.setFillColor (ink);
+            g.fillFittedText (yup::String (slot.name), font, { 10.0f, r.getY(), labelWidth - 12.0f, r.getHeight() }, yup::Justification::centerLeft);
+            const auto bar = yup::Rectangle<float> (labelWidth, r.getCenterY() - (rowHeight - 6.0f) * 0.5f, getWidth() - labelWidth - 10.0f, rowHeight - 6.0f);
+            auto inner = bar.reduced (4.0f, 0.0f);
+            text::fillLine (g, "v", font, inner.removeFromRight (10.0f), yup::Justification::centerRight);
+            auto name = yup::String (samples::displayName (path));
+            if (missing)
+                name << " (missing)";
+            g.setFillColor (missing ? theme::colors.red : (path == slot.def ? dim : ink));
+            text::fillLine (g, name, font, inner.withTrimmedRight (6.0f), yup::Justification::centerLeft);
+            g.setStrokeColor (ink);
+            g.strokeRect (bar);
+        }
 }
 
 void Inspector::mouseDown (const yup::MouseEvent& e)
@@ -292,6 +394,14 @@ void Inspector::mouseDown (const yup::MouseEvent& e)
     const auto* s = specs();
     if (dragRow < 0 || s == nullptr)
         return;
+    if (dragRow >= static_cast<int> (s->size()))  // a file slot
+    {
+        const auto r = rowBounds (dragRow);
+        const int slot = dragRow - static_cast<int> (s->size());
+        dragRow = -1;
+        chooseFile (slot, { labelWidth, r.getY(), getWidth() - labelWidth - 10.0f, r.getHeight() });
+        return;
+    }
     const auto& spec = (*s)[static_cast<std::size_t> (dragRow)];
     if (onParamClicked && onParamClicked (id, spec.id))
     {
@@ -352,7 +462,7 @@ void Inspector::mouseDoubleClick (const yup::MouseEvent& e)
 {
     const auto* s = specs();
     const int row = rowAt (e.getPosition());
-    if (s == nullptr || row < 0)
+    if (s == nullptr || row < 0 || row >= static_cast<int> (s->size()))
         return;
     const auto& spec = (*s)[static_cast<std::size_t> (row)];
     if (spec.taper == Taper::toggle || isOutputPair (spec) || valueOf (spec) == spec.def)

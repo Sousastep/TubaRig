@@ -18,6 +18,7 @@ struct RigDescription
     {
         std::string id, type, variant;
         std::vector<std::pair<std::string, float>> params;
+        std::vector<std::pair<std::string, std::string>> files {};  // File children: (id, path)
     };
 
     struct Cord

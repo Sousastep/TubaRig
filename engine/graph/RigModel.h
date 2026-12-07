@@ -15,6 +15,7 @@ struct Kind;
         Rig { name }
           Node { id, type, variant, x, y }
             Param { id, value }        one per non-default parameter
+            File { id, path }          one per file slot not at its default (a sample)
           Cord { from, fromPort, to, toPort }
 
     Saved as *.tubarig.json: { "schemaVersion": 2, "kind": "rig", "rig": <DataTree JSON> };
@@ -51,6 +52,8 @@ public:
     void removeNode (const yup::String& id);
     void connect (const yup::String& from, int fromPort, const yup::String& to, int toPort);
     void setParam (const yup::String& nodeId, const yup::String& paramId, float value);
+    /** A block's file (a sample path; see FileSlot), as a File child. */
+    void setFile (const yup::String& nodeId, const yup::String& fileId, const yup::String& path);
 
     yup::DataTree findNode (const yup::String& id) const;
 
@@ -63,9 +66,9 @@ private:
 
 namespace ids
 {
-inline const yup::Identifier Rig ("Rig"), Node ("Node"), Param ("Param"), Cord ("Cord");
+inline const yup::Identifier Rig ("Rig"), Node ("Node"), Param ("Param"), File ("File"), Cord ("Cord");
 inline const yup::Identifier name ("name"), id ("id"), type ("type"), variant ("variant"), x ("x"), y ("y"),
-    value ("value"), from ("from"), fromPort ("fromPort"), to ("to"), toPort ("toPort");
+    value ("value"), path ("path"), from ("from"), fromPort ("fromPort"), to ("to"), toPort ("toPort");
 } // namespace ids
 
 } // namespace tubarig

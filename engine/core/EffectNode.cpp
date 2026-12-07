@@ -28,6 +28,31 @@ void EffectNode::initialise()
         params[i].target.store (specs[i].def, std::memory_order_relaxed);
 }
 
+FileValues EffectNode::normaliseFiles (const BlockInfo& info, const FileValues& given)
+{
+    FileValues out;
+    for (const auto& slot : info.files)
+    {
+        std::string path = slot.def;
+        for (const auto& [id, value] : given)
+            if (id == slot.id)
+                path = value;
+        out.emplace_back (slot.id, std::move (path));
+    }
+    return out;
+}
+
+std::string EffectNode::filePath (const char* slotId) const
+{
+    for (const auto& [id, value] : files)
+        if (id == slotId)
+            return value;
+    for (const auto& slot : cachedInfo.files)
+        if (std::strcmp (slot.id, slotId) == 0)
+            return slot.def;
+    return {};
+}
+
 int EffectNode::findParam (const char* paramId) const noexcept
 {
     for (std::size_t i = 0; i < specs.size(); ++i)

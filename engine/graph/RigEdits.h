@@ -20,6 +20,7 @@ struct CatalogEntry
     std::vector<PortKind> inputKinds, outputKinds;  // one per port
     TailPolicy tailPolicy = TailPolicy::crossfade;
     std::vector<ParamSpec> params;  // block-specific first, then trim_in, trim_out, bypass
+    std::vector<FileSlot> files;    // samples the block loads
 };
 
 const std::vector<CatalogEntry>& blockCatalog();
@@ -80,6 +81,12 @@ void moveBlock (RigModel& model, const std::string& id, float x, float y);
 /** Inspector: sets a parameter. newTransaction false appends to the current undo
     transaction (a knob drag: beginNewTransaction() on mouse-down, then one undo step). */
 void setParam (RigModel& model, const std::string& id, const std::string& param, float value, bool newTransaction = true);
+
+/** A block's file slot (FileSlot): "factory:...", "builtin:" or an absolute path. One undo step. */
+void setFile (RigModel& model, const std::string& id, const std::string& slot, const std::string& path);
+
+/** The path a block's file slot has in the model (its default if the model names none). */
+std::string filePath (const RigModel& model, const std::string& id, const std::string& slot);
 
 /** Copied blocks (with their parameters) and the cords between them. */
 struct Clip

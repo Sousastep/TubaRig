@@ -2591,3 +2591,91 @@ Better bound to a gamepad button: Bindings view, Button → Target `looper.butto
 - A loop longer than 96 s (16 bars below 40 BPM in 4/4) gets cut at the buffer's end with a fade.
 - `Engine Input` looper state/phase and Transport looper actions from the original 8h plan aren't
   built (PLAN_TEMPO §8h note).
+
+## 8i. Drum Sampler — 2026-12-07
+
+Also this session: the human's answers on the looper follow-ups are in PLAN_TEMPO §7 #8–#13
+and the new sub-step **8h2** (Overdub looper variant, both loopers to Performance, LooperState
+binding block), planned after 8i. The 8f Link human gate passed (checked with Live).
+
+**Built.**
+- **File slots** (engine-wide, for blocks that load files): `BlockInfo::files` (`FileSlot { id,
+  name, def }`), stored in the Rig as `File { id, path }` children of a Node (schema updated;
+  `RigModel::setFile`, `edits::setFile` (one undo step) / `edits::filePath`,
+  `RigDescription::Node::files`, `CatalogEntry::files`). A path is `factory:<path>` (under
+  `presets/samples/`, `TUBARIG_SAMPLES_DIR` until packaging), `builtin:` or absolute. The
+  compiler reuses a node only while its files are unchanged; a new file makes a new instance,
+  loaded in `prepare()` on the compile thread and swapped in like any replaced block (its old
+  hits ring out). `EffectNode::isFileMissing (slot)`.
+- `engine/dsp/SampleFile`: WAV loader (yup `WaveAudioFormat`, any rate, first two channels,
+  30 s cap with a 5 ms end fade). The engine now links `yup_audio_formats` + `dr_libs` (all
+  three targets).
+- **Drum Sampler** (`engine/blocks/Performance/DrumSamplerBlock`, Performance, ring-out):
+  - Four pads, Kick / Snare / Clap / Tom. Factory kit = the human's Beat Thang samples, copied
+    to `presets/samples/beat_thang/` (`kick1`, `snare6`, `clap5`, `tom5`; 48 kHz stereo).
+  - Per pad: `padN` (momentary: a press plays at once; drive it with a Target, like
+    `looper.button`), `padN_level_db` (−60 = off .. +6, smoothed), `padN_pan` (latched per hit;
+    mono: equal power, unity centre; stereo: balance), `padN_tune` (±12 st, latched per hit),
+    `padN_roll` (Off, 1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T: while held, a hit on every grid line of
+    the engine's beat, at its exact fractional sample; a line less than half a step after the
+    press is skipped; rolls keep the tempo while the transport is stopped).
+  - Playback at file rate × 2^(tune/12) / rate, Catmull-Rom cubic; hits sound 2 samples after
+    their time so the interpolator's lead-in plays too (each hit's centroid is then exact; not
+    reported as latency).
+  - 8 voices; a ninth hit fades the oldest over 2 ms (12 slots, so fading voices never cut).
+  - Outlets: `out` (stereo) and `kick` (mod): the kick sample's own envelope (1 ms / 60 ms,
+    peak 1) × the kick's level (≤ 1), for ducking.
+  - A file that can't be read (or `builtin:`) plays a synthesized 808-style sound.
+  - Bypass ignores new hits; sounding ones ring out.
+- **Inspector:** a block's file slots follow its parameters as menu rows (Factory: kick1.wav /
+  Built-in sound / File... with a WAV chooser). A named file that is missing or unreadable shows
+  in red with "(missing)".
+- Fixtures: `drum_sampler.tubarig.json` (tuba → Gain ducked by the kick outlet; drums into the
+  Output; snare on the built-in sound) and `bindings/drum_beats.tubabind.json` (Clock: kick on
+  every beat, clap on every bar, a 1/16 tom roll held every other bar), rendered by `just rtsan`.
+
+**Gates.**
+- `just test`: +11 `DrumSampler.*` tests, + conformance.
+  - Catalog: Performance, no inputs, audio + mod out, ring-out, four file slots with the factory
+    defaults, roll choices.
+  - Factory kit loads (stereo, 48 kHz, right lengths); at 48 kHz a hit is the sample itself,
+    sample for sample (after the 2-sample lead), and nothing after.
+  - Missing / `builtin:` / bad `factory:` paths play the synthesized kit (starts and ends at 0),
+    `isFileMissing` only for named files.
+  - A 44.1 kHz 440 Hz WAV played at 48 kHz: 440 Hz; tune ±12 / +7: 880 / 220 / 659 Hz (±0.1 %),
+    and the length scales.
+  - Pan and level laws (mono and stereo, −6 dB, −60 = off).
+  - 1/16 rolls at 137 BPM, 44.1/48/96 kHz × blocks 1/7/64/333/2048: every hit's centroid on its
+    grid line (+ lead) within 1e-3 sample, none missing or extra after the release.
+  - A line too close to the press is skipped; rolls while stopped keep 12000-sample spacing.
+  - Nine hits: the oldest fades over 2 ms (worst step < 1/48 of a voice).
+  - Kick outlet: ~1 on a kick, scaled by its level, 0 on other pads, within 0..1.
+  - Bypass ignores presses; releasing a roll stops it.
+  - Files: set/undo, JSON round trip byte-identical, same files reuse the node, a new file makes
+    a new instance.
+- `just rtsan` clean (drum render included: Drum Sampler peaks −3.7 dBFS in the fixture).
+- `just drift-test` PASS (unchanged). `just swap-test` PASS (swap and edit at 32/64/128).
+- `just canvas-fps` 60.0 fps (paint 1.01 ms).
+- Not heard yet; the Inspector's sample rows not seen in the app (checking them would have
+  replaced the current rig).
+
+**Try.** `just run`, drop a **Drum Sampler** (Performance) and wire `out` to the Output.
+- In the inspector, click **Kick** (on), click again (off): a kick. Set **Tom roll** 1/16 and
+  hold Tom on: a roll at the toolbar BPM; drag the BPM.
+- Wire its orange `kick` outlet into a Gain's mod inlet (Mod depth −9 dB) on the tuba path:
+  the tuba ducks on each kick.
+- **Kick sample** row → File... → any WAV; Built-in sound for the synthesized 808 kit.
+- Bind it: Bindings view, Button → Target `drums.pad1` (absolute) per pad. Offline: `just
+  rtsan` writes `build-rtsan/render-drums.wav` (kick every beat, clap every bar, tom rolls).
+
+**Gotchas for next session.**
+- A Trigger can't feed a Target (Value) directly; put a Logic `or` between (the fixture does),
+  or use a Button (a Gate).
+- Pads are read once per block: a press lands on the block start, not mid-block; a press
+  shorter than a block is missed (as with every param binding).
+- A new sample file recompiles into a new instance: the pad params carry over (they're in the
+  rig), sounding hits ring out on the old one.
+- Hits are 2 samples late on purpose (interpolator lead); not reported as latency.
+- Absolute user sample paths make rigs non-portable; there is no "collect samples" yet.
+- Next: 8h2 (Overdub looper, loopers to Performance, LooperState), then 8j. 8h2's one-button
+  scheme in PLAN_TEMPO is a proposal awaiting the human's OK.
