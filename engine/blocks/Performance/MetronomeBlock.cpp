@@ -22,6 +22,7 @@ BlockInfo MetronomeBlock::info() const
 {
     BlockInfo b;
     b.type = "Metronome";
+    b.outputs = { { "out", 1 } };
     b.params = {
         { "active", "Active", 0.0f, 1.0f, 1.0f, Taper::toggle, "", SmoothMode::none, 0.0f, "active" },
         { "level_db", "Level", -60.0f, 0.0f, -6.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "level" },
@@ -38,7 +39,7 @@ BlockInfo MetronomeBlock::info() const
 void MetronomeBlock::prepare (double sampleRate, int maxBlockSize)
 {
     sr = sampleRate;
-    work.assign (static_cast<std::size_t> (std::max (1, maxBlockSize)), 0.0f);
+    (void) maxBlockSize;
     level.prepare (sampleRate, 20.0f);
     reset();
 }
@@ -49,9 +50,7 @@ void MetronomeBlock::reset() noexcept
         v.on = false;
     tracker.reset();
     haveNext = false;
-    const int base = numBlockParams();
-    const bool bypassed = getParam (base + EffectNode::bypass) >= 0.5f;
-    level.reset (bypassed ? 0.0f : dbToGain (getParam (levelDb) + getParam (base + EffectNode::trimOut)));
+    level.reset (dbToGain (getParam (levelDb)));
 }
 
 void MetronomeBlock::trigger (Kind kind, double offset) noexcept
@@ -132,9 +131,7 @@ void MetronomeBlock::renderVoice (Voice& v, float* out, int n) noexcept
 void MetronomeBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcept
 {
     const auto& t = *control.tempo;
-    const int base = numBlockParams();
-    const bool bypassed = getParam (base + EffectNode::bypass) >= 0.5f;
-    level.setTarget (bypassed ? 0.0f : dbToGain (getParam (levelDb) + getParam (base + EffectNode::trimOut)));
+    level.setTarget (dbToGain (getParam (levelDb)));
 
     // New clicks: every grid line of 1/divisions beat in [start, end) of this block
     tracker.begin (t, sr, n);
@@ -152,7 +149,7 @@ void MetronomeBlock::process (AudioPorts& audio, ControlPorts& control, int n) n
         generation = t.generation;
         expectedStart = start + static_cast<double> (n) * bps;
 
-        const bool on = getParam (active) >= 0.5f && ! bypassed;
+        const bool on = getParam (active) >= 0.5f;
         const auto beatsPerBar = std::max<std::int64_t> (1, std::llround (tracker.beatsPerBar()));
         for (;;)
         {
@@ -182,9 +179,9 @@ void MetronomeBlock::process (AudioPorts& audio, ControlPorts& control, int n) n
         haveNext = false;  // stopped: the next start re-finds its line
     }
 
-    float* w = work.data();
-    if (static_cast<int> (work.size()) < n)
+    if (audio.numOutputs < 1)
         return;
+    float* w = audio.outputs[0]->channel (0);
     std::fill_n (w, n, 0.0f);
     bool any = false;
     for (auto& v : voices)
@@ -194,28 +191,9 @@ void MetronomeBlock::process (AudioPorts& audio, ControlPorts& control, int n) n
             any = true;
         }
 
-    if (! any && ! level.isSmoothing())
-    {
-        float* silent[] = { w, w };
-        getOutputMeter().add (silent, 1, n);
-        return;
-    }
-
-    for (int i = 0; i < n; ++i)
-        w[i] *= level.next();
-
-    float* channels[] = { w, w };
-    getOutputMeter().add (channels, 1, n);
-
-    if (audio.device == nullptr || audio.device->monitor == nullptr)
-        return;
-    auto& monitor = *audio.device->monitor;
-    for (int ch = 0; ch < monitor.getNumChannels(); ++ch)
-    {
-        float* m = monitor.channel (ch);
+    if (any || level.isSmoothing())
         for (int i = 0; i < n; ++i)
-            m[i] += w[i];
-    }
+            w[i] *= level.next();
 }
 
 } // namespace tubarig

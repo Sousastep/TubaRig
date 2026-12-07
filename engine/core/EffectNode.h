@@ -61,11 +61,6 @@ struct DeviceIO
     int numInputs = 0;
     float* const* outputs = nullptr;
     int numOutputs = 0;
-    /** The monitor bus (PLAN_TEMPO §1.7): a stereo buffer owned by the Engine, cleared each
-        chunk, that blocks like the Metronome add into (never the main outputs). The Engine
-        sums it into the device's monitor outputs after the plan, if routed. Null = no
-        monitor (a node run outside the engine). */
-    ChannelBuffer* monitor = nullptr;
 };
 
 /** A node's audio for one process() call. Input buffers are already summed, mixed to the

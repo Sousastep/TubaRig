@@ -285,7 +285,7 @@ SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
     return r;
 }
 /** The Metronome (8g) on its own for 5 minutes, clicks on the beats and 1/8 subdivisions,
-    written to a monitor bus. Each click's position is the energy centroid of its samples
+    on its audio outlet. Each click's position is the energy centroid of its samples
     (its tone and envelope are evaluated at the click's exact fractional start, so the
     centroid moves with it), against the analytic time of its grid line. The first click of
     each kind (accent, beat, 1/8) gives that kind's constant centroid offset; what remains
@@ -307,15 +307,14 @@ SyncedResult runMetronome (double sr, int block, double bpm)
     clock.setBeatsPerBar (4);
     clock.prepare (sr);
 
-    tubarig::ChannelBuffer monitor;
-    monitor.allocate (2, block);
-    tubarig::DeviceIO device;
-    device.monitor = &monitor;
+    tubarig::ChannelBuffer out;
+    out.allocate (1, block);
     tubarig::AnalysisContext analysis;
     tubarig::ControlPorts control;
     control.analysis = &analysis;
     tubarig::AudioPorts audio;
-    audio.device = &device;
+    audio.outputs[0] = &out;
+    audio.numOutputs = 1;
 
     const auto total = static_cast<long long> (minutes * 60.0 * sr);
     const long double samplesPerLine = 30.0L * static_cast<long double> (sr) / static_cast<long double> (bpm);
@@ -328,11 +327,10 @@ SyncedResult runMetronome (double sr, int block, double bpm)
     for (long long pos = 0; pos < total; pos += block)
     {
         const int n = static_cast<int> (std::min<long long> (block, total - pos));
-        monitor.clear (n);
         const auto tempo = clock.advance (n);
         control.tempo = &tempo;
         node->processNode (audio, control, n);
-        const float* o = monitor.channel (0);
+        const float* o = out.channel (0);
         for (int i = 0; i < n; ++i)
         {
             const long long s = pos + i;

@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <map>
+#include <vector>
 
 namespace tubarig
 {
@@ -17,7 +18,10 @@ namespace tubarig
     sound, and the model, then commits (recompile, which reuses the node) on mouse-up.
 
     A parameter a binding Target drives is outlined in blue and shows the live node's value,
-    so it moves while the Target controls it. */
+    so it moves while the Target controls it.
+
+    An Output block's `first_channel` is a stereo-pair menu (1-2, 3-4, ... of the device, with
+    its channel names; 1-2 to 15-16 without a device) instead of a slider. */
 class Inspector final : public yup::Component
 {
 public:
@@ -33,6 +37,12 @@ public:
         (a Target is dropped in the Binding editor) instead of editing. */
     std::function<bool (const std::string& blockId, const std::string& paramId)> onParamClicked;
 
+    /** The device's output pairs, as AudioEngine::getOutputPairNames() (empty: no device). */
+    std::function<std::vector<yup::String>()> outputPairNames;
+
+    /** "3-4" for first_channel 2. */
+    static yup::String pairName (int firstChannel);
+
     void paint (yup::Graphics& g) override;
     void mouseDown (const yup::MouseEvent& e) override;
     void mouseDrag (const yup::MouseEvent& e) override;
@@ -47,6 +57,9 @@ private:
     void write (const ParamSpec& spec, float value, bool newTransaction);
     int rowAt (yup::Point<float> p) const;
     yup::Rectangle<float> rowBounds (int row) const;
+    bool isOutputPair (const ParamSpec& spec) const;
+    yup::String pairText (int firstChannel) const;
+    void chooseOutputPair (const ParamSpec& spec, yup::Rectangle<float> area);
 
     RigSession& session;
     Engine& engine;
@@ -58,6 +71,7 @@ private:
     int dragRow = -1;
     float dragStartX = 0.0f, dragStartNorm = 0.0f;
     bool dragged = false;
+    yup::PopupMenu::Ptr menu;
 };
 
 } // namespace tubarig

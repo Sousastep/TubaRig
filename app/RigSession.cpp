@@ -251,4 +251,20 @@ void RigSession::apply()
     engine.setRig (RigDescription::fromModel (model));
 }
 
+std::vector<int> RigSession::getOutputFirstChannels() const
+{
+    std::vector<int> firsts;
+    for (const auto& node : RigDescription::fromModel (model).nodes)
+    {
+        if (node.type != "Output")
+            continue;
+        int first = 0;
+        for (const auto& [id, value] : node.params)
+            if (id == "first_channel")
+                first = static_cast<int> (value);
+        firsts.push_back (first);
+    }
+    return firsts;
+}
+
 } // namespace tubarig

@@ -70,6 +70,9 @@ public:
     /** Main thread: applies a binding's graph action (bypass, variant, preset) as an edit. */
     void applyGraphAction (const GraphAction& action);
 
+    /** The first device output of every Output block's pair (first_channel; 0 if unset). */
+    std::vector<int> getOutputFirstChannels() const;
+
     /** Bumped on every load or commit, so views know to rebuild. */
     int getRevision() const noexcept { return revision; }
     yup::String getName() const;

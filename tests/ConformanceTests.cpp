@@ -27,8 +27,9 @@ struct Variant
 
 void PrintTo (const Variant& v, std::ostream* os) { *os << v.type << (v.variant.empty() ? "" : " ") << v.variant; }
 
-/** Built-in blocks with ports that can be driven here: inputs and outputs, or a modulator
-    (no inputs, a mod outlet). Input/Output need the device; the engine tests cover them.
+/** Built-in blocks with ports that can be driven here: inputs and outputs, a modulator (no
+    inputs, a mod outlet) or a source (no inputs, an audio outlet: the Metronome). Input/Output
+    need the device; the engine tests cover them.
     Test-only blocks that other tests register are skipped. */
 std::vector<Variant> conformanceVariants()
 {
@@ -38,7 +39,7 @@ std::vector<Variant> conformanceVariants()
         if (std::string (e.type).rfind ("Test", 0) == 0)
             continue;
         const auto info = e.create()->info();
-        if (! info.outputs.empty() && (! info.inputs.empty() || info.outputs[0].kind == PortKind::mod))
+        if (! info.outputs.empty() && std::string (e.type) != "Input")
             v.push_back ({ e.type, e.variant });
     }
     return v;
@@ -307,14 +308,15 @@ TEST_P (Conformance, ModInletSweepIsClickFree)
 
 TEST_P (Conformance, MixZeroAndBypassAreLatencyAlignedDry)
 {
-    // A modulator bypassed fades to 0 (an unconnected mod inlet's value)
-    if (Runner probe (GetParam(), 48000.0, 64, 1); probe.modOut())
+    // A modulator bypassed fades to 0 (an unconnected mod inlet's value), and so does a source
+    // (no input: no dry)
+    if (Runner probe (GetParam(), 48000.0, 64, 1); probe.modOut() || probe.get().getInfo().inputs.empty())
     {
         probe.set ("bypass", 1.0f);
         probe.get().prepareNode (48000.0, 64);
         for (const auto& ch : probe.run (noise (1, 4800, 0.5f, 5)))
             for (const float v : ch)
-                ASSERT_EQ (v, 0.0f) << "bypassed modulator";
+                ASSERT_EQ (v, 0.0f) << "bypassed modulator or source";
         return;
     }
     if (! Runner (GetParam(), 48000.0, 64, 1).audioPath())

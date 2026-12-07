@@ -7,8 +7,9 @@
 
 #include <yup_audio_devices/yup_audio_devices.h>
 
+#include <array>
 #include <atomic>
-#include <functional>
+#include <vector>
 
 namespace tubarig
 {
@@ -31,32 +32,17 @@ public:
     /** Saves the current device setup. Main thread. */
     void saveDeviceState() const;
 
-    /** Where the monitor bus (the Metronome) goes (PLAN_TEMPO 8g). A hardware/venue setting,
-        saved in audio-device.xml with the device, never in a rig or performance. */
-    struct MonitorSettings
-    {
-        static constexpr int automatic = -1, off = -2;
-        /** automatic (outputs 3-4 when the device has at least 4, else muted), off, or the
-            first (0-based, even) hardware output of a pair. */
-        int outputs = automatic;
-        /** "Route monitor to main 1-2": the explicit opt-in that sends the monitor to the main
-            outputs (FOH hears it), whatever `outputs` says. */
-        bool toMain = false;
-        float levelDb = 0.0f;  // monitor level trim
-    };
-    static constexpr float minMonitorDb = -40.0f, maxMonitorDb = 12.0f;
+    /** The current device's output pairs for the Output block's selector: "1-2", "3-4", ...
+        with the device's channel names when it has any ("3-4  Phones L / Phones R"). Empty
+        without a device. Main thread. */
+    std::vector<yup::String> getOutputPairNames() const;
 
-    MonitorSettings getMonitorSettings() const noexcept { return monitor; }
-    /** Applies (enabling the pair's device outputs if needed) and saves. Main thread. */
-    void setMonitorSettings (const MonitorSettings& settings);
-    /** The hardware outputs the monitor goes to now (0-based first of the pair), or -1 = muted. */
-    int getMonitorHardwareOutput() const noexcept { return monitorHardware; }
-    /** How the monitor is routed now, for the settings window ("outputs 3-4", "muted: ..."). */
-    yup::String describeMonitorRouting() const;
-    /** Hardware outputs of the current device (0 if none). */
-    int getNumDeviceOutputs() const;
-    /** Called on the main thread after the monitor routing changed (the device or a setting). */
-    std::function<void()> onMonitorRoutingChanged;
+    /** The device outputs the rig's Output blocks send to (first channels of their pairs).
+        Any of them the device has but hasn't switched on are switched on in the device setup,
+        now and when a new device opens, so an Output on 3-4 sounds at once. Switching one off
+        in the Audio settings panel afterwards is respected (until the rig or device changes).
+        Main thread. */
+    void requireOutputPairs (std::vector<int> firstChannels);
 
     yup::AudioDeviceManager& getDeviceManager() noexcept { return deviceManager; }
     Engine& getEngine() noexcept { return engine; }
@@ -76,11 +62,7 @@ private:
     void audioDeviceAboutToStart (yup::AudioIODevice* device) override;
     void audioDeviceStopped() override;
     void changeListenerCallback (yup::ChangeBroadcaster*) override;
-    /** Resolves `monitor` for the current device and tells the engine. enableOutputs: turn on
-        the pair's device outputs if they're off (first open, device change, setting change);
-        otherwise an output the user switched off just mutes the monitor. */
-    void applyMonitorRouting (bool enableOutputs);
-    int resolveMonitorHardware() const;
+    void enableRequiredOutputs();
 
     Engine engine;  // before deviceManager: the device stops before the engine goes
     yup::AudioDeviceManager deviceManager;
@@ -88,9 +70,19 @@ private:
     ControllerState audioControllerState;  // audio thread only
     std::atomic<std::uint64_t> eventsDrained { 0 };
     bool started = false;
-    MonitorSettings monitor;
-    int monitorHardware = -1;
-    yup::String monitorDeviceName;  // the device the routing was last applied to
+
+    // Output pairs the rig needs (main thread), and the device they were enabled on
+    std::vector<int> requiredPairs;
+    yup::String enabledOnDevice;
+
+    // The callback's channels are the device's active ones, packed; the engine addresses
+    // hardware channels (Input `channel`, Output `first_channel`). Built in
+    // audioDeviceAboutToStart (audio stopped): packed index per hardware channel, or -1.
+    static constexpr int maxChannels = 64;
+    std::array<int, maxChannels> inputMap {}, outputMap {};
+    int numHardwareInputs = 0, numHardwareOutputs = 0;
+    std::array<const float*, maxChannels> hardwareIns {};
+    std::array<float*, maxChannels> hardwareOuts {};
 };
 
 } // namespace tubarig

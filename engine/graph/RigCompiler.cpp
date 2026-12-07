@@ -654,7 +654,6 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
     for (int ch = 0; ch < maxPortChannels; ++ch)
         plan->scratch[ch].allocate (ch + 1, maxBlock);
     plan->gains.assign (static_cast<std::size_t> (maxBlock), 0.0f);
-    plan->monitorScratch.allocate (2, maxBlock);
 
     state.nodes = std::move (newNodes);
     state.cords = std::move (compiledCords);

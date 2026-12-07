@@ -31,8 +31,19 @@
         ]
       },
       {
+        "type": "Node",
+        "properties": { "id": "click", "type": "Output", "x": 160, "y": 80 },
+        "children": [
+          { "type": "Param", "properties": { "id": "first_channel", "value": 2 } }
+        ]
+      },
+      {
         "type": "Cord",
         "properties": { "from": "in", "fromPort": 0, "to": "gain", "toPort": 0 }
+      },
+      {
+        "type": "Cord",
+        "properties": { "from": "metronome", "fromPort": 0, "to": "click", "toPort": 0 }
       },
       {
         "type": "Cord",

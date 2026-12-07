@@ -188,17 +188,6 @@ public:
     /** The tempo as of the last audio block (any thread; fields read one by one). */
     TempoSnapshot getTempoSnapshot() const noexcept;
 
-    /** Monitor bus routing (PLAN_TEMPO 8g), any thread. The monitor bus (DeviceIO::monitor,
-        the Metronome's clicks) is summed into the device outputs [firstChannel, firstChannel + 1]
-        (indices into process()'s outputs) after the rig, when both exist; -1 = muted (the
-        default: a monitor never reaches the main outputs unless the app routes it there). The
-        app resolves the hardware choice (audio-device.xml); the engine only sums. */
-    void setMonitorOutput (int firstChannel) noexcept { monitorFirst.store (firstChannel < 0 ? -1 : firstChannel, std::memory_order_relaxed); }
-    int getMonitorOutput() const noexcept { return monitorFirst.load (std::memory_order_relaxed); }
-    /** Monitor level trim in dB (smoothed over 20 ms), any thread. */
-    void setMonitorLevelDb (float db) noexcept { monitorLevelDb.store (db, std::memory_order_relaxed); }
-    float getMonitorLevelDb() const noexcept { return monitorLevelDb.load (std::memory_order_relaxed); }
-
     double getSampleRate() const noexcept { return sampleRate; }
     int getMaxBlockSize() const noexcept { return maxBlock; }
 
@@ -276,13 +265,6 @@ private:
     std::atomic<LinkBridge*> linkForAudio { nullptr };
     std::atomic<double> outputLatencyMicros { 0.0 };
     bool linkStartStopSync = false;                   // main thread
-
-    // Monitor bus (PLAN_TEMPO 8g): cleared each chunk, summed into the routed outputs
-    ChannelBuffer monitorBus;                 // 2 x maxBlock, allocated in prepare()
-    std::atomic<int> monitorFirst { -1 };
-    std::atomic<float> monitorLevelDb { 0.0f };
-    LinearSmoother monitorGain;               // audio thread
-    void sumMonitor (int numOutputs, int n) noexcept;
 
     // Audio thread scratch for chunking
     static constexpr int maxDeviceChannels = 64;

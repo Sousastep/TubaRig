@@ -33,7 +33,6 @@ public:
         inBuf.allocate (1, maxBlock);
         modBuf.allocate (1, maxBlock);
         outBuf.allocate (outChannels, maxBlock);
-        monitorBuf.allocate (2, maxBlock);
         extraBufs.resize (node->getInfo().outputs.size() > 1 ? node->getInfo().outputs.size() - 1 : 0);
         for (auto& b : extraBufs)
             b.allocate (outChannels, maxBlock);
@@ -43,8 +42,6 @@ public:
     {
         std::vector<float> out (input.size());
         right.assign (input.size(), 0.0f);
-        monitorOut.assign (input.size(), 0.0f);
-        monitorRight.assign (input.size(), 0.0f);
         extra.assign (extraBufs.size(), std::vector<float> (input.size()));
         ControlPorts control;
         control.analysis = &analysis;
@@ -53,10 +50,6 @@ public:
             const int n = static_cast<int> (std::min<std::size_t> (static_cast<std::size_t> (maxBlockSize), input.size() - pos));
             std::copy_n (input.data() + pos, n, inBuf.channel (0));
             AudioPorts audio;
-            DeviceIO device;
-            monitorBuf.clear (n);
-            device.monitor = &monitorBuf;
-            audio.device = &device;
             audio.inputs[0] = &inBuf;
             audio.numInputs = 1;
             if (! mod.empty())
@@ -77,8 +70,6 @@ public:
                 std::copy_n (extraBufs[p].channel (0), n, extra[p].data() + pos);
             std::copy_n (outBuf.channel (0), n, out.data() + pos);
             std::copy_n (outBuf.channel (1), n, right.data() + pos);
-            std::copy_n (monitorBuf.channel (0), n, monitorOut.data() + pos);
-            std::copy_n (monitorBuf.channel (1), n, monitorRight.data() + pos);
         }
         return out;
     }
@@ -89,7 +80,6 @@ public:
     std::vector<float> right;  // output channel 1 of the last run (= channel 0 if mono)
     std::vector<std::vector<float>> extra;  // channel 0 of output ports 1, 2, ... of the last run
     const std::vector<float>& modOut() const { return extra.at (0); }  // output port 1
-    std::vector<float> monitorOut, monitorRight;  // the monitor bus (DeviceIO::monitor) of the last run, L and R
     std::vector<float> mod;    // if set (as long as the input): fed to input port 1 (a mod inlet)
     AnalysisContext analysis;  // every block sees this
     /** Advanced per block like the Engine's (120 BPM, 4/4, playing, from beat 0 at
@@ -100,7 +90,7 @@ public:
 
 private:
     EffectNodePtr node;
-    ChannelBuffer inBuf, modBuf, outBuf, monitorBuf;
+    ChannelBuffer inBuf, modBuf, outBuf;
     std::vector<ChannelBuffer> extraBufs;
     int maxBlockSize;
 };

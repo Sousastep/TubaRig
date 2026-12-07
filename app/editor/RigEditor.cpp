@@ -150,6 +150,12 @@ void RigEditor::rebuild()
             b.label = yup::String (type);
             b.variant = yup::String (entry != nullptr ? entry->variant : prop (c, ids::variant));
             b.hasVariants = variantsOf (type).size() > 1;
+            if (type == "Output")  // which device outputs: main vs monitor at a glance ("Output 3-4")
+            {
+                const auto p = c.findChild ([] (const yup::DataTree& k)
+                                            { return k.getType() == ids::Param && k.getProperty (ids::id).toString() == "first_channel"; });
+                b.variant = Inspector::pairName (p.isValid() ? static_cast<int> (static_cast<double> (p.getProperty (ids::value))) : 0);
+            }
             b.pos = { static_cast<float> (static_cast<double> (c.getProperty (ids::x))), static_cast<float> (static_cast<double> (c.getProperty (ids::y))) };
             b.numInputs = entry != nullptr ? entry->numInputs : 1;
             b.numOutputs = entry != nullptr ? entry->numOutputs : 1;

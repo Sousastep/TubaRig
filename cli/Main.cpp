@@ -4,7 +4,6 @@
 //
 //   tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2] [--bpm 120]
 //                  [--bindings B.tubabind.json]   (ticked every block; no gamepad: an idle pad)
-//                  [--monitor]                    (the monitor bus, e.g. a Metronome, into the output too)
 //   tubarig-render --swap-test [--block 64]     (run from the repository root; SwapTest.cpp)
 //   tubarig-render --drift-test                 (tempo clock drift; DriftTest.cpp)
 
@@ -17,6 +16,7 @@
 #include <yup_audio_formats/yup_audio_formats.h>
 
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -41,7 +41,7 @@ bool hasFlag (int argc, char* argv[], const char* name)
 
 int usage()
 {
-    std::fprintf (stderr, "usage: tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2] [--bpm 120] [--bindings B.tubabind.json] [--monitor]\n"
+    std::fprintf (stderr, "usage: tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2] [--bpm 120] [--bindings B.tubabind.json]\n"
                           "       tubarig-render --swap-test [--block 64]\n"
                           "       tubarig-render --edit-test [--block 64]\n"
                           "       tubarig-render --drift-test\n"
@@ -107,11 +107,19 @@ int main (int argc, char* argv[])
     const int inChannels = reader->numChannels;
     const auto inLength = static_cast<int> (reader->lengthInSamples);
     const int totalLength = inLength + static_cast<int> (tailSeconds * sampleRate);
-    constexpr int outChannels = 2;
+    // Stereo, or as many channels as the rig's Output blocks reach (an Output on 3-4 for a
+    // Metronome makes a 4-channel file)
+    const auto description = tubarig::RigDescription::fromModel (rig);
+    int outChannels = 2;
+    for (const auto& node : description.nodes)
+        if (node.type == "Output")
+            for (const auto& [id, value] : node.params)
+                if (id == "first_channel")
+                    outChannels = std::max (outChannels, static_cast<int> (value) + 2);
 
     // Whole file in memory: fixtures are short
     std::vector<std::vector<float>> in (static_cast<std::size_t> (inChannels), std::vector<float> (static_cast<std::size_t> (totalLength), 0.0f));
-    std::vector<std::vector<float>> out (outChannels, std::vector<float> (static_cast<std::size_t> (totalLength), 0.0f));
+    std::vector<std::vector<float>> out (static_cast<std::size_t> (outChannels), std::vector<float> (static_cast<std::size_t> (totalLength), 0.0f));
     {
         std::vector<float*> ptrs;
         for (auto& c : in)
@@ -121,8 +129,6 @@ int main (int argc, char* argv[])
 
     tubarig::Engine engine;
     engine.prepare (sampleRate, block);
-    if (hasFlag (argc, argv, "--monitor"))
-        engine.setMonitorOutput (0);  // like the app's "Route monitor to main 1-2"
     if (bindingsPath != nullptr)
     {
         tubarig::BindingModel bindings;
@@ -133,7 +139,7 @@ int main (int argc, char* argv[])
         }
         engine.setBindings (tubarig::BindingDescription::fromModel (bindings));  // compiled with the rig below
     }
-    if (const auto error = engine.setRigNow (tubarig::RigDescription::fromModel (rig)); ! error.empty())
+    if (const auto error = engine.setRigNow (description); ! error.empty())
     {
         std::fprintf (stderr, "tubarig-render: rig doesn't compile: %s\n", error.c_str());
         return 1;
@@ -153,7 +159,7 @@ int main (int argc, char* argv[])
     engine.setBpm (bpm);  // fixed tempo for the render; applied at the first block
 
     std::vector<const float*> inPtrs (static_cast<std::size_t> (inChannels));
-    std::vector<float*> outPtrs (outChannels);
+    std::vector<float*> outPtrs (static_cast<std::size_t> (outChannels));
 
     // Tuba analysis: each note attack, with the pitch tracked 200 ms later
     std::vector<std::pair<double, float>> notes;
@@ -191,7 +197,9 @@ int main (int argc, char* argv[])
         std::fprintf (stderr, "tubarig-render: can't write %s\n", outPath);
         return 1;
     }
-    std::vector<const float*> writePtrs { out[0].data(), out[1].data() };
+    std::vector<const float*> writePtrs;
+    for (const auto& channel : out)
+        writePtrs.push_back (channel.data());
     writer->write (writePtrs.data(), totalLength);
     writer->flush();
 

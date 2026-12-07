@@ -5,6 +5,7 @@
 #include "engine/graph/RigEdits.h"
 
 #include <cmath>
+#include <string_view>
 
 namespace tubarig
 {
@@ -53,6 +54,60 @@ void Inspector::show (const std::string& blockId)
     }
     shownRevision = session.getRevision();
     refreshBound();
+}
+
+yup::String Inspector::pairName (int firstChannel)
+{
+    return yup::String (firstChannel + 1) + "-" + yup::String (firstChannel + 2);
+}
+
+bool Inspector::isOutputPair (const ParamSpec& spec) const
+{
+    if (std::string_view (spec.id) != "first_channel")
+        return false;
+    const auto node = session.getModel().findNode (yup::String (id));
+    return node.isValid() && prop (node, ids::type) == "Output";
+}
+
+yup::String Inspector::pairText (int firstChannel) const
+{
+    if (outputPairNames && firstChannel % 2 == 0)
+    {
+        const auto names = outputPairNames();
+        if (const auto k = static_cast<std::size_t> (firstChannel / 2); k < names.size())
+            return names[k];
+    }
+    return pairName (firstChannel);
+}
+
+void Inspector::chooseOutputPair (const ParamSpec& spec, yup::Rectangle<float> area)
+{
+    auto names = outputPairNames ? outputPairNames() : std::vector<yup::String>();
+    if (names.empty())  // no device (--no-audio): the usual pairs
+        for (int first = 0; first < 16; first += 2)
+            names.push_back (pairName (first));
+    const int current = static_cast<int> (std::lround (valueOf (spec)));
+
+    menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (area));
+    for (std::size_t k = 0; k < names.size(); ++k)
+        menu->addItem (names[k], static_cast<int> (k) + 1, true, current == static_cast<int> (k) * 2);
+    if (current % 2 != 0 || current / 2 >= static_cast<int> (names.size()))  // an odd or out-of-range pair from a file
+        menu->addItem (pairName (current) + " (not on this device)", 1000, false, true);
+    const std::string specId = spec.id;
+    menu->show ([this, specId] (int chosen)
+    {
+        const auto* s = specs();
+        if (chosen <= 0 || chosen >= 1000 || s == nullptr)
+            return;
+        for (const auto& sp : *s)
+            if (specId == sp.id)
+            {
+                write (sp, static_cast<float> ((chosen - 1) * 2), true);
+                session.commit();
+                if (onCommitted)
+                    onCommitted();
+            }
+    });
 }
 
 void Inspector::refreshBound()
@@ -153,6 +208,15 @@ void Inspector::paint (yup::Graphics& g)
         auto bar = yup::Rectangle<float> (labelWidth, r.getY() + 3.0f, getWidth() - labelWidth - 10.0f, rowHeight - 6.0f);
         if (spec.taper == Taper::toggle)
             bar = bar.withWidth (rowHeight - 6.0f);
+        if (isOutputPair (spec))
+        {
+            // A menu, not a slider: the pair (and the device's channel names)
+            g.setFillColor (ink);
+            g.fillFittedText (pairText (static_cast<int> (std::lround (v))) + "  v", font, bar.reduced (4.0f, 0.0f), yup::Justification::centerLeft);
+            g.setStrokeColor (isBound ? blue : ink);
+            g.strokeRect (bar);
+            continue;
+        }
         const float t = std::clamp (toNorm (spec, v), 0.0f, 1.0f);
         g.setFillColor (fill);
         if (spec.taper == Taper::toggle)
@@ -198,6 +262,13 @@ void Inspector::mouseDown (const yup::MouseEvent& e)
     if (onParamClicked && onParamClicked (id, spec.id))
     {
         dragRow = -1;
+        return;
+    }
+    if (isOutputPair (spec))
+    {
+        const auto r = rowBounds (dragRow);
+        dragRow = -1;
+        chooseOutputPair (spec, { labelWidth, r.getY(), getWidth() - labelWidth - 10.0f, rowHeight });
         return;
     }
     if (spec.taper == Taper::toggle)
@@ -250,7 +321,7 @@ void Inspector::mouseDoubleClick (const yup::MouseEvent& e)
     if (s == nullptr || row < 0)
         return;
     const auto& spec = (*s)[static_cast<std::size_t> (row)];
-    if (spec.taper == Taper::toggle || valueOf (spec) == spec.def)
+    if (spec.taper == Taper::toggle || isOutputPair (spec) || valueOf (spec) == spec.def)
         return;
     write (spec, spec.def, true);
     session.commit();

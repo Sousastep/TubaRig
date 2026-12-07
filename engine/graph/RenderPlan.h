@@ -73,8 +73,6 @@ struct RenderPlan
     /** Scratch for enveloped cords and gains, sized by the compiler. */
     ChannelBuffer scratch[maxPortChannels];
     std::vector<float> gains;
-    /** A swapping block's monitor writes (stereo), so its swap fade applies to them too. */
-    ChannelBuffer monitorScratch;
 
     bool transitionDone() const noexcept { return clock.now() >= transitionLength; }
 

@@ -2309,3 +2309,59 @@ Drag the BPM or tap: the click follows. On a 2-output interface it says "muted";
   policies); a ring-out block's ghost retire fade isn't applied to monitor writes (none do yet).
 - The Looper (8h) and Drum Sampler (8i) go in the Performance section.
 - Next: 8h (Looper).
+
+## 8g2. Monitor routing through cords — 2026-12-06
+
+Refactor of 8g at the human's request: no hidden monitor bus; monitor feeds are normal Rig
+cords into an `Output` block on the monitor pair. PLAN_TEMPO §1.7, §4 8g and §7 #1 updated.
+
+**Changed.**
+- **Removed:** `DeviceIO::monitor`, `RenderPlan::monitorScratch`, `Engine::setMonitorOutput` /
+  `setMonitorLevelDb`, `AudioEngine::MonitorSettings` (`TUBARIG_MONITOR` in
+  `audio-device.xml`), `tubarig-render --monitor`, `NodeRunner`'s monitor bus and
+  `AudioSettingsWindow` (back to YUP's stock `AudioDeviceManagerWindow`). The engine, render
+  plan and CLI main are as before 8g.
+- **Metronome** has a mono audio outlet `out`: wire it to an `Output` on the monitor pair (or a
+  Mixer, or effects). Unwired, it's silent. Clicks, params, timing and drift are unchanged;
+  trim_out and bypass are now EffectNode's (bypassed = silence after a 30 ms fade).
+- **Output pairs.** The Inspector shows an `Output`'s `first_channel` as a menu of the device's
+  pairs (`1-2`, `3-4`, … plus the channel names when they say more than the number; `1-2` to
+  `15-16` without a device). The value is still 0, 2, 4, …, so old rigs load unchanged; an odd
+  value from a file shows as its pair, marked "not on this device" in the menu. Output boxes
+  read `Output 1-2`, `Output 3-4`, … on the canvas.
+- **Hardware channel numbers.** The engine now gets hardware-numbered channels: `AudioEngine`
+  maps the callback's packed active channels (built in `audioDeviceAboutToStart`), and inactive
+  channels are null (an Input reads silence, an Output sends nowhere). Before, an Output on
+  3–4 with outputs 1, 2, 5, 6 active would have played on 5–6.
+- **Needed outputs switched on.** The main window passes the rig's Output pairs
+  (`RigSession::getOutputFirstChannels()`) to `AudioEngine::requireOutputPairs()` whenever the
+  rig changes; pairs the device has but hasn't switched on are added to the device setup. It's
+  redone when a new device opens, not on other Audio settings changes, so switching an output off
+  in the panel sticks (until the rig or device changes).
+- `tubarig-render` writes as many channels as the rig's Outputs reach (the metronome fixture,
+  Metronome → `Output 3-4`, renders a 4-channel file with the clicks on 3–4).
+- Conformance covers sources (no inputs, an audio outlet): the Metronome passes rates/blocks and
+  parameter extremes, and bypassed it outputs exact silence.
+
+**Gates.** `just test` (Metronome tests rewritten: wired to an `Output 3-4`, outputs 1–2 are
+bit-identical to the rig without it and the 4 clicks are on 3–4 only; unwired, silent; on a
+2-output device the mains are untouched; wired to the main Output with trim_out −6 dB, mains =
+rig + 0.501 × click; accent, exact-fraction subdivisions at 3 rates × 5 block sizes, stopped /
+inactive / bypassed, delete mid-click fades; + Metronome conformance), `just drift-test` PASS
+(Metronome worst 0.034 samples/min, 0.17 samples), `just rtsan` clean (metronome render: a
+4-channel file, clicks on 3–4), `just swap-test` PASS (32/64/128), `just canvas-fps` 60.0 fps
+(paint 0.93 ms). Not heard yet.
+
+**Try.** `just run`. Drop a **Metronome** (Performance) and an **Output** next to it; select the
+Output and pick **3-4** in the inspector's Device outputs menu (the box now reads `Output 3-4`);
+wire Metronome → that Output. Headphones on 3–4 hear the click; the PA on 1–2 doesn't. On a
+2-output interface, wire the Metronome to the main Output instead (it's then on purpose).
+
+**Gotchas for next session.**
+- Your `audio-device.xml` still has 8g's `TUBARIG_MONITOR` child; it's ignored (delete it or leave it).
+- The 8g launch switched the MADIface's outputs 3–4 on; they stay on (now only needed by an
+  Output on 3–4).
+- An Output box's width at palette-drop time doesn't count its `1-2` sub-label (it's laid out
+  right on the next rebuild).
+- Not checked in the app: the pair menu, the box labels and outputs switching on by
+  themselves (automation clicks don't reach the window).

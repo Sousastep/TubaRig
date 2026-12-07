@@ -2,7 +2,7 @@
 
 The second major milestone after the mini-rig (PLAN_APPENDIX §A8, "Tempo & performance").
 It gives TubaRig a sample-accurate tempo clock, Ableton Link sync, tempo binding blocks,
-synced effects (including Stutter / Beat Repeat), a monitor bus with a Metronome, a synced
+synced effects (including Stutter / Beat Repeat), a Metronome for the monitor outputs, a synced
 Looper, and a 4-pad Drum Sampler.
 
 **Status:** agreed 2026-12-06 (decisions in §7). Ready for 8a.
@@ -195,16 +195,21 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
 
 ### 1.7 Monitor bus & Performance blocks (§A5, §A8)
 
-- **Monitor bus:** `DeviceIO` gains a separate preallocated `monitor` stereo buffer owned by
-  `Engine`. After `RenderPlan::process()`, `Engine` adds the monitor buffer to device output
-  channels `[monitorFirstChannel, monitorFirstChannel + 1]` (default channels 2–3 when the
-  device has ≥ 4 outputs; **muted by default** on 2-output interfaces so the click never
-  leaks to FOH, with an opt-in "Route monitor to main 1–2" toggle in Audio settings).
-  Monitor routing is a **hardware/venue setting** saved in `audio-device.xml` (alongside
-  the audio interface), *not* inside Rig or Performance JSON.
+- **Monitor routing = normal Rig cords** (revised in 8g2, replacing 8g's hidden monitor bus):
+  a monitor feed is an ordinary `Output` block whose `first_channel` points at the monitor pair
+  (e.g. an `Output 3-4` for headphones), wired from whatever should be heard there. Nothing
+  reaches any output unless a cord sends it, so a click can never leak to FOH by default, on 2-
+  or multi-output interfaces alike; sending it to the mains is an explicit cord to the main
+  `Output`. The routing is part of the Rig (it shows on the canvas), not a device setting.
+  - The Inspector shows an `Output`'s `first_channel` as a stereo-pair menu (the device's
+    `1-2`, `3-4`, … with channel names; `1-2`…`15-16` headless); the value stays 0, 2, 4, …
+    (old Rig files load unchanged), and the box reads `Output 3-4`.
+  - The engine addresses hardware channels: `AudioEngine` maps the callback's packed active
+    channels to hardware numbers, and switches on the device outputs the Rig's `Output` blocks
+    need (when the rig or the device changes, so switching one off in Audio settings is respected).
 - **New palette section:** `"Performance"` added to `blockCategories[]` (`BlockRegistry.h`).
-- **Metronome** (`Performance`, no audio outlets — writes only to `DeviceIO::monitor`):
-  synthesized woodblock/click (accented beat 1, unaccented beats 2..N, optional softer
+- **Metronome** (`Performance`, no inputs, one mono audio outlet — wired to an `Output` on the
+  monitor pair, a Mixer or an effect chain like any source): synthesized woodblock/click (accented beat 1, unaccented beats 2..N, optional softer
   subdivision click: Off / 1/8 / 1/8T / 1/16), level dB, mute/active toggle, sample-accurate
   from `TempoContext::beatAtBlockStart` + `beatsPerSample` (zero drift).
 - **Looper** (`Performance`, stereo in/out, `ringOut` tail policy):
@@ -278,7 +283,7 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
 | **8d** | **Synced LFO, Tremolo & Milestone-7 bar-locked effects** | Opus | Shared `TempoSync` helper (`engine/dsp/TempoSync.h`) + `StereoFxBlock` sample-accurate `beat`/`barPhase`. Sync **LFO Classic**, **Tremolo** (all 3 variants), **Barberpole comb phaser**, **Reese**, and replace internal 2 s bars in **Sideband growl**, **Buchla 259**, **Liquid wavefolder**, **VPS orbit**, **Quadrature Chebyshev**. Extend `just drift-test` to LFO & Tremolo. |
 | **8e** | **Synced Delay & Stutter / Beat Repeat** | Opus | Sync all 5 **Delay** variants (`Digital`, `Dub`, `BBD`, `Reverse`, `Freq-shift spiral`) with role-tagged `sync` + `subdiv` (4 s max buffer on non-BBD). New **Stutter** block (`Time & space`, `ringOut`): beat-synced capture/repeat, `active` gate, reverse, acceleration/pitch ramp, gate/decay, autopan, mix. Extend `just drift-test` to Delay & Stutter. |
 | **8f** | **Ableton Link** | Opus | `FetchContent` `Ableton/link` (`TUBARIG_ENABLE_LINK`, GPLv2+); `LinkBridge` (`engine/tempo/LinkBridge.h/.cpp`); bidirectional audio-thread `captureAudioSessionState` / `commitAudioSessionState` with output-latency compensation; toolbar **Link** toggle + peer count; RTSan verification with live Link. |
-| **8g** | **Monitor bus & Metronome** | Opus | Dedicated `DeviceIO::monitor` mix buffer + `monitorFirstChannel` routing in `Engine` & Audio settings (`audio-device.xml`). New **Performance** palette section. **Metronome** block (monitor bus only, accented beat 1, subdivision click, level, active). Extend `just drift-test` to Metronome. |
+| **8g** | **Monitor routing & Metronome** | Opus | Monitor feeds as normal cords into an `Output` on the monitor pair (Inspector stereo-pair menu, `Output 3-4` labels, hardware-numbered channels, needed device outputs switched on). New **Performance** palette section. **Metronome** block (mono audio out, accented beat 1, subdivision click, level, active). Extend `just drift-test` to Metronome. |
 | **8h** | **Looper** | Opus | **Looper** block (`Performance`, `ringOut`): preallocated 60 s stereo loop + undo buffers, bar/beat quantized Rec/Play/Overdub/Stop/Clear/Undo, length in bars including `Auto`, overdub decay, 10 ms seam crossfade, canvas status/phase readout, `Engine Input` looper state/phase, **Transport** sink looper actions. Extend `just drift-test` to Looper. |
 | **8i** | **Drum Sampler** | Opus | **Drum Sampler** block (`Performance`, stereo out + `kick` `mod` out): 4 pads (Kick/Snare/Clap/Tom), factory BKE Beat Thang WAV kit in `presets/samples/beat_thang/` + off-thread WAV loader + synthesized 808 fallback, per-pad level/pan/tune/trigger, **subdivision retrigger** (roll synced to `TempoContext`), **Transport** sink pad triggers, sample paths in Rig JSON. |
 | **8j** | **Synced factory Performances & verification** | Sonnet | New synced factory Performances (e.g. **Synced Wobble**, **Dub + Looper Jam**), verify v1 factory presets migrate cleanly and sound identical, full gate sweep (`test`, `drift-test`, `rtsan`, `swap-test`, `canvas-fps`), human play-test. |
@@ -448,30 +453,30 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
   - **Human gate:** enable Link in TubaRig and Ableton Live (or another Link app) on the
     same machine/LAN; changing tempo or tapping in either app syncs the other and beats align.
 
-### 8g. Monitor bus & Metronome (Opus)
+### 8g. Monitor routing & Metronome (Opus; revised as 8g2)
 
 - **Built:**
-  - **Monitor bus:** `DeviceIO` gains `ChannelBuffer* monitor = nullptr;` (preallocated
-    stereo buffer owned by `Engine`, cleared each chunk). After `RenderPlan::process()`,
-    `Engine` sums `monitor` into device outputs `[monitorFirstChannel, monitorFirstChannel+1]`
-    when `monitorEnabled` is true and those channels exist on the device.
-  - Audio settings UI (`AudioEngine` / `audio-device.xml`): `Monitor outputs` channel-pair
-    selector (default channels 2–3 when device has ≥ 4 outputs; **muted by default** on
-    2-channel devices, with an opt-in "Route monitor to main 1–2" toggle) + monitor level trim.
+  - Monitor routing through normal cords (§1.7): the Inspector's stereo-pair menu for `Output`
+    blocks (`first_channel` 0, 2, 4, … unchanged in Rig JSON), `Output 3-4` box labels,
+    hardware-numbered channels in `AudioEngine` (packed active channels mapped) and the device
+    outputs the Rig's `Output` blocks need switched on automatically. (8g first built a hidden
+    `DeviceIO::monitor` bus routed from Audio settings; 8g2 removed it.)
   - `BlockRegistry`: add `"Performance"` to `blockCategories[]`.
   - **Metronome** (`engine/blocks/Performance/MetronomeBlock.h/.cpp`, `Performance` section,
-    no audio ports — writes exclusively to `DeviceIO::monitor`, `TailPolicy::instant`):
+    no inputs, mono audio outlet `out`, `TailPolicy::instant`):
     - Synthesized transient clicks (short pitched sine + filtered noise burst: high accent
       on beat 1, mid on beats 2..N, soft tick on optional subdivisions `Off|1/8|1/8T|1/16`),
       zero external audio files.
     - Params: `active` (toggle), `level_db` (−60..0 dB), `subdiv_click` (`Off|1/8|1/8T|1/16`),
       `accent_db` (0..+12 dB), `tone_hz` (600–2400 Hz).
     - Triggered at exact sample offsets from `TempoContext` (`beatAtBlockStart` + `i * beatsPerSample`).
-  - Fixture `tests/fixtures/rigs/metronome.tubarig.json` rendered by `just rtsan`.
+  - Fixture `tests/fixtures/rigs/metronome.tubarig.json` (Metronome → `Output 3-4`) rendered by
+    `just rtsan` (the CLI writes as many channels as the rig's Outputs reach).
 - **Tests & gates:**
-  - `just test`: Metronome writes **exact silence** to main outputs 0–1 and clicks only on
-    the monitor bus; beat-1 peak is louder than beat-2 peak by `accent_db`; subdivision
-    clicks land at exact fractions; survives 44.1 / 48 / 96 kHz × blocks 1–2048.
+  - `just test`: a Metronome wired to an `Output 3-4` leaves outputs 1–2 **bit-identical** and
+    clicks only on 3–4; unwired it is silent; beat-1 peak is louder than beat-2 peak by
+    `accent_db`; subdivision clicks land at exact fractions; survives 44.1 / 48 / 96 kHz ×
+    blocks 1–2048; conformance (sources: no inputs, audio out; bypassed = silence).
   - `just drift-test`: Metronome click peaks stay **< 1 sample/min** over 5 minutes.
   - `just rtsan`, `just swap-test`, `just canvas-fps`.
 
@@ -564,7 +569,7 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
   in `CMakeLists.txt` when Link is added in 8f.
 - **No audio-thread file I/O:** Drum Sampler WAV loading must happen on the worker/main
   thread (during `prepare()` or compile), never inside `process()`.
-- **MeterBank & canvas:** `Metronome` has no audio outlets (writes to monitor bus), and
+- **MeterBank & canvas:** `Metronome` is a source (no inputs, an audio outlet), and
   `Looper` / `Pitch Tracker` draw live status text on their box — follow `Pitch Tracker`'s
   pattern in `RigEditor` rather than inventing a second polling path.
 - **Role tags on Delay & Tremolo:** give `sync` and `subdiv` consistent role tags (`"sync"`,
@@ -589,8 +594,10 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
 
 ## 7. Decisions (the human, 2026-12-06)
 
-1. **Monitor bus on 2-channel interfaces:** defaults to **muted** when the device only has
-   2 outputs (safe for FOH); users can opt into routing monitor to main 1–2 in Audio settings.
+1. **Monitor routing (revised in 8g2):** no hidden monitor bus; the Metronome (and any monitor
+   feed) is wired with normal cords to an `Output` block on the monitor pair (e.g. `3-4`). It
+   reaches no output unless wired, so it is safe for FOH on any interface; sending it to the
+   mains (e.g. on a 2-output device) is an explicit cord to the main `Output`.
 2. **Delay time-change mode:** keep **Repitch-only** for now (no `time_mode` selector in 8e).
 3. **Chorus / Flanger / Allpass Phaser:** stay **free-Hz** for now (only `Barberpole comb`
    phaser gains sync from its internal 2 s bar).

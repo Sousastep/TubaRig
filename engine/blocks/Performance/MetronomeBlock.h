@@ -7,13 +7,13 @@
 
 #include <array>
 #include <cstdint>
-#include <vector>
 
 namespace tubarig
 {
 
-/** Metronome: synthesized clicks on the engine's beat grid, written only to the monitor bus
-    (DeviceIO::monitor), never to the main outputs. No ports.
+/** Metronome: synthesized clicks on the engine's beat grid, on a mono audio outlet. Wire it
+    into an Output block on the monitor outputs (e.g. one set to 3-4 for headphones), a Mixer
+    or an effect chain like any source; unwired, it is silent.
 
     An accented click on beat 1 (a fifth above `tone_hz`, `accent_db` louder), a click on the
     other beats (at `tone_hz`) and, optionally, a softer, shorter tick on the subdivisions
@@ -23,9 +23,8 @@ namespace tubarig
 
     Clicks start at the exact (fractional) sample time of their grid line, derived from
     `beatAtBlockStart + i * beatsPerSample` (never accumulated), so they never drift from the
-    clock. They sound only while the transport plays; `active` off (or bypass) stops new
-    clicks (bypass also fades what is ringing over 20 ms). The level (`level_db` + trim_out)
-    is smoothed. */
+    clock. They sound only while the transport plays; `active` off stops new clicks (the
+    ringing one finishes). `level_db` is smoothed; trim_out and bypass work as on any block. */
 class MetronomeBlock final : public EffectNode
 {
 public:
@@ -61,8 +60,7 @@ private:
     double sr = 48000.0;
     std::array<Voice, 4> voices {};
     std::int64_t triggers = 0;
-    std::vector<float> work;  // the click sum for one block (mono)
-    LinearSmoother level;     // level_db + trim_out, x bypass gate
+    LinearSmoother level;  // level_db
 
     // Grid state (audio thread)
     tempo::BeatTracker tracker;

@@ -19,7 +19,6 @@
 #include "engine/graph/RigEdits.h"
 #include "app/ui/GainStrip.h"
 #include "app/ui/ActiveBindings.h"
-#include "app/ui/AudioSettingsWindow.h"
 #include "app/ui/GamepadView.h"
 #include "app/ui/WheelUnderPointer.h"
 #include "app/ui/Theme.h"
@@ -110,6 +109,7 @@ public:
         addChildComponent (bindingEditor);
         addChildComponent (activeBindings);
         bindingEditor.onLearned = [this] (const yup::String& what) { flash (what); };
+        rigEditor.getInspector().outputPairNames = [this] { return audio.getOutputPairNames(); };
         rigEditor.getInspector().onParamClicked = [this] (const std::string& node, const std::string& param)
         {
             if (! bindingEditor.isLearning())
@@ -356,6 +356,13 @@ private:
     {
         gamepad.pollUi();
         transportBar.update();
+        if (rig.getRevision() != outputsRevision)
+        {
+            // Switch on the device outputs the rig's Output blocks send to (an Output on 3-4)
+            outputsRevision = rig.getRevision();
+            if (audio.isStarted())
+                audio.requireOutputPairs (rig.getOutputFirstChannels());
+        }
         bindingEditor.learnFromGamepad (gamepad.getState());
 
         if (redrawing)
@@ -384,7 +391,7 @@ private:
             audio.start();
 
         if (settingsWindow == nullptr)
-            settingsWindow = std::make_unique<tubarig::AudioSettingsWindow> (audio);
+            settingsWindow = std::make_unique<yup::AudioDeviceManagerWindow> (audio.getDeviceManager());
 
         settingsWindow->setVisible (true);
         settingsWindow->toFront (true);
@@ -405,8 +412,9 @@ private:
     yup::String flashText;
     double flashUntil = 0.0;
     yup::FileChooser::Ptr chooser;
-    std::unique_ptr<tubarig::AudioSettingsWindow> settingsWindow;
+    std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
     bool redrawing = true;
+    int outputsRevision = -1;
 };
 
 //==============================================================================
