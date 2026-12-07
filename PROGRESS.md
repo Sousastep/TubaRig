@@ -2224,3 +2224,88 @@ and the beat cells follow. **Button x** → **Transport** (toggle_play) starts/s
   with Live yet.
 - The first Xcode build after adding Link failed to link (stale glob); building again worked.
 - Next: 8g (Monitor bus & Metronome).
+
+## 8g. Monitor bus & Metronome — 2026-12-06
+
+**Built.**
+- **Monitor bus:** `DeviceIO::monitor`, a stereo `ChannelBuffer` owned by the Engine
+  (allocated in `prepare()`), cleared every chunk and handed to every block. After
+  `RenderPlan::process()` the Engine sums it into device outputs `[first, first + 1]` when
+  routed (`Engine::setMonitorOutput (first)`, default −1 = muted) and both exist, through a
+  20 ms-smoothed level trim (`setMonitorLevelDb`). It's summed before the power fade, so power
+  off fades the click too. Blocks fading in or out on a swap write it through a plan scratch
+  buffer (`RenderPlan::monitorScratch`) with their swap envelope applied, so deleting a
+  Metronome mid-click fades it (instant policy, 5 ms) like any output.
+- **Audio settings** (`app/ui/AudioSettingsWindow`, replaces YUP's stock window): YUP's device
+  panel, plus a Monitor section: **Outputs** Auto | Off | 3–4 | 5–6 …, the opt-in **Route
+  monitor to main 1–2** (on = FOH hears the click; the status line turns red), **Level**
+  (drag, shift = fine, double-click = 0 dB; −40..+12 dB) and a "Now: …" line with the
+  resolved routing or why it is muted. `AudioEngine::MonitorSettings`, saved as a
+  `TUBARIG_MONITOR` child of `audio-device.xml` (never in a rig or performance).
+  - Auto = outputs 3–4 when the device has ≥ 4 outputs, **muted** on a 2-output device
+    (PLAN_TEMPO §7 #1).
+  - The device opens with outputs 1–2 only (`initialise (1, 2)`), so on first open, a device
+    change or a setting change, AudioEngine switches the pair's outputs on in the device setup.
+    An output the user switches off afterwards in the panel just mutes the monitor (no fight).
+  - Engine indices are into the callback's packed active outputs (counted from the active mask).
+- **Performance** palette section (`blockCategories[9]`).
+- **Metronome** (`engine/blocks/Performance/MetronomeBlock`, no ports, instant): synthesized
+  clicks on the monitor bus only, never the mains.
+  - Accent on beat 1 (a fifth above Tone, `accent_db` louder), beats 2..N at `tone_hz`, and
+    `subdiv_click` Off | 1/8 | 1/8T | 1/16: a softer (−12 dB), shorter tick an octave up.
+  - Each click: sine + an inharmonic 2.76× partial (woodblock) + a high-passed noise burst,
+    0.3 ms raised-cosine attack, 12 ms decay (6 ms for ticks), a smooth taper to exact zero.
+  - Each grid line's exact fractional sample time comes from `beatAtBlockStart + i ×
+    beatsPerSample` (re-found after a transport jump, tap/align or a subdivision change); the
+    tone and envelope are evaluated from that fractional start, so clicks never drift.
+  - Clicks only while the transport plays (Play restarts with beat 1 on sample 0). `active`
+    off stops new clicks (the ringing one finishes); bypass also fades the level over 20 ms.
+    Level = `level_db` (−60..0, default −6) + trim_out, smoothed. The box's output meter shows
+    the click.
+- `tubarig-render --monitor` routes the monitor bus to outputs 1–2 (as the opt-in does), so the
+  rendered file has the clicks. Fixture `metronome.tubarig.json` (Input → Gain → Output and a
+  Metronome with 1/8 ticks), rendered by `just rtsan` at 137 BPM.
+- `NodeRunner` gives blocks a monitor bus (`monitorOut`, `monitorRight`).
+
+**Gates.**
+- `just test`: +5 `Metronome.*` tests, + `Catalog` (Performance section).
+  - Monitor routed to outputs 3–4: the mains are **bit-identical** to the same rig without a
+    Metronome, and the clicks are on 3–4 only (4 beats in 2 s). Muted by default: nothing but
+    the mains. Routed past a 2-output device's channels: muted. Routed to main 1–2 at −6 dB:
+    mains = rig + 0.501 × monitor (< 1e-5).
+  - Beat 1 is louder than beat 2 by `accent_db` (0/6/12) within 1 dB; the same click at accent
+    6 vs 0 is exactly 6 dB (±0.01); beat 2 peaks at `level_db` (±1.5 dB); L = R.
+  - Every grid line (beats, 1/8, 1/8T, 1/16 at 137 BPM in 3/4) at 44.1/48/96 kHz × blocks
+    1/7/64/333/2048: the click's first nonzero sample is within (0, 1] sample after the
+    line's exact fractional time, none missing or extra; accent > beat; ticks −12 dB (±1.5).
+  - Silent while stopped (Play: first click at sample ≤ 1), inactive or bypassed; turned off
+    mid-click, that click finishes and no more follow.
+  - Deleting a Metronome mid-click through the engine fades the click over 5 ms, no step.
+- `just drift-test` PASS. Metronome (beats + 1/8 at 3 rates × 6 block sizes × 3 tempos, 5 min):
+  worst 0.034 samples/min, worst error 0.17 samples (each click's energy centroid against its
+  analytic time, relative to the first click of its kind), 22 254 clicks. The residual is the
+  noise burst (generated on the sample grid), not drift.
+- `just rtsan` clean (metronome render included). `just swap-test` PASS (swap and edit at
+  32/64/128). `just canvas-fps` 60.1 fps (paint 0.97 ms).
+- Not heard yet; the new Audio settings section not looked at by the human.
+
+**Try.** `just run`, click **Audio...**: under the device panel, **Monitor bus (Metronome)**
+reads "Now: outputs 3-4" on the MADIface. Drop a **Metronome** (Performance section) anywhere
+on the canvas (no cords). With headphones on outputs 3–4 you hear the click; the PA outputs
+(1–2) don't. Set Subdivision 1/8 for ticks, Accent up for a stronger beat 1, Tone to taste.
+Drag the BPM or tap: the click follows. On a 2-output interface it says "muted"; turn on
+**Route monitor to main 1-2** to hear it there (the line turns red: the audience hears it too).
+
+**Gotchas for next session.**
+- The first app launch after 8g switched the MADIface's outputs 3–4 on in `audio-device.xml`
+  (`audioDeviceOutChans="1111"`); that's the Auto default. Switching them off in the panel
+  mutes the monitor; changing the Monitor setting turns them on again.
+- The engine's monitor index is into the callback's packed active outputs; AudioEngine maps
+  hardware channels to it. The Output block's `first_channel` still assumes outputs 1..N are all
+  active (unchanged).
+- The Metronome has no swing (TempoContext::swing is unused) and clicks only while playing,
+  unlike the 8d synced effects, which run on while stopped.
+- A block writing the monitor gets its swap fade there only for `outEnv` (crossfade/instant
+  policies); a ring-out block's ghost retire fade isn't applied to monitor writes (none do yet).
+- The Looper (8h) and Drum Sampler (8i) go in the Performance section.
+- Next: 8h (Looper).

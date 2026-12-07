@@ -11,7 +11,7 @@ namespace tubarig
 
 /** Palette sections, in display order (PLAN_EFFECTS.md §4). A block's category names one. */
 inline constexpr const char* blockCategories[] = { "Utility", "Modulators", "Dynamics", "EQ & filters", "Pitch & synth",
-                                                   "Modulation", "Drive", "Time & space", "Sound design" };
+                                                   "Modulation", "Drive", "Time & space", "Sound design", "Performance" };
 
 /** Creates blocks by type and variant. Non-audio threads only.
 

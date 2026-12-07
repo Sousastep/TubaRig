@@ -284,6 +284,86 @@ SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
     }
     return r;
 }
+/** The Metronome (8g) on its own for 5 minutes, clicks on the beats and 1/8 subdivisions,
+    written to a monitor bus. Each click's position is the energy centroid of its samples
+    (its tone and envelope are evaluated at the click's exact fractional start, so the
+    centroid moves with it), against the analytic time of its grid line. The first click of
+    each kind (accent, beat, 1/8) gives that kind's constant centroid offset; what remains
+    must stay under a sample. */
+SyncedResult runMetronome (double sr, int block, double bpm)
+{
+    auto node = tubarig::BlockRegistry::getInstance().create ("Metronome", "");
+    SyncedResult r;
+    if (node == nullptr)
+    {
+        r.maxError = 1.0e9;
+        return r;
+    }
+    node->setParam (node->findParam ("subdiv_click"), 1.0f);  // 1/8
+    node->setParam (node->findParam ("level_db"), 0.0f);
+    node->prepareNode (sr, block);
+    tubarig::TempoClock clock;
+    clock.setBpm (bpm);
+    clock.setBeatsPerBar (4);
+    clock.prepare (sr);
+
+    tubarig::ChannelBuffer monitor;
+    monitor.allocate (2, block);
+    tubarig::DeviceIO device;
+    device.monitor = &monitor;
+    tubarig::AnalysisContext analysis;
+    tubarig::ControlPorts control;
+    control.analysis = &analysis;
+    tubarig::AudioPorts audio;
+    audio.device = &device;
+
+    const auto total = static_cast<long long> (minutes * 60.0 * sr);
+    const long double samplesPerLine = 30.0L * static_cast<long double> (sr) / static_cast<long double> (bpm);
+    const auto window = static_cast<long long> (0.09 * sr);  // a click is at most 84 ms long
+    constexpr long long mask = 16383;
+    std::vector<float> history (static_cast<std::size_t> (mask + 1), 0.0f);
+    double firstError[3] = {};
+    bool seen[3] = {};
+    long long line = 0;
+    for (long long pos = 0; pos < total; pos += block)
+    {
+        const int n = static_cast<int> (std::min<long long> (block, total - pos));
+        monitor.clear (n);
+        const auto tempo = clock.advance (n);
+        control.tempo = &tempo;
+        node->processNode (audio, control, n);
+        const float* o = monitor.channel (0);
+        for (int i = 0; i < n; ++i)
+        {
+            const long long s = pos + i;
+            history[static_cast<std::size_t> (s & mask)] = o[i];
+            const long double expected = static_cast<long double> (line) * samplesPerLine;
+            const auto from = static_cast<long long> (std::floor (static_cast<double> (expected)));
+            if (s != from + window)
+                continue;
+            long double sum = 0.0L, weight = 0.0L;
+            for (long long k = from; k <= from + window; ++k)
+            {
+                const auto v = static_cast<long double> (history[static_cast<std::size_t> (k & mask)]);
+                sum += static_cast<long double> (k) * v * v;
+                weight += v * v;
+            }
+            const int kind = line % 2 != 0 ? 2 : ((line / 2) % 4 == 0 ? 0 : 1);
+            const double error = weight != 0.0L ? static_cast<double> (sum / weight - expected) : 1.0e9;
+            if (! seen[kind])
+            {
+                seen[kind] = true;
+                firstError[kind] = error;
+            }
+            const double relative = std::fabs (error - firstError[kind]);
+            r.maxError = std::max (r.maxError, relative);
+            r.drift = std::max (r.drift, relative / minutes);
+            ++r.crossings;
+            ++line;
+        }
+    }
+    return r;
+}
 } // namespace
 
 int runDriftTest()
@@ -379,6 +459,29 @@ int runDriftTest()
                                  r.crossings);
             }
         std::printf ("    worst drift %.3g samples/min, worst error %.3g samples, %lld echoes checked\n", worst, worstMaxEcho, echoes);
+    }
+
+    // Metronome (8g)
+    {
+        std::printf ("  Metronome (beats + 1/8; every click's position):\n");
+        double worst = 0.0, worstMaxClick = 0.0;
+        long long clicks = 0;
+        for (const double sr : rates)
+            for (const int block : blocks)
+            {
+                const double bpm = tempos[static_cast<std::size_t> (block) % 3];
+                const auto r = runMetronome (sr, block, bpm);
+                worst = std::max (worst, r.drift);
+                worstMaxClick = std::max (worstMaxClick, r.maxError);
+                clicks += r.crossings;
+                const auto expected = static_cast<long long> (2.0 * minutes * bpm) - 1;
+                const bool ok = r.drift < 1.0 && r.maxError < 1.0 && r.crossings >= expected;
+                pass = pass && ok;
+                if (! ok)
+                    std::printf ("    FAIL %6.0f Hz block %d %.3f BPM: drift %.3g smp/min, max %.3g smp, %lld clicks\n", sr, block, bpm, r.drift, r.maxError,
+                                 r.crossings);
+            }
+        std::printf ("    worst drift %.3g samples/min, worst error %.3g samples, %lld clicks checked\n", worst, worstMaxClick, clicks);
     }
 
     std::printf ("drift-test: %s\n", pass ? "PASS" : "FAIL");

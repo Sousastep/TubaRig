@@ -20,6 +20,7 @@
 #include "engine/blocks/Drive/DistortionBlocks.h"
 #include "engine/blocks/Drive/WavefolderBlocks.h"
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
+#include "engine/blocks/Performance/MetronomeBlock.h"
 #include "engine/blocks/Overdrive/OverdriveVariants.h"
 #include "engine/blocks/Pitch/PitchBlocks.h"
 #include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
@@ -57,6 +58,7 @@ BlockRegistry::BlockRegistry()
     const char* drive = blockCategories[6];
     const char* space = blockCategories[7];
     const char* design = blockCategories[8];
+    const char* performance = blockCategories[9];
     entries = {
         { "Input", "", &make<InputBlock>, io },
         { "Output", "", &make<OutputBlock>, io },
@@ -155,6 +157,7 @@ BlockRegistry::BlockRegistry()
         { "Reverb", "Thick", &make<ThickReverb>, space },
         { "Reverb", "Tiny", &make<TinyReverb>, space },
         { "PD Shaper", "Quadrature Chebyshev", &make<QuadratureChebyshev>, design },
+        { "Metronome", "", &make<MetronomeBlock>, performance },
     };
 }
 

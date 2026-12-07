@@ -4,6 +4,7 @@
 //
 //   tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2] [--bpm 120]
 //                  [--bindings B.tubabind.json]   (ticked every block; no gamepad: an idle pad)
+//                  [--monitor]                    (the monitor bus, e.g. a Metronome, into the output too)
 //   tubarig-render --swap-test [--block 64]     (run from the repository root; SwapTest.cpp)
 //   tubarig-render --drift-test                 (tempo clock drift; DriftTest.cpp)
 
@@ -40,7 +41,7 @@ bool hasFlag (int argc, char* argv[], const char* name)
 
 int usage()
 {
-    std::fprintf (stderr, "usage: tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2] [--bpm 120] [--bindings B.tubabind.json]\n"
+    std::fprintf (stderr, "usage: tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2] [--bpm 120] [--bindings B.tubabind.json] [--monitor]\n"
                           "       tubarig-render --swap-test [--block 64]\n"
                           "       tubarig-render --edit-test [--block 64]\n"
                           "       tubarig-render --drift-test\n"
@@ -120,6 +121,8 @@ int main (int argc, char* argv[])
 
     tubarig::Engine engine;
     engine.prepare (sampleRate, block);
+    if (hasFlag (argc, argv, "--monitor"))
+        engine.setMonitorOutput (0);  // like the app's "Route monitor to main 1-2"
     if (bindingsPath != nullptr)
     {
         tubarig::BindingModel bindings;

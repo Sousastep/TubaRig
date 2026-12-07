@@ -91,6 +91,9 @@ void Engine::prepare (double newSampleRate, int maxBlockSize)
         powerInputs.assign (static_cast<std::size_t> (maxDeviceChannels * maxBlock), 0.0f);
         analyzer.prepare (newSampleRate);
         tempoClock.prepare (newSampleRate);
+        monitorBus.allocate (2, maxBlock);
+        monitorGain.prepare (newSampleRate, 20.0f);
+        monitorGain.reset (dbToGain (monitorLevelDb.load (std::memory_order_relaxed)));
         if (auto* link = linkForAudio.load (std::memory_order_acquire))
             link->prepare (newSampleRate);
         bindingAnalysis = {};
@@ -460,6 +463,28 @@ std::string Engine::getLastWarnings() const
 }
 
 //==============================================================================
+void Engine::sumMonitor (int numOutputs, int n) noexcept
+{
+    monitorGain.setTarget (dbToGain (monitorLevelDb.load (std::memory_order_relaxed)));
+    const int first = monitorFirst.load (std::memory_order_relaxed);
+    if (first < 0 || first + 1 >= numOutputs || outChunk[first] == nullptr || outChunk[first + 1] == nullptr)
+    {
+        monitorGain.reset (monitorGain.getTarget());  // muted: the next routing starts at the level
+        return;
+    }
+
+    float* l = outChunk[first];
+    float* r = outChunk[first + 1];
+    const float* ml = monitorBus.channel (0);
+    const float* mr = monitorBus.channel (1);
+    for (int i = 0; i < n; ++i)
+    {
+        const float g = monitorGain.next();
+        l[i] += ml[i] * g;
+        r[i] += mr[i] * g;
+    }
+}
+
 void Engine::process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n,
                       const ControllerState* pad) noexcept TUBARIG_NONBLOCKING
 {
@@ -582,7 +607,14 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
 
             const TempoContext tempo = tempoClock.advance (chunk);
             DeviceIO device { inChunk, numInputs, outChunk, numOutputs };
+            if (monitorBus.getCapacity() >= chunk)
+            {
+                monitorBus.clear (chunk);
+                device.monitor = &monitorBus;
+            }
             plan.process (device, chunk, analyzer.getContext(), tempo);
+            if (device.monitor != nullptr)
+                sumMonitor (numOutputs, chunk);
 
             if (fading)
                 for (int ch = 0; ch < numOutputs; ++ch)

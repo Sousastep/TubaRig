@@ -19,6 +19,7 @@
 #include "engine/graph/RigEdits.h"
 #include "app/ui/GainStrip.h"
 #include "app/ui/ActiveBindings.h"
+#include "app/ui/AudioSettingsWindow.h"
 #include "app/ui/GamepadView.h"
 #include "app/ui/WheelUnderPointer.h"
 #include "app/ui/Theme.h"
@@ -383,7 +384,7 @@ private:
             audio.start();
 
         if (settingsWindow == nullptr)
-            settingsWindow = std::make_unique<yup::AudioDeviceManagerWindow> (audio.getDeviceManager());
+            settingsWindow = std::make_unique<tubarig::AudioSettingsWindow> (audio);
 
         settingsWindow->setVisible (true);
         settingsWindow->toFront (true);
@@ -404,7 +405,7 @@ private:
     yup::String flashText;
     double flashUntil = 0.0;
     yup::FileChooser::Ptr chooser;
-    std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
+    std::unique_ptr<tubarig::AudioSettingsWindow> settingsWindow;
     bool redrawing = true;
 };
 

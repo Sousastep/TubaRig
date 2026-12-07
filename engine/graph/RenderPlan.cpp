@@ -159,12 +159,30 @@ void RenderPlan::process (DeviceIO& device, int n, const AnalysisContext& analys
         for (int p = 0; p < step.numOutputs; ++p)
             ports.outputs[p] = &outputBuffers[static_cast<std::size_t> (step.firstOutput + p)];
 
+        // A block fading in or out (swap) writes the monitor bus through a scratch buffer, so
+        // its fade applies there too (a Metronome has no outputs to fade)
+        const bool monitorFade = device.monitor != nullptr && step.outEnv.active() && ! (step.outEnv.done() && step.outEnv.fadesIn())
+                              && monitorScratch.getCapacity() >= n;
+        DeviceIO fadedDevice = device;
+        if (monitorFade)
+        {
+            monitorScratch.clear (n);
+            fadedDevice.monitor = &monitorScratch;
+            ports.device = &fadedDevice;
+        }
+
         const auto t0 = std::chrono::steady_clock::now();
         step.node->processNode (ports, control, n);
         step.node->addCost (static_cast<double> (std::chrono::duration_cast<std::chrono::nanoseconds> (std::chrono::steady_clock::now() - t0).count()), n);
 
         for (int p = 0; p < step.numOutputs; ++p)
             applyEnvelope (step.outEnv, *ports.outputs[p], g, n);
+
+        if (monitorFade)
+        {
+            applyEnvelope (step.outEnv, monitorScratch, g, n);
+            mixInto (monitorScratch, *device.monitor, n);
+        }
 
         if (step.ghost != nullptr)
             step.ghost->afterProcess (ports.outputs, step.numOutputs, n);

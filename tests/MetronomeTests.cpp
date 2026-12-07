@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// 8g: the monitor bus and the Metronome.
+#include "NodeRunner.h"
+
+#include "engine/blocks/Performance/MetronomeBlock.h"
+#include "engine/graph/Engine.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+using namespace tubarig;
+using tubarig::test::NodeRunner;
+
+namespace
+{
+constexpr double pi = 3.141592653589793;
+using Params = std::vector<std::pair<const char*, float>>;
+
+double toDb (float v) { return 20.0 * std::log10 (std::max (static_cast<double> (v), 1.0e-12)); }
+
+float maxAbs (const std::vector<float>& v, std::size_t from, std::size_t to)
+{
+    float m = 0.0f;
+    for (std::size_t i = from; i < std::min (to, v.size()); ++i)
+        m = std::max (m, std::abs (v[i]));
+    return m;
+}
+
+/** Click onsets: the first nonzero sample after at least `gap` zero samples. */
+std::vector<std::size_t> onsets (const std::vector<float>& v, std::size_t gap = 16)
+{
+    std::vector<std::size_t> out;
+    std::size_t zeros = gap;
+    for (std::size_t i = 0; i < v.size(); ++i)
+    {
+        if (v[i] == 0.0f)
+        {
+            ++zeros;
+            continue;
+        }
+        if (zeros >= gap)
+            out.push_back (i);
+        zeros = 0;
+    }
+    return out;
+}
+
+RigDescription rig (bool withMetronome, Params metronomeParams = {})
+{
+    RigDescription r;
+    r.nodes = { { "in", "Input", "", {} }, { "out", "Output", "", {} } };
+    r.cords = { { "in", "out", 0, 0 } };
+    if (withMetronome)
+    {
+        RigDescription::Node m { "metronome", "Metronome", "", {} };
+        for (const auto& [id, value] : metronomeParams)
+            m.params.push_back ({ id, value });
+        r.nodes.push_back (m);
+    }
+    return r;
+}
+
+/** Runs the engine for `seconds` over a 55 Hz sine into input 0; returns every output channel. */
+std::vector<std::vector<float>> render (Engine& engine, double sr, int block, double seconds, int numOutputs)
+{
+    const auto total = static_cast<std::size_t> (seconds * sr);
+    std::vector<float> in (total);
+    for (std::size_t i = 0; i < total; ++i)
+        in[i] = 0.3f * static_cast<float> (std::sin (2.0 * pi * 55.0 * static_cast<double> (i) / sr));
+    std::vector<std::vector<float>> out (static_cast<std::size_t> (numOutputs), std::vector<float> (total));
+    std::vector<float*> outs (static_cast<std::size_t> (numOutputs));
+    for (std::size_t pos = 0; pos < total; pos += static_cast<std::size_t> (block))
+    {
+        const int n = static_cast<int> (std::min<std::size_t> (static_cast<std::size_t> (block), total - pos));
+        const float* ins[] = { in.data() + pos };
+        for (std::size_t ch = 0; ch < outs.size(); ++ch)
+            outs[ch] = out[ch].data() + pos;
+        engine.process (ins, 1, outs.data(), numOutputs, n);
+    }
+    return out;
+}
+} // namespace
+
+TEST (Metronome, ClicksOnlyOnTheMonitorBus)
+{
+    constexpr double sr = 48000.0;
+    constexpr int block = 64;
+
+    // Reference: the same rig without a Metronome
+    Engine plain;
+    plain.prepare (sr, block);
+    ASSERT_EQ (plain.setRigNow (rig (false)), "");
+    const auto reference = render (plain, sr, block, 2.0, 4);
+
+    // Monitor routed to outputs 3-4 (indices 2-3): mains bit-identical, clicks on 2-3 only
+    Engine routed;
+    routed.prepare (sr, block);
+    ASSERT_EQ (routed.setRigNow (rig (true)), "");
+    routed.setMonitorOutput (2);
+    const auto out = render (routed, sr, block, 2.0, 4);
+    EXPECT_EQ (out[0], reference[0]);
+    EXPECT_EQ (out[1], reference[1]);
+    EXPECT_EQ (maxAbs (reference[2], 0, reference[2].size()), 0.0f);
+    EXPECT_GT (maxAbs (out[2], 0, out[2].size()), 0.1f);
+    EXPECT_EQ (out[2], out[3]);
+    EXPECT_EQ (onsets (out[2]).size(), 4u);  // beats 1-4 at 120 BPM in 2 s
+
+    // Muted (the default): nothing anywhere but the mains
+    Engine muted;
+    muted.prepare (sr, block);
+    ASSERT_EQ (muted.setRigNow (rig (true)), "");
+    EXPECT_EQ (muted.getMonitorOutput(), -1);
+    const auto mutedOut = render (muted, sr, block, 2.0, 4);
+    EXPECT_EQ (mutedOut[0], reference[0]);
+    EXPECT_EQ (mutedOut[1], reference[1]);
+    EXPECT_EQ (maxAbs (mutedOut[2], 0, mutedOut[2].size()), 0.0f);
+    EXPECT_EQ (maxAbs (mutedOut[3], 0, mutedOut[3].size()), 0.0f);
+
+    // A 2-output device with the monitor routed to 3-4: those channels don't exist, so muted
+    Engine twoChannel;
+    twoChannel.prepare (sr, block);
+    ASSERT_EQ (twoChannel.setRigNow (rig (true)), "");
+    twoChannel.setMonitorOutput (2);
+    const auto twoOut = render (twoChannel, sr, block, 2.0, 2);
+    EXPECT_EQ (twoOut[0], reference[0]);
+    EXPECT_EQ (twoOut[1], reference[1]);
+
+    // Routed to the mains on purpose ("Route monitor to main 1-2"), with a level trim
+    Engine toMain;
+    toMain.setMonitorLevelDb (-6.0f);  // before prepare(): no 20 ms glide from 0 dB
+    toMain.prepare (sr, block);
+    ASSERT_EQ (toMain.setRigNow (rig (true)), "");
+    toMain.setMonitorOutput (0);
+    const auto mainOut = render (toMain, sr, block, 2.0, 2);
+    double worst = 0.0;
+    for (std::size_t i = 0; i < mainOut[0].size(); ++i)
+        worst = std::max (worst, std::abs (static_cast<double> (mainOut[0][i] - reference[0][i]) - 0.5011872 * static_cast<double> (out[2][i])));
+    EXPECT_LT (worst, 1.0e-5);  // mains + the monitor at -6 dB
+}
+
+TEST (Metronome, AccentIsLouderByAccentDb)
+{
+    constexpr double sr = 48000.0;
+    const double beat = 0.5 * sr;  // 120 BPM
+    const std::vector<float> silence (static_cast<std::size_t> (2.2 * sr));
+    float accentAtZero = 0.0f;
+    for (const double accent : { 0.0, 6.0, 12.0 })
+    {
+        NodeRunner r ("Metronome", "", { { "accent_db", static_cast<float> (accent) }, { "level_db", -12.0f } }, sr, 64);
+        r.run (silence);
+        const auto& m = r.monitorOut;
+        const float one = maxAbs (m, 0, static_cast<std::size_t> (0.2 * sr));
+        const float two = maxAbs (m, static_cast<std::size_t> (beat), static_cast<std::size_t> (beat + 0.2 * sr));
+        const float three = maxAbs (m, static_cast<std::size_t> (2.0 * beat), static_cast<std::size_t> (2.0 * beat + 0.2 * sr));
+        const float five = maxAbs (m, static_cast<std::size_t> (4.0 * beat), static_cast<std::size_t> (4.0 * beat + 0.2 * sr));
+        EXPECT_NEAR (toDb (one) - toDb (two), accent, 1.0) << accent;
+        EXPECT_NEAR (toDb (two), toDb (three), 0.5);
+        EXPECT_NEAR (toDb (five), toDb (one), 0.05);  // the next bar's beat 1
+        EXPECT_NEAR (toDb (two), -12.0, 1.5);         // level_db sets the beat click's peak
+        if (accent == 0.0)
+            accentAtZero = one;
+        else  // same click shape, scaled exactly
+            EXPECT_NEAR (toDb (one) - toDb (accentAtZero), accent, 0.01);
+        EXPECT_EQ (r.monitorOut, r.monitorRight);
+    }
+}
+
+TEST (Metronome, SubdivisionsLandAtExactFractions)
+{
+    constexpr double bpm = 137.0;
+    for (const double sr : { 44100.0, 48000.0, 96000.0 })
+        for (const int block : { 1, 7, 64, 333, 2048 })
+            for (const int subdiv : { 0, 1, 2, 3 })
+            {
+                const int d = MetronomeBlock::divisionsFor[subdiv];
+                NodeRunner r ("Metronome", "", { { "subdiv_click", static_cast<float> (subdiv) } }, sr, block);
+                r.tempoClock.setBpm (bpm);
+                r.tempoClock.setBeatsPerBar (3);
+                const double seconds = 3.0;
+                r.run (std::vector<float> (static_cast<std::size_t> (seconds * sr)));
+                const auto& m = r.monitorOut;
+                const auto found = onsets (m);
+                const double samplesPerLine = 60.0 * sr / bpm / d;
+                const auto lines = static_cast<std::size_t> (std::floor ((seconds * sr - 1.0) / samplesPerLine)) + 1;
+                ASSERT_EQ (found.size(), lines) << sr << " Hz block " << block << " subdiv " << subdiv;
+
+                float subPeak = 0.0f, beatPeak = 0.0f, accentPeak = 0.0f;
+                for (std::size_t k = 0; k < found.size(); ++k)
+                {
+                    // The first nonzero sample comes right after the line's exact (fractional) time
+                    const double expected = static_cast<double> (k) * samplesPerLine;
+                    const double after = static_cast<double> (found[k]) - expected;
+                    EXPECT_GT (after, -1.0e-6) << sr << " Hz block " << block << " subdiv " << subdiv << " line " << k;
+                    EXPECT_LE (after, 1.0 + 1.0e-6) << sr << " Hz block " << block << " subdiv " << subdiv << " line " << k;
+
+                    const float peak = maxAbs (m, found[k], found[k] + static_cast<std::size_t> (0.03 * sr));
+                    if (k % static_cast<std::size_t> (d) != 0)
+                        subPeak = std::max (subPeak, peak);
+                    else if ((k / static_cast<std::size_t> (d)) % 3 == 0)
+                        accentPeak = std::max (accentPeak, peak);
+                    else
+                        beatPeak = std::max (beatPeak, peak);
+                }
+                EXPECT_GT (accentPeak, beatPeak);
+                if (d > 1)
+                    EXPECT_NEAR (toDb (subPeak) - toDb (beatPeak), static_cast<double> (MetronomeBlock::subLevelDb), 1.5);
+                for (const float x : m)
+                    ASSERT_TRUE (std::isfinite (x));
+            }
+}
+
+TEST (Metronome, SilentWhenStoppedInactiveOrBypassed)
+{
+    constexpr double sr = 48000.0;
+    const std::vector<float> silence (static_cast<std::size_t> (1.5 * sr));
+
+    NodeRunner stopped ("Metronome", "", {}, sr, 64);
+    stopped.tempoClock.stop();
+    stopped.run (silence);
+    EXPECT_EQ (maxAbs (stopped.monitorOut, 0, silence.size()), 0.0f);
+    stopped.tempoClock.play();  // restarts at beat 1, on sample 0 of the next block
+    stopped.run (silence);
+    ASSERT_FALSE (onsets (stopped.monitorOut).empty());
+    EXPECT_LE (onsets (stopped.monitorOut)[0], 1u);
+
+    NodeRunner inactive ("Metronome", "", { { "active", 0.0f } }, sr, 64);
+    inactive.run (silence);
+    EXPECT_EQ (maxAbs (inactive.monitorOut, 0, silence.size()), 0.0f);
+
+    // Turned off mid-click: that click rings out, no new ones
+    NodeRunner off ("Metronome", "", {}, sr, 64);
+    off.run (std::vector<float> (static_cast<std::size_t> (0.01 * sr)));
+    off.set ("active", 0.0f);
+    off.run (silence);
+    EXPECT_GT (maxAbs (off.monitorOut, 0, static_cast<std::size_t> (0.02 * sr)), 0.0f);
+    EXPECT_EQ (maxAbs (off.monitorOut, static_cast<std::size_t> (0.1 * sr), silence.size()), 0.0f);
+
+    NodeRunner bypassed ("Metronome", "", { { "bypass", 1.0f } }, sr, 64);
+    bypassed.run (silence);
+    EXPECT_EQ (maxAbs (bypassed.monitorOut, 0, silence.size()), 0.0f);
+}
+
+TEST (Metronome, DeletedMetronomeFadesOnTheMonitor)
+{
+    constexpr double sr = 48000.0;
+    constexpr int block = 32;
+    Engine engine;
+    engine.prepare (sr, block);
+    ASSERT_EQ (engine.setRigNow (rig (true, { { "level_db", 0.0f } })), "");
+    engine.setMonitorOutput (2);
+
+    // 3 ms into the first click, delete it: the click fades over the instant policy's 5 ms
+    auto before = render (engine, sr, block, 0.003, 4);
+    ASSERT_GT (maxAbs (before[2], 0, before[2].size()), 0.05f);
+    ASSERT_EQ (engine.setRigNow (rig (false)), "");
+    auto after = render (engine, sr, block, 0.1, 4);
+    EXPECT_GT (maxAbs (after[2], 0, static_cast<std::size_t> (0.002 * sr)), 0.01f);
+    EXPECT_EQ (maxAbs (after[2], static_cast<std::size_t> (0.01 * sr), after[2].size()), 0.0f);
+    // No step at the swap: the first sample continues the click
+    EXPECT_LT (std::abs (after[2][0] - before[2].back()), 0.2f);
+}

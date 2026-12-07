@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Metronome"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": { "id": "in", "type": "Input", "x": 0, "y": 0 },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": { "id": "gain", "type": "Gain", "x": 0, "y": 40 },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": { "id": "out", "type": "Output", "x": 0, "y": 80 },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": { "id": "metronome", "type": "Metronome", "x": 160, "y": 0 },
+        "children": [
+          { "type": "Param", "properties": { "id": "subdiv_click", "value": 1 } },
+          { "type": "Param", "properties": { "id": "level_db", "value": -12 } },
+          { "type": "Param", "properties": { "id": "accent_db", "value": 6 } }
+        ]
+      },
+      {
+        "type": "Cord",
+        "properties": { "from": "in", "fromPort": 0, "to": "gain", "toPort": 0 }
+      },
+      {
+        "type": "Cord",
+        "properties": { "from": "gain", "fromPort": 0, "to": "out", "toPort": 0 }
+      }
+    ]
+  }
+}

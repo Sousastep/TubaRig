@@ -8,6 +8,7 @@
 #include <yup_audio_devices/yup_audio_devices.h>
 
 #include <atomic>
+#include <functional>
 
 namespace tubarig
 {
@@ -30,6 +31,33 @@ public:
     /** Saves the current device setup. Main thread. */
     void saveDeviceState() const;
 
+    /** Where the monitor bus (the Metronome) goes (PLAN_TEMPO 8g). A hardware/venue setting,
+        saved in audio-device.xml with the device, never in a rig or performance. */
+    struct MonitorSettings
+    {
+        static constexpr int automatic = -1, off = -2;
+        /** automatic (outputs 3-4 when the device has at least 4, else muted), off, or the
+            first (0-based, even) hardware output of a pair. */
+        int outputs = automatic;
+        /** "Route monitor to main 1-2": the explicit opt-in that sends the monitor to the main
+            outputs (FOH hears it), whatever `outputs` says. */
+        bool toMain = false;
+        float levelDb = 0.0f;  // monitor level trim
+    };
+    static constexpr float minMonitorDb = -40.0f, maxMonitorDb = 12.0f;
+
+    MonitorSettings getMonitorSettings() const noexcept { return monitor; }
+    /** Applies (enabling the pair's device outputs if needed) and saves. Main thread. */
+    void setMonitorSettings (const MonitorSettings& settings);
+    /** The hardware outputs the monitor goes to now (0-based first of the pair), or -1 = muted. */
+    int getMonitorHardwareOutput() const noexcept { return monitorHardware; }
+    /** How the monitor is routed now, for the settings window ("outputs 3-4", "muted: ..."). */
+    yup::String describeMonitorRouting() const;
+    /** Hardware outputs of the current device (0 if none). */
+    int getNumDeviceOutputs() const;
+    /** Called on the main thread after the monitor routing changed (the device or a setting). */
+    std::function<void()> onMonitorRoutingChanged;
+
     yup::AudioDeviceManager& getDeviceManager() noexcept { return deviceManager; }
     Engine& getEngine() noexcept { return engine; }
 
@@ -47,7 +75,12 @@ private:
                                            const yup::AudioIODeviceCallbackContext& context) override;
     void audioDeviceAboutToStart (yup::AudioIODevice* device) override;
     void audioDeviceStopped() override;
-    void changeListenerCallback (yup::ChangeBroadcaster*) override { saveDeviceState(); }
+    void changeListenerCallback (yup::ChangeBroadcaster*) override;
+    /** Resolves `monitor` for the current device and tells the engine. enableOutputs: turn on
+        the pair's device outputs if they're off (first open, device change, setting change);
+        otherwise an output the user switched off just mutes the monitor. */
+    void applyMonitorRouting (bool enableOutputs);
+    int resolveMonitorHardware() const;
 
     Engine engine;  // before deviceManager: the device stops before the engine goes
     yup::AudioDeviceManager deviceManager;
@@ -55,6 +88,9 @@ private:
     ControllerState audioControllerState;  // audio thread only
     std::atomic<std::uint64_t> eventsDrained { 0 };
     bool started = false;
+    MonitorSettings monitor;
+    int monitorHardware = -1;
+    yup::String monitorDeviceName;  // the device the routing was last applied to
 };
 
 } // namespace tubarig
