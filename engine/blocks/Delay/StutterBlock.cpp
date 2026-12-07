@@ -106,10 +106,8 @@ void StutterBlock::prepare (double sampleRate, int)
     offsetSmooth.prepare (sr, 150.0f);
     for (auto* s : { &windowSmooth, &dipSmooth, &gatedSmooth, &bandpassMix })
         s->prepare (sr, 20.0f);
-    for (auto& f : hp)
-        f.setCutoff (48.0, sr);
-    for (auto& f : lp)
-        f.setCutoff (12000.0, sr);
+    hpCoeffs.set (hpHz, sr, hpDamping);
+    lpCoeffs.set (std::min (lpHz, 0.45 * sr), sr, lpDamping);
 
     reset();
 }
@@ -381,9 +379,9 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
         const double win = std::cos (0.5 * pi * smoothstep3 (m));
         const double gl = sL * win, gr = sR * win;
 
-        // 48 Hz-12 kHz band-pass (kept running while on, so a toggle crossfades)
-        const double bl = lp[0].process (hp[0].process (gl, true), false);
-        const double br = lp[1].process (hp[1].process (gr, true), false);
+        // The band-pass (kept running while on, so a toggle crossfades)
+        const double bl = lp[0].tick (hp[0].tick (gl, hpCoeffs).hp, lpCoeffs).lp;
+        const double br = lp[1].tick (hp[1].tick (gr, hpCoeffs).hp, lpCoeffs).lp;
         const double yl = gl + (bl - gl) * bpMix;
         const double yr = gr + (br - gr) * bpMix;
 

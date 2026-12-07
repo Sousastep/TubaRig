@@ -2478,11 +2478,35 @@ Scatter (live re-slicing), and Staircase with Accel up. Offline: `just rtsan` wr
 **Gotchas for next session.**
 - Port 0 alone is wet only: a rig that cords just `stutter` → Output loses the dry tuba (the
   swap test's simple rig does exactly that).
-- At 48 kHz the 12 kHz band-pass section barely acts (its coefficient clamps at 0.99, as in the
-  source); at 96 kHz it is a real 12 kHz lowpass.
 - Scatter + Reverse: reversed grains over the live buffer cross its write head once per grain
   (a step), as in the source.
 - The staircase only moves with positive accel (or its latched peak); the first audible grain
   is step 1 (the counter advances on the wrap that enables it), as in the spec.
 - A deleted, engaged Stutter keeps repeating its frozen half note until the ghost's time cap
   (1.5 × (2 × subdiv + 0.1 s), then a 500 ms fade).
+
+## Stutter follow-up: staircase check, rate-independent band-pass — 2026-12-07
+
+From the human's listening notes.
+
+**Checked: Staircase and Stair latch.** They work as in the source, where the staircase depth is
+`staircase_amount` x the *upward* accel (RNBO: `accel → clip 0 0.5 → − 0.5 → × −2 → gate →
+sig~ | peak`, × `param staircase_amount`; Stair latch is the source's `staircase_enable`, which
+picks `peak`). So with Accel at 0 % or below they do nothing, which is what the human heard. To
+hear them: Staircase 100 %, push Accel up (live: the grains scan the half note while it's up), or
+also Stair latch on, push Accel up once and release it (the grains lock back onto the grid and
+keep stepping, 1/8: 25 ms of the half note further per grain at 120 BPM, over 8 grains). New test
+`Stutter.StaircaseFollowsAccelHeldUp` (accel +50 % held, unlatched: the furthest step reads
+7 × 0.025 × 0.5 of the half note further in).
+
+**Changed: the band-pass is the same at every rate.** The source's Chamberlin SVFs use
+sin (2π fc / fs) clamped to 0.99, so its 12 kHz lowpass barely acted at 48 kHz (−0.5 dB at
+20 kHz) and was a gentle rolloff at 96 kHz (−3 dB near 18 kHz). Both filters are now TPT SVFs
+(`engine/dsp/Svf.h`): a 48 Hz highpass at the source's damping (0.99), and a lowpass fitted to
+the source's 96 kHz response (16.75 kHz, damping 0.64: within 0.4 dB of it to 20 kHz at 96 kHz).
+At 48 kHz: −0.2 dB at 14 kHz, −4.5 at 18 kHz, −11 at 20 kHz (bilinear warping near Nyquist).
+
+**Gates.** `just test` (`Stutter.BandpassIsTheSameAtEveryRate`: at 44.1/48/96 kHz, 20 Hz
+< −12 dB, 1 kHz ±0.3 dB, 14 kHz −0.5 ± 1 dB, 18 kHz −4 ± 2 dB; off: all flat), `just rtsan`,
+`just drift-test` PASS (Stutter unchanged: 0.039 samples/min, 0.096 samples), `just swap-test`
+PASS (swap and edit at 32/64/128; deleting a held Stutter matches no swap). Not heard yet.

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/core/EffectNode.h"
+#include "engine/dsp/Svf.h"
 #include "engine/dsp/TempoSync.h"
 
 #include <algorithm>
@@ -65,28 +66,6 @@ private:
     double y = 0.0, k = 1.0;
 };
 
-/** Chamberlin state-variable filter with jb.stutter's soft band limiter. */
-class Chamberlin
-{
-public:
-    void setCutoff (double hz, double sampleRate) noexcept
-    {
-        f = std::clamp (std::sin (2.0 * 3.141592653589793 * std::min (hz, 0.25 * sampleRate) / sampleRate), 0.001, 0.99);
-    }
-    void reset() noexcept { low = band = 0.0; }
-    /** One sample; returns the highpass (`high`) or the lowpass (`low`). */
-    double process (double x, bool highpass) noexcept
-    {
-        low += f * band;
-        const double high = x - damping * band - low;
-        band += f * high - 0.0001 * band * band * band;
-        return highpass ? high : low;
-    }
-
-private:
-    static constexpr double damping = 0.99;
-    double f = 0.01, low = 0.0, band = 0.0;
-};
 } // namespace stutter
 
 /** Stutter: SousaFX's `jb.stutter`, a tempo-locked grain repeater over a half-note buffer.
@@ -108,8 +87,8 @@ private:
     - `staircase` (with positive accel, or its peak if `staircase_latch`): each grain starts a
       step further into the buffer, cycling over 8 steps (straight), 6 (triplet), 4 (dotted)
       or 5 (quintuplet).
-    - Each grain has a de-click window (`window_ms`); the wet goes through a 48 Hz–12 kHz
-      Chamberlin band-pass (`bandpass`), an equal-power autopanner over two grains
+    - Each grain has a de-click window (`window_ms`); the wet goes through a band-pass
+      (`bandpass`: 48 Hz highpass, 12 kHz-setting lowpass), an equal-power autopanner over two grains
       (`autopan`) and the wet level (`wet_db`, up to +3 dB).
 
     Two stereo outputs, not summed: port 0 `stutter` (the wet) and port 1 `dry` (the input,
@@ -178,7 +157,13 @@ private:
     stutter::RampSmooth enableRamp, panDepth;
     stutter::Slide wetGain;
     LinearSmoother offsetSmooth, windowSmooth, dipSmooth, gatedSmooth, bandpassMix;
-    stutter::Chamberlin hp[2], lp[2];
+    /** The band-pass. The source's Chamberlin SVFs (sin (2 pi fc / fs) clamped to 0.99) give a
+        rate-dependent top: at 96 kHz its 12 kHz lowpass falls gently (-3 dB at 18 kHz), at
+        48 kHz it barely acts. Here both are TPT SVFs, the same at any rate: a 48 Hz highpass at
+        the source's damping (0.99), and the lowpass fitted to the source's response at 96 kHz. */
+    static constexpr double hpHz = 48.0, hpDamping = 0.495, lpHz = 16750.0, lpDamping = 0.64;
+    SvfCoeffs hpCoeffs, lpCoeffs;
+    SvfState hp[2], lp[2];
 
     bool started = false;
     tempo::BeatTracker beats;

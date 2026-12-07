@@ -557,6 +557,31 @@ TEST (Stutter, StaircaseSteps)
         }
 }
 
+// Unlatched, the staircase follows accel held up: the same accelerated grains read different
+// parts of the half note with Staircase at 100 % than at 0 %
+TEST (Stutter, StaircaseFollowsAccelHeldUp)
+{
+    const double beat = spb (120.0), halfLen = 2.0 * beat;
+    std::vector<float> ramp (at (4.0));
+    for (std::size_t i = 0; i < ramp.size(); ++i)
+        ramp[i] = static_cast<float> (0.25 * std::fmod (static_cast<double> (i), halfLen) / halfLen);
+    const auto run = [&] (float amount)
+    {
+        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub8) }, { "accel", 50.0f }, { "staircase", amount } }), sr, 64, 2);
+        return runScript (r, ramp, beat, { { 0.1, "active", 1.0f } });
+    };
+    const auto flat = run (0.0f), stairs = run (100.0f);
+    double diff = 0.0, mean = 0.0;
+    for (std::size_t i = at (2.0); i < at (4.0); ++i)
+    {
+        diff = std::max (diff, static_cast<double> (stairs.left[i]) - static_cast<double> (flat.left[i]));
+        mean += static_cast<double> (stairs.left[i] - flat.left[i]);
+    }
+    // Accel +50 %: depth 0.5; the furthest of 8 steps is 7 x 0.025 x 0.5 of the half note further in
+    EXPECT_NEAR (diff / 0.25, 7.0 * 0.025 * 0.5, 0.01);
+    EXPECT_GT (mean, 0.0);
+}
+
 // Autopan 100 %: grains alternate hard left and hard right, equal power all along
 TEST (Stutter, AutopanIsEqualPower)
 {
@@ -589,23 +614,29 @@ TEST (Stutter, AutopanIsEqualPower)
     }
 }
 
-// Band-pass on: 20 Hz well down, 1 kHz untouched; off: all through. (As in the source, the
-// 12 kHz section's coefficient sin(2 pi fc / fs) clamps at 0.99 at 48 kHz, which leaves the top
-// octave almost untouched: 20 kHz is down only ~0.5 dB.)
-TEST (Stutter, BandpassRemovesLowsAndHighs)
+// Band-pass on: 20 Hz well down, 1 kHz untouched, the top rolling off the same way at every rate
+// (the source's response at 96 kHz: -3 dB near 18 kHz); off: all through
+TEST (Stutter, BandpassIsTheSameAtEveryRate)
 {
-    const double beat = spb (120.0);
-    const auto wet = [&] (double freq, float bandpass)
+    const auto wetDb = [] (double freq, float bandpass, double rate)
     {
-        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub2) }, { "bandpass", bandpass } }), sr, 64, 2);
-        const auto out = runScript (r, sine (freq, static_cast<std::size_t> (7.0 * beat), 0.25), beat, { { 0.5, "active", 1.0f } });
+        const double beat = 30.0 * rate;  // 120 BPM
+        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub2) }, { "bandpass", bandpass } }), rate, 64, 2);
+        std::vector<float> input (static_cast<std::size_t> (7.0 * beat));
+        for (std::size_t i = 0; i < input.size(); ++i)
+            input[i] = static_cast<float> (0.25 * std::sin (2.0 * pi * freq * static_cast<double> (i) / rate));
+        const auto out = runScript (r, input, beat, { { 0.5, "active", 1.0f } });
         return 20.0 * std::log10 (rms (out.left, static_cast<std::size_t> (4.5 * beat), static_cast<std::size_t> (5.5 * beat)) / (0.25 / std::sqrt (2.0)));
     };
-    for (const double f : { 20.0, 1000.0, 20000.0 })
-        EXPECT_NEAR (wet (f, 0.0f), 0.0, 0.3) << f;
-    EXPECT_LT (wet (20.0, 1.0f), -12.0);
-    EXPECT_NEAR (wet (1000.0, 1.0f), 0.0, 0.5);
-    EXPECT_NEAR (wet (20000.0, 1.0f), -0.5, 0.5);
+    for (const double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        for (const double f : { 20.0, 1000.0, 18000.0 })
+            EXPECT_NEAR (wetDb (f, 0.0f, rate), 0.0, 0.3) << f << " Hz at " << rate;
+        EXPECT_LT (wetDb (20.0, 1.0f, rate), -12.0) << rate;
+        EXPECT_NEAR (wetDb (1000.0, 1.0f, rate), 0.0, 0.3) << rate;
+        EXPECT_NEAR (wetDb (14000.0, 1.0f, rate), -0.5, 1.0) << rate;
+        EXPECT_NEAR (wetDb (18000.0, 1.0f, rate), -4.0, 2.0) << rate;
+    }
 }
 
 // Engage, scatter on and off, a reverse + subdivision change, autopan, a band-pass toggle,
