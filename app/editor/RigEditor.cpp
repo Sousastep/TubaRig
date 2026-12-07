@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "RigEditor.h"
+#include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
 #include "engine/graph/BlockRegistry.h"
@@ -323,6 +324,105 @@ void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectan
     {
         g.setFillColor (theme::colors.mod);
         g.fillRect (x, r.getY(), w, r.getHeight() * std::min (1.0f, m->grDb / 24.0f));
+        x += w + 1.0f;
+    }
+    if (box.label == "Looper")
+        if (const auto* looper = dynamic_cast<const LooperBlock*> (m->node.get()))
+            paintLooperStatus (g, r, looper->getLooperStatus(), x);
+}
+
+void RigEditor::paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, const LooperStatus& s, float xStart)
+{
+    // A state dot and tag, then two stacked progress bars: recording (top) and its tail
+    // (bottom), or head A (top) and head B (bottom) while playing
+    const float z = canvas.getZoom();
+    const auto& c = theme::colors;
+    const float x0 = xStart + 4.0f * z;
+    const float dot = 7.0f * z;
+    const float cy = r.getCenterY();
+    const yup::Rectangle<float> dotRect { x0, cy - dot * 0.5f, dot, dot };
+
+    yup::String tag;
+    yup::Color tone = c.dim;
+    switch (s.state)
+    {
+        case LooperState::stopped: tag = "STOP"; tone = c.dim.withAlpha (0.45f); break;
+        case LooperState::recording: tag = "REC"; tone = c.red; break;
+        case LooperState::playing: tag = "PLAY"; tone = c.green; break;
+        case LooperState::stopping: tag = "STOP..."; tone = c.blue; break;
+    }
+    if (s.state == LooperState::stopped)
+    {
+        g.setStrokeColor (tone);
+        g.setStrokeWidth (1.0f);
+        g.strokeRect (dotRect);
+    }
+    else
+    {
+        g.setFillColor (tone);
+        g.fillEllipse (dotRect);
+    }
+
+    const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f * z);
+    const float tagX = x0 + dot + 4.0f * z;
+    const float tagW = 7.0f * 0.6f * 11.0f * z + 2.0f * z;  // "STOP..." in monospace
+    g.setFillColor (s.state == LooperState::stopped ? ink.withAlpha (0.45f) : ink);
+    text::fillLine (g, tag, font, { tagX, r.getY(), tagW, r.getHeight() }, yup::Justification::centerLeft);
+
+    // The bars
+    const float bx = tagX + tagW + 2.0f * z, bw = 48.0f * z;
+    const float bh = std::max (3.0f, 5.0f * z), gap = 2.0f * z;
+    const yup::Rectangle<float> top { bx, cy - gap * 0.5f - bh, bw, bh };
+    const yup::Rectangle<float> bottom { bx, cy + gap * 0.5f, bw, bh };
+    const auto bar = [&] (yup::Rectangle<float> b, float main, float tail, yup::Color col)
+    {
+        g.setFillColor (c.faint);
+        g.fillRect (b);
+        if (main > 0.0f)
+        {
+            g.setFillColor (col);
+            g.fillRect (b.getX(), b.getY(), b.getWidth() * std::clamp (main, 0.0f, 1.0f), b.getHeight());
+        }
+        if (tail > 0.0f)  // the pass's tail, after the main phrase: lighter, from the left
+        {
+            g.setFillColor (col.withAlpha (0.45f));
+            g.fillRect (b.getX(), b.getY(), b.getWidth() * std::clamp (tail, 0.0f, 1.0f), b.getHeight());
+        }
+        g.setStrokeColor (ink);
+        g.setStrokeWidth (1.0f);
+        g.strokeRect (b);
+    };
+
+    switch (s.state)
+    {
+        case LooperState::stopped:
+        {
+            const yup::Rectangle<float> track { bx, cy - bh - gap * 0.5f, bw, 2.0f * bh + gap };
+            g.setStrokeColor (ink.withAlpha (0.45f));
+            g.setStrokeWidth (1.0f);
+            g.strokeRect (track);
+            g.setFillColor (ink.withAlpha (0.45f));
+            text::fillLine (g, yup::String (s.activeBars) + "b", font, track, yup::Justification::center);
+            break;
+        }
+        case LooperState::recording:
+            bar (top, s.recordProgress, 0.0f, c.red);
+            bar (bottom, 0.0f, s.recordProgress - 1.0f, c.red);
+            if (s.headBActive)  // head B already plays the top while the tail is captured
+            {
+                const float hx = bottom.getX() + bottom.getWidth() * std::clamp (s.headBProgress, 0.0f, 1.0f);
+                g.setFillColor (c.green);
+                g.fillRect (hx - 0.5f * z, bottom.getY() - 1.0f * z, std::max (1.0f, 1.5f * z), bottom.getHeight() + 2.0f * z);
+            }
+            break;
+        case LooperState::playing:
+        case LooperState::stopping:
+        {
+            const yup::Color col = s.state == LooperState::playing ? c.green : c.blue;
+            bar (top, s.headAActive ? s.headAProgress : 0.0f, s.headAActive ? s.headAProgress - 1.0f : 0.0f, col);
+            bar (bottom, s.headBActive ? s.headBProgress : 0.0f, s.headBActive ? s.headBProgress - 1.0f : 0.0f, col);
+            break;
+        }
     }
 }
 

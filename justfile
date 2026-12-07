@@ -52,6 +52,7 @@ rtsan:
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/synths.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-synths.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/tempo_sync.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-tempo-sync.wav --block 64 --bpm 137
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/stutter.tubarig.json --bindings tests/fixtures/bindings/stutter_bars.tubabind.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-stutter.wav --block 64 --tail 2 --bpm 137
+    ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/looper.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-looper.wav --block 64 --tail 4 --bpm 137
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/metronome.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-metronome.wav --block 64 --bpm 137
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/full_chain.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-full-chain.wav --block 64 --tail 4 --bpm 137
 

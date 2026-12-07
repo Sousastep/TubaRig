@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Looper"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": { "id": "in", "type": "Input", "x": 0, "y": 0 },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": { "id": "looper", "type": "Looper", "x": 0, "y": 40 },
+        "children": [
+          { "type": "Param", "properties": { "id": "button", "value": 1 } },
+          { "type": "Param", "properties": { "id": "looper_length", "value": 2 } }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": { "id": "out", "type": "Output", "x": 0, "y": 80 },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": { "from": "in", "fromPort": 0, "to": "looper", "toPort": 0 }
+      },
+      {
+        "type": "Cord",
+        "properties": { "from": "looper", "fromPort": 0, "to": "out", "toPort": 0 }
+      },
+      {
+        "type": "Cord",
+        "properties": { "from": "looper", "fromPort": 1, "to": "out", "toPort": 0 }
+      }
+    ]
+  }
+}

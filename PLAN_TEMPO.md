@@ -482,6 +482,16 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
 
 ### 8h. Looper (Opus)
 
+> **Done 2026-12-07, by a different design (the human's call):** the Looper is a port of
+> SousaFX's `jb.looper`, following the approved spec in `looper_port/JB_LOOPER_SPEC.md` (kept
+> out of git), not the design below: one `button` (instant free-phase record, tap = graceful
+> stop, 2+ taps = clear), `looper_length` 2–16 bars locked to the tempo, automatic tail capture,
+> two alternating heads, 96 s buffer, `loop` + `dry` outlets, in **Time & space**
+> (`engine/blocks/Delay/LooperBlock`), canvas state/progress readout. Not built from the list
+> below: quantized Rec/Play, overdub/decay, undo, `Auto` length, `Engine Input`
+> `looper_state`/`looper_phase`, Transport looper actions, a Looper line in `just drift-test`
+> (unit tests check 40 passes stay within a sample instead). See PROGRESS.md.
+
 - **Built:**
   - **Looper** (`engine/blocks/Performance/LooperBlock.h/.cpp`, `Performance` section,
     stereo in/out, `TailPolicy::ringOut`):

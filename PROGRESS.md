@@ -2510,3 +2510,85 @@ At 48 kHz: −0.2 dB at 14 kHz, −4.5 at 18 kHz, −11 at 20 kHz (bilinear warp
 < −12 dB, 1 kHz ±0.3 dB, 14 kHz −0.5 ± 1 dB, 18 kHz −4 ± 2 dB; off: all flat), `just rtsan`,
 `just drift-test` PASS (Stutter unchanged: 0.039 samples/min, 0.096 samples), `just swap-test`
 PASS (swap and edit at 32/64/128; deleting a held Stutter matches no swap). Not heard yet.
+
+## 8h. Looper: jb.looper port — 2026-12-07
+
+The looper portion of the plan (PLAN_TEMPO 8h), built as a port of the human's SousaFX
+`jb.looper` from the approved spec `looper_port/JB_LOOPER_SPEC.md` (written for TubaRig,
+GPL-2.0-or-later; the RNBO export in `looper_port/` was not used and stays untracked). PLAN_TEMPO
+§8h notes what of its original design isn't built.
+
+**Built** (`engine/blocks/Delay/LooperBlock`, Time & space, ring-out).
+- **Two stereo outlets, not summed:** `loop` (port 0, the heads, 100 % wet) and `dry` (port 1,
+  the input untouched). Wire both into the Output or a Mixer.
+- **One button** (`button`, a momentary toggle; sample-clocked tap processor):
+  - Stopped: the down-stroke starts recording on its own sample, wherever the bar is (20 ms
+    fade-in).
+  - Taps (held < 400 ms; grouped over 400 ms from the first release): 1 while playing = graceful
+    stop (the sounding passes finish, no new pass starts); 2–4 in any active state = clear (20 ms
+    fade, then stopped and ready at once). A single tap while recording or stopping, and holds
+    of 400 ms or more, are ignored. A single tap whose window closes after a stop has finished
+    doesn't start a recording (only the down-stroke does; a TubaRig refinement).
+- **Loop length:** `looper_length` 2–16 bars (default 8) at the engine's tempo and metre,
+  counted from the press (a 1-bar phasor from `tempo::BeatTracker`, its wrapped slope divided by
+  the bars). Latched only while stopped.
+- **Tail capture:** after one loop, head B starts at the top while recording carries on; it
+  stops when the input's peak envelope (1 s linear release) is below −60 dBFS, or at twice the
+  loop with a retroactive 20 ms end fade.
+- **Two heads** alternate at each loop start (B odd passes, A even), each playing the whole
+  recording 1:1, so a pass's tail overlaps the next pass's start.
+- **The four RNBO fixes** (spec §6): scalar recorded length; a head re-launches from the top at
+  once (no Pass 3 dropout) + the hard-cap end fade; the record stop only while recording (no
+  Stopping → Playing revert); heads read only up to the recorded length (no buffer scrubbing, a
+  clear is ready after its 20 ms fade).
+- **96 s stereo buffer** allocated in `prepare()`; nothing is cleared on the audio thread
+  (`reset()` doesn't touch the buffer: heads never read past what this recording wrote). If a
+  recording outgrows the buffer it gets an end fade and stops writing.
+- **Bypass** (ring-out): playing → stopping; recording the tail → stop recording (end fade) and
+  stopping; recording the first pass → clear. EffectNode stops running a ring-out node 100 ms
+  after its output goes quiet, so un-bypassing a looper that is still stopping clears it.
+- `getLooperStatus()` (relaxed atomics, written once per block): state, bars, record progress
+  and each head's progress in loop lengths (0..1 phrase, 1..2 tail). `tailEstimateSeconds()` =
+  one loop + 0.1 s (≤ 12 s).
+- **Canvas:** beside the Looper box's meters (`RigEditor::paintLooperStatus`): a state dot and tag
+  (grey hollow `STOP`, red `REC`, green `PLAY`, blue `STOP...`) and two stacked bars: recording
+  (red) over its tail (light red, with head B's position as a green tick); head A over head B
+  (green, blue while stopping; the tail part lighter); stopped: an empty track with the bars (`8b`).
+- Fixture `looper.tubarig.json` (button held from the start, 2 bars at 137 BPM: the fmaj scale
+  hard-caps at 7 s and loops), rendered by `just rtsan`.
+
+**Gates.**
+- `just test`: +12 `Looper.*` tests, + conformance.
+  - Ports/params. Instant start (status recording after the press sample), the fade-in exact,
+    `dry` = input, passes 1–3 equal the recording sample for sample, starting exactly one loop
+    after the press (a tempo where a beat is 16384 samples, so passes are exact).
+  - Free-phase start: 137 BPM 3/4 2 bars, 100 BPM 5/4 3 bars, 180 BPM 7/4 2 bars, 240 BPM 16
+    bars, blocks 1/64/333/512: passes within a sample. 40 passes at 300 BPM: within a sample.
+  - Tail capture: still recording a quarter loop past the end with head B playing, stops
+    ~1 s after the note; pass 2 = head A's start + head B's tail, exactly summed.
+  - Hard cap at blocks 1/64/333: the end fade exact, pass 3 = head A + head B from the top
+    (no dropout), no click (second difference < 0.001).
+  - Graceful stop with loud live input during stopping: stays stopping, then stopped on the
+    sample head A ends, no further pass.
+  - Clear with 2/3/4 taps from recording, playing and stopping at blocks 1/64/333: under the
+    falling 20 ms ramp, stopped on its last sample, a new recording right after holds only the
+    new phrase at its own length. Long holds (450 and 400 ms) and a tap while recording ignored.
+  - Length latched only while stopped. Status in all four states. Bypass rings out or clears.
+- `just rtsan` clean (looper render included). `just drift-test` PASS (unchanged).
+- `just swap-test` PASS (swap and edit at 32/64/128). `just canvas-fps` 60.0 fps (paint 1.24 ms).
+- Not heard yet; the canvas readout not seen in the app.
+
+**Try.** `just run`, drop a **Looper** (Time & space) after Input; wire `loop` and `dry` both
+into the Output. Set Length 2 (bars), turn on **Button** (that's the press: recording starts at
+once), turn it off again. Play a phrase; after 2 bars it plays back while the last note's decay is
+still captured; the box shows `REC`, then `PLAY` with two bars filling in turn. Click Button on
+and off once: `STOP...`, the pass finishes. Twice quickly while playing: it fades out at once.
+Better bound to a gamepad button: Bindings view, Button → Target `looper.button` (absolute).
+
+**Gotchas for next session.**
+- `button` is a momentary: a binding must write 1 while held and 0 on release (a Target on a
+  Button block does). Clicking it in the inspector is a press, and a second click the release.
+- Port 0 alone is wet only (as with Stutter); a rig that cords only `loop` loses the dry tuba.
+- A loop longer than 96 s (16 bars below 40 BPM in 4/4) gets cut at the buffer's end with a fade.
+- `Engine Input` looper state/phase and Transport looper actions from the original 8h plan aren't
+  built (PLAN_TEMPO §8h note).

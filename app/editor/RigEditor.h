@@ -6,6 +6,7 @@
 #include "app/canvas/Palette.h"
 #include "app/editor/Inspector.h"
 #include "app/ui/MeterBank.h"
+#include "engine/blocks/Delay/LooperBlock.h"
 #include "engine/graph/RigEdits.h"
 
 namespace tubarig
@@ -48,6 +49,8 @@ private:
     void paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
 
     void paintAnalysis (yup::Graphics& g, yup::Rectangle<float> r);
+    /** Beside a Looper box (after its meters, from xStart): its state and progress bars. */
+    void paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, const LooperStatus& status, float xStart);
 
     RigSession& session;
     Engine& engine;
