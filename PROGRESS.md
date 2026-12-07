@@ -2386,8 +2386,9 @@ Three notes from the human.
 
 **Gates.** `just test` pass, `just canvas-fps` 60.0 fps (paint 1.02 ms). App-only change (engine
 untouched), so rtsan/swap/drift not rerun. Seen in the app: the squeezed toolbar status now
-stops at two lines. Not checked (automation clicks don't reach the window): the inspector
-rows and the Device outputs row; the human checks.
+stops at two lines. Checked with full-screen control on the MADIface: the Device outputs row
+reads `3-4  Phones 3 / Ph v` on one line, its wrapped name ("Device / outputs") gets a taller
+row without overlap, and clicking the row opens the menu with the full names.
 
 **Try.** `just run`, select an `Output` on a device with long channel names: one line, clipped.
 Select a block with long parameter names (e.g. Compressor Clean, Limiter Clean): wrapped
