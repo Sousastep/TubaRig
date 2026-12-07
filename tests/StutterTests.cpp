@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 8e: tempo-synced Delay variants and the Stutter block.
+// 8e: tempo-synced Delay variants; the Stutter block (jb.stutter).
 #include "NodeRunner.h"
 
 #include "engine/core/Subdivision.h"
@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <string_view>
 #include <vector>
 
@@ -87,33 +88,81 @@ int outs (const char* variant) { return std::string_view (variant) == "Digital" 
 /** Samples per beat at this tempo. */
 double spb (double bpm) { return 60.0 * sr / bpm; }
 
-/** Run `before` with the Stutter idle, engage it (active on), then run `after`; the whole output. */
-struct StutterRun
+/** A Stutter run: its `stutter` outlet (L, R) and channel 0 of its `dry` outlet. */
+struct StutterOut
 {
-    std::vector<float> left, right;
+    std::vector<float> left, right, dry;
 };
 
-StutterRun stutter (NodeRunner& r, const std::vector<float>& input, std::size_t engageAt, std::size_t releaseAt = 0)
+/** A param change at a sample. */
+struct Event
 {
-    StutterRun out;
-    const auto part = [&] (std::size_t from, std::size_t to)
+    double beats;  // when, in beats of the runner's tempo
+    const char* id;
+    float value;
+};
+
+/** Runs `input` through the Stutter, applying each event at its sample (the run is split there,
+    so it applies from that sample on). */
+StutterOut runScript (NodeRunner& r, const std::vector<float>& input, double beat, std::vector<Event> events)
+{
+    std::sort (events.begin(), events.end(), [] (const Event& a, const Event& b) { return a.beats < b.beats; });
+    StutterOut out;
+    std::size_t from = 0;
+    const auto part = [&] (std::size_t to)
     {
+        to = std::min (to, input.size());
+        if (to <= from)
+            return;
         const std::vector<float> chunk (input.begin() + static_cast<long> (from), input.begin() + static_cast<long> (to));
         const auto l = r.run (chunk);
         out.left.insert (out.left.end(), l.begin(), l.end());
         out.right.insert (out.right.end(), r.right.begin(), r.right.end());
+        out.dry.insert (out.dry.end(), r.extra.at (0).begin(), r.extra.at (0).end());
+        from = to;
     };
-    part (0, engageAt);
-    r.set ("active", 1.0f);
-    if (releaseAt > engageAt)
+    for (const auto& e : events)
     {
-        part (engageAt, releaseAt);
-        r.set ("active", 0.0f);
-        part (releaseAt, input.size());
+        part (static_cast<std::size_t> (std::llround (e.beats * beat)));
+        r.set (e.id, e.value);
     }
-    else
-        part (engageAt, input.size());
+    part (input.size());
     return out;
+}
+
+/** Params for a plain wet path (no band-pass, 0 dB, no accel dip), plus `extra`. */
+Params plain (Params extra)
+{
+    Params p { { "bandpass", 0.0f }, { "wet_db", 0.0f }, { "accel_dip", 0.0f } };
+    p.insert (p.end(), extra.begin(), extra.end());
+    return p;
+}
+
+double sumNear (const std::vector<float>& v, double at, int half = 4)
+{
+    double s = 0.0;
+    const auto c = static_cast<long> (std::lround (at));
+    for (long i = c - half; i <= c + half; ++i)
+        s += static_cast<double> (v[static_cast<std::size_t> (i)]);
+    return s;
+}
+
+double sharpest (const std::vector<float>& v)
+{
+    double m = 0.0;
+    for (std::size_t i = 2; i < v.size(); ++i)
+        m = std::max (m, std::abs (static_cast<double> (v[i]) - 2.0 * static_cast<double> (v[i - 1]) + static_cast<double> (v[i - 2])));
+    return m;
+}
+
+/** Upward zero crossings per second over [from, to). */
+double crossingRate (const std::vector<float>& v, std::size_t from, std::size_t to)
+{
+    int count = 0;
+    for (std::size_t i = from + 1; i < to; ++i)
+        if (v[i - 1] < 0.0f && v[i] >= 0.0f)
+            ++count;
+    return static_cast<double> (count) * sr / static_cast<double> (to - from);
 }
 } // namespace
 
@@ -236,172 +285,358 @@ TEST (SyncedDelay, SurvivesRatesBlocksAndLongSubdivisions)
             }
 }
 
+
 //==============================================================================
-// Stutter: the slice before the capture repeats exactly on the grid (137 BPM, 1/4, quantized
-// to the beat): an impulse in the slice comes back one beat later each repeat, to < 0.05 sample
-TEST (Stutter, RepeatsOnTheGrid)
+// Stutter (jb.stutter). Idle: the `stutter` outlet is silent and the `dry` outlet is the input,
+// in both dry modes
+TEST (Stutter, PortsParamsAndIdle)
+{
+    NodeRunner probe ("Stutter", "", {}, sr, 64, 2);
+    const auto& info = probe.get().getInfo();
+    ASSERT_EQ (info.outputs.size(), 2u);
+    EXPECT_STREQ (info.outputs[0].name, "stutter");
+    EXPECT_STREQ (info.outputs[1].name, "dry");
+    EXPECT_EQ (info.outputs[0].channels, 2);
+    EXPECT_EQ (info.outputs[1].channels, 2);
+    EXPECT_EQ (info.tailPolicy, TailPolicy::ringOut);
+    EXPECT_FALSE (info.latencyMeasurable);
+    const char* ids[] = { "active", "subdiv", "reverse", "accel", "autopan", "dry_mode", "wet_db",
+                          "window_ms", "bandpass", "scatter", "offset", "accel_dip", "staircase_latch", "staircase" };
+    ASSERT_EQ (info.params.size(), std::size (ids));
+    for (std::size_t i = 0; i < std::size (ids); ++i)
+        EXPECT_STREQ (info.params[i].id, ids[i]);
+
+    const auto input = sine (110.0, at (2.0), 0.3);
+    for (const float mode : { 0.0f, 1.0f })
+    {
+        NodeRunner r ("Stutter", "", { { "dry_mode", mode } }, sr, 64, 2);
+        const auto out = runScript (r, input, spb (120.0), {});
+        EXPECT_EQ (maxAbs (out.left, 0, out.left.size()), 0.0f);
+        EXPECT_EQ (maxAbs (out.right, 0, out.right.size()), 0.0f);
+        for (std::size_t i = 0; i < input.size(); ++i)
+            ASSERT_EQ (out.dry[i], input[i]) << "dry mode " << mode << ", sample " << i;
+    }
+}
+
+// Engaged before beat 1 (137 BPM, 1/4): from beat 1 every grain plays the first beat of the half
+// note, which freezes at beat 2. A click at beat 0.5 comes back half a beat into every grain, on
+// the grid; a click recorded after the freeze (beat 2.5, the other sign) never does, and the
+// gated `dry` drops it
+TEST (Stutter, RepeatsTheFrozenHalfNoteOnTheGrid)
 {
     const double bpm = 137.0, beat = spb (bpm);
-    NodeRunner r ("Stutter", "", { { "subdiv", static_cast<float> (sub4) }, { "quantize", 2.0f } }, sr, 64, 2);
+    NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) } }), sr, 64, 2);
     r.tempoClock.setBpm (bpm);
-    std::vector<float> input (static_cast<std::size_t> (9.0 * beat));
-    const auto click = static_cast<std::size_t> (std::ceil (1.5 * beat));
-    input[click] = 1.0f;
-    const auto out = stutter (r, input, static_cast<std::size_t> (1.3 * beat));  // captures at beat 2
-    EXPECT_EQ (out.left[click], 1.0f);  // the dry, before the capture
-    for (int k = 1; k <= 6; ++k)
+    std::vector<float> input (static_cast<std::size_t> (12.0 * beat));
+    const double click = std::ceil (0.5 * beat), late = std::ceil (2.5 * beat);
+    input[static_cast<std::size_t> (click)] = 1.0f;
+    input[static_cast<std::size_t> (late)] = -0.5f;
+    const auto out = runScript (r, input, beat, { { 0.7, "active", 1.0f } });
+
+    EXPECT_EQ (maxAbs (out.left, 0, static_cast<std::size_t> (beat)), 0.0f);  // nothing before the first grain
+    EXPECT_EQ (out.dry[static_cast<std::size_t> (click)], 1.0f);
+    for (int k = 1; k <= 10; ++k)
     {
-        const double expected = static_cast<double> (click) + k * beat;
-        EXPECT_NEAR (centroid (out.left, expected), expected, 0.05) << "repeat " << k;
-        EXPECT_GT (maxAbs (out.left, static_cast<std::size_t> (expected) - 3, static_cast<std::size_t> (expected) + 4), 0.5f) << "repeat " << k;
+        const double expected = click + k * beat;
+        EXPECT_NEAR (centroid (out.left, expected), expected, 0.25) << "grain " << k;
+        EXPECT_NEAR (sumNear (out.left, expected), 1.0, 0.01) << "grain " << k;
+        EXPECT_NEAR (sumNear (out.right, expected), 1.0, 0.01) << "grain " << k;
     }
-    // Nothing else between the repeats (the dry is out while held)
-    EXPECT_LT (maxAbs (out.left, static_cast<std::size_t> (2.0 * beat + 300.0), static_cast<std::size_t> (static_cast<double> (click) + beat - 10.0)), 1.0e-6f);
+    EXPECT_LT (maxAbs (out.dry, static_cast<std::size_t> (late) - 4, static_cast<std::size_t> (late) + 4), 1.0e-6f);
 }
 
-// Immediate: the slice ending at the engage point repeats from there on
-TEST (Stutter, ImmediateCapturesTheLastSlice)
+// wet_db scales the `stutter` outlet (unclipped up to +3 dB); Gated silences the `dry` outlet
+// while the stutter sounds, Thru leaves it untouched
+TEST (Stutter, WetLevelAndDryModes)
 {
-    const double beat = spb (120.0);  // 24000
-    NodeRunner r ("Stutter", "", { { "subdiv", static_cast<float> (sub4) }, { "quantize", 0.0f } }, sr, 64, 2);
+    const double beat = spb (120.0);
+    const auto input = sine (220.0, static_cast<std::size_t> (6.0 * beat), 0.25);
+    const auto level = [&] (float db, float mode)
+    {
+        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) }, { "wet_db", db }, { "dry_mode", mode } }), sr, 64, 2);
+        return runScript (r, input, beat, { { 0.5, "active", 1.0f } });
+    };
+    const auto mid = [&] (const StutterOut& o) { return rms (o.left, static_cast<std::size_t> (2.2 * beat), static_cast<std::size_t> (2.8 * beat)); };
+    const auto unity = level (0.0f, 0.0f), boost = level (3.0f, 0.0f), cut = level (-6.0f, 1.0f);
+    EXPECT_GT (mid (unity), 0.15);
+    EXPECT_NEAR (mid (boost) / mid (unity), std::pow (10.0, 3.0 / 20.0), 0.002);
+    EXPECT_NEAR (mid (cut) / mid (unity), std::pow (10.0, -6.0 / 20.0), 0.002);
+
+    EXPECT_EQ (maxAbs (unity.dry, static_cast<std::size_t> (1.05 * beat), input.size()), 0.0f);  // gated
+    for (std::size_t i = 0; i < input.size(); ++i)
+        ASSERT_EQ (cut.dry[i], input[i]) << "thru, sample " << i;
+}
+
+// Engage and release take effect at the next grain wrap (1/4 at 120 BPM, a DC input shows the
+// grain window): engaged at beat 1.3 it starts at beat 2; released at beat 4.4 the grain
+// finishes, fades over 20.8 ms after beat 5 and stops; the dry comes back there
+TEST (Stutter, EngageAndReleaseAtTheGrainWrap)
+{
+    const double beat = spb (120.0);
+    NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) } }), sr, 64, 2);
+    const std::vector<float> input (static_cast<std::size_t> (7.0 * beat), 0.5f);
+    const auto out = runScript (r, input, beat, { { 1.3, "active", 1.0f }, { 4.4, "active", 0.0f } });
+    const auto s = [&] (double b) { return static_cast<std::size_t> (b * beat); };
+    EXPECT_EQ (maxAbs (out.left, 0, s (2.0)), 0.0f);
+    EXPECT_NEAR (out.left[s (2.5)], 0.5f, 1.0e-4f);
+    EXPECT_NEAR (out.dry[s (1.9)], 0.5f, 1.0e-6f);
+    EXPECT_EQ (out.dry[s (2.5)], 0.0f);
+    EXPECT_NEAR (out.left[s (4.9)], 0.5f, 1.0e-4f);  // still playing after the release
+    EXPECT_EQ (out.dry[s (4.9)], 0.0f);
+    const std::size_t stop = s (5.0) + static_cast<std::size_t> (0.0215 * sr);
+    EXPECT_EQ (maxAbs (out.left, stop, out.left.size()), 0.0f);
+    EXPECT_NEAR (out.dry[stop], 0.5f, 1.0e-6f);
+    EXPECT_GE (static_cast<double> (r.get().tailEstimateSeconds()) * sr, static_cast<double> (stop - s (4.4)));
+}
+
+// Reverse set mid-grain applies from the next grain: the loud click (beat 0.25) then the quiet
+// one (0.75), then mirrored
+TEST (Stutter, ReverseIsLatchedAtTheWrap)
+{
+    const double beat = spb (120.0);
+    NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) } }), sr, 64, 2);
     std::vector<float> input (static_cast<std::size_t> (5.0 * beat));
-    input[30000] = 1.0f;
-    const std::size_t engage = 40000;  // a block boundary: the slice is 16000 .. 40000
-    const auto out = stutter (r, input, engage);
-    for (int k = 1; k <= 3; ++k)
-        EXPECT_NEAR (centroid (out.left, 30000.0 + k * beat), 30000.0 + k * beat, 0.05) << "repeat " << k;
+    input[static_cast<std::size_t> (0.25 * beat)] = 1.0f;
+    input[static_cast<std::size_t> (0.75 * beat)] = 0.5f;
+    const auto out = runScript (r, input, beat, { { 0.6, "active", 1.0f }, { 2.3, "reverse", 1.0f } });
+    EXPECT_NEAR (sumNear (out.left, 2.25 * beat), 1.0, 0.01);
+    EXPECT_NEAR (sumNear (out.left, 2.75 * beat), 0.5, 0.01);
+    EXPECT_NEAR (sumNear (out.left, 3.25 * beat, 6), 0.5, 0.01);
+    EXPECT_NEAR (sumNear (out.left, 3.75 * beat, 6), 1.0, 0.01);
 }
 
-// Reverse plays the slice backwards: the loud first click comes last
-TEST (Stutter, ReverseFlipsTheSlice)
+// A subdivision change waits for the grain wrap; each grain opens and closes with the
+// cos(smoothstep3) window over window_ms (DC input: the wet is the window)
+TEST (Stutter, SubdivAndWindowAtTheWrap)
 {
     const double beat = spb (120.0);
-    for (const bool reverse : { false, true })
+    for (const float windowMs : { 16.0f, 8.0f })
     {
-        NodeRunner r ("Stutter", "", { { "subdiv", static_cast<float> (sub4) }, { "quantize", 2.0f }, { "reverse", reverse ? 1.0f : 0.0f } }, sr, 64, 2);
-        std::vector<float> input (static_cast<std::size_t> (4.0 * beat));
-        input[static_cast<std::size_t> (1.25 * beat)] = 1.0f;  // slice [1, 2) beats
-        input[static_cast<std::size_t> (1.75 * beat)] = 0.5f;
-        const auto out = stutter (r, input, static_cast<std::size_t> (1.2 * beat));
-        const auto near = [&] (double beats) { return maxAbs (out.left, static_cast<std::size_t> (beats * beat) - 10, static_cast<std::size_t> (beats * beat) + 10); };
-        if (reverse)
+        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) }, { "window_ms", windowMs } }), sr, 64, 2);
+        const std::vector<float> input (static_cast<std::size_t> (6.0 * beat), 0.5f);
+        const auto out = runScript (r, input, beat, { { 0.5, "active", 1.0f }, { 2.3, "subdiv", static_cast<float> (sub8) } });
+        const auto s = [&] (double b) { return static_cast<std::size_t> (std::lround (b * beat)); };
+        EXPECT_NEAR (out.left[s (2.5)], 0.5f, 1.0e-4f) << "the 1/4 grain plays on";
+        EXPECT_NEAR (out.left[s (3.0)], 0.0f, 1.0e-3f);
+        EXPECT_NEAR (out.left[s (3.5)], 0.0f, 1.0e-3f) << "1/8 from beat 3";
+        EXPECT_NEAR (out.left[s (3.75)], 0.5f, 1.0e-4f);
+        const auto half = static_cast<std::size_t> (std::lround (0.5 * static_cast<double> (windowMs) * 0.001 * sr));
+        const auto full = static_cast<std::size_t> (std::lround ((static_cast<double> (windowMs) + 0.5) * 0.001 * sr));
+        const float edge = static_cast<float> (0.5 * std::cos (0.25 * pi));
+        EXPECT_NEAR (out.left[s (4.0) + half], edge, 0.005f) << windowMs;
+        EXPECT_NEAR (out.left[s (4.0) - half], edge, 0.005f) << windowMs;
+        EXPECT_NEAR (out.left[s (4.0) + full], 0.5f, 1.0e-4f) << windowMs;
+    }
+}
+
+namespace
+{
+/** Grain wraps in [from, to): where a DC wet (window 1 ms) dips through 0.05. */
+int countGrains (const std::vector<float>& v, std::size_t from, std::size_t to)
+{
+    int n = 0;
+    for (std::size_t i = from + 1; i < to; ++i)
+        if (v[i - 1] >= 0.05f && v[i] < 0.05f)
+            ++n;
+    return n;
+}
+} // namespace
+
+// Accel +100 %: grains shrink to the 35 ms buzz ceiling (1/4 at 120 BPM: M = 0.07), and
+// accel_dip 100 % lowers the wet to 1 - 0.9 x 0.93. Accel -100 %: grains twice as long, an
+// octave down
+TEST (Stutter, AccelBuzzCeilingDipAndDecel)
+{
+    const double beat = spb (120.0);
+    const std::vector<float> dc (at (4.0), 0.5f);
+    for (const float dip : { 0.0f, 100.0f })
+    {
+        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) }, { "accel", 100.0f }, { "window_ms", 1.0f }, { "accel_dip", dip } }), sr, 64, 2);
+        const auto out = runScript (r, dc, beat, { { 0.5, "active", 1.0f } });
+        EXPECT_NEAR (countGrains (out.left, at (2.0), at (3.0)), 1000.0 / 35.0, 1.5) << "dip " << dip;
+        const auto peak = static_cast<double> (maxAbs (out.left, at (2.0), at (3.0)));
+        EXPECT_NEAR (peak, dip > 0.0f ? 0.5 * (1.0 - 0.9 * 0.93) : 0.5, 0.003) << "dip " << dip;
+    }
+
+    NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) }, { "accel", -100.0f } }), sr, 64, 2);
+    const auto out = runScript (r, sine (440.0, at (7.0), 0.3), beat, { { 0.5, "active", 1.0f } });
+    EXPECT_NEAR (crossingRate (out.left, at (2.0), at (7.0)), 220.0, 3.0);
+}
+
+// 200 ms after accel returns to 0 % the PLL pulls the grains back onto the beat grid. Accel set
+// while idle is ignored: engaging with it back at 0 % is on the grid at once
+TEST (Stutter, PllRelocksAndIdleAccelIsIgnored)
+{
+    const double beat = spb (120.0);
+    const std::vector<float> dc (at (10.0), 0.5f);
+    const auto s = [&] (double b) { return static_cast<std::size_t> (std::lround (b * beat)); };
+    {
+        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) }, { "accel", 50.0f }, { "window_ms", 4.0f } }), sr, 64, 2);
+        const auto out = runScript (r, dc, beat, { { 0.5, "active", 1.0f }, { 6.0, "accel", 0.0f } });
+        float offGrid = 0.0f;
+        for (int k = 3; k <= 6; ++k)
+            offGrid = std::max (offGrid, out.left[s (k)]);
+        EXPECT_GT (offGrid, 0.4f) << "grains off the grid while accelerating";
+        for (int k = 14; k <= 19; ++k)
         {
-            EXPECT_NEAR (near (2.25), 0.5f, 0.1f);
-            EXPECT_NEAR (near (2.75), 1.0f, 0.1f);
+            EXPECT_LT (out.left[s (k)], 0.02f) << "beat " << k;
+            EXPECT_NEAR (out.left[s (k + 0.5)], 0.5f, 1.0e-3f) << "beat " << k;
         }
-        else
+    }
+    {
+        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) }, { "accel", 100.0f }, { "window_ms", 4.0f } }), sr, 64, 2);
+        const auto out = runScript (r, dc, beat, { { 2.5, "accel", 0.0f }, { 2.5, "active", 1.0f } });
+        for (int k = 3; k <= 6; ++k)
         {
-            EXPECT_NEAR (near (2.25), 1.0f, 0.1f);
-            EXPECT_NEAR (near (2.75), 0.5f, 0.1f);
+            EXPECT_LT (out.left[s (k)], 0.02f) << "beat " << k;
+            EXPECT_NEAR (out.left[s (k + 0.5)], 0.5f, 1.0e-3f) << "beat " << k;
         }
     }
 }
 
-// Gate 50 %: each repeat falls silent after half of it
-TEST (Stutter, GateSilencesTheRestOfTheSlice)
+// Scatter (accel 0 %): the buffer never freezes and restarts 10.67 ms (512 samples at 48 kHz)
+// after each half-note line, so a click recorded at beat 2.5 is re-sliced into the next grains
+// 512 samples early; with accel (or without scatter) the buffer freezes and it never plays
+TEST (Stutter, ScatterReslicesLive)
 {
     const double beat = spb (120.0);
-    NodeRunner r ("Stutter", "", { { "subdiv", static_cast<float> (sub4) }, { "quantize", 2.0f }, { "gate", 50.0f } }, sr, 64, 2);
-    const auto out = stutter (r, sine (110.0, static_cast<std::size_t> (6.0 * beat), 0.3), static_cast<std::size_t> (1.2 * beat));
-    for (int k = 2; k <= 4; ++k)
+    std::vector<float> input (static_cast<std::size_t> (7.0 * beat));
+    input[static_cast<std::size_t> (2.5 * beat)] = 1.0f;
     {
-        const double start = k * beat;
-        EXPECT_GT (rms (out.left, static_cast<std::size_t> (start + 0.05 * beat), static_cast<std::size_t> (start + 0.45 * beat)), 0.1) << k;
-        EXPECT_LT (maxAbs (out.left, static_cast<std::size_t> (start + 0.5 * beat + 0.006 * sr), static_cast<std::size_t> (start + beat - 0.0002 * sr)), 1.0e-6f) << k;
+        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) }, { "scatter", 1.0f } }), sr, 64, 2);
+        const auto out = runScript (r, input, beat, { { 0.5, "active", 1.0f } });
+        EXPECT_NEAR (sumNear (out.left, 3.5 * beat - 512.0), 1.0, 0.01);
+        EXPECT_NEAR (sumNear (out.left, 4.5 * beat - 512.0), 1.0, 0.01);
+        EXPECT_LT (maxAbs (out.left, static_cast<std::size_t> (5.0 * beat), input.size()), 1.0e-6f) << "overwritten by the next half note";
+    }
+    for (const auto& extra : { Params { { "scatter", 1.0f }, { "accel", -50.0f } }, Params { { "scatter", 0.0f } } })
+    {
+        auto p = extra;
+        p.push_back ({ "subdiv", static_cast<float> (sub4) });
+        NodeRunner r ("Stutter", "", plain (p), sr, 64, 2);
+        const auto out = runScript (r, input, beat, { { 0.5, "active", 1.0f } });
+        EXPECT_LT (maxAbs (out.left, 0, input.size()), 1.0e-6f);
     }
 }
 
-// Decay 50 %: each repeat 6 dB under the one before. Accel 2x: the next repeat plays twice as fast
-TEST (Stutter, DecayAndAccel)
+// Staircase: with positive accel (latched at its peak, then back to 0 % and on the grid) each
+// grain starts one step further into the half note, cycling over 8 (straight), 6 (triplet),
+// 4 (dotted) or 5 (quintuplet) steps. The input is a ramp over the half note, so the wet at a
+// grain's middle reads its position. Unlatched, back at 0 % the steps are gone
+TEST (Stutter, StaircaseSteps)
 {
-    const double beat = spb (120.0);
+    const double beat = spb (120.0), halfLen = 2.0 * beat;
+    std::vector<float> ramp (at (12.0));
+    for (std::size_t i = 0; i < ramp.size(); ++i)
+        ramp[i] = static_cast<float> (0.25 * std::fmod (static_cast<double> (i), halfLen) / halfLen);
+    struct Case
     {
-        NodeRunner r ("Stutter", "", { { "subdiv", static_cast<float> (sub4) }, { "quantize", 2.0f }, { "decay", 50.0f } }, sr, 64, 2);
-        std::vector<float> input (static_cast<std::size_t> (6.0 * beat));
-        input[static_cast<std::size_t> (1.5 * beat)] = 1.0f;
-        const auto out = stutter (r, input, static_cast<std::size_t> (1.2 * beat));
-        for (int k = 0; k < 3; ++k)
+        int subdiv, steps;
+    };
+    for (const Case c : { Case { sub8, 8 }, Case { 14, 6 }, Case { 10, 4 }, Case { 17, 5 } })
+        for (const bool latch : { true, false })
         {
-            const auto c = static_cast<std::size_t> ((2.5 + k) * beat);
-            double sum = 0.0;
-            for (std::size_t i = c - 4; i <= c + 4; ++i)
-                sum += static_cast<double> (out.left[i]);
-            EXPECT_NEAR (sum, std::pow (0.5, k), 1.0e-4) << "repeat " << k;
+            NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (c.subdiv) }, { "accel", 100.0f }, { "staircase", 100.0f }, { "staircase_latch", latch ? 1.0f : 0.0f } }), sr, 64, 2);
+            const auto out = runScript (r, ramp, beat, { { 0.1, "active", 1.0f }, { 2.0, "accel", 0.0f } });
+            const double len = subdivisionBeats (c.subdiv), sWhole = len / 4.0;
+            const double step = sWhole / 4.0 * (0.5 - sWhole) / (0.5 - 0.03125);
+            const auto posAt = [&] (int k) { return static_cast<double> (out.left[static_cast<std::size_t> (std::lround ((k + 0.5) * len * beat))]) / 0.25; };
+            const int first = static_cast<int> (std::ceil (14.0 / len));  // locked by beat 14
+            if (! latch)
+            {
+                for (int k = first; k < first + 2 * c.steps; ++k)
+                    EXPECT_NEAR (posAt (k), len / 4.0, 1.0e-3) << c.subdiv << " grain " << k;
+                continue;
+            }
+            int base = first;
+            for (int k = first; k < first + c.steps; ++k)
+                if (posAt (k) < posAt (base))
+                    base = k;
+            for (int j = 0; j < 2 * c.steps; ++j)
+                EXPECT_NEAR (posAt (base + j), len / 4.0 + (j % c.steps) * step, 1.0e-3) << "subdiv " << c.subdiv << " grain " << base + j;
         }
-    }
+}
+
+// Autopan 100 %: grains alternate hard left and hard right, equal power all along
+TEST (Stutter, AutopanIsEqualPower)
+{
+    const double beat = spb (120.0);
+    const std::vector<float> dc (static_cast<std::size_t> (8.0 * beat), 0.5f);
+    const auto run = [&] (float pan)
     {
-        NodeRunner r ("Stutter", "", { { "subdiv", static_cast<float> (sub4) }, { "quantize", 2.0f }, { "accel", 2.0f } }, sr, 64, 2);
-        std::vector<float> input (static_cast<std::size_t> (6.0 * beat));
-        input[static_cast<std::size_t> (1.5 * beat)] = 1.0f;
-        const auto out = stutter (r, input, static_cast<std::size_t> (1.2 * beat));
-        // Repeat 0 at rate 1: the click half way; repeat 1 at 2x: a quarter in; repeat 2 at 4x: an eighth
-        for (const double b : { 2.5, 3.25, 4.125 })
-            EXPECT_GT (maxAbs (out.left, static_cast<std::size_t> (b * beat) - 6, static_cast<std::size_t> (b * beat) + 6), 0.5f) << b;
-        EXPECT_LT (maxAbs (out.left, static_cast<std::size_t> (3.5 * beat) - 100, static_cast<std::size_t> (3.5 * beat) + 100), 1.0e-6f);
+        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) }, { "autopan", pan } }), sr, 64, 2);
+        return runScript (r, dc, beat, { { 0.5, "active", 1.0f } });
+    };
+    const auto centre = run (0.0f), panned = run (100.0f);
+    for (std::size_t i = 0; i < dc.size(); ++i)
+    {
+        const auto power = [i] (const StutterOut& o)
+        {
+            const auto l = static_cast<double> (o.left[i]), r = static_cast<double> (o.right[i]);
+            return l * l + r * r;
+        };
+        const double p = power (panned), c = power (centre);
+        ASSERT_NEAR (p, c, 1.0e-6) << "sample " << i;
+    }
+    const float full = static_cast<float> (0.5 * std::sqrt (2.0));
+    for (int k = 2; k <= 6; ++k)
+    {
+        const auto mid = static_cast<std::size_t> ((k + 0.5) * beat), next = static_cast<std::size_t> ((k + 1.5) * beat);
+        const bool leftNow = panned.left[mid] > panned.right[mid];
+        EXPECT_NEAR (std::max (panned.left[mid], panned.right[mid]), full, 1.0e-4f) << k;
+        EXPECT_NEAR (std::min (panned.left[mid], panned.right[mid]), 0.0f, 1.0e-4f) << k;
+        EXPECT_NE (leftNow, panned.left[next] > panned.right[next]) << k;
     }
 }
 
-// Autopan 100 %: repeats alternate hard left and hard right
-TEST (Stutter, AutopanAlternates)
+// Band-pass on: 20 Hz well down, 1 kHz untouched; off: all through. (As in the source, the
+// 12 kHz section's coefficient sin(2 pi fc / fs) clamps at 0.99 at 48 kHz, which leaves the top
+// octave almost untouched: 20 kHz is down only ~0.5 dB.)
+TEST (Stutter, BandpassRemovesLowsAndHighs)
 {
     const double beat = spb (120.0);
-    NodeRunner r ("Stutter", "", { { "subdiv", static_cast<float> (sub4) }, { "quantize", 2.0f }, { "autopan", 100.0f } }, sr, 64, 2);
-    const auto out = stutter (r, sine (110.0, static_cast<std::size_t> (5.0 * beat), 0.3), static_cast<std::size_t> (1.2 * beat));
-    const auto from = [&] (double b) { return static_cast<std::size_t> (b * beat); };
-    EXPECT_GT (rms (out.left, from (2.1), from (2.9)), 0.1);
-    EXPECT_LT (maxAbs (out.right, from (2.1), from (2.9)), 1.0e-6f);
-    EXPECT_LT (maxAbs (out.left, from (3.1), from (3.9)), 1.0e-6f);
-    EXPECT_GT (rms (out.right, from (3.1), from (3.9)), 0.1);
+    const auto wet = [&] (double freq, float bandpass)
+    {
+        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub2) }, { "bandpass", bandpass } }), sr, 64, 2);
+        const auto out = runScript (r, sine (freq, static_cast<std::size_t> (7.0 * beat), 0.25), beat, { { 0.5, "active", 1.0f } });
+        return 20.0 * std::log10 (rms (out.left, static_cast<std::size_t> (4.5 * beat), static_cast<std::size_t> (5.5 * beat)) / (0.25 / std::sqrt (2.0)));
+    };
+    for (const double f : { 20.0, 1000.0, 20000.0 })
+        EXPECT_NEAR (wet (f, 0.0f), 0.0, 0.3) << f;
+    EXPECT_LT (wet (20.0, 1.0f), -12.0);
+    EXPECT_NEAR (wet (1000.0, 1.0f), 0.0, 0.5);
+    EXPECT_NEAR (wet (20000.0, 1.0f), -0.5, 0.5);
 }
 
-// Release: the playing repeat finishes on its grid line, then only the dry is left (here
-// silence): the tail rings out and retires within the estimate
-TEST (Stutter, ReleaseRingsOutAndRetires)
-{
-    const double beat = spb (120.0);
-    NodeRunner r ("Stutter", "", { { "subdiv", static_cast<float> (sub4) }, { "quantize", 2.0f } }, sr, 64, 2);
-    auto input = sine (110.0, static_cast<std::size_t> (6.0 * beat), 0.3);
-    std::fill (input.begin() + static_cast<long> (2.0 * beat), input.end(), 0.0f);  // silent after the capture
-    const auto release = static_cast<std::size_t> (3.4 * beat);
-    const auto out = stutter (r, input, static_cast<std::size_t> (1.2 * beat), release);
-    EXPECT_GT (rms (out.left, release, static_cast<std::size_t> (3.95 * beat)), 0.1);  // the repeat plays on
-    EXPECT_LT (maxAbs (out.left, static_cast<std::size_t> (4.0 * beat + 0.006 * sr), out.left.size()), 1.0e-6f);  // and stops at beat 4
-    const double tail = static_cast<double> (r.get().tailEstimateSeconds());
-    EXPECT_GE (tail * sr, 4.0 * beat - static_cast<double> (release));
-    EXPECT_LE (tail, 12.0);
-}
-
-// Engage, the repeat crossfades, a reverse/subdiv change at a grid line and the release are all
-// click-free on a running 110 Hz sine (unrelated to the slice length): per-sample second
-// difference within 6x the dry's (a hard cut would be ~1000x)
+// Engage, scatter on and off, a reverse + subdivision change, autopan, a band-pass toggle,
+// Thru and back, and the release are click-free on a running 110 Hz sine (both outlets summed,
+// as a Mixer would): per-sample second difference within 3x the dry's (a hard cut is ~1000x).
+// (Reverse is only used with the buffer frozen: reversed grains over a live scatter buffer
+// cross its write head once a grain, a step, as in the source.)
 TEST (Stutter, ClickFree)
 {
     const double beat = spb (137.0);
-    NodeRunner r ("Stutter", "", { { "subdiv", static_cast<float> (sub8) }, { "quantize", 1.0f } }, sr, 64, 2);
+    NodeRunner r ("Stutter", "", { { "subdiv", static_cast<float> (sub8) } }, sr, 64, 2);
     r.tempoClock.setBpm (137.0);
-    const auto input = sine (110.0, static_cast<std::size_t> (10.0 * beat), 0.3);
-    std::vector<float> out;
-    const auto run = [&] (std::size_t from, std::size_t to)
+    const auto input = sine (110.0, static_cast<std::size_t> (12.0 * beat), 0.3);
+    const auto out = runScript (r, input, beat,
+                                { { 1.1, "active", 1.0f },
+                                  { 2.2, "scatter", 1.0f },  // live from beat 4
+                                  { 5.0, "scatter", 0.0f },  // frozen again from beat 6
+                                  { 6.1, "reverse", 1.0f },
+                                  { 6.1, "subdiv", static_cast<float> (sub4 + 2) },  // 1/16
+                                  { 6.6, "autopan", 60.0f },
+                                  { 7.0, "bandpass", 0.0f },
+                                  { 7.4, "dry_mode", 1.0f },
+                                  { 7.8, "dry_mode", 0.0f },
+                                  { 8.3, "active", 0.0f } });
+    std::vector<float> left (input.size()), right (input.size());
+    for (std::size_t i = 0; i < input.size(); ++i)
     {
-        const auto y = r.run (std::vector<float> (input.begin() + static_cast<long> (from), input.begin() + static_cast<long> (to)));
-        out.insert (out.end(), y.begin(), y.end());
-    };
-    run (0, static_cast<std::size_t> (1.1 * beat));
-    r.set ("active", 1.0f);
-    run (static_cast<std::size_t> (1.1 * beat), static_cast<std::size_t> (4.1 * beat));
-    r.set ("reverse", 1.0f);
-    r.set ("subdiv", static_cast<float> (sub4 + 2));  // 1/16
-    run (static_cast<std::size_t> (4.1 * beat), static_cast<std::size_t> (6.7 * beat));
-    r.set ("active", 0.0f);
-    run (static_cast<std::size_t> (6.7 * beat), input.size());
-
-    const auto sharpest = [] (const std::vector<float>& v)
-    {
-        double m = 0.0;
-        for (std::size_t i = 2; i < v.size(); ++i)
-            m = std::max (m, std::abs (static_cast<double> (v[i]) - 2.0 * static_cast<double> (v[i - 1]) + static_cast<double> (v[i - 2])));
-        return m;
-    };
-    EXPECT_LT (sharpest (out), 6.0 * sharpest (input));
-    EXPECT_GT (rms (out, static_cast<std::size_t> (2.0 * beat), static_cast<std::size_t> (6.0 * beat)), 0.1);
+        left[i] = out.left[i] + out.dry[i];
+        right[i] = out.right[i] + out.dry[i];
+    }
+    EXPECT_LT (sharpest (left), 3.0 * sharpest (input));
+    EXPECT_LT (sharpest (right), 3.0 * sharpest (input));
+    EXPECT_GT (rms (out.left, static_cast<std::size_t> (2.0 * beat), static_cast<std::size_t> (6.0 * beat)), 0.05);
 }

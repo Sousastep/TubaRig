@@ -177,11 +177,13 @@ SyncedResult runSynced (bool tremolo, double sr, int block, double bpm)
 
 /** Synced echoes (8e), run on their own for 5 minutes like runSynced(). Delay Digital (sync
     1/4, no feedback, mix 100): a click on every beat's first sample comes back exactly one
-    beat (a fractional number of samples) later. Stutter (1/4, quantized to the beat, engaged
-    between beats 1 and 2): one click at beat 1.5 is in the slice [1, 2), and every repeat
-    plays it one beat after the last, for the whole 5 minutes. Each echo's position is the
-    centroid of the samples around it (the Hermite reads reproduce linear functions, so that
-    is the exact fractional delay), against the analytic time. */
+    beat (a fractional number of samples) later. Stutter (1/4, no band-pass, wet at 0 dB,
+    engaged between beats 0.6 and 1): one click at beat 0.5 is in the first beat of the half
+    note the buffer freezes at beat 2, and every grain (one per beat from beat 1) plays it
+    half a beat in, on its `stutter` outlet, for the whole 5 minutes. Each echo's position is the
+    centroid of the samples around it (the Delay's Hermite reads reproduce linear functions, so
+    that is the exact fractional delay; the Stutter's fast cubic is within 0.1 sample of it),
+    against the analytic time. */
 SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
 {
     auto node = stutter ? tubarig::BlockRegistry::getInstance().create ("Stutter", "")
@@ -195,7 +197,10 @@ SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
     const auto set = [&node] (const char* id, float v) { node->setParam (node->findParam (id), v); };
     set ("subdiv", static_cast<float> (tubarig::subdivQuarter));
     if (stutter)
-        set ("quantize", 2.0f);  // Beat
+    {
+        set ("wet_db", 0.0f);
+        set ("bandpass", 0.0f);  // its phase would move the centroid
+    }
     else
     {
         set ("sync", 1.0f);
@@ -207,9 +212,10 @@ SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
     clock.setBpm (bpm);
     clock.prepare (sr);
 
-    tubarig::ChannelBuffer in, out;
+    tubarig::ChannelBuffer in, out, dryOut;
     in.allocate (1, block);
     out.allocate (stutter ? 2 : 1, block);
+    dryOut.allocate (2, block);
     tubarig::AnalysisContext analysis;
     tubarig::ControlPorts control;
     control.analysis = &analysis;
@@ -218,10 +224,15 @@ SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
     audio.numInputs = 1;
     audio.outputs[0] = &out;
     audio.numOutputs = 1;
+    if (stutter)
+    {
+        audio.outputs[1] = &dryOut;  // the Stutter's `dry` outlet
+        audio.numOutputs = 2;
+    }
 
     const auto total = static_cast<long long> (minutes * 60.0 * sr);
     const long double samplesPerBeat = 60.0L * static_cast<long double> (sr) / static_cast<long double> (bpm);
-    const long long stutterClick = static_cast<long long> (std::ceil (1.5L * samplesPerBeat));
+    const long long stutterClick = static_cast<long long> (std::ceil (0.5L * samplesPerBeat));
     long long nextClick = stutter ? stutterClick : analyticStart (1, bpm, sr);
     long long clickBeat = 1;  // Delay: the beat of nextClick
     long long echo = 0;       // the echo being looked for
@@ -237,7 +248,7 @@ SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
     for (long long pos = 0; pos < total; pos += block)
     {
         const int n = static_cast<int> (std::min<long long> (block, total - pos));
-        if (stutter && ! engaged && static_cast<long double> (pos) >= 1.3L * samplesPerBeat)
+        if (stutter && ! engaged && static_cast<long double> (pos) >= 0.6L * samplesPerBeat)
         {
             set ("active", 1.0f);
             engaged = true;

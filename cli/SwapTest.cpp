@@ -465,11 +465,12 @@ int runSwapTest (int block)
         { "delete Reverb after Delay", simpleRig ({ delay, reverb }), simpleRig ({ delay }) },  // the Delay's tail must not jump
         { "Reverb Plate->Freeverb", simpleRig ({ reverb }), simpleRig ({ { "Reverb", "Freeverb", plate } }) },
     };
-    // Stutter (8e): engaged on the tuba at 1 s (a param change on the same node: Immediate, 1/4),
-    // then deleted while it holds its slice; the ghost keeps repeating, then retires by itself
-    const int engageAt = static_cast<int> (1.0 * sampleRate) / block * block;
-    const Fx stutterIdle { "Stutter", "", { { "quantize", 0.0f }, { "subdiv", 4.0f } } };
-    const Fx stutterHeld { "Stutter", "", { { "quantize", 0.0f }, { "subdiv", 4.0f }, { "active", 1.0f } } };
+    // Stutter: engaged on the tuba at 0.9 s (a param change on the same node, 1/4 at 120 BPM),
+    // so it latches on the grain wrap at beat 2 (1 s), where the half-note buffer freezes; then
+    // deleted while it repeats; the ghost keeps repeating, then retires by itself
+    const int engageAt = static_cast<int> (0.9 * sampleRate) / block * block;
+    const Fx stutterIdle { "Stutter", "", { { "subdiv", 4.0f } } };
+    const Fx stutterHeld { "Stutter", "", { { "subdiv", 4.0f }, { "active", 1.0f } } };
     struct Run
     {
         const char* name;

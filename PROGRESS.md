@@ -2398,3 +2398,91 @@ two lines.
 **Gotchas for next session.**
 - Use `text::fillLine`/`fillLines` wherever a label must stay in its box; plain
   `fillFittedText` spills downward when it wraps.
+
+## Stutter: jb.stutter port — 2026-12-07
+
+Replaces 8e's Stutter with a port of the human's SousaFX `jb.stutter` (RNBO), written for
+TubaRig (GPL-2.0-or-later) from the behavioural spec the human supplied. The RNBO export
+(Cycling '74 licence) was only used to cross-check operators and is not in the repo.
+
+**Built** (`engine/blocks/Delay/StutterBlock`, Time & space, ring-out, on `EffectNode`).
+- **Two stereo outlets, not summed:** `stutter` (port 0, the wet) and `dry` (port 1): the
+  input gated off while the stutter sounds (`dry_mode` Gated, default) or untouched (Thru).
+  Wire both into a Mixer or an Output; port 0 alone is wet only.
+- **Half-note buffer:** the input is written into a stereo buffer one half note long (6 s
+  preallocated: a half note at 20 BPM), restarted on every half-note line. Engaged, the next
+  half-note line freezes it. A grain phasor at one cycle per `subdiv` (default 1/8) reads the
+  first `subdiv` of the held half note (longer ones read all of it), with RNBO's fast cubic.
+- **Latched at the grain wrap:** `active` (the wet fades in/out over 20.8 ms there), `reverse`,
+  `subdiv` (with a mute over the window on a change). Bypass releases it.
+- **Accel** (−100..+100 %, forced to 0 while idle): quadratic map, +100 % = 35 ms grains (the
+  buzz ceiling), −100 % = twice the subdivision (an octave down); `accel_dip` lowers the wet
+  while grains are short. 200 ms after it returns to 0 % a PLL (−0.4 tan(π(err − 1))) pulls the
+  grains back onto the beat grid.
+- **Scatter** (RC-505 style, only at accel 0 %): never freezes; the write restarts 10.67 ms
+  after each half-note line (a delay of the half-note phase delta, 50 ms crossfade on toggle),
+  so grains re-slice the live input.
+- **Staircase:** with positive accel (or its peak, `staircase_latch`), each grain starts a step
+  further into the half note, cycling over 8 / 6 / 4 / 5 steps (straight / triplet / dotted /
+  quintuplet).
+- **Per grain:** trapezoid → cos(π/2 · smoothstep3) window over `window_ms` (ceiling on short
+  grains); 48 Hz–12 kHz Chamberlin band-pass (`bandpass`, on by default); equal-power
+  smoothstep3 autopan over two grains; `wet_db` −24..+3 dB (unclipped); `offset` moves the
+  phases up to 5 % of a bar later.
+- All the RNBO sample counts are times (150 ms ramps, 20.8 ms enable, 10 ms slides, 200 ms PLL
+  hold, 10.67 ms scatter); phases come from `tempo::BeatTracker` per sample (never accumulated).
+- **TubaRig additions:** the dry-mode and band-pass toggles crossfade with an S-curve (20 ms);
+  a grain that would read past the half note's end (1 bar etc., or the staircase) fades over
+  the window there instead of holding the last sample; the 35 ms map is capped at 1× for very
+  short subdivisions at fast tempi; the read uses the exact (fractional) half-note length.
+- Touchpoints: `just drift-test` (click at beat 0.5, engaged before beat 1, wet 0 dB, no
+  band-pass, `dry` outlet wired), `just swap-test`'s "delete held Stutter" (engaged at 0.9 s,
+  no `quantize`), fixture `stutter.tubarig.json` (8e params gone; `dry` → Output, so the render
+  plays the dry tuba on odd bars and gated stutter + echoes on even bars).
+
+**Gates.**
+- `just test`: 13 `Stutter.*` tests (the 6 `SyncedDelay.*` unchanged) + conformance.
+  - Ports/params; idle: wet exactly 0, `dry` = input in both modes.
+  - 137 BPM 1/4: a click at beat 0.5 repeats on the grid in 10 grains (centroid ±0.25 sample,
+    sum 1 ± 0.01); a click after the freeze never plays; Gated drops it from `dry`.
+  - wet_db +3 / −6 dB exact (±0.002); Gated `dry` exactly 0 while held, Thru bit-identical.
+  - Engage / release at the wrap (nothing before it; silent 20.8 ms after the wrap after
+    release); tail estimate covers it. Reverse and subdiv latched at the wrap; the window
+    shape (cos(π/4) at half the window, 8 and 16 ms).
+  - Accel +100 %: 28.6 grains/s (35 ms), dip 100 % → 0.163×; −100 %: 440 Hz → 220 Hz.
+  - PLL: off the grid while accelerating, back on it (window closed on every beat line) after;
+    accel set while idle is ignored.
+  - Scatter: a click at beat 2.5 replays 512 samples early in the next two grains, then is
+    overwritten; frozen (no replay) with accel or without scatter.
+  - Staircase: steps of S/4 · w_sub, cycles of 8/6/4/5 (1/8, 1/8T, 1/8., 1/8Q), latched peak;
+    unlatched they vanish at accel 0.
+  - Autopan: L² + R² equal to centred at every sample, sides alternate per grain.
+  - Band-pass: 20 Hz < −12 dB, 1 kHz flat.
+  - Click-free on a 110 Hz sine (both outlets summed): engage, scatter on/off, reverse +
+    1/16, autopan, band-pass off, Thru and back, release: within 3× the dry's second difference
+    (worst 1.7×).
+- `just rtsan` clean (stutter render included).
+- `just drift-test` PASS: Stutter worst drift 0.039 samples/min, worst error 0.096 samples
+  (the fast cubic's constant bias), 11 103 echoes.
+- `just swap-test` PASS (swap and edit at 32/64/128); "delete held Stutter": +11.5 dB after/before,
+  same as no swap, no click, the ghost retires.
+- Not heard yet; not seen in the app.
+
+**Try.** `just run`, drop a **Stutter** after Input, wire its `stutter` and `dry` outlets both
+into the Output (or a Mixer). Click **Active** while playing: the next grain repeats the first
+1/8 of the last half note on the grid. Push **Accel** to +100 % (a buzz rising in pitch), −100 %
+(an octave down), back to 0 % (it locks back onto the beat). Try Reverse, Autopan 100 %,
+Scatter (live re-slicing), and Staircase with Accel up. Offline: `just rtsan` writes
+`build-rtsan/render-stutter.wav` (dry on odd bars, stutter + echoes on even bars).
+
+**Gotchas for next session.**
+- Port 0 alone is wet only: a rig that cords just `stutter` → Output loses the dry tuba (the
+  swap test's simple rig does exactly that).
+- At 48 kHz the 12 kHz band-pass section barely acts (its coefficient clamps at 0.99, as in the
+  source); at 96 kHz it is a real 12 kHz lowpass.
+- Scatter + Reverse: reversed grains over the live buffer cross its write head once per grain
+  (a step), as in the source.
+- The staircase only moves with positive accel (or its latched peak); the first audible grain
+  is step 1 (the counter advances on the wrap that enables it), as in the spec.
+- A deleted, engaged Stutter keeps repeating its frozen half note until the ghost's time cap
+  (1.5 × (2 × subdiv + 0.1 s), then a 500 ms fade).

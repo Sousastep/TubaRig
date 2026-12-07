@@ -35,27 +35,6 @@
           {
             "type": "Param",
             "properties": {
-              "id": "quantize",
-              "value": 1
-            }
-          },
-          {
-            "type": "Param",
-            "properties": {
-              "id": "gate",
-              "value": 75
-            }
-          },
-          {
-            "type": "Param",
-            "properties": {
-              "id": "decay",
-              "value": 85
-            }
-          },
-          {
-            "type": "Param",
-            "properties": {
               "id": "autopan",
               "value": 60
             }
@@ -184,6 +163,15 @@
         "properties": {
           "from": "dub",
           "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "stutter",
+          "fromPort": 1,
           "to": "out",
           "toPort": 0
         }
