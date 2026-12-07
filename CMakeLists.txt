@@ -10,6 +10,7 @@ set (CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option (TUBARIG_BUILD_APP "Build the TubaRig GUI app (off in the rtsan preset)" ON)
 option (TUBARIG_RTSAN "Build engine, CLI and tests with -fsanitize=realtime (needs clang >= 20)" OFF)
+option (TUBARIG_ENABLE_LINK "Build Ableton Link support" ON)
 
 # ==== YUP patches: applied idempotently at configure time (PLAN.md §1.1).
 # Already applied -> skip; applies cleanly -> apply; otherwise fail loudly.
@@ -59,13 +60,28 @@ FetchContent_Declare (googletest
     GIT_SHALLOW ON)
 FetchContent_MakeAvailable (googletest)
 
+# ==== Ableton Link (PLAN_TEMPO 8f; GPLv2+, like TubaRig). Header-only: fetched with its
+# bundled Asio submodule only, never add_subdirectory'd (its top-level CMakeLists sets
+# CMAKE_CXX_STANDARD 17 and builds examples); ConfigureAbletonLink() makes Ableton::Link.
+if (TUBARIG_ENABLE_LINK)
+    FetchContent_Declare (link
+        GIT_REPOSITORY https://github.com/Ableton/link.git
+        GIT_TAG Link-4.1.1
+        GIT_SHALLOW ON
+        GIT_SUBMODULES "modules/asio-standalone"
+        SOURCE_SUBDIR "no-cmake-build")
+    FetchContent_MakeAvailable (link)
+    include ("${link_SOURCE_DIR}/cmake_include/ConfigureAbletonLink.cmake")
+    ConfigureAbletonLink ("${link_SOURCE_DIR}")
+endif()
+
 # ==== Strict warnings on our own files only; YUP and externals are system headers.
 if (MSVC)
     set (strict_warnings "/W4;/external:anglebrackets;/external:W0")
 else()
     set (strict_warnings "-Wall;-Wextra;-Wpedantic;-Wshadow;-Wconversion;-Wsign-conversion;-Wfloat-conversion;-Wdouble-promotion")
     if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        list (PREPEND strict_warnings "--system-header-prefix=yup_;--system-header-prefix=xsimd/;--system-header-prefix=gtest/;--system-header-prefix=gmock/")
+        list (PREPEND strict_warnings "--system-header-prefix=yup_;--system-header-prefix=xsimd/;--system-header-prefix=gtest/;--system-header-prefix=gmock/;--system-header-prefix=ableton/;--system-header-prefix=asio/")
     endif()
 endif()
 
@@ -86,6 +102,12 @@ function (tubarig_add_sources target)
     set_source_files_properties (${engine_sources} ${ARGN} TARGET_DIRECTORY ${target}
         PROPERTIES COMPILE_OPTIONS "${strict_warnings}")
     set_target_properties (${target} PROPERTIES FOLDER "TubaRig")
+    if (TUBARIG_ENABLE_LINK)
+        target_link_libraries (${target} PRIVATE Ableton::Link)
+        target_compile_definitions (${target} PRIVATE TUBARIG_ENABLE_LINK=1)
+    else()
+        target_compile_definitions (${target} PRIVATE TUBARIG_ENABLE_LINK=0)
+    endif()
     if (TUBARIG_RTSAN)
         target_compile_options (${target} PRIVATE -fsanitize=realtime -Wno-function-effects -Wno-perf-constraint-implies-noexcept)
         target_link_options (${target} PRIVATE -fsanitize=realtime)
@@ -100,7 +122,9 @@ if (TUBARIG_BUILD_APP)
         TARGET_VERSION ${tubarig_version}
         TARGET_IDE_GROUP "TubaRig"
         TARGET_APP_NAMESPACE "quest.sousastep"
-        MICROPHONE_USAGE "TubaRig processes your microphone in real time."
+        # YUP's plist template plus NSLocalNetworkUsageDescription (Ableton Link's local
+        # network prompt); MICROPHONE_USAGE is set in it, since a custom plist replaces YUP's
+        CUSTOM_PLIST "${CMAKE_CURRENT_LIST_DIR}/app/Info.plist"
         MODULES
             ${engine_modules}
             yup::yup_events

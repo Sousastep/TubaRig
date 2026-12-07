@@ -2116,3 +2116,111 @@ and the beat cells follow. **Button x** → **Transport** (toggle_play) starts/s
 - The tail estimates read the tempo of the last processed block; a node that hasn't run yet
   assumes 120 BPM 4/4.
 - Next: 8f (Ableton Link).
+
+## 8f. Ableton Link — 2026-12-06
+
+**Built.**
+- **CMake:** `option (TUBARIG_ENABLE_LINK ... ON)`. Fetches `Ableton/link` at tag `Link-4.1.1`
+  (shallow, its Asio submodule only; never `add_subdirectory`'d) and builds `Ableton::Link`
+  with Link's own `ConfigureAbletonLink()`. It's linked to all three targets, and
+  `ableton/` and `asio/` are system-header prefixes. `app/Info.plist` (YUP's plist plus
+  `NSLocalNetworkUsageDescription`) is passed as `CUSTOM_PLIST` (YUP_UPSTREAM.md).
+- **`engine/tempo/LinkBridge`** wraps `ableton::Link`, with a no-op stub when the option is OFF
+  (`LinkBridge::available`).
+  - The Engine creates it on the first `setLinkEnabled (true)`. Offline renders and the
+    other tests never open a session (tested).
+  - Non-audio threads: `setEnabled`, `setStartStopSync`, `getNumPeers` (from Link's peer
+    callback), `setOutputLatencyMicros`, `prepare`.
+  - Audio thread (`TUBARIG_NONBLOCKING`): `beginBlock (clock, n, leads)` after the UI's tempo
+    commands, and `lead (clock, leads)` after the bindings' commands.
+  - Each block it captures the session at the host time the block's first sample reaches the
+    speakers. That host time is a sample-clock time, pulled slowly toward Link's clock
+    (re-based after a > 10 ms jump), plus the output latency.
+  - It applies this block's local changes to the captured state, then the clock follows it:
+    tempo, beat, and the transport with start/stop sync.
+  - Local changes (`Leads`): BPM and tap send tempo; tap, align and setBeatPosition send phase
+    (`requestBeatAtTime`); Play/Stop send transport (start/stop sync only).
+  - Our beat = Link's beat − an offset of whole bars, so beat 1 is the session's bar line.
+    The offset is fixed when Link locks, re-chosen on a metre change, and re-chosen when the
+    session's beat count jumps (joining another session).
+  - Locking alone sends TubaRig's tempo, phase and transport to the session, so turning Link
+    on changes nothing audible. Locking with peers only follows. Locking waits 100 ms after
+    an enable: Link resets its session on its own thread, and a commit before that was lost
+    (found by the tests).
+  - A local Play under Link waits, stopped, for the session's next bar line; then beat 1
+    starts on its own sample. Alone it starts on sample 0, as before.
+- **No `commitAudioSessionState()` on the audio thread.** It wakes a Link thread with
+  `pthread_cond_signal`, which RTSan reports (checked with a probe against Link 4.1.1).
+  - Instead, the audio thread sends what it changed (a trivially copyable `Intent`) through
+    a lock-free queue to the bridge's commit thread. That thread polls every 1 ms, replays
+    the intent on `captureAppSessionState()` and commits with `commitAppSessionState()`.
+  - Until the commit lands, the audio thread uses its own modified state, so the clock never
+    flips back. The hold has a 250 ms wall-clock safety limit.
+  - `captureAudioSessionState()` is RTSan-clean and runs every block.
+- **`TempoClock::follow (beat, bpm, rateBpm, run, jumpBeats)`**, which takes the beat from
+  outside.
+  - Under 2 ms of error: a silent re-anchor (no generation bump, no repeated beat start).
+    Under 5e-6 beats: ignored as rounding noise, since Link keeps beats in micro-beats and
+    times in whole µs.
+  - Larger: a phase jump. It can also start, with a count-in below 0, and stop.
+  - It runs at Link's actual rate (whole µs per beat). `setLinkActive()` sets
+    `TempoContext::linkActive`.
+- **Engine:** `setLinkEnabled` (creates the bridge, prepares it before the audio thread sees
+  it), `setLinkStartStopSync` (off by default), `getLinkPeers`, `setOutputLatencyMicros`,
+  `getLinkBridge`. `TempoSnapshot::linkPeers` is live.
+  - While powered off with Link on, the clock keeps Link's time.
+  - `applyTempoDefaults` skips the Performance's BPM *and* its Link setting while Link has
+    ≥ 1 peer (RigSession's Load perf goes through it). It is no longer `noexcept`.
+- **AudioEngine** passes (buffer + device output latency) / rate in µs on each device start.
+- **Toolbar** Link button after the time signature: "Link" while off, "Link (N)" while on with
+  N peers (0 = alone), and a blue bar under it while on. Hidden when Link isn't built.
+  `TransportBar::preferredWidth` 400 → 472.
+
+**Gates.**
+- `just test`: +8 `Link.*` tests (PresetTests' Link-alone case moved here).
+  - Never created unless enabled.
+  - Enable/disable: the clock is free-running again from where it was, with no jump.
+  - Locking alone at 44.1/48/96 kHz × blocks 1/7/64/333/2048 for 6 s at 97.3 BPM:
+    continuous within 1e-5 beats block to block; within 1e-4 of an unlinked clock; no
+    generation bumps; every beat start within 1 sample of the unlinked clock's.
+  - Tempo round trip: a local 133 reaches the session and never flips back meanwhile. A
+    peer's 88 arrives without a phase jump. A tap run sets 100 in both.
+  - Start/stop sync: a peer's stop and start (beat 0 on its own sample); a local stop and play.
+  - Without sync the transport stays local and the tempo still follows.
+  - Through the Engine: UI BPM reaches the session. A Performance's BPM applies alone, and is
+    skipped with a peer (`setPeerCountOverride`), where the Link setting also stays.
+  - Link tests wait 600 ms for discovery and skip if another Link app is on the network, so
+    they never retune a real session. (They are not skipped here.)
+- `just rtsan`: clean, including `Link.RealtimeSafeWithLiveLink`, under RTSan's
+  nonblocking `Engine::process`. It runs 3000 blocks with a live, enabled `ableton::Link`,
+  real host time, start/stop sync, every UI lead (BPM, taps, Play/Stop, align, metre
+  changes), and session edits from another thread meanwhile.
+- `just drift-test` PASS (Link off: unchanged). `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.95 ms).
+- Seen in the app: the Link button in the toolbar.
+- **Not done: the human gate** (Link with Live or another Link app). Not checked: clicking
+  Link in the app, the peer badge, the local network prompt.
+
+**Try.** `just run`, then click **Link**: it reads "Link (0)", underlined.
+- Open Ableton Live (or any Link app) with Link on, on this Mac or the LAN. The button reads
+  "Link (1)" and TubaRig takes Live's tempo; the beat cells line up with Live's bar.
+- Drag the BPM or tap in TubaRig: Live follows. Change Live's tempo: TubaRig follows.
+- A synced Delay or Tremolo stays on Live's grid.
+- Press Stop, then Play in TubaRig: it waits for the session's next bar, then starts on beat 1.
+- Load a Performance while Live is connected: the tempo stays Live's.
+
+**Gotchas for next session.**
+- Start/stop sync is off by default and there is no UI for it yet (UX pass);
+  `Engine::setLinkStartStopSync (true)` turns it on.
+- A local commit reaches peers ~1 ms after the block it was made in (the commit thread).
+  The local audio is right from sample 0.
+- During a count-in under Link the clock reports stopped, so the toolbar shows "Play".
+- Link's beat length is whole microseconds, so a linked clock runs ~1e-6 slower or faster
+  than its nominal BPM (7.6e-7 at 97.3). The drift gate covers the internal clock only.
+- The toolbar's status text has 72 px less; at the default window width it's squeezed to
+  nothing (widen the window).
+- Turning Link on alone sends TubaRig's tempo to a new session. Link merges sessions on
+  discovery, so it shouldn't retune an existing band session, but this hasn't been tried
+  with Live yet.
+- The first Xcode build after adding Link failed to link (stale glob); building again worked.
+- Next: 8g (Monitor bus & Metronome).

@@ -19,6 +19,11 @@ yup::String TransportBar::timeSignatureName (int beatsPerBar)
     return yup::String (beatsPerBar) + "/4";
 }
 
+yup::String TransportBar::linkButtonText (bool enabled, int peers)
+{
+    return enabled ? "Link (" + yup::String (peers) + ")" : yup::String ("Link");
+}
+
 //==============================================================================
 /** "120.0 BPM": drag vertically, double-click to type. */
 class TransportBar::BpmReadout final : public yup::Component
@@ -97,10 +102,19 @@ TransportBar::TransportBar (Engine& e)
     tapButton.setButtonText ("Tap");
     tapButton.onClick = [this] { tap(); };
     signatureButton.onClick = [this] { chooseTimeSignature(); };
+    linkButton.onClick = [this]
+    {
+        shown.linkEnabled = ! shown.linkEnabled;
+        engine.setLinkEnabled (shown.linkEnabled);
+        updateButtons();
+        repaint();
+    };
     addAndMakeVisible (playButton);
     addAndMakeVisible (*bpmReadout);
     addAndMakeVisible (tapButton);
     addAndMakeVisible (signatureButton);
+    addChildComponent (linkButton);
+    linkButton.setVisible (Engine::isLinkAvailable());
     shown = engine.getTempoSnapshot();
     updateButtons();
 }
@@ -113,13 +127,15 @@ void TransportBar::updateButtons()
 {
     playButton.setButtonText (shown.playing ? "Stop" : "Play");
     signatureButton.setButtonText (timeSignatureName (shown.beatsPerBar));
+    linkButton.setButtonText (linkButtonText (shown.linkEnabled, shown.linkPeers));
     bpmReadout->setBpm (shown.bpm);
 }
 
 void TransportBar::update()
 {
     const auto now = engine.getTempoSnapshot();
-    const bool structural = now.playing != shown.playing || now.beatsPerBar != shown.beatsPerBar || now.bpm != shown.bpm;
+    const bool structural = now.playing != shown.playing || now.beatsPerBar != shown.beatsPerBar || now.bpm != shown.bpm
+                            || now.linkEnabled != shown.linkEnabled || now.linkPeers != shown.linkPeers;
     shown = now;
     if (structural)
         updateButtons();
@@ -136,6 +152,8 @@ void TransportBar::resized()
     tapButton.setBounds (r.removeFromLeft (44.0f));
     r.removeFromLeft (6.0f);
     signatureButton.setBounds (r.removeFromLeft (46.0f));
+    r.removeFromLeft (6.0f);
+    linkButton.setBounds (r.removeFromLeft (66.0f));
     r.removeFromLeft (8.0f);
     indicatorArea = r;
 }
@@ -168,6 +186,16 @@ void TransportBar::paint (yup::Graphics& g)
             g.setStrokeWidth (1.0f);
             g.strokeRect (box.reduced (0.5f));
         }
+    }
+}
+
+void TransportBar::paintOverChildren (yup::Graphics& g)
+{
+    // Link on: a blue bar under the button's label
+    if (shown.linkEnabled && linkButton.isVisible())
+    {
+        g.setFillColor (theme::colors.blue);
+        g.fillRect (linkButton.getBounds().reduced (6.0f, 0.0f).removeFromBottom (3.0f));
     }
 }
 

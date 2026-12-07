@@ -13,6 +13,10 @@ namespace tubarig
     indicator that follows Engine::getTempoSnapshot() at 60 Hz (beat 1 is accented). Colours
     come from theme::colors, so it follows light and dark. Main thread.
 
+    The Link button (8f) turns Ableton Link on and off: "Link" while off, "Link (N)" while on
+    with N peers in the session (0 = alone), underlined in blue while on. Hidden when Link
+    isn't built in.
+
     The time signature menu offers 2/4 3/4 4/4 5/4 6/4 7/4 and sets beatsPerBar to its
     numerator (2..7): a beat is one quarter note, the clock's beat. */
 class TransportBar final : public yup::Component
@@ -21,7 +25,7 @@ public:
     explicit TransportBar (Engine& engine);
     ~TransportBar() override;
 
-    static constexpr float preferredWidth = 400.0f;
+    static constexpr float preferredWidth = 472.0f;
 
     /** Called at 60 Hz: refreshes the readouts and the indicator. */
     void update();
@@ -31,9 +35,12 @@ public:
 
     void resized() override;
     void paint (yup::Graphics& g) override;
+    void paintOverChildren (yup::Graphics& g) override;
 
     /** "N/4" for N beats per bar. */
     static yup::String timeSignatureName (int beatsPerBar);
+    /** "Link" (off) or "Link (N)" (on, N peers). */
+    static yup::String linkButtonText (bool enabled, int peers);
 
 private:
     class BpmReadout;
@@ -43,7 +50,7 @@ private:
 
     Engine& engine;
     TempoSnapshot shown;
-    yup::TextButton playButton, tapButton, signatureButton;
+    yup::TextButton playButton, tapButton, signatureButton, linkButton;
     std::unique_ptr<BpmReadout> bpmReadout;
     yup::Rectangle<float> indicatorArea;
     yup::PopupMenu::Ptr menu;

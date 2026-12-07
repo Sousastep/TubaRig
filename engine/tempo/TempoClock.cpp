@@ -14,6 +14,9 @@ namespace
     s * beatsPerSample rounds to just below k. 1e-9 beats is ~1e-5 samples at any tempo. */
 constexpr double tieBeats = 1.0e-9;
 
+/** follow(): differences below this are rounding noise (~0.12 samples at 120 BPM / 48 kHz; Link keeps beats in whole micro-beats). */
+constexpr double followNoiseBeats = 5.0e-6;
+
 /** A position just before x: a jump onto a beat starts it. */
 double justBefore (double x) noexcept
 {
@@ -161,6 +164,54 @@ void TempoClock::setBeatPosition (double beat) noexcept
         jumpTo (std::max (0.0, beat));
 }
 
+void TempoClock::setLinkActive (bool active) noexcept
+{
+    if (linkActive && ! active)
+    {
+        reanchor();  // back to the tempo's own rate, from where it is
+        updateRate();
+    }
+    linkActive = active;
+}
+
+void TempoClock::follow (double beat, double newBpm, double rateBpm, bool run, double jumpBeats) noexcept
+{
+    if (! std::isfinite (beat) || ! std::isfinite (newBpm) || ! std::isfinite (rateBpm))
+        return;
+    const double expected = positionAt (sampleCount);  // at the old rate
+    bpm = std::clamp (newBpm, minBpm, maxBpm);
+    beatsPerSample = std::clamp (rateBpm, minBpm, maxBpm) / (60.0 * sampleRate);
+
+    if (! run)
+    {
+        if (playing)
+        {
+            anchorBeat = expected;
+            anchorSample = sampleCount;
+            playing = false;
+            lastPosition = anchorBeat;
+        }
+        return;
+    }
+    if (! playing)
+    {
+        playing = true;
+        jumpTo (beat);
+        return;
+    }
+    const double error = beat - expected;
+    if (std::abs (error) > jumpBeats)
+    {
+        jumpTo (beat);
+        return;
+    }
+    // A small correction: re-anchor, keeping lastPosition so no beat start repeats. Rounding
+    // noise (Link's times are whole microseconds) is ignored, so a beat that falls on a
+    // sample keeps it.
+    anchorBeat = std::abs (error) < followNoiseBeats ? expected : beat;
+    anchorSample = sampleCount;
+}
+
 int TempoClock::findStart (double unit, std::int64_t s0, int n, double lastSamplePos) const noexcept
 {
     // The first multiple of unit not yet started at the previous sample
@@ -186,7 +237,7 @@ TempoContext TempoClock::peek (int n) const noexcept
     c.beatsPerBar = static_cast<double> (beatsPerBar);
     c.swing = swing;
     c.playing = playing;
-    c.linkActive = false;
+    c.linkActive = linkActive;
     c.generation = generation;
 
     const auto s0 = sampleCount;

@@ -302,12 +302,6 @@ TEST (Presets, EngineAppliesAndCapturesTempoDefaults)
     EXPECT_TRUE (engine.applyTempoDefaults (tempo));  // no Link peers: the BPM applies
     runBlock();
     EXPECT_EQ (engine.captureTempoDefaults(), tempo);
-
-    // Link enabled but alone (no peers): still the Performance's BPM
-    EXPECT_TRUE (engine.applyTempoDefaults ({ 101.0, 4, 0.0, true }));
-    runBlock();
-    const auto t = engine.getTempoSnapshot();
-    EXPECT_EQ (t.bpm, 101.0);
-    EXPECT_TRUE (t.linkEnabled);
+    // (Link enabled, alone or with peers: Link.PerformanceTempoWithPeers)
 }
 } // namespace tubarig

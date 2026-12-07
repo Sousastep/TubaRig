@@ -7,6 +7,7 @@
 #include "engine/graph/RenderPlan.h"
 #include "engine/graph/RigCompiler.h"
 #include "engine/graph/RigDescription.h"
+#include "engine/tempo/LinkBridge.h"
 #include "engine/tempo/TempoClock.h"
 
 #include <atomic>
@@ -158,14 +159,28 @@ public:
     bool setSwing (double amount) noexcept { return sendTempoCommand ({ TempoCommand::Type::setSwing, amount }); }
     bool tapTempo() noexcept { return sendTempoCommand ({ TempoCommand::Type::tap, 0.0 }); }
     bool setPlaying (bool play) noexcept { return sendTempoCommand ({ play ? TempoCommand::Type::play : TempoCommand::Type::stop, 0.0 }); }
-    bool setLinkEnabled (bool enabled) noexcept { return sendTempoCommand ({ TempoCommand::Type::setLinkEnabled, enabled ? 1.0 : 0.0 }); }
     bool togglePlaying() noexcept { return sendTempoCommand ({ TempoCommand::Type::togglePlay, 0.0 }); }
     bool alignBeatOne() noexcept { return sendTempoCommand ({ TempoCommand::Type::alignBeatOne, 0.0 }); }
 
-    /** Applies a Performance's tempo defaults (main thread). The saved BPM is skipped while
-        Ableton Link is enabled with at least one peer, so TubaRig stays on the band's tempo
-        (PLAN_TEMPO §7 #6); the rest always applies. Returns whether the BPM was applied. */
-    bool applyTempoDefaults (const TempoDefaults& defaults) noexcept;
+    /** Ableton Link (PLAN_TEMPO 8f), main thread. The first enable creates the LinkBridge (and
+        Link's threads); an Engine that never enables Link (offline renders, tests) never
+        opens a session. Returns false if Link isn't built in (TUBARIG_ENABLE_LINK off). */
+    bool setLinkEnabled (bool enabled);
+    /** Start/stop sync with the session (off by default): Play/Stop follow and lead it. */
+    void setLinkStartStopSync (bool enabled);
+    /** Peers in the Link session (0 while Link was never enabled; any thread). */
+    int getLinkPeers() const noexcept;
+    /** The device's output latency, so Link peers hear the beat together (audioDeviceAboutToStart). */
+    void setOutputLatencyMicros (double micros) noexcept;
+    /** The bridge, once Link was first enabled (else null). Tests. */
+    LinkBridge* getLinkBridge() const noexcept { return linkForAudio.load (std::memory_order_acquire); }
+    static constexpr bool isLinkAvailable() noexcept { return LinkBridge::available; }
+
+    /** Applies a Performance's tempo defaults (main thread). While Ableton Link is enabled
+        with at least one peer, the saved BPM and Link setting are skipped, so TubaRig stays on
+        the band's tempo (PLAN_TEMPO §7 #6); the rest always applies. Returns whether the BPM
+        was applied. */
+    bool applyTempoDefaults (const TempoDefaults& defaults);
 
     /** The tempo as of the last audio block, in the form a Performance saves. */
     TempoDefaults captureTempoDefaults() const noexcept;
@@ -244,6 +259,12 @@ private:
     std::atomic<bool> shownTransport { true }, shownLink { false };
     std::atomic<std::int64_t> shownBeatCount { 0 };
     void publishTempo() noexcept;
+
+    // Ableton Link (8f): created on the first enable, destroyed with the Engine (audio stopped)
+    std::unique_ptr<LinkBridge> linkBridge;           // main thread
+    std::atomic<LinkBridge*> linkForAudio { nullptr };
+    std::atomic<double> outputLatencyMicros { 0.0 };
+    bool linkStartStopSync = false;                   // main thread
 
     // Audio thread scratch for chunking
     static constexpr int maxDeviceChannels = 64;

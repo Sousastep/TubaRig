@@ -50,9 +50,25 @@ public:
     /** The next sample becomes beat 1 of a bar (the next bar line, so the count never goes back). */
     void alignBeatOne() noexcept;
     void setLinkEnabled (bool enabled) noexcept { linkEnabled = enabled; }
+    /** Locked to an active Ableton Link session (LinkBridge, 8f): shown in the contexts. */
+    void setLinkActive (bool active) noexcept;
+    bool isLinkActive() const noexcept { return linkActive; }
     /** The next sample is at this beat position (>= 0): a phase jump (bumps the generation). A
         whole-number position starts that beat on the next sample. */
     void setBeatPosition (double beat) noexcept;
+
+    /** Follows an external timeline (Ableton Link, through LinkBridge): from the next sample the
+        position is `beat` at the tempo `bpm` (clamped, shown), moving at `rateBpm` (the
+        timeline's actual rate: Link counts whole microseconds per beat), and the transport runs
+        if `run`.
+        - Running and within jumpBeats of where the clock would have been: a silent correction
+          (no generation bump, no beat start fires twice).
+        - Running and further away: a phase jump (generation bump; a whole-number `beat` starts
+          that beat on the next sample).
+        - Starting: like play(), but at `beat` (which may be a little below 0: a count-in whose
+          beat 0 then starts on its own sample).
+        - Not running: stops (the position freezes) and only the tempo follows. */
+    void follow (double beat, double bpm, double rateBpm, bool run, double jumpBeats) noexcept;
 
     /** The context for the next n samples (n >= 1), then moves on by n. */
     TempoContext advance (int n) noexcept;
@@ -91,6 +107,7 @@ private:
     double swing = 0.0;
     bool playing = true;
     bool linkEnabled = false;
+    bool linkActive = false;
     double beatsPerSample = defaultBpm / (60.0 * 48000.0);
 
     std::int64_t sampleCount = 0;   // samples since prepare()

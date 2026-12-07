@@ -59,7 +59,7 @@ struct TempoCommand
         play,            // start from beat 0 (bar 1) if stopped
         stop,            // freeze the beat position
         togglePlay,
-        setLinkEnabled,  // value = 0/1; stored for the snapshot until Link arrives (8f)
+        setLinkEnabled,  // value = 0/1; the snapshot flag (Engine::setLinkEnabled drives the LinkBridge)
         alignBeatOne,    // the next sample becomes beat 1 of a bar
         setBeatPosition  // value = beat position (>= 0) at the next sample (a phase jump; Tap Tempo binding)
     };

@@ -62,7 +62,14 @@ void AudioEngine::saveDeviceState() const
 void AudioEngine::audioDeviceAboutToStart (yup::AudioIODevice* device)
 {
     audioControllerState = {};
-    engine.prepare (device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
+    const double rate = device->getCurrentSampleRate();
+    const int block = device->getCurrentBufferSizeSamples();
+    engine.prepare (rate, block);
+
+    // Ableton Link (8f): a block's first sample reaches the speakers one buffer after the
+    // callback plus the device's own output latency
+    if (rate > 0.0)
+        engine.setOutputLatencyMicros (1.0e6 * static_cast<double> (block + device->getOutputLatencyInSamples()) / rate);
 }
 
 void AudioEngine::audioDeviceStopped()

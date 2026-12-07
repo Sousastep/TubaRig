@@ -56,3 +56,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: `SDLComponentNative::handleMouseWheel` sends the wheel to `lastComponentClicked`, else `lastComponentFocused`, else the component under the mouse. So a component that has keyboard focus takes every wheel event in the window: our canvas scrolled only after being clicked, and the palette beside it never scrolled while the canvas had focus. Desktop apps (and JUCE) send the wheel to the component under the pointer.
 - Our workaround: `app/ui/WheelUnderPointer.h`, a `DesktopInputFilter` that finds the component under the pointer, offers the wheel to it and its parents (as `internalMouseWheel` does) and consumes the event.
 - Suggested message: Wheel events go to the last clicked or the focused component before the one under the pointer, so a focused view takes the wheel even when the pointer is over a different scrollable panel. Would you dispatch the wheel to the component under the pointer (bubbling to parents), as JUCE does? We use a DesktopInputFilter for now.
+
+## No way to add an Info.plist key without replacing the whole plist
+- Kind: missing feature
+- Status: open (worked around)
+- Upstream? yes (small)
+- YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
+- What happens / what we need: `yup_standalone_app` on macOS fills `platforms/mac/ApplicationInfo.plist.in` with only `MICROPHONE_USAGE`; any other key (here `NSLocalNetworkUsageDescription`, for Ableton Link's local network prompt) needs `CUSTOM_PLIST`, which replaces the whole template, so the app must copy YUP's plist and keep it in step by hand.
+- Our workaround: `app/Info.plist` (YUP's generated plist plus `NSLocalNetworkUsageDescription`) passed as `CUSTOM_PLIST`.
+- Suggested message: Could `yup_standalone_app` take extra plist entries (e.g. `PLIST_ENTRIES key value ...`, or a `LOCAL_NETWORK_USAGE` like `MICROPHONE_USAGE`) merged into YUP's template, instead of only a full `CUSTOM_PLIST`?

@@ -91,6 +91,8 @@ void Engine::prepare (double newSampleRate, int maxBlockSize)
         powerInputs.assign (static_cast<std::size_t> (maxDeviceChannels * maxBlock), 0.0f);
         analyzer.prepare (newSampleRate);
         tempoClock.prepare (newSampleRate);
+        if (auto* link = linkForAudio.load (std::memory_order_acquire))
+            link->prepare (newSampleRate);
         bindingAnalysis = {};
     }
     compileAndPublish (nullptr);
@@ -476,14 +478,24 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
             std::memset (outputs[ch], 0, sizeof (float) * static_cast<std::size_t> (n));
 
     // Tempo commands from the UI take effect on sample 0 of this block (also while off)
+    LinkBridge::Leads leads;
     for (TempoCommand command; tempoCommands.pop (command);)
+    {
         tempoClock.apply (command);
+        leads.note (command.type);
+    }
 
-    // Power off and faded out: run nothing
+    // Ableton Link: capture the session, send this block's local changes, follow it
+    LinkBridge* link = linkForAudio.load (std::memory_order_acquire);
+    const bool linked = link != nullptr && link->beginBlock (tempoClock, n, leads);
+
+    // Power off and faded out: run nothing (the clock keeps Link's time)
     const bool on = powered.load (std::memory_order_acquire);
     if (! on && powerPhase <= 0.0)
     {
         silent.store (true, std::memory_order_release);
+        if (linked)
+            tempoClock.advance (n);
         publishTempo();
         return;
     }
@@ -518,9 +530,16 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
             env.samples = n;
             bindingTempoCommands.clear();
             snapshot->bindings->tick (pad != nullptr ? *pad : idlePad, static_cast<float> (n / plan.sampleRate), &graphActions, env);
+            LinkBridge::Leads bindingLeads;
             for (int i = 0; i < bindingTempoCommands.count; ++i)
-                tempoClock.apply (bindingTempoCommands.commands[static_cast<std::size_t> (i)]);
+            {
+                const auto& command = bindingTempoCommands.commands[static_cast<std::size_t> (i)];
+                tempoClock.apply (command);
+                bindingLeads.note (command.type);
+            }
             bindingTempoCommands.clear();
+            if (linked)
+                link->lead (tempoClock, bindingLeads);
         }
         bool onsetInBlock = false;
         numInputs = std::min (numInputs, maxDeviceChannels);
@@ -617,6 +636,7 @@ void Engine::publishTempo() noexcept
 TempoSnapshot Engine::getTempoSnapshot() const noexcept
 {
     TempoSnapshot t;
+    t.linkPeers = getLinkPeers();
     t.bpm = shownBpm.load (std::memory_order_relaxed);
     t.beatsPerBar = shownBeatsPerBar.load (std::memory_order_relaxed);
     t.swing = shownSwing.load (std::memory_order_relaxed);
@@ -628,16 +648,59 @@ TempoSnapshot Engine::getTempoSnapshot() const noexcept
     return t;
 }
 
-bool Engine::applyTempoDefaults (const TempoDefaults& defaults) noexcept
+bool Engine::applyTempoDefaults (const TempoDefaults& defaults)
 {
-    const auto now = getTempoSnapshot();
-    const bool followLink = now.linkEnabled && now.linkPeers > 0;
+    const auto* link = getLinkBridge();
+    const bool followLink = link != nullptr && link->isEnabled() && link->getNumPeers() > 0;
     if (! followLink)
         setBpm (defaults.bpm);
     setBeatsPerBar (defaults.beatsPerBar);
     setSwing (defaults.swing);
-    setLinkEnabled (defaults.linkEnabled);
+    if (! followLink)
+        setLinkEnabled (defaults.linkEnabled);
     return ! followLink;
+}
+
+bool Engine::setLinkEnabled (bool enabled)
+{
+    if (! LinkBridge::available)
+        return false;
+    if (enabled && linkBridge == nullptr)
+    {
+        auto bridge = std::make_unique<LinkBridge> (getTempoSnapshot().bpm);
+        {
+            const std::lock_guard<std::mutex> guard (compileLock);
+            bridge->prepare (sampleRate > 0.0 ? sampleRate : 48000.0);
+        }
+        bridge->setOutputLatencyMicros (outputLatencyMicros.load (std::memory_order_relaxed));
+        bridge->setStartStopSync (linkStartStopSync);
+        linkBridge = std::move (bridge);
+        linkForAudio.store (linkBridge.get(), std::memory_order_release);  // prepared before the audio thread sees it
+    }
+    if (linkBridge != nullptr)
+        linkBridge->setEnabled (enabled);
+    sendTempoCommand ({ TempoCommand::Type::setLinkEnabled, enabled ? 1.0 : 0.0 });
+    return true;
+}
+
+void Engine::setLinkStartStopSync (bool enabled)
+{
+    linkStartStopSync = enabled;
+    if (linkBridge != nullptr)
+        linkBridge->setStartStopSync (enabled);
+}
+
+int Engine::getLinkPeers() const noexcept
+{
+    const auto* link = getLinkBridge();
+    return link != nullptr && link->isEnabled() ? link->getNumPeers() : 0;
+}
+
+void Engine::setOutputLatencyMicros (double micros) noexcept
+{
+    outputLatencyMicros.store (micros, std::memory_order_relaxed);
+    if (auto* link = getLinkBridge())
+        link->setOutputLatencyMicros (micros);
 }
 
 TempoDefaults Engine::captureTempoDefaults() const noexcept
