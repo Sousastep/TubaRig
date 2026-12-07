@@ -2198,8 +2198,7 @@ and the beat cells follow. **Button x** → **Transport** (toggle_play) starts/s
 - `just drift-test` PASS (Link off: unchanged). `just swap-test` PASS (32/64/128).
 - `just canvas-fps` 60.0 fps (paint 0.95 ms).
 - Seen in the app: the Link button in the toolbar.
-- **Not done: the human gate** (Link with Live or another Link app). Not checked: clicking
-  Link in the app, the peer badge, the local network prompt.
+- **Human gate passed (2026-12-07):** the human checked Link with Live; it works very well.
 
 **Try.** `just run`, then click **Link**: it reads "Link (0)", underlined.
 - Open Ableton Live (or any Link app) with Link on, on this Mac or the LAN. The button reads

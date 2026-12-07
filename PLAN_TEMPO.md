@@ -285,6 +285,7 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
 | **8f** | **Ableton Link** | Opus | `FetchContent` `Ableton/link` (`TUBARIG_ENABLE_LINK`, GPLv2+); `LinkBridge` (`engine/tempo/LinkBridge.h/.cpp`); bidirectional audio-thread `captureAudioSessionState` / `commitAudioSessionState` with output-latency compensation; toolbar **Link** toggle + peer count; RTSan verification with live Link. |
 | **8g** | **Monitor routing & Metronome** | Opus | Monitor feeds as normal cords into an `Output` on the monitor pair (Inspector stereo-pair menu, `Output 3-4` labels, hardware-numbered channels, needed device outputs switched on). New **Performance** palette section. **Metronome** block (mono audio out, accented beat 1, subdivision click, level, active). Extend `just drift-test` to Metronome. |
 | **8h** | **Looper** | Opus | **Looper** block (`Performance`, `ringOut`): preallocated 60 s stereo loop + undo buffers, bar/beat quantized Rec/Play/Overdub/Stop/Clear/Undo, length in bars including `Auto`, overdub decay, 10 ms seam crossfade, canvas status/phase readout, `Engine Input` looper state/phase, **Transport** sink looper actions. Extend `just drift-test` to Looper. |
+| **8h2** | **Overdub looper & LooperState** | Opus | `Looper` variants Dual-head (8h) + **Overdub** (one-button, quantize param, Auto length incl. BPM, overdub decay, undo/redo); loopers move to **Performance**; **LooperState** binding block. Planned 2026-12-07, after 8i. |
 | **8i** | **Drum Sampler** | Opus | **Drum Sampler** block (`Performance`, stereo out + `kick` `mod` out): 4 pads (Kick/Snare/Clap/Tom), factory BKE Beat Thang WAV kit in `presets/samples/beat_thang/` + off-thread WAV loader + synthesized 808 fallback, per-pad level/pan/tune/trigger, **subdivision retrigger** (roll synced to `TempoContext`), **Transport** sink pad triggers, sample paths in Rig JSON. |
 | **8j** | **Synced factory Performances & verification** | Sonnet | New synced factory Performances (e.g. **Synced Wobble**, **Dub + Looper Jam**), verify v1 factory presets migrate cleanly and sound identical, full gate sweep (`test`, `drift-test`, `rtsan`, `swap-test`, `canvas-fps`), human play-test. |
 
@@ -491,6 +492,7 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
 > below: quantized Rec/Play, overdub/decay, undo, `Auto` length, `Engine Input`
 > `looper_state`/`looper_phase`, Transport looper actions, a Looper line in `just drift-test`
 > (unit tests check 40 passes stay within a sample instead). See PROGRESS.md.
+> The human's later decisions (§7 #8–#13) replace the list below with **8h2**.
 
 - **Built:**
   - **Looper** (`engine/blocks/Performance/LooperBlock.h/.cpp`, `Performance` section,
@@ -520,6 +522,39 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
   - `just drift-test`: 4-bar loop stays within **< 1 sample/min** of `TempoClock` over 5 min.
   - `just rtsan`, `just swap-test`, `just canvas-fps`.
 
+### 8h2. Overdub looper, loopers to Performance, LooperState binding (Opus)
+
+Planned 2026-12-07 (§7 #8–#13). Built after 8i, before 8j.
+
+- **Variants.** `Looper` gets two variants: **Dual-head** (the 8h jb.looper port, default, so
+  rigs saved with no variant load unchanged) and **Overdub**. Both keep the `loop` (port 0) and
+  `dry` (port 1) outlets, so a variant swap keeps the cords; the recording itself doesn't carry
+  over (a swap is a new instance). Both move to the **Performance** section.
+- **Overdub** (one playback head, `ringOut`): 60 s stereo loop buffer + one undo layer,
+  preallocated in `prepare()`; 10 ms crossfade at the loop seam and at every punch in/out.
+  - Params: `button` (momentary, as Dual-head), `quantize` (`Free|Beat|Bar`, default `Bar`:
+    when a press takes effect), `looper_length` (`Auto|1|2|4|8|16` bars, default `Auto`),
+    `overdub_fb` (0–100 %, the old layers' level on each overdub pass, default 100 %),
+    `loop_level_db` (−60..+6 dB).
+  - **One-button scheme (proposed by the agent, to be confirmed by the human before 8h2):**
+    a press acts at once (at the next quantize line); if it turns out to be the first of a
+    double tap or a hold, its action is reverted and the gesture's action is taken instead.
+    - Empty: press = record. Recording: press = close the loop and play. Playing: press =
+      overdub. Overdubbing: press = play. Stopped with a loop: press = play from the top.
+    - Double tap (< 400 ms) in any active state = stop (20 ms fade; the loop is kept).
+    - Hold ≥ 1 s: playing/overdubbing = undo the last overdub layer (hold again = redo);
+      stopped = clear.
+  - **Auto length:** the press that closes the first loop sets the bar count (the nearest
+    whole bar while the transport plays or Link is on). With the transport stopped and Link
+    off, it sets the BPM instead: the bar count whose BPM is nearest the current one (within
+    20–300), then starts the transport with beat 1 at the loop start.
+- **`LooperState` binding block** (Tempo section, a source): `node` setting picks a Looper by
+  id (with `node_type` fallback, as Target). Outlets: `state` (Index: 0 stopped, 1 armed,
+  2 recording, 3 playing, 4 overdubbing, 5 stopping), `position` (Value 0..1 in the loop),
+  `recording` (Gate: recording or overdubbing), `loop_start` (Trigger). Works for both
+  variants. No Transport looper actions: a Target on `looper.button` drives either looper.
+- Gates: §2 (drift-test gains an Overdub line: a 4-bar loop < 1 sample/min over 5 min).
+
 ### 8i. Drum Sampler (Opus)
 
 - **Built:**
@@ -539,8 +574,8 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
     - Per-pad params: `level_db`, `pan`, `tune_st` (±12 st, cubic-interpolated playback),
       `retrigger` (`Off|1/4|1/8|1/16|1/32|1/8T|1/16T` — beat-repeat roll synced to
       `TempoContext` while pad gate is held), plus pad trigger gates.
-    - **Transport** binding sink gains `drum_pad_1`..`drum_pad_4` (Gate/Trigger → pad play
-      + hold-to-roll retrigger).
+    - Pads are momentary `pad1`..`pad4` params (gate: press plays, held = roll), driven by a
+      Target like `looper.button`; no Transport pad actions (§7 #12).
     - Rig JSON stores optional `pad1_file`..`pad4_file` node properties; Inspector adds a
       file picker row for sample pads.
   - Fixture `tests/fixtures/rigs/drum_sampler.tubarig.json` rendered by `just rtsan`.
@@ -624,3 +659,16 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
    expose `sync_mode` with Max/MSP `rate~`'s three modes: `Off` (default, continuous
    no-jump rate change), `Lock` (immediate phase snap on subdivision change), and `Cycle`
    (change speed immediately, resync phase on next bar boundary).
+
+## 7b. Decisions (the human, 2026-12-07)
+
+8. **Link human gate (8f):** checked with Live; it works very well.
+9. **Overdub looper:** a variant of `Looper` (Dual-head + Overdub), not a separate type.
+10. **Section:** both loopers sit in **Performance**, not Time & space (Stutter stays there).
+11. **Controls:** the Overdub looper has a one-button scheme; either looper may grow a
+    multi-button scheme later if a user asks. Its start is set by a `quantize` param
+    (`Free|Beat|Bar`). Auto length sets the BPM when the transport is stopped and Link is off.
+12. **LooperState binding block** as specified in 8h2 (no Transport looper actions); the same
+    reasoning drops the Transport drum-pad actions (pads are params driven by Targets).
+13. **Drum Sampler:** the four Beat Thang samples (kick1, snare6, clap5, tom5) and the
+    planned roll choices (`Off|1/4|1/8|1/16|1/32|1/8T|1/16T`).
