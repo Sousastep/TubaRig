@@ -2365,3 +2365,35 @@ wire Metronome → that Output. Headphones on 3–4 hear the click; the PA on 1�
   right on the next rebuild).
 - Not checked in the app: the pair menu, the box labels and outputs switching on by
   themselves (automation clicks don't reach the window).
+
+## UX pass: text that wraps — 2026-12-06
+
+Three notes from the human.
+
+**Built.**
+- `app/ui/TextDraw.h` (`text::fillLines`, `fillLine`, `numLines`, `lineHeight`):
+  `fillFittedText` wraps at the rect's width and draws every line, even outside the rect.
+  These lay the text out top-aligned, show at most N lines placed by the justification, and
+  clip to them.
+- **Output's Device outputs row** never wraps: the pair name (with the device's channel names)
+  is clipped on one line, and the `v` stays at the row's right edge. The menu shows the full names.
+- **Inspector rows grow when a parameter name wraps:** a name wider than the label column
+  makes its row tall enough for its lines (+ 8 px), with the bar kept at its height and
+  centred. Clicks, drags, the pair menu and wheel scrolling follow the row heights
+  (`Inspector::rowTops()`, cached per block type).
+- **Toolbar status** ("POWER OFF  MADIface Pro 48000 Hz 64 samples  rig: …") wraps to at most
+  two lines, then clips (it became a vertical column of letters when squeezed).
+
+**Gates.** `just test` pass, `just canvas-fps` 60.0 fps (paint 1.02 ms). App-only change (engine
+untouched), so rtsan/swap/drift not rerun. Seen in the app: the squeezed toolbar status now
+stops at two lines. Not checked (automation clicks don't reach the window): the inspector
+rows and the Device outputs row; the human checks.
+
+**Try.** `just run`, select an `Output` on a device with long channel names: one line, clipped.
+Select a block with long parameter names (e.g. Compressor Clean, Limiter Clean): wrapped
+names get taller rows that don't overlap. Narrow the window: the toolbar status stays within
+two lines.
+
+**Gotchas for next session.**
+- Use `text::fillLine`/`fillLines` wherever a label must stay in its box; plain
+  `fillFittedText` spills downward when it wraps.

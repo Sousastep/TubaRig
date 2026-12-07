@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Inspector.h"
+#include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
 #include "engine/graph/RigEdits.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string_view>
 
@@ -15,6 +17,8 @@ namespace
 const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &fill = theme::colors.fill, &dim = theme::colors.dim,
                  &blue = theme::colors.blue;
 constexpr float rowHeight = 20.0f, headerHeight = 44.0f, labelWidth = 92.0f;
+
+yup::Font labelFont() { return yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f); }
 
 std::string prop (const yup::DataTree& t, const yup::Identifier& p) { return t.getProperty (p).toString().toStdString(); }
 
@@ -155,9 +159,33 @@ void Inspector::write (const ParamSpec& spec, float value, bool newTransaction)
     repaint();
 }
 
+const std::vector<float>& Inspector::rowTops() const
+{
+    const auto* s = specs();
+    if (s != laidOut || tops.empty())
+    {
+        laidOut = s;
+        tops.assign (1, 0.0f);
+        if (s != nullptr)
+        {
+            const auto font = labelFont();
+            const float line = text::lineHeight (font);
+            for (const auto& spec : *s)
+            {
+                const int lines = text::numLines (yup::String (spec.name), font, labelWidth - 12.0f);
+                tops.push_back (tops.back() + (lines > 1 ? std::max (rowHeight, static_cast<float> (lines) * line + 8.0f) : rowHeight));
+            }
+        }
+    }
+    return tops;
+}
+
 yup::Rectangle<float> Inspector::rowBounds (int row) const
 {
-    return { 0.0f, headerHeight + static_cast<float> (row) * rowHeight - scroll, getWidth(), rowHeight };
+    const auto& t = rowTops();
+    const auto k = static_cast<std::size_t> (std::clamp (row, 0, static_cast<int> (t.size()) - 1));
+    const float h = k + 1 < t.size() ? t[k + 1] - t[k] : rowHeight;
+    return { 0.0f, headerHeight + t[k] - scroll, getWidth(), h };
 }
 
 int Inspector::rowAt (yup::Point<float> p) const
@@ -165,7 +193,10 @@ int Inspector::rowAt (yup::Point<float> p) const
     const auto* s = specs();
     if (s == nullptr || p.getY() < headerHeight)
         return -1;
-    const int row = static_cast<int> ((p.getY() - headerHeight + scroll) / rowHeight);
+    const auto& t = rowTops();
+    const float y = p.getY() - headerHeight + scroll;
+    const auto it = std::upper_bound (t.begin(), t.end(), y);
+    const int row = static_cast<int> (it - t.begin()) - 1;
     return row >= 0 && row < static_cast<int> (s->size()) ? row : -1;
 }
 
@@ -177,7 +208,7 @@ void Inspector::paint (yup::Graphics& g)
     g.setStrokeWidth (1.0f);
     g.strokeLine (0.5f, 0.0f, 0.5f, getHeight());
 
-    const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f);
+    const auto font = labelFont();
     const auto* s = specs();
     g.setFillColor (ink);
     if (s == nullptr)
@@ -203,16 +234,19 @@ void Inspector::paint (yup::Graphics& g)
         const float v = isBound ? live->second : valueOf (spec);
 
         g.setFillColor (isBound ? blue : ink);
-        g.fillFittedText (yup::String (spec.name), font, { 10.0f, r.getY(), labelWidth - 12.0f, rowHeight }, yup::Justification::centerLeft);
+        g.fillFittedText (yup::String (spec.name), font, { 10.0f, r.getY(), labelWidth - 12.0f, r.getHeight() }, yup::Justification::centerLeft);
 
-        auto bar = yup::Rectangle<float> (labelWidth, r.getY() + 3.0f, getWidth() - labelWidth - 10.0f, rowHeight - 6.0f);
+        // The bar keeps its height, centred in a row a wrapped name made taller
+        auto bar = yup::Rectangle<float> (labelWidth, r.getCenterY() - (rowHeight - 6.0f) * 0.5f, getWidth() - labelWidth - 10.0f, rowHeight - 6.0f);
         if (spec.taper == Taper::toggle)
             bar = bar.withWidth (rowHeight - 6.0f);
         if (isOutputPair (spec))
         {
-            // A menu, not a slider: the pair (and the device's channel names)
+            // A menu, not a slider: the pair (and the device's channel names), clipped (the menu shows it all)
             g.setFillColor (ink);
-            g.fillFittedText (pairText (static_cast<int> (std::lround (v))) + "  v", font, bar.reduced (4.0f, 0.0f), yup::Justification::centerLeft);
+            auto inner = bar.reduced (4.0f, 0.0f);
+            text::fillLine (g, "v", font, inner.removeFromRight (10.0f), yup::Justification::centerRight);
+            text::fillLine (g, pairText (static_cast<int> (std::lround (v))), font, inner.withTrimmedRight (6.0f), yup::Justification::centerLeft);
             g.setStrokeColor (isBound ? blue : ink);
             g.strokeRect (bar);
             continue;
@@ -268,7 +302,7 @@ void Inspector::mouseDown (const yup::MouseEvent& e)
     {
         const auto r = rowBounds (dragRow);
         dragRow = -1;
-        chooseOutputPair (spec, { labelWidth, r.getY(), getWidth() - labelWidth - 10.0f, rowHeight });
+        chooseOutputPair (spec, { labelWidth, r.getY(), getWidth() - labelWidth - 10.0f, r.getHeight() });
         return;
     }
     if (spec.taper == Taper::toggle)
@@ -332,7 +366,7 @@ void Inspector::mouseDoubleClick (const yup::MouseEvent& e)
 bool Inspector::mouseWheel (const yup::MouseEvent&, const yup::MouseWheelData& wheel)
 {
     const auto* s = specs();
-    const float content = s != nullptr ? static_cast<float> (s->size()) * rowHeight : 0.0f;
+    const float content = s != nullptr ? rowTops().back() : 0.0f;
     scroll = std::clamp (scroll - wheel.getDeltaY() * 20.0f, 0.0f, std::max (0.0f, content - (getHeight() - headerHeight)));
     repaint();
     return true;

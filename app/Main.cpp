@@ -20,6 +20,7 @@
 #include "app/ui/GainStrip.h"
 #include "app/ui/ActiveBindings.h"
 #include "app/ui/GamepadView.h"
+#include "app/ui/TextDraw.h"
 #include "app/ui/WheelUnderPointer.h"
 #include "app/ui/Theme.h"
 #include "app/ui/TransportBar.h"
@@ -225,7 +226,7 @@ public:
         auto status = (audio.getEngine().isPowered() ? yup::String() : yup::String ("POWER OFF   ")) + deviceStatus() + "   rig: " + rig.getName() + rigStatus();
         if (yup::Time::getMillisecondCounterHiRes() < flashUntil)
             status = flashText;
-        g.fillFittedText (status, font, toolbar, yup::Justification::centerLeft);
+        tubarig::text::fillLines (g, status, font, toolbar, yup::Justification::centerLeft, 2);  // never a third line
 
         g.setStrokeWidth (1.0f);
         g.setStrokeColor (colors.ink);

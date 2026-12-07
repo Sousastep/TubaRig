@@ -57,6 +57,7 @@ private:
     void write (const ParamSpec& spec, float value, bool newTransaction);
     int rowAt (yup::Point<float> p) const;
     yup::Rectangle<float> rowBounds (int row) const;
+    const std::vector<float>& rowTops() const;  // n + 1 offsets from the first row; a wrapped name makes its row taller
     bool isOutputPair (const ParamSpec& spec) const;
     yup::String pairText (int firstChannel) const;
     void chooseOutputPair (const ParamSpec& spec, yup::Rectangle<float> area);
@@ -72,6 +73,9 @@ private:
     float dragStartX = 0.0f, dragStartNorm = 0.0f;
     bool dragged = false;
     yup::PopupMenu::Ptr menu;
+
+    mutable const std::vector<ParamSpec>* laidOut = nullptr;
+    mutable std::vector<float> tops;
 };
 
 } // namespace tubarig
