@@ -106,6 +106,7 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
         commit();
         return true;
     };
+    palette.onHover = [this] (const Palette::Item* item) { settings.showPaletteHelp (item != nullptr ? item->type : std::string()); };
     palette.onDrop = [this] (const Palette::Item& item, yup::Point<float> p)
     {
         const auto& type = item.type;

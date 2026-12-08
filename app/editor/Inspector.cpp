@@ -63,6 +63,15 @@ void Inspector::show (const std::string& blockId)
     refreshBound();
 }
 
+void Inspector::showPaletteHelp (const CatalogEntry* e)
+{
+    if (e != paletteEntry)
+    {
+        paletteEntry = e;
+        repaint();
+    }
+}
+
 yup::String Inspector::pairName (int firstChannel)
 {
     return yup::String (firstChannel + 1) + "-" + yup::String (firstChannel + 2);
@@ -293,6 +302,7 @@ void Inspector::paint (yup::Graphics& g)
     if (s == nullptr)
     {
         g.fillFittedText ("select one block", font, { 10.0f, 6.0f, getWidth() - 20.0f, 18.0f }, yup::Justification::centerLeft);
+        paintHelp (g, font);  // palette hover help works with nothing selected too
         return;
     }
 
@@ -424,11 +434,12 @@ void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
     const int numParams = s != nullptr ? static_cast<int> (s->size()) : 0;
 
     yup::String title, detail, body, sources;
-    if (e != nullptr && hoverHeader)
+    if (paletteEntry != nullptr || (e != nullptr && hoverHeader))
     {
-        title = yup::String (e->type + (e->variant.empty() ? "" : " " + e->variant));
-        body = yup::String (e->description);
-        sources = "Source: " + yup::String (e->sources);
+        const auto* b = paletteEntry != nullptr ? paletteEntry : e;
+        title = yup::String (b->type + (b->variant.empty() ? "" : " " + b->variant));
+        body = yup::String (b->description);
+        sources = "Source: " + yup::String (b->sources);
     }
     else if (s != nullptr && hoverRow >= 0 && hoverRow < numParams)
     {
@@ -448,7 +459,7 @@ void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
     {
         g.setFillColor (dim);
         text::fillLines (g, e != nullptr ? "Point at a parameter, or at the block's name, to see what it does."
-                                         : "Point at a block's parameters for help.",
+                                         : "Point at a block in the palette to see what it does, or select one for its parameters.",
                          font, area, yup::Justification::topLeft, std::max (1, static_cast<int> (area.getHeight() / line)));
         return;
     }

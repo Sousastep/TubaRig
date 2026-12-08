@@ -54,6 +54,8 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     , palette (canvas, "blocks", paletteSections())
 {
     palette.onDrop = [this] (const Palette::Item& item, yup::Point<float> p) { dropFromPalette (item.type, item.variant, p); };
+    palette.onHover = [this] (const Palette::Item* item)
+    { inspector.showPaletteHelp (item != nullptr ? findCatalogEntry (item->type, item->variant) : nullptr); };
     palette.previewLabel = [] (const Palette::Item& item)
     {
         const auto* entry = findCatalogEntry (item.type, item.variant);

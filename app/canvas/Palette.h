@@ -39,6 +39,9 @@ public:
     /** Whether a new block of this item can be inserted into a cord (blue) or not (red). */
     std::function<bool (const Item& item, int cord)> canDropOnCord;
 
+    /** The item under the pointer changed (nullptr: none), for the editors' hover help. */
+    std::function<void (const Item* item)> onHover;
+
     /** Wide enough for the longest label, header and the title on one line. */
     float getPreferredWidth() const;
 
@@ -47,6 +50,8 @@ public:
     void mouseDrag (const yup::MouseEvent& e) override;
     void mouseUp (const yup::MouseEvent& e) override;
     bool mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel) override;
+    void mouseMove (const yup::MouseEvent& e) override;
+    void mouseExit (const yup::MouseEvent& e) override;
 
 private:
     struct Row
@@ -57,11 +62,13 @@ private:
 
     std::vector<Row> layoutRows() const;
     const Item* itemAt (yup::Point<float> p) const;
+    void setHovered (const Item* item);
 
     Canvas& canvas;
     yup::String title;
     std::vector<Section> sections;
     const Item* dragging = nullptr;
+    const Item* hovered = nullptr;  // items never move (sections are fixed), so pointers stay valid
     float scroll = 0.0f;
 };
 

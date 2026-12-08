@@ -31,7 +31,8 @@ namespace tubarig
 
     Hover help: a panel at the bottom (the rows scroll above it) shows what the hovered row
     does (its range and default too), or, over the header, what the block does and where its
-    algorithm comes from. The texts are CatalogEntry's (engine/graph/descriptions/). */
+    algorithm comes from. A block hovered in the palette shows the same help for that block
+    while the pointer is on it. The texts are CatalogEntry's (engine/graph/descriptions/). */
 class Inspector final : public yup::Component
 {
 public:
@@ -39,6 +40,10 @@ public:
 
     /** "" shows nothing. Cheap to call every frame. */
     void show (const std::string& blockId);
+
+    /** A palette item under the pointer (nullptr: none): its description and source take
+        the help panel while it's there. */
+    void showPaletteHelp (const CatalogEntry* entry);
 
     /** After an edit is committed (the editor rebuilds). */
     std::function<void()> onCommitted;
@@ -90,6 +95,7 @@ private:
     float scroll = 0.0f;
     int hoverRow = -1;         // the row under the pointer (-1: none)
     bool hoverHeader = false;  // the pointer is over the block's name
+    const CatalogEntry* paletteEntry = nullptr;  // hovered in the palette (blockCatalog() is static)
 
     int dragRow = -1;
     float dragStartX = 0.0f, dragStartNorm = 0.0f;

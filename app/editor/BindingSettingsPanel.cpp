@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingSettingsPanel.h"
+#include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
 #include "engine/bindings/BindingEdits.h"
@@ -86,6 +87,11 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
     g.strokeLine (0.5f, 0.0f, 0.5f, getHeight());
 
     const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f);
+    if (const auto* hovered = paletteType.empty() ? nullptr : bedits::infoForType (paletteType))
+    {
+        paintPaletteHelp (g, font, *hovered);
+        return;
+    }
     const auto block = session.getBindings().findBlock (yup::String (id));
     const auto* info = bedits::infoFor (session.getBindings(), id);
     g.setFillColor (ink);
@@ -124,7 +130,28 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
     }
 
     // Ports, so wiring is easy to read
-    float y = headerHeight + static_cast<float> (info->settings.size()) * rowHeight + 12.0f;
+    const float y = paintPorts (g, font, *info, headerHeight + static_cast<float> (info->settings.size()) * rowHeight + 12.0f);
+
+    const auto unresolved = engine.getUnresolvedTargets();
+    if (std::find (unresolved.begin(), unresolved.end(), id) != unresolved.end())
+    {
+        g.setFillColor (red);
+        g.fillFittedText (yup::String ("no ") + prop (block, "node") + "." + prop (block, "param") + " in the rig: does nothing", font,
+                          { 10.0f, y + 4.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
+    }
+}
+
+void BindingSettingsPanel::showPaletteHelp (const std::string& type)
+{
+    if (type != paletteType)
+    {
+        paletteType = type;
+        repaint();
+    }
+}
+
+float BindingSettingsPanel::paintPorts (yup::Graphics& g, const yup::Font& font, const BindingBlockInfo& info, float y)
+{
     const auto ports = [&] (const char* title, const std::vector<BindingPort>& list)
     {
         if (list.empty())
@@ -137,16 +164,27 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
                               { 18.0f, y, getWidth() - 28.0f, 14.0f }, yup::Justification::centerLeft);
         y += 6.0f;
     };
-    ports ("inlets", info->inputs);
-    ports ("outlets", info->outputs);
+    ports ("inlets", info.inputs);
+    ports ("outlets", info.outputs);
+    return y;
+}
 
-    const auto unresolved = engine.getUnresolvedTargets();
-    if (std::find (unresolved.begin(), unresolved.end(), id) != unresolved.end())
+void BindingSettingsPanel::paintPaletteHelp (yup::Graphics& g, const yup::Font& font, const BindingBlockInfo& info)
+{
+    // The block as it would arrive: its type, what it does (wrapped), its ports
+    const float width = getWidth() - 20.0f;
+    g.setFillColor (ink);
+    text::fillLine (g, yup::String (info.type), font.withHeight (12.0f), { 10.0f, 4.0f, width, 18.0f }, yup::Justification::centerLeft);
+    float y = 26.0f;
+    const yup::String description (info.description);
+    if (description.isNotEmpty())
     {
-        g.setFillColor (red);
-        g.fillFittedText (yup::String ("no ") + prop (block, "node") + "." + prop (block, "param") + " in the rig: does nothing", font,
-                          { 10.0f, y + 4.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
+        const int lines = std::min (text::numLines (description, font, width), 8);
+        const float h = static_cast<float> (lines) * text::lineHeight (font);
+        text::fillLines (g, description, font, { 10.0f, y, width, h }, yup::Justification::topLeft, lines);
+        y += h;
     }
+    paintPorts (g, font, info, y + 10.0f);
 }
 
 void BindingSettingsPanel::mouseDown (const yup::MouseEvent& e)

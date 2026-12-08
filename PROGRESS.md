@@ -3118,3 +3118,35 @@ Freq 150–300 Hz, Q 1–4, so the drive after it clips more evenly. Bypass it t
   limiting) or summed with a dry path (a notch at Freq: a Mixer with the dry gives a one-stage
   phaser).
 - Moving Freq or Q quickly bends the pitch for a moment (the phase moving), not a click.
+
+## UX pass: palette hover help — 2026-12-08
+
+At the human's request: pointing at a block in the palette says what it is.
+
+**Built.**
+- `Palette::onHover` (the item under the pointer, nullptr when none): set on mouse move, after
+  a wheel scroll and after a drop; cleared on mouse exit, except while an item is being dragged
+  out onto the canvas.
+- **Rig view:** `Inspector::showPaletteHelp (entry)`. While a palette item is hovered, the
+  Inspector's help panel shows that block's (or experimental variant's) name, description and
+  source, the same text as hovering the block's name in the inspector. This also works with
+  nothing selected: the help panel is now drawn under "select one block" too, with the hint
+  "Point at a block in the palette to see what it does, or select one for its parameters."
+- **Bindings view:** `BindingSettingsPanel::showPaletteHelp (type)`. While a palette item is
+  hovered, the settings panel shows that block type instead of the selection: its name, its
+  one-line description (wrapped, at most 8 lines), and its inlets and outlets with their types.
+  The port list is now `paintPorts()`, shared with the normal view.
+
+**Gates.** `just build` clean, `just test` pass, `just canvas-fps` 60.0 fps (paint 1.01 ms).
+App-only change (engine untouched), so rtsan/swap/drift weren't run. Checked in the app
+(full-screen control, `--no-audio`): hovering Compressor shows "Compressor Clean" with its text
+and source in the help panel; moving onto the canvas brings back the hint; in the Bindings view,
+hovering Deadzone shows its description and ports in the settings panel.
+
+**Try.** `just run` and move the pointer down the palette: the bottom of the inspector says what
+each block is and where it comes from. View: bindings, do the same: the right panel shows each
+binding block's description and ports.
+
+**Gotchas for next session.**
+- Palette hover help uses the same catalog texts as the inspector (`engine/graph/descriptions/`),
+  so a new block's description shows in both places.
