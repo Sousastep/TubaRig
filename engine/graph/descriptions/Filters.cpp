@@ -80,6 +80,13 @@ void addFilters (std::vector<Block>& b)
                                 "is dry." },
                      { "resonance", "Adds a peak at the filter's edge, in %, for a sharper sweep." },
                      { "mod_depth", "How far the orange mod inlet moves the sweep, in %." } } });
+    b.push_back ({ "Phase Rotator", "",
+                   "Turns the phase across the spectrum without changing loudness (a 2nd-order allpass). Evens out "
+                   "lopsided brass waveforms before drive or limiting, so peaks drop and they clip more evenly.",
+                   "phaserotate_gendsp.txt (Max gen~, the human's own): a Cytomic SVF allpass; ported for TubaRig.",
+                   { { "freq_hz", "Where the phase flips 180 degrees, in Hz. 220 Hz suits low brass." },
+                     { "q", "How sharp the phase turn is (0.5-20.5). Low Q spreads it over many octaves; high Q gathers it "
+                            "close around Freq." } } });
 
     // Formant
     b.push_back ({ "Formant", "",

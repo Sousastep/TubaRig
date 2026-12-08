@@ -3073,3 +3073,48 @@ same expectations (and 14 kHz now also checked with the band-pass off). It's out
 `just test` now takes 2 min 16 s with the build (was 3 min 58 s); `just test-quick` is unchanged (it already skipped this test).
 Gates: `just test` passes (the full suite, run again after the short round); Stutter tests pass
 under RTSan too.
+
+## Phase Rotator — 2026-12-08
+
+A port of the human's `phaserotate_gendsp.txt` (Max gen~), from the spec in
+`~/Documents/phase_rotator_port/TUBARIG_PORT_SPEC.md`, without its mod inlet, Mod depth and Mix
+and with no stages control (the human's call).
+
+**Built** (`engine/blocks/Filter/PhaseRotatorBlock`, EQ & filters, after DJ Filter; a type with
+no variant, like EQ).
+- A 2nd-order Cytomic (TPT) SVF allpass: unity level at every frequency, the phase turning from
+  0° at DC through −180° at Freq to −360° at Nyquist. Linear: base rate, no latency. Mono or
+  stereo (follows its input, one state per channel).
+- **Freq** 10 Hz–20 kHz (log, default 220 Hz), kept under 0.49 × the sample rate (the source's
+  clip to Nyquist overflowed `tan()` there). **Q** 0.5–20.5 (log, default 3.7 = the source's
+  in3 0.16), shown as Q rather than the source's 0–1 knob. Both glide in log space (20 ms one-pole).
+- The output is the source's `lp + hp − r·bp`, written as `x − 2·r·v1` (r = 1/Q, the Cytomic k:
+  not `Svf.h`'s 1/(2Q)).
+- `latencyMeasurable` false (group delay, not latency); bypass is the undelayed dry.
+- Fixture `filters.tubarig.json` gains a Phase Rotator (180 Hz, Q 2) between JB LPF and the
+  Output, rendered by `just rtsan`.
+
+**Gates.**
+- `just test`: +5 tests, + conformance.
+  - Unity magnitude within 0.05 dB at 44.1/48/96 kHz × Freq 80/220/1500 × Q 0.5/1/3.7/20.5 ×
+    40 Hz–5 kHz.
+  - Phase matches the bilinear-mapped (s² − s/Q + 1)/(s² + s/Q + 1) within 0.5° (Q 0.5 and
+    3.7, 55–880 Hz); −180° at Freq.
+  - Sample for sample (< 1e-5) against the gen~ equations word for word, impulse + sawtooth,
+    220 Hz Q 3.7 and 1 kHz Q 10.5, at three rates and 333-sample blocks.
+  - Stereo channels are independent (each equals a mono run of it alone); identical L/R give
+    identical outputs.
+  - A Freq/Q jump glides: second difference ≤ 4× the steady tone's (measured 2.3×: the tone's
+    phase turning a full cycle in the glide bends its pitch up for a moment).
+- `just rtsan` clean (filters render with the rotator). `just swap-test` PASS (32/64/128).
+- Not heard yet.
+
+**Try.** `just run`, drop a **Phase Rotator** (EQ & filters) before an Overdrive, Distortion or
+Limiter. It sounds the same on its own; watch the meters: tuba peaks often drop a dB or more at
+Freq 150–300 Hz, Q 1–4, so the drive after it clips more evenly. Bypass it to compare.
+
+**Gotchas for next session.**
+- On its own it should be inaudible (allpass); its effect shows in what comes after (drive,
+  limiting) or summed with a dry path (a notch at Freq: a Mixer with the dry gives a one-stage
+  phaser).
+- Moving Freq or Q quickly bends the pitch for a moment (the phase moving), not a click.

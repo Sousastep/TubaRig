@@ -564,3 +564,163 @@ TEST (Filter, CompSourceChangeIsSmooth)
     }
 }
 
+
+//==============================================================================
+// Phase Rotator: phaserotate_gendsp.txt, a Cytomic SVF allpass.
+namespace
+{
+/** Steady-state complex response at f: Hann-windowed single-bin DFT of the output over the
+    input's, over the last second of 1.5 s. */
+std::complex<double> rotatorResponse (double fc, double q, double f, double sr)
+{
+    NodeRunner r ("Phase Rotator", "", { { "freq_hz", static_cast<float> (fc) }, { "q", static_cast<float> (q) } }, sr, 64);
+    const int len = static_cast<int> (sr * 1.5), from = static_cast<int> (sr * 0.5);
+    const auto in = sine (f, sr, len);
+    const auto out = r.run (in);
+    std::complex<double> a, b;
+    for (int i = from; i < len; ++i)
+    {
+        const double w = 0.5 - 0.5 * std::cos (2.0 * pi * (i - from) / (len - from));
+        const auto e = std::polar (w, -2.0 * pi * f * i / sr);
+        a += static_cast<double> (out[static_cast<std::size_t> (i)]) * e;
+        b += static_cast<double> (in[static_cast<std::size_t> (i)]) * e;
+    }
+    return a / b;
+}
+
+/** The bilinear-mapped prototype (s^2 - s/Q + 1) / (s^2 + s/Q + 1). */
+std::complex<double> rotatorAnalytic (double fc, double q, double f, double sr)
+{
+    const std::complex<double> s (0.0, std::tan (pi * f / sr) / std::tan (pi * fc / sr));
+    return (s * s - s / q + 1.0) / (s * s + s / q + 1.0);
+}
+} // namespace
+
+TEST (Filter, PhaseRotatorUnityMagnitude)
+{
+    for (const double sr : { 44100.0, 48000.0, 96000.0 })
+        for (const double fc : { 80.0, 220.0, 1500.0 })
+            for (const double q : { 0.5, 1.0, 3.7, 20.5 })
+                for (const double f : { 40.0, 110.0, 220.0, 500.0, 1500.0, 5000.0 })
+                    EXPECT_NEAR (20.0 * std::log10 (std::abs (rotatorResponse (fc, q, f, sr))), 0.0, 0.05)
+                        << sr << " Hz, fc " << fc << ", Q " << q << ", " << f << " Hz";
+}
+
+TEST (Filter, PhaseRotatorMatchesAnalyticPhase)
+{
+    const double sr = 48000.0;
+    for (const double q : { 0.5, 3.7 })
+        for (const double f : { 55.0, 110.0, 220.0, 440.0, 880.0 })
+        {
+            const double measured = std::arg (rotatorResponse (220.0, q, f, sr) / rotatorAnalytic (220.0, q, f, sr));
+            EXPECT_NEAR (measured * 180.0 / pi, 0.0, 0.5) << "Q " << q << ", " << f << " Hz";
+        }
+    // Exact polarity inversion at Freq
+    EXPECT_NEAR (std::abs (std::arg (rotatorResponse (220.0, 3.7, 220.0, sr))) * 180.0 / pi, 180.0, 0.5);
+}
+
+TEST (Filter, PhaseRotatorMatchesGendspReference)
+{
+    for (const double sr : { 44100.0, 48000.0, 96000.0 })
+        for (const auto& [fcF, in3] : { std::pair { 220.0f, 0.16f }, std::pair { 1000.0f, 0.5f } })
+        {
+            const float qF = in3 * 20.0f + 0.5f;
+            NodeRunner r ("Phase Rotator", "", { { "freq_hz", fcF }, { "q", qF } }, sr, 333);
+            const int len = static_cast<int> (sr / 4);
+            std::vector<float> in (static_cast<std::size_t> (len), 0.0f);
+            in[0] = 1.0f;
+            for (int i = len / 8; i < len; ++i)  // a 220 Hz sawtooth after the impulse
+                in[static_cast<std::size_t> (i)] = 0.5f * static_cast<float> (2.0 * std::fmod (220.0 * i / sr, 1.0) - 1.0);
+            const auto out = r.run (in);
+
+            // phaserotate_gendsp.txt, word for word
+            const double cf = static_cast<double> (fcF), q = static_cast<double> (qF);
+            double y0 = 0.0, y1 = 0.0, worst = 0.0;
+            for (int i = 0; i < len; ++i)
+            {
+                const double xin = static_cast<double> (in[static_cast<std::size_t> (i)]);
+                const double g = std::tan (cf * pi / sr);
+                const double rr = 1.0 / q;
+                const double a1 = 1.0 / (1.0 + g * (g + rr));
+                const double a2 = g * a1;
+                const double a3 = g * a2;
+                const double v3 = xin - y1;
+                const double v1 = a1 * y0 + a2 * v3;
+                const double v2 = y1 + a2 * y0 + a3 * v3;
+                y0 = 2.0 * v1 - y0;
+                y1 = 2.0 * v2 - y1;
+                const double lp = v2, bp = v1, hp = xin - rr * v1 - v2;
+                worst = std::max (worst, std::abs (lp + hp - rr * bp - static_cast<double> (out[static_cast<std::size_t> (i)])));
+            }
+            EXPECT_LT (worst, 1.0e-5) << sr << " Hz, fc " << cf;
+        }
+}
+
+TEST (Filter, PhaseRotatorStereoChannelsAreIndependent)
+{
+    const double sr = 48000.0;
+    const int n = 4800;
+    auto make = [&]
+    {
+        auto node = BlockRegistry::getInstance().create ("Phase Rotator", "");
+        node->prepareNode (sr, n);
+        return node;
+    };
+    const auto left = sine (110.0, sr, n), other = sine (523.0, sr, n, 0.4f);
+
+    // Each channel of a stereo run equals a mono run of that channel alone
+    auto runOne = [&] (const std::vector<float>& l, const std::vector<float>* rIn, std::vector<float>& lOut, std::vector<float>& rOut)
+    {
+        auto node = make();
+        const int ch = rIn != nullptr ? 2 : 1;
+        ChannelBuffer inBuf, outBuf;
+        inBuf.allocate (ch, n);
+        outBuf.allocate (ch, n);
+        std::copy (l.begin(), l.end(), inBuf.channel (0));
+        if (rIn != nullptr)
+            std::copy (rIn->begin(), rIn->end(), inBuf.channel (1));
+        AudioPorts audio;
+        audio.inputs[0] = &inBuf;
+        audio.numInputs = 1;
+        audio.outputs[0] = &outBuf;
+        audio.numOutputs = 1;
+        ControlPorts control;
+        node->processNode (audio, control, n);
+        lOut.assign (outBuf.channel (0), outBuf.channel (0) + n);
+        rOut.assign (outBuf.channel (ch - 1), outBuf.channel (ch - 1) + n);
+    };
+    std::vector<float> sl, sr2, ml, mr, ol, orr, il, ir;
+    runOne (left, &other, sl, sr2);
+    runOne (left, nullptr, ml, mr);
+    runOne (other, nullptr, ol, orr);
+    runOne (left, &left, il, ir);
+    for (int i = 0; i < n; ++i)
+    {
+        const auto k = static_cast<std::size_t> (i);
+        ASSERT_EQ (sl[k], ml[k]) << i;
+        ASSERT_EQ (sr2[k], ol[k]) << i;
+        ASSERT_NEAR (il[k], ir[k], 1.0e-6f) << i;
+    }
+}
+
+TEST (Filter, PhaseRotatorFreqAndQChangesAreSmooth)
+{
+    // A jump of Freq 80 Hz -> 2 kHz and Q 0.5 -> 20.5 on a 110 Hz tone glides (20 ms log
+    // smoothing). The tone's phase turns a full cycle during the glide, which bends its pitch
+    // up for a moment (~2.3x the steady second difference); a step would be thousands of times.
+    const double sr = 48000.0;
+    NodeRunner r ("Phase Rotator", "", { { "freq_hz", 80.0f }, { "q", 0.5f } }, sr, 64);
+    const auto in = sine (110.0, sr, static_cast<int> (sr));
+    const auto steady = r.run (in);
+    r.set ("freq_hz", 2000.0f);
+    r.set ("q", 20.5f);
+    const auto moved = r.run (in);
+    auto maxD2 = [] (const std::vector<float>& v, std::size_t from)
+    {
+        double m = 0.0;
+        for (std::size_t i = from + 2; i < v.size(); ++i)
+            m = std::max (m, std::abs (static_cast<double> (v[i]) - 2.0 * static_cast<double> (v[i - 1]) + static_cast<double> (v[i - 2])));
+        return m;
+    };
+    EXPECT_LT (maxD2 (moved, 0), 4.0 * maxD2 (steady, steady.size() / 2));
+}

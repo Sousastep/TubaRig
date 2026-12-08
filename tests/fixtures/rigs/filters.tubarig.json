@@ -255,6 +255,31 @@
         ]
       },
       {
+        "type": "Node",
+        "properties": {
+          "id": "rot",
+          "type": "Phase Rotator",
+          "x": 0,
+          "y": 380
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "freq_hz",
+              "value": 180.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "q",
+              "value": 2.0
+            }
+          }
+        ]
+      },
+      {
         "type": "Cord",
         "properties": {
           "from": "in",
@@ -340,7 +365,7 @@
         "properties": {
           "from": "jb",
           "fromPort": 0,
-          "to": "out",
+          "to": "rot",
           "toPort": 0
         }
       },
@@ -351,6 +376,15 @@
           "fromPort": 0,
           "to": "jb",
           "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "rot",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
         }
       }
     ]
