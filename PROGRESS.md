@@ -2679,3 +2679,93 @@ binding block), planned after 8i. The 8f Link human gate passed (checked with Li
 - Absolute user sample paths make rigs non-portable; there is no "collect samples" yet.
 - Next: 8h2 (Overdub looper, loopers to Performance, LooperState), then 8j. 8h2's one-button
   scheme in PLAN_TEMPO is a proposal awaiting the human's OK.
+
+## 8h2. Overdub looper, loopers to Performance, LooperState — 2026-12-07
+
+From the human's decisions (PLAN_TEMPO §7 #8–#13); the one-button scheme was confirmed by the human.
+
+**Built.**
+- **Looper variants:** `Dual-head` (the 8h jb.looper port, first = default, so rigs saved with
+  no variant load it) and **`Overdub`**; both in the **Performance** section, both with `loop` +
+  `dry` outlets (a variant swap keeps the cords; the recording doesn't carry over).
+- `engine/core/Looper.h`: `LooperState` (0 stopped, 1 armed, 2 recording, 3 playing,
+  4 overdubbing, 5 stopping), `LooperStatus` (+ position, loopStarts, hasLoop, canUndo/canRedo)
+  and the `LooperSource` interface both variants implement. Dual-head now reports its position
+  and loop starts too.
+- **Looper Overdub** (`engine/blocks/Performance/OverdubLooperBlock`, ring-out):
+  - Params: `button` (momentary), `quantize` Free | Beat | Bar (default Bar), `looper_length`
+    Auto | 1 | 2 | 4 | 8 | 16 bars (default Auto), `overdub_fb` (old layers' level per overdub
+    pass, default 100 %), `loop_level_db`.
+  - One button: empty → record; recording → close and play (Auto); playing ↔ overdubbing;
+    stopped with a loop → play from the top. Double tap → stop (20 ms fade, loop kept). Hold 1 s →
+    undo / redo the last layer (an unfinished one is discarded) while playing, clear while
+    stopped or recording. A press acts at once at its quantize line; a double tap or hold
+    first undoes that press's own action (cancels a pending one).
+  - Quantize applies while the transport plays or Link is on; stopped, a press acts on its
+    own sample. A fixed length closes by itself; a press while recording then overdubs once it
+    closes.
+  - Auto: the nearest whole bar (≥ 1) on the grid (if that line has passed, it closes at once
+    and plays from where the grid is). Transport stopped and Link off: the recording sets the
+    BPM (the bar count nearest the current tempo, 20–300) and starts the transport with beat 1
+    at the loop start. Blocks can now send tempo commands: `ControlPorts::tempoSink`, applied
+    by the Engine after the chunk (live nodes only, never ghosts).
+  - Locked to the beat grid: position = frac((beat − start) / loop beats) × loop samples, Hermite
+    reads, so it never drifts and follows tempo changes by varispeed; a clock jump crossfades
+    10 ms. The 10 ms recorded after the close are crossfaded into the loop's start (seam).
+  - Overdub: old × feedback + input where the head passes (10 ms punch fades). The layer is
+    written into a third buffer as the head passes (a per-sample layer stamp says which buffer
+    holds each sample), then the head copies the rest and the layer commits: no copies or
+    clears on the audio thread. Three 60 s stereo buffers (loop, undo, layer): ~69 MB at
+    48 kHz, ~138 MB at 96 kHz; undo/redo swap loop and undo with a 10 ms crossfade.
+- **LooperState** binding block (Tempo section): `node` (+ `node_type` fallback) picks a Looper;
+  outlets `state` (Index), `position` (0..1), `recording` (Gate: recording or overdubbing),
+  `loop_start` (Trigger: record start and each pass). Unresolved = reads stopped (reported like
+  a Target). Works for both variants. A Target on `looper.button` drives either looper.
+- **Canvas:** the readout follows the variant: Overdub shows STOP / ARM / REC / PLAY / DUB, the
+  recording's bar (Auto) or length progress, the loop position (red while overdubbing),
+  "undo"/"redo" when available, the bar count or "empty" while stopped.
+- Fixtures: `looper_overdub.tubarig.json` + `bindings/looper_bars.tubabind.json` (a press every
+  bar: record, close, overdub, punch out…; LooperState drives a Gain), rendered by `just rtsan`.
+- `just drift-test` gains **Looper Overdub** (4 bars, a click repeated every pass for 5 min).
+
+**Gates.**
+- `just test`: +10 tests (`LooperVariants`, `OverdubLooper.*`, `LooperStateBinding`), + conformance.
+  - Variants: Dual-head is the default, both in Performance, same ports.
+  - Bar-quantized 1-bar loop: armed, records bar 1, plays from bar 2, every pass equals the
+    recording (< 2e-5) outside the seam; no steps.
+  - Seam: a tone that doesn't fit the loop wraps with no larger second difference than elsewhere.
+  - Overdub at 50 % feedback: next pass = 0.5 × old + new; layer commits; hold = undo (plain loop
+    again), hold = redo (layered again); no steps anywhere.
+  - Double tap cancels the pending punch-in and stops (silent within 20 ms, loop kept); a press
+    plays from the top on the next bar; hold while stopped clears.
+  - Auto on the grid: 2.1 bars → 2 bars at once, 2.7 bars → waits for 3; plays on the grid.
+  - Auto stopped at 100 BPM: 2.479 s → 1 bar at 96.81 BPM, transport playing with beat 0 at the
+    close, loop on that grid.
+  - 137 BPM, blocks 1/7/64/333/2048: a click comes back 8 beats later within 1e-3 sample.
+  - Bypass stops and keeps the loop. LooperState: states, position, recording gate, one
+    trigger per loop start, either variant, unresolved = stopped.
+- `just rtsan` clean (Overdub looper render with LooperState included). `just drift-test` PASS:
+  Looper Overdub worst drift 5e-9 samples/min, worst error 1.5e-7 samples, 684 passes.
+- `just swap-test` PASS (32/64/128). `just canvas-fps` PASS.
+- Not heard yet; the Overdub canvas readout and the LooperState box not seen in the app.
+
+**Try.** `just run`, drop a **Looper** (Performance) after Input, click its variant → Overdub;
+wire `loop` and `dry` to the Output. Press Play in the toolbar (quantize waits for bar lines).
+Bind a gamepad button: Bindings view, Button → Target `looper.button` (absolute). Tap: ARM, then
+REC on the next bar; tap: it closes on the nearest bar and plays; tap: DUB (play over it); tap:
+back to PLAY; hold 1 s: undo (hold again: redo); double tap: stop; tap: plays from the top on
+the next bar; double tap, then hold: clear. With the transport stopped and Auto, the first loop
+sets the tempo and starts the transport. A **LooperState** block (Tempo section) reads it for
+other bindings (e.g. `recording` → a Target that lights or ducks something).
+
+**Gotchas for next session.**
+- The press is read once per device block (as every param binding); its action lands on the
+  quantize line or the block start.
+- Revert on double tap / hold: with quantize Free, a punch-in that already started is discarded
+  (its layer, not the previous ones: undo survives, the layer has its own buffer).
+- A tempo change while a loop plays varispeeds it (pitch moves); overdubbing during a tempo
+  change can drop or skip input samples at the write head.
+- Layer stamps are 8-bit ids: more than ~250 discarded layers in a row without a commit could
+  alias an old stamp (not reachable in normal use).
+- 8j next: synced factory Performances (the Dub + Looper Jam layout should use the one-button
+  loopers and the Drum Sampler pads).

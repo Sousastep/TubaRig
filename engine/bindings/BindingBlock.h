@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "engine/core/Looper.h"
 #include "engine/core/Analysis.h"
 #include "engine/core/EffectNode.h"
 #include "engine/core/Tempo.h"
@@ -95,6 +96,7 @@ struct BlockConfig
     int slot = -1;              // Parameter Target: index into the program's parameter slots (-1 = unresolved: no-op)
     unsigned connected = 0;     // bit per input that has a wire
     GraphAction action;         // Graph Action: the request to send
+    const LooperSource* looper = nullptr;  // LooperState: the Looper it reads (null = unresolved)
 };
 
 /** A block's settings as given in the model: strings, numbers parsed on demand. */

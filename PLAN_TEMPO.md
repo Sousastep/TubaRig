@@ -526,6 +526,12 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
 
 Planned 2026-12-07 (§7 #8–#13). Built after 8i, before 8j.
 
+> **Done 2026-12-07** (PROGRESS.md). The one-button scheme below was confirmed by the human.
+> Details settled while building: with a fixed length the loop closes by itself, so a press
+> while recording makes it overdub once it closes; quantize applies only while the transport
+> plays or Link is on; a double tap while recording closes at the last whole bar and stops;
+> three 60 s buffers (loop, undo, the layer being written) so an overdub never touches undo.
+
 - **Variants.** `Looper` gets two variants: **Dual-head** (the 8h jb.looper port, default, so
   rigs saved with no variant load unchanged) and **Overdub**. Both keep the `loop` (port 0) and
   `dry` (port 1) outlets, so a variant swap keeps the cords; the recording itself doesn't carry
@@ -536,7 +542,7 @@ Planned 2026-12-07 (§7 #8–#13). Built after 8i, before 8j.
     when a press takes effect), `looper_length` (`Auto|1|2|4|8|16` bars, default `Auto`),
     `overdub_fb` (0–100 %, the old layers' level on each overdub pass, default 100 %),
     `loop_level_db` (−60..+6 dB).
-  - **One-button scheme (proposed by the agent, to be confirmed by the human before 8h2):**
+  - **One-button scheme (confirmed by the human, 2026-12-07):**
     a press acts at once (at the next quantize line); if it turns out to be the first of a
     double tap or a hold, its action is reverted and the gesture's action is taken instead.
     - Empty: press = record. Recording: press = close the loop and play. Playing: press =

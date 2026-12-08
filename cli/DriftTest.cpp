@@ -183,11 +183,16 @@ SyncedResult runSynced (bool tremolo, double sr, int block, double bpm)
     half a beat in, on its `stutter` outlet, for the whole 5 minutes. Each echo's position is the
     centroid of the samples around it (the Delay's Hermite reads reproduce linear functions, so
     that is the exact fractional delay; the Stutter's fast cubic is within 0.1 sample of it),
-    against the analytic time. */
-SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
+    against the analytic time.
+    Looper Overdub (8h2; 4 bars, quantize Free, recording from sample 0): a click at beat 0.5
+    comes back every 16 beats (one loop) for the whole 5 minutes, on its `loop` outlet (its
+    position is the beat grid, read with Hermite interpolation). */
+SyncedResult runEchoes (int kind, double sr, int block, double bpm)
 {
-    auto node = stutter ? tubarig::BlockRegistry::getInstance().create ("Stutter", "")
-                        : tubarig::BlockRegistry::getInstance().create ("Delay", "Digital");
+    const bool stutter = kind == 1, looper = kind == 2;
+    auto node = stutter  ? tubarig::BlockRegistry::getInstance().create ("Stutter", "")
+              : looper ? tubarig::BlockRegistry::getInstance().create ("Looper", "Overdub")
+                       : tubarig::BlockRegistry::getInstance().create ("Delay", "Digital");
     SyncedResult r;
     if (node == nullptr)
     {
@@ -200,6 +205,12 @@ SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
     {
         set ("wet_db", 0.0f);
         set ("bandpass", 0.0f);  // its phase would move the centroid
+    }
+    else if (looper)
+    {
+        set ("quantize", 0.0f);
+        set ("looper_length", 3.0f);  // 4 bars
+        set ("button", 1.0f);         // pressed on sample 0, released after the first block
     }
     else
     {
@@ -214,7 +225,7 @@ SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
 
     tubarig::ChannelBuffer in, out, dryOut;
     in.allocate (1, block);
-    out.allocate (stutter ? 2 : 1, block);
+    out.allocate (stutter || looper ? 2 : 1, block);
     dryOut.allocate (2, block);
     tubarig::AnalysisContext analysis;
     tubarig::ControlPorts control;
@@ -224,20 +235,22 @@ SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
     audio.numInputs = 1;
     audio.outputs[0] = &out;
     audio.numOutputs = 1;
-    if (stutter)
+    if (stutter || looper)
     {
-        audio.outputs[1] = &dryOut;  // the Stutter's `dry` outlet
+        audio.outputs[1] = &dryOut;  // the Stutter's or Looper's `dry` outlet
         audio.numOutputs = 2;
     }
 
     const auto total = static_cast<long long> (minutes * 60.0 * sr);
     const long double samplesPerBeat = 60.0L * static_cast<long double> (sr) / static_cast<long double> (bpm);
     const long long stutterClick = static_cast<long long> (std::ceil (0.5L * samplesPerBeat));
-    long long nextClick = stutter ? stutterClick : analyticStart (1, bpm, sr);
+    long long nextClick = stutter || looper ? stutterClick : analyticStart (1, bpm, sr);
     long long clickBeat = 1;  // Delay: the beat of nextClick
     long long echo = 0;       // the echo being looked for
     const auto expectedAt = [&] (long long k) -> long double
     {
+        if (looper)
+            return static_cast<long double> (stutterClick) + static_cast<long double> (k + 1) * 16.0L * samplesPerBeat;
         return stutter ? static_cast<long double> (stutterClick) + static_cast<long double> (k + 1) * samplesPerBeat
                        : static_cast<long double> (analyticStart (k + 1, bpm, sr)) + samplesPerBeat;
     };
@@ -259,7 +272,7 @@ SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
         {
             if (nextClick >= pos)
                 x[nextClick - pos] = 1.0f;
-            if (stutter)
+            if (stutter || looper)
                 nextClick = total;
             else
                 nextClick = analyticStart (++clickBeat, bpm, sr);
@@ -267,6 +280,8 @@ SyncedResult runEchoes (bool stutter, double sr, int block, double bpm)
         const auto tempo = clock.advance (n);
         control.tempo = &tempo;
         node->processNode (audio, control, n);
+        if (looper && pos == 0)
+            set ("button", 0.0f);
         const float* o = out.channel (0);
         for (int i = 0; i < n; ++i)
         {
@@ -446,21 +461,24 @@ int runDriftTest()
         std::printf ("    worst drift %.3g samples/min, worst error %.3g samples, %lld crossings checked\n", worst, worstMaxSynced, crossings);
     }
 
-    // Synced Delay Digital and Stutter (8e)
-    for (const bool stutter : { false, true })
+    // Synced Delay Digital and Stutter (8e), Looper Overdub (8h2)
+    for (const int kind : { 0, 1, 2 })
     {
-        std::printf ("  Synced %s (1/4; every echo's position):\n", stutter ? "Stutter" : "Delay Digital");
+        if (kind == 2)
+            std::printf ("  Looper Overdub (4 bars; every pass's position):\n");
+        else
+            std::printf ("  Synced %s (1/4; every echo's position):\n", kind == 1 ? "Stutter" : "Delay Digital");
         double worst = 0.0, worstMaxEcho = 0.0;
         long long echoes = 0;
         for (const double sr : rates)
             for (const int block : blocks)
             {
                 const double bpm = tempos[static_cast<std::size_t> (block) % 3];
-                const auto r = runEchoes (stutter, sr, block, bpm);
+                const auto r = runEchoes (kind, sr, block, bpm);
                 worst = std::max (worst, r.drift);
                 worstMaxEcho = std::max (worstMaxEcho, r.maxError);
                 echoes += r.crossings;
-                const auto expected = static_cast<long long> (minutes * bpm) - 3;
+                const auto expected = static_cast<long long> (minutes * bpm / (kind == 2 ? 16.0 : 1.0)) - 3;
                 const bool ok = r.drift < 1.0 && r.maxError < 1.0 && r.crossings >= expected;
                 pass = pass && ok;
                 if (! ok)

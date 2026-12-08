@@ -7,6 +7,7 @@
 #include "app/editor/Inspector.h"
 #include "app/ui/MeterBank.h"
 #include "engine/blocks/Delay/LooperBlock.h"
+#include "engine/blocks/Performance/OverdubLooperBlock.h"
 #include "engine/graph/RigEdits.h"
 
 namespace tubarig
@@ -50,7 +51,7 @@ private:
 
     void paintAnalysis (yup::Graphics& g, yup::Rectangle<float> r);
     /** Beside a Looper box (after its meters, from xStart): its state and progress bars. */
-    void paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, const LooperStatus& status, float xStart);
+    void paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, const LooperStatus& status, float xStart, bool overdub);
 
     RigSession& session;
     Engine& engine;

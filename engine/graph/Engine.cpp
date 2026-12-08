@@ -582,7 +582,22 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
 
             const TempoContext tempo = tempoClock.advance (chunk);
             DeviceIO device { inChunk, numInputs, outChunk, numOutputs };
-            plan.process (device, chunk, analyzer.getContext(), tempo);
+            blockTempoCommands.clear();
+            plan.process (device, chunk, analyzer.getContext(), tempo, &blockTempoCommands);
+            if (blockTempoCommands.count > 0)
+            {
+                // From blocks (the Overdub looper's Auto length): from the next chunk on
+                LinkBridge::Leads blockLeads;
+                for (int i = 0; i < blockTempoCommands.count; ++i)
+                {
+                    const auto& command = blockTempoCommands.commands[static_cast<std::size_t> (i)];
+                    tempoClock.apply (command);
+                    blockLeads.note (command.type);
+                }
+                blockTempoCommands.clear();
+                if (linked)
+                    link->lead (tempoClock, blockLeads);
+            }
 
             if (fading)
                 for (int ch = 0; ch < numOutputs; ++ch)

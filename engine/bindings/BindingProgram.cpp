@@ -202,6 +202,25 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
                     slots.push_back ({ node, param });
             }
         }
+        else if (b.type == "LooperState")
+        {
+            // A Looper by id, else the first live one of `node_type` (both variants are LooperSources)
+            const auto nodeId = b.settings.str ("node", ""), type = b.settings.str ("node_type", "");
+            const LooperSource* found = nullptr;
+            for (const auto& [id, n] : nodes)
+                if (id == nodeId)
+                    found = dynamic_cast<const LooperSource*> (n);
+            if (found == nullptr && ! type.empty())
+                for (const auto& [id, n] : nodes)
+                    if (found == nullptr && type == n->info().type)
+                        found = dynamic_cast<const LooperSource*> (n);
+            step.config.looper = found;
+            if (found == nullptr)
+            {
+                result.unresolved.push_back (b.id);
+                result.warnings += "bindings: looper state " + b.id + " (" + nodeId + ") not found; it reads stopped\n";
+            }
+        }
         program->steps.push_back (std::move (step));
         program->ids.push_back (b.id);
     }

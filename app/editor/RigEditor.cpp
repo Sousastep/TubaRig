@@ -326,15 +326,15 @@ void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectan
         g.fillRect (x, r.getY(), w, r.getHeight() * std::min (1.0f, m->grDb / 24.0f));
         x += w + 1.0f;
     }
-    if (box.label == "Looper")
-        if (const auto* looper = dynamic_cast<const LooperBlock*> (m->node.get()))
-            paintLooperStatus (g, r, looper->getLooperStatus(), x);
+    if (const auto* looper = dynamic_cast<const LooperSource*> (m->node.get()))
+        paintLooperStatus (g, r, looper->getLooperStatus(), x, dynamic_cast<const OverdubLooperBlock*> (m->node.get()) != nullptr);
 }
 
-void RigEditor::paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, const LooperStatus& s, float xStart)
+void RigEditor::paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, const LooperStatus& s, float xStart, bool overdub)
 {
-    // A state dot and tag, then two stacked progress bars: recording (top) and its tail
-    // (bottom), or head A (top) and head B (bottom) while playing
+    // A state dot and tag, then two stacked progress bars. Dual-head: recording (top) and its
+    // tail (bottom), or head A (top) and head B (bottom) while playing. Overdub: the recording
+    // (its bar, with Auto length) or the loop's position (top), undo/redo marks (bottom)
     const float z = canvas.getZoom();
     const auto& c = theme::colors;
     const float x0 = xStart + 4.0f * z;
@@ -350,8 +350,10 @@ void RigEditor::paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, co
         case LooperState::recording: tag = "REC"; tone = c.red; break;
         case LooperState::playing: tag = "PLAY"; tone = c.green; break;
         case LooperState::stopping: tag = "STOP..."; tone = c.blue; break;
+        case LooperState::armed: tag = "ARM"; tone = c.red.withAlpha (0.45f); break;
+        case LooperState::overdubbing: tag = "DUB"; tone = c.red; break;
     }
-    if (s.state == LooperState::stopped)
+    if (s.state == LooperState::stopped || s.state == LooperState::armed)
     {
         g.setStrokeColor (tone);
         g.setStrokeWidth (1.0f);
@@ -393,8 +395,41 @@ void RigEditor::paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, co
         g.strokeRect (b);
     };
 
+    if (overdub)
+    {
+        const yup::Rectangle<float> track { bx, cy - bh - gap * 0.5f, bw, 2.0f * bh + gap };
+        switch (s.state)
+        {
+            case LooperState::stopped:
+            case LooperState::armed:
+                g.setStrokeColor (ink.withAlpha (0.45f));
+                g.setStrokeWidth (1.0f);
+                g.strokeRect (track);
+                g.setFillColor (ink.withAlpha (0.45f));
+                text::fillLine (g, s.hasLoop ? yup::String (s.activeBars) + "b" : yup::String ("empty"), font, track, yup::Justification::center);
+                break;
+            case LooperState::recording:
+                bar (top, s.recordProgress, 0.0f, c.red);
+                break;
+            case LooperState::playing:
+            case LooperState::overdubbing:
+            case LooperState::stopping:
+                bar (top, s.position, 0.0f, s.state == LooperState::overdubbing ? c.red : c.green);
+                break;
+        }
+        if (s.state != LooperState::stopped && s.state != LooperState::armed && (s.canUndo || s.canRedo))
+        {
+            g.setFillColor (ink);
+            text::fillLine (g, s.canUndo ? "undo" : "redo", font.withHeight (9.0f * z), bottom.withHeight (bh + 4.0f * z), yup::Justification::centerLeft);
+        }
+        return;
+    }
+
     switch (s.state)
     {
+        case LooperState::armed:
+        case LooperState::overdubbing:
+            break;
         case LooperState::stopped:
         {
             const yup::Rectangle<float> track { bx, cy - bh - gap * 0.5f, bw, 2.0f * bh + gap };

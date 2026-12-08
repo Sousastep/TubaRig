@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": { "name": "Overdub looper" },
+    "children": [
+      { "type": "Node", "properties": { "id": "in", "type": "Input", "x": 0, "y": 0 }, "children": [] },
+      { "type": "Node", "properties": { "id": "looper", "type": "Looper", "variant": "Overdub", "x": 0, "y": 60 },
+        "children": [ { "type": "Param", "properties": { "id": "overdub_fb", "value": 80 } } ] },
+      { "type": "Node", "properties": { "id": "gain", "type": "Gain", "x": 0, "y": 120 }, "children": [] },
+      { "type": "Node", "properties": { "id": "out", "type": "Output", "x": 0, "y": 180 }, "children": [] },
+      { "type": "Cord", "properties": { "from": "in", "fromPort": 0, "to": "looper", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "looper", "fromPort": 0, "to": "gain", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "looper", "fromPort": 1, "to": "out", "toPort": 0 } },
+      { "type": "Cord", "properties": { "from": "gain", "fromPort": 0, "to": "out", "toPort": 0 } }
+    ]
+  }
+}

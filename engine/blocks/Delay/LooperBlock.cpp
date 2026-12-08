@@ -84,7 +84,7 @@ BlockInfo LooperBlock::info() const
 {
     BlockInfo b;
     b.type = "Looper";
-    b.variant = "";
+    b.variant = "Dual-head";
     b.inputs = { { "in", PortSpec::autoChannels } };
     b.outputs = { { "loop", 2 }, { "dry", 2 } };
     b.params = {
@@ -156,6 +156,9 @@ LooperStatus LooperBlock::getLooperStatus() const noexcept
     s.headBProgress = stHeadB.load (std::memory_order_relaxed);
     s.headAActive = stActiveA.load (std::memory_order_relaxed);
     s.headBActive = stActiveB.load (std::memory_order_relaxed);
+    s.position = stPosition.load (std::memory_order_relaxed);
+    s.loopStarts = stLoopStarts.load (std::memory_order_relaxed);
+    s.hasLoop = s.state != LooperState::stopped;
     return s;
 }
 
@@ -169,6 +172,8 @@ void LooperBlock::publish (double loopSamples) noexcept
     stHeadB.store (headB.active ? static_cast<float> (static_cast<double> (headB.idx) * inv) : 0.0f, std::memory_order_relaxed);
     stActiveA.store (headA.active, std::memory_order_relaxed);
     stActiveB.store (headB.active, std::memory_order_relaxed);
+    stPosition.store (state == LooperState::stopped ? 0.0f : static_cast<float> (phiLoop), std::memory_order_relaxed);
+    stLoopStarts.store (loopStarts, std::memory_order_relaxed);
 }
 
 void LooperBlock::startRecord() noexcept
@@ -181,6 +186,7 @@ void LooperBlock::startRecord() noexcept
     headA = {};
     headB = {};
     phiLoop = 0.0;
+    ++loopStarts;  // the press is the loop's first start
     armRemaining = armDelay;
     accumEnabled = triggersEnabled = false;
     accum = 0;
@@ -329,6 +335,8 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
         if (armRemaining > 0 && --armRemaining == 0 && ! clearing)
             accumEnabled = triggersEnabled = (state == LooperState::recording);
 
+        if (wrapPulse && state != LooperState::stopped && ! clearing)
+            ++loopStarts;
         if (accumEnabled && wrapPulse)
         {
             ++accum;

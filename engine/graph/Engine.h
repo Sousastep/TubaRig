@@ -254,6 +254,7 @@ private:
     TempoClock tempoClock;
     TempoCommandQueue tempoCommands;  // main -> audio
     TempoCommandSink bindingTempoCommands;  // audio thread: from the bindings tick, applied before the block's audio
+    TempoCommandSink blockTempoCommands;    // audio thread: from blocks (Overdub looper), applied after their chunk
     std::atomic<double> shownBpm { defaultBpm }, shownSwing { 0.0 }, shownBeatPhase { 0.0 }, shownBarPhase { 0.0 };
     std::atomic<int> shownBeatsPerBar { 4 };
     std::atomic<bool> shownTransport { true }, shownLink { false };

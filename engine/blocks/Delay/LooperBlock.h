@@ -5,6 +5,7 @@
 
 #include "engine/blocks/Delay/StutterBlock.h"  // stutter::RampSmooth (RNBO rampsmooth~)
 #include "engine/core/EffectNode.h"
+#include "engine/core/Looper.h"
 #include "engine/dsp/TempoSync.h"
 
 #include <atomic>
@@ -13,28 +14,6 @@
 
 namespace tubarig
 {
-
-enum class LooperState : std::uint8_t
-{
-    stopped = 0,
-    recording = 1,
-    playing = 2,
-    stopping = 3
-};
-
-/** What the canvas shows beside a Looper box (read at 60 Hz; written once per audio block).
-    Progress values are in loop lengths (activeBars at the current tempo): 0..1 is the main
-    phrase, 1..2 the tail captured after it. */
-struct LooperStatus
-{
-    LooperState state = LooperState::stopped;
-    int activeBars = 8;
-    float recordProgress = 0.0f;
-    float headAProgress = 0.0f;
-    float headBProgress = 0.0f;
-    bool headAActive = false;
-    bool headBActive = false;
-};
 
 namespace looper
 {
@@ -62,7 +41,7 @@ private:
 };
 } // namespace looper
 
-/** Looper: SousaFX's `jb.looper`, a one-button free-start looper whose loop length is locked
+/** Looper, variant Dual-head: SousaFX's `jb.looper`, a one-button free-start looper whose loop length is locked
     to the tempo.
 
     - Stopped: pressing `button` starts recording on that very sample (wherever the bar is).
@@ -97,7 +76,7 @@ private:
 
     A TubaRig refinement: only the down-stroke itself starts a recording. A single tap whose
     400 ms window closes after a graceful stop has finished is ignored, not a new recording. */
-class LooperBlock final : public EffectNode
+class LooperBlock final : public EffectNode, public LooperSource
 {
 public:
     enum Param { button, looperLength };
@@ -116,7 +95,7 @@ public:
     float tailEstimateSeconds() const override;
 
     /** Lock-free (relaxed atomics), any thread. */
-    LooperStatus getLooperStatus() const noexcept;
+    LooperStatus getLooperStatus() const noexcept override;
 
 private:
     struct Head
@@ -163,6 +142,9 @@ private:
     std::atomic<int> stState { 0 }, stBars { 8 };
     std::atomic<float> stRec { 0.0f }, stHeadA { 0.0f }, stHeadB { 0.0f };
     std::atomic<bool> stActiveA { false }, stActiveB { false };
+    std::atomic<float> stPosition { 0.0f };
+    std::atomic<std::uint32_t> stLoopStarts { 0 };
+    std::uint32_t loopStarts = 0;  // audio thread
 };
 
 } // namespace tubarig

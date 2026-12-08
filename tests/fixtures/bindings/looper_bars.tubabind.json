@@ -1,0 +1,119 @@
+{
+ "schemaVersion": 1,
+ "kind": "bindings",
+ "bindings": {
+  "type": "Bindings",
+  "properties": {
+   "name": "Looper press every bar"
+  },
+  "children": [
+   {
+    "type": "Block",
+    "properties": {
+     "id": "clock",
+     "type": "Clock",
+     "x": 0,
+     "y": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "bar",
+     "type": "Logic",
+     "x": 160,
+     "y": 60,
+     "op": "or"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "press",
+     "type": "Target",
+     "x": 0,
+     "y": 120,
+     "node": "looper",
+     "param": "button"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "state",
+     "type": "LooperState",
+     "x": 160,
+     "y": 180,
+     "node": "looper",
+     "node_type": "Looper"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "level",
+     "type": "Scale",
+     "x": 0,
+     "y": 240
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "gain",
+     "type": "Target",
+     "x": 160,
+     "y": 300,
+     "node": "gain",
+     "param": "gain_db"
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "clock",
+     "fromPort": 3,
+     "to": "bar",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bar",
+     "fromPort": 0,
+     "to": "press",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "state",
+     "fromPort": 1,
+     "to": "level",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "level",
+     "fromPort": 0,
+     "to": "gain",
+     "toPort": 0
+    },
+    "children": []
+   }
+  ]
+ }
+}

@@ -423,6 +423,39 @@ public:
     }
 };
 
+//==============================================================================
+/** A Looper's state (either variant), chosen by `node` (a Rig block id; `node_type` is the
+    fallback, as for Target): `state` (Index: 0 stopped, 1 armed, 2 recording, 3 playing,
+    4 overdubbing, 5 stopping), `position` (0..1 in the loop), `recording` (Gate: recording or
+    overdubbing) and `loop_start` (Trigger: each record start and each new pass). Read once per
+    device block (the Looper's state as of the last block). */
+class LooperStateBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("LooperState", {}, { { "state", P::index }, { "position", P::value }, { "recording", P::gate }, { "loop_start", P::trigger } },
+                          { { "node", K::node, "", 0, "", true }, { "node_type", K::text } },
+                          "a Looper's state, its position in the loop, recording, and a trigger on each loop start", "Tempo")
+
+    std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
+
+    void tick (const BlockConfig& c, const Signal* const*, Signal* out, const TickContext&) noexcept override
+    {
+        const LooperStatus s = c.looper != nullptr ? c.looper->getLooperStatus() : LooperStatus {};
+        out[0].x = static_cast<float> (static_cast<int> (s.state));
+        out[1].x = s.position;
+        out[2].x = s.state == LooperState::recording || s.state == LooperState::overdubbing ? 1.0f : 0.0f;
+        out[3].x = primed && c.looper == looper && s.loopStarts != lastStarts ? 1.0f : 0.0f;
+        lastStarts = s.loopStarts;
+        looper = c.looper;
+        primed = true;
+    }
+
+private:
+    const LooperSource* looper = nullptr;  // what lastStarts was read from (a new program may point elsewhere)
+    std::uint32_t lastStarts = 0;
+    bool primed = false;
+};
+
 #undef TUBARIG_BINDING_INFO
 
 template <class T>
@@ -450,7 +483,7 @@ int subdivisionInTable (int table, int index) noexcept
 std::vector<BindingRegistry::Entry> tempoBindingEntries()
 {
     return { entry<EngineInputBlock>(), entry<TapTempoBlock>(), entry<SubdivisionBlock>(),
-             entry<ClockBlock>(), entry<ControlLfoBlock>(), entry<TransportBlock>() };
+             entry<ClockBlock>(), entry<ControlLfoBlock>(), entry<TransportBlock>(), entry<LooperStateBlock>() };
 }
 
 } // namespace tubarig

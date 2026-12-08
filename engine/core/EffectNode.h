@@ -98,6 +98,10 @@ struct ControlPorts
     const AnalysisContext* analysis = &noAnalysis;
     /** The engine's tempo clock for this chunk (PLAN_TEMPO §1.2). Never null. */
     const TempoContext* tempo = &noTempo;
+    /** Tempo commands from a block (the Overdub looper's Auto length sets the BPM and starts
+        the transport); the Engine applies them to its clock after this chunk. May be null
+        (outside the engine). */
+    TempoCommandSink* tempoSink = nullptr;
 };
 
 /** One block instance. Not derived from yup::AudioProcessor (PLAN.md §3).

@@ -23,6 +23,7 @@
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
 #include "engine/blocks/Performance/DrumSamplerBlock.h"
 #include "engine/blocks/Performance/MetronomeBlock.h"
+#include "engine/blocks/Performance/OverdubLooperBlock.h"
 #include "engine/blocks/Overdrive/OverdriveVariants.h"
 #include "engine/blocks/Pitch/PitchBlocks.h"
 #include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
@@ -148,7 +149,6 @@ BlockRegistry::BlockRegistry()
         { "Delay", "Dub", &make<DubDelay>, space },
         { "Granular", "Grain cloud", &make<GrainCloud>, space },
         { "Stutter", "", &make<StutterBlock>, space },
-        { "Looper", "", &make<LooperBlock>, space },
         { "Reverb", "Plate", &make<PlateReverb>, space },
         { "Reverb", "Freeverb", &make<FreeverbReverb>, space },
         { "Reverb", "Spring", &make<SpringReverb>, space },
@@ -162,6 +162,8 @@ BlockRegistry::BlockRegistry()
         { "PD Shaper", "Quadrature Chebyshev", &make<QuadratureChebyshev>, design },
         { "Metronome", "", &make<MetronomeBlock>, performance },
         { "Drum Sampler", "", &make<DrumSamplerBlock>, performance },
+        { "Looper", "Dual-head", &make<LooperBlock>, performance },
+        { "Looper", "Overdub", &make<OverdubLooperBlock>, performance },
     };
 }
 
