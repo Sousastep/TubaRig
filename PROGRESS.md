@@ -3044,3 +3044,22 @@ source 0 → 100 %: the low end goes from full level to about −23 dB, smoothly
 **Gotchas for next session.**
 - Run the full `just test` / `just rtsan` / `just swap-test` once before the next sub-step is
   called done (skipped this round).
+
+## just test-quick — 2026-12-08
+
+At the human's request: a faster test run for iterating.
+
+**Built.** `just test-quick [args]`: builds, then runs `tubarig-tests` without the seven slowest
+tests (each ≥ 3 s in Debug; the justfile's `slow_tests`): `Stutter.BandpassIsTheSameAtEveryRate`
+(104 s alone), `Filter.PortedResCompAndBassSuck`, `Looper.MultiTapClearFromEveryStateAtAnyBlockSize`,
+`Presets.FactoryPresetsLoadAndPlay`, `TempoSync.BarLockedPortsFollowTheTempo`,
+`Reverb.VariantDecaysFollowTheSetting`, `Analysis.TrackerMatchesTheLabOnTubaRecordings`. Extra args go
+to GoogleTest. Measured: 1 min 52 s with the build (the full suite 3 min 58 s); 645 pass, 212
+skipped as usual (RTSan-only and ring-out exemptions). Not a gate: `just test` still decides a
+sub-step (AGENTS.md, CLAUDE.md).
+
+**Gotchas for next session.**
+- `Stutter.BandpassIsTheSameAtEveryRate` is 44 % of the full suite: 24 Stutter runs of 3.5 s
+  each. Shorter runs (the measuring window is beats 4.5–5.5) would cut `just test` a lot.
+- The 51 s of conformance tests stay in the quick run (many short tests, the block contract).
+- A newly slow test isn't excluded until it's added to `slow_tests`.

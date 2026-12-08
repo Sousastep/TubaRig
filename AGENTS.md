@@ -34,5 +34,8 @@ gotchas for the next session) and its work is committed.
 - Our sources build with strict warnings (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion ...`); YUP and third-party headers are treated as system headers.
 - `just rtsan` uses the `rtsan` preset (Ninja + Homebrew llvm, `build-rtsan/`) and builds only the engine, CLI and tests. Audio-thread entry points carry `TUBARIG_NONBLOCKING` (`engine/core/Realtime.h`, `[[clang::nonblocking]]` in that build), so RTSan checks everything they call at runtime. `Engine::process` has it; give it to any new audio-thread entry point.
 - After adding a source file, the first Xcode build may not see it (glob re-check); build again.
+- `just test-quick` runs the suite without its slowest tests (listed in the justfile's
+  `slow_tests`, about half the time; extra args go to GoogleTest, e.g. `--gtest_filter=Filter.*`).
+  It's for iterating, not a gate: run `just test` before calling a sub-step done.
 - `just build` signs `build/Debug/TubaRig.app` via `scripts/codesign-app.sh` using the persistent `"TubaRig Local Dev"` Keychain certificate (created once with `just setup-codesign`) or an `"Apple Development:"` identity, preserving debug entitlements. That keeps the Designated Requirement stable across rebuilds so `just run` and `just canvas-fps` open with live mic audio and never re-trigger the macOS Microphone prompt.
 - If Keychain is unreachable (e.g. a sandboxed build, where `codesign-app.sh` falls back to ad-hoc signing) or you only need to open/check the UI without audio, use `just run-no-audio` (`TubaRig --no-audio`, or `just canvas-fps 5 --no-audio`): it skips opening CoreAudio, never triggers a macOS Microphone prompt, and does not touch the user's saved `audio-device.xml`.
