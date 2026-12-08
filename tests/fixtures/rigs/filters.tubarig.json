@@ -69,7 +69,7 @@
           "id": "out",
           "type": "Output",
           "x": 0,
-          "y": 240
+          "y": 420
         },
         "children": []
       },
@@ -222,6 +222,39 @@
         "children": []
       },
       {
+        "type": "Node",
+        "properties": {
+          "id": "jb",
+          "type": "Filter",
+          "variant": "JB LPF",
+          "x": 0,
+          "y": 340
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "cutoff_hz",
+              "value": 300.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "resonance",
+              "value": 75.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mod_depth",
+              "value": 2.0
+            }
+          }
+        ]
+      },
+      {
         "type": "Cord",
         "properties": {
           "from": "in",
@@ -289,7 +322,7 @@
         "properties": {
           "from": "ms20",
           "fromPort": 0,
-          "to": "out",
+          "to": "jb",
           "toPort": 0
         }
       },
@@ -299,6 +332,24 @@
           "from": "lfo",
           "fromPort": 0,
           "to": "ota",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "jb",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "jb",
           "toPort": 1
         }
       }

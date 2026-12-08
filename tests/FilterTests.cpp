@@ -2,6 +2,7 @@
 // 7g: Filter (SVF) and DJ Filter (Sweep).
 #include "NodeRunner.h"
 #include "engine/blocks/Filter/FilterBlocks.h"
+#include "engine/blocks/Filter/JbLpfFilter.h"
 #include "engine/blocks/Filter/PortedFilters.h"
 #include "engine/graph/Engine.h"
 
@@ -318,4 +319,122 @@ TEST (Filter, VariantSwapMonoToStereoIsSmooth)
     }
     EXPECT_LT (worst, 0.03f);  // the sine itself moves ~0.004 a sample; a step would be ~0.3
     EXPECT_GT (level, 0.2f);
+}
+
+//==============================================================================
+// JB LPF (jb.lpf.gendsp): two Cytomic SVF stages, each scaled by min (1, 1/Q)^comp, at the
+// base rate. Linear, so it must match the bilinear-mapped prototype
+// H(s) = (rc / (s^2 + s/Q + 1))^2.
+namespace
+{
+double jbAnalyticDb (double f, double fc, double q, double comp, double sr)
+{
+    const std::complex<double> s (0.0, std::tan (pi * f / sr) / std::tan (pi * fc / sr));
+    const double rc = std::pow (std::min (1.0, 1.0 / q), comp);
+    const auto stage = rc / (s * s + s / q + 1.0);
+    return 20.0 * std::log10 (std::abs (stage * stage));
+}
+
+double jbGainDb (std::vector<std::pair<const char*, float>> params, double f, double sr)
+{
+    NodeRunner r ("Filter", "JB LPF", params, sr, 64);
+    return gainDb (r, f, sr);
+}
+} // namespace
+
+TEST (Filter, JbLpfResonanceCurveAndTaper)
+{
+    EXPECT_NEAR (JbLpfFilter::resonanceToQ (0.0), JbLpfFilter::qMin, 1.0e-12);
+    EXPECT_NEAR (JbLpfFilter::resonanceToQ (1.0), 6.0, 1.0e-9);
+    EXPECT_NEAR (JbLpfFilter::resonanceToQ (0.5), JbLpfFilter::qMin * std::pow (6.0 / JbLpfFilter::qMin, std::pow (0.5, 2.2)), 1.0e-12);
+    for (int i = 1; i <= 100; ++i)
+        EXPECT_GT (JbLpfFilter::resonanceToQ (i * 0.01), JbLpfFilter::resonanceToQ ((i - 1) * 0.01));
+    // The source's raw-knob taper (kept for reference)
+    EXPECT_NEAR (JbLpfFilter::mf101sCutoffHz (0.0), 6.0, 1.0e-9);
+    EXPECT_NEAR (JbLpfFilter::mf101sCutoffHz (0.5), std::pow (1.93, -5.0) * 9694.0 + 6.0, 1.0e-9);  // 368.007 Hz
+    EXPECT_NEAR (JbLpfFilter::mf101sCutoffHz (1.0), 9700.0, 1.0e-9);
+}
+
+TEST (Filter, JbLpfMatchesAnalyticResponse)
+{
+    for (const double sr : { 44100.0, 48000.0, 96000.0 })
+        for (const double fc : { 500.0, 2000.0 })
+            for (const double res : { 0.0, 0.25, 0.75, 1.0 })
+                for (const double comp : { 0.0, 0.5, 1.0 })
+                    for (const double f : { 100.0, 300.0, 500.0, 1000.0, 2000.0, 4000.0 })
+                    {
+                        const double q = JbLpfFilter::resonanceToQ (res);
+                        const double expected = jbAnalyticDb (f, fc, q, comp, sr);
+                        if (expected < -60.0)
+                            continue;
+                        EXPECT_NEAR (jbGainDb ({ { "cutoff_hz", static_cast<float> (fc) }, { "resonance", static_cast<float> (res * 100.0) }, { "res_comp", static_cast<float> (comp * 100.0) } }, f, sr), expected, 0.2)
+                            << sr << " Hz, fc " << fc << ", res " << res << ", comp " << comp << ", " << f << " Hz";
+                    }
+}
+
+TEST (Filter, JbLpfResCompHoldsThePeakOrTheLows)
+{
+    // Q 6 at resonance 100 %: full comp holds the peak at fc at 0 dB and drops the lows by
+    // 40 log10 (Q); no comp keeps the lows at unity and the peak rises by 40 log10 (Q)
+    const double sr = 48000.0, fc = 1000.0, q = 6.0;
+    const std::vector<std::pair<const char*, float>> base { { "cutoff_hz", 1000.0f }, { "resonance", 100.0f } };
+    auto with = [&] (float comp)
+    {
+        auto p = base;
+        p.push_back ({ "res_comp", comp });
+        return p;
+    };
+    EXPECT_NEAR (jbGainDb (with (100.0f), fc, sr), 0.0, 0.25);
+    EXPECT_NEAR (jbGainDb (with (100.0f), 100.0, sr), jbAnalyticDb (100.0, fc, q, 1.0, sr), 0.2);
+    EXPECT_LT (jbGainDb (with (100.0f), 100.0, sr), -30.0);
+    EXPECT_NEAR (jbGainDb (with (0.0f), 100.0, sr), jbAnalyticDb (100.0, fc, q, 0.0, sr), 0.2);
+    EXPECT_GT (jbGainDb (with (0.0f), 100.0, sr), -0.5);
+    EXPECT_NEAR (jbGainDb (with (0.0f), fc, sr), 40.0 * std::log10 (q), 0.25);
+    // Half comp is half way in dB
+    EXPECT_NEAR (jbGainDb (with (50.0f), fc, sr), 20.0 * std::log10 (q), 0.25);
+}
+
+TEST (Filter, JbLpfBassSuckRollsResonanceOffOnLowCutoffs)
+{
+    const double sr = 48000.0, q = 6.0, q0 = JbLpfFilter::qMin;
+    const auto at = [&] (float cutoff, float suck, double f)
+    {
+        return jbGainDb ({ { "cutoff_hz", cutoff }, { "resonance", 100.0f }, { "bass_suck", suck } }, f, sr);
+    };
+    // Full suck at 100 Hz: Butterworth stages, -6.02 dB at the cutoff, flat below
+    EXPECT_NEAR (at (100.0f, 100.0f, 100.0), -6.02, 0.2);
+    EXPECT_NEAR (at (100.0f, 100.0f, 24.0), 0.0, 0.2);
+    // Midway (250 Hz): smootheststep (0.5) = 0.5 of the excess Q removed
+    const double qMid = q - (q - q0) * 0.5;
+    EXPECT_NEAR (at (250.0f, 100.0f, 250.0), jbAnalyticDb (250.0, 250.0, qMid, 1.0, sr), 0.2);
+    EXPECT_NEAR (at (250.0f, 100.0f, 100.0), jbAnalyticDb (100.0, 250.0, qMid, 1.0, sr), 0.2);
+    // 400 Hz and up: full resonance (peak held at 0 dB)
+    EXPECT_NEAR (at (400.0f, 100.0f, 400.0), 0.0, 0.25);
+    EXPECT_NEAR (at (400.0f, 100.0f, 100.0), jbAnalyticDb (100.0, 400.0, q, 1.0, sr), 0.2);
+    // No suck: full resonance even at 100 Hz; half suck: half the excess Q
+    EXPECT_NEAR (at (100.0f, 0.0f, 24.0), jbAnalyticDb (24.0, 100.0, q, 1.0, sr), 0.2);
+    EXPECT_NEAR (at (100.0f, 0.0f, 100.0), 0.0, 0.25);
+    EXPECT_NEAR (at (100.0f, 50.0f, 24.0), jbAnalyticDb (24.0, 100.0, q - (q - q0) * 0.5, 1.0, sr), 0.2);
+    EXPECT_NEAR (JbLpfFilter::effectiveQ (250.0, q, 1.0), qMid, 1.0e-12);
+    EXPECT_NEAR (JbLpfFilter::effectiveQ (90.0, q, 1.0), q0, 1.0e-12);
+    EXPECT_NEAR (JbLpfFilter::effectiveQ (500.0, q, 1.0), q, 1.0e-12);
+}
+
+TEST (Filter, JbLpfModAndEnvelopeMoveTheCutoff)
+{
+    // Resonance 0: -6.02 dB at the cutoff. 500 Hz, mod 1 x +2 oct -> 2 kHz
+    const double sr = 48000.0;
+    NodeRunner m ("Filter", "JB LPF", { { "cutoff_hz", 500.0f }, { "resonance", 0.0f }, { "mod_depth", 2.0f } }, sr, 64);
+    m.mod.assign (1, 1.0f);
+    EXPECT_NEAR (gainDb (m, 2000.0, sr), -6.02, 0.2);
+    // Tuba envelope at 0 dBFS x env_amount -1 oct -> 250 Hz
+    NodeRunner e ("Filter", "JB LPF", { { "cutoff_hz", 500.0f }, { "resonance", 0.0f }, { "env_amount", -1.0f } }, sr, 64);
+    e.analysis.envelope = 1.0f;
+    EXPECT_NEAR (gainDb (e, 250.0, sr), -6.02, 0.2);
+    // Stereo in -> stereo out, each channel filtered alike
+    NodeRunner st ("Filter", "JB LPF", { { "cutoff_hz", 500.0f } }, sr, 64, 2);
+    const auto in = sine (500.0, sr, 24000);
+    const auto l = st.run (in);
+    for (std::size_t i = 0; i < l.size(); ++i)
+        ASSERT_NEAR (l[i], st.right[i], 1.0e-6f);
 }

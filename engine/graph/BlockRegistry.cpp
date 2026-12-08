@@ -9,6 +9,7 @@
 #include "engine/blocks/Dynamics/LimiterBlocks.h"
 #include "engine/blocks/EQ/EqBlock.h"
 #include "engine/blocks/Filter/FilterBlocks.h"
+#include "engine/blocks/Filter/JbLpfFilter.h"
 #include "engine/blocks/Filter/PortedFilters.h"
 #include "engine/blocks/Filter/Resonators.h"
 #include "engine/blocks/Gain/GainBlock.h"
@@ -87,6 +88,7 @@ BlockRegistry::BlockRegistry()
         { "Filter", "Dual-SVF", &make<DualSvfFilter>, eq },
         { "Filter", "OTA", &make<OtaFilter>, eq },
         { "Filter", "Sallen-Key", &make<SallenKeyFilter>, eq },
+        { "Filter", "JB LPF", &make<JbLpfFilter>, eq },
         { "DJ Filter", "Sweep", &make<DjFilterBlock>, eq },
         { "Formant", "Cascade", &make<CascadeFormant>, eq },
         { "Formant", "Parallel", &make<ParallelFormant>, eq },

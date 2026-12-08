@@ -43,7 +43,11 @@ void addFilters (std::vector<Block>& b)
                      { "mod_depth", "How far the orange mod inlet moves the cutoff, in octaves. Wire an LFO there for a wobble." },
                      { "mix", "Blends the filtered sound with the untouched one. 100 % = only filtered." },
                      { "width", "Spreads the filter in stereo (a second copy tuned higher on the sides), in %. Mono stays the "
-                                "plain filter." } } });
+                                "plain filter." },
+                     { "bass_suck", "Tames resonance on low cutoffs, in %: as the cutoff falls from 400 to 100 Hz the peak eases "
+                                    "away, so low notes don't boom. 0 % = full resonance everywhere." },
+                     { "res_comp", "What resonance does to the level, in %. 0 % = the lows stay put and the peak grows; 100 % = "
+                                   "the peak stays at 0 dB and the lows drop (the classic ladder bass loss)." } } });
     b.push_back ({ "Filter", "SVF",
                    "A clean synth filter: low-pass, band-pass, high-pass or notch, with resonance. Patch an LFO into its "
                    "orange inlet for wobble bass.",
@@ -62,6 +66,10 @@ void addFilters (std::vector<Block>& b)
     b.push_back ({ "Filter", "Sallen-Key",
                    "A screaming 12 dB filter modelled on the Korg35 / MS-20: past 80 % resonance with drive up, it screams.",
                    "sousa_fx_generator lp_korg35_sallen_key (rated 4, the human's own).", {} });
+    b.push_back ({ "Filter", "JB LPF",
+                   "A smooth 24 dB low-pass inspired by the Moog MF-101S, voiced for low brass: the resonance backs off on "
+                   "low cutoffs (Bass suck) and its peak can be held at 0 dB (Res comp).",
+                   "jb.lpf.gendsp (Max gen~, the human's own): two Cytomic SVF stages in series; ported for TubaRig.", {} });
     b.push_back ({ "DJ Filter", "Sweep",
                    "One knob filter, like a DJ mixer: turn left to thin the sound out, right to darken it, the middle is "
                    "untouched.",

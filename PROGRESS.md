@@ -2870,3 +2870,63 @@ for dub throws.
 - The Jam's looper quantizes to the bar while the transport plays; stopped, its first loop sets
   the tempo (Auto) and starts the transport.
 - Milestone 8's planned sub-steps are all built; what's left is the human play-test.
+
+## Filter JB LPF — 2026-12-08
+
+A port of the human's `jb.lpf.gendsp` (Max gen~), from the spec in
+`~/Documents/LPF_port/TUBARIG_PORT_SPEC.md`, with the human's changes (below).
+
+**Built** (`engine/blocks/Filter/JbLpfFilter`, EQ & filters, after Sallen-Key).
+- **Filter JB LPF:** a 4-pole (24 dB/oct) lowpass made of two identical Cytomic (TPT) SVF
+  stages in series, inspired by the Moog MF-101S. It is linear, so it runs at the base rate:
+  no oversampler, no latency. Mono or stereo (follows its input).
+- Cutoff 6 Hz–9.7 kHz (log), moved in octaves by `env_amount` × tuba envelope + `mod_depth` ×
+  the `cutoff` mod inlet, as the other Filter variants. The source's raw-knob taper
+  (`pow (1.93, 10 (x − 1)) × 9694 + 6`) is kept as `mf101sCutoffHz()` for reference.
+- **Changed from the spec, at the human's request:**
+  - **Resonance curve:** Q = 0.7071 × (6 / 0.7071)^(res^2.2), not linear to Q 20.5. It is fitted
+    so its resonant peak above the passband follows the other Filter variants (SVF 24 dB,
+    Dual-SVF, OTA, Sallen-Key, linear models) up to 90 %, within about 1.5 dB RMS: 20 % ≈ Q 0.75,
+    50 % ≈ 1.13, 80 % ≈ 2.6, 100 % = Q 6 (31 dB of peak over the lows). The default is 20 %, like
+    the others.
+  - **Bass suck** (`bass_suck`, 0–100 %, default 100 %): the source's low-cutoff roll-off as a
+    parameter. As the cutoff falls from 400 to 100 Hz the resonance eases down to Butterworth
+    (7th-degree smoothstep); the param scales how much of the excess Q goes. 0 % = full
+    resonance at every cutoff.
+  - **Res comp** (`res_comp`, 0–100 %, default 100 %): each stage is scaled by
+    min (1, 1/Q)^comp. 100 % = the source: the peak at the cutoff stays at 0 dB and the lows drop
+    by 1/Q² (−31 dB at Q 6). 0 % = the lows stay at unity and the peak rises instead. In
+    between, a straight blend in dB.
+  - Both new params have role tags (`bass_suck`, `res_comp`) and shared help text in the Filter
+    family's entry: the next sub-step adds them to Dual-SVF, OTA and Sallen-Key.
+- `latencyMeasurable` false: at the 9.7 kHz cap a 4-pole lowpass still lags ~4.5 samples at
+  96 kHz (group delay). Mix 0 and bypass are exactly the undelayed dry (conformance).
+- Spec slip: its reference point `norm01 = 0.5 → 367.91 Hz` is really 368.007 Hz.
+- Fixture `filters.tubarig.json` gains a JB LPF (300 Hz, resonance 75 %, the LFO on its
+  inlet) after Sallen-Key, rendered by `just rtsan`.
+
+**Gates.**
+- `just test`: +5 tests, + conformance for JB LPF.
+  - The curve: 0 % = Q 0.7071, 100 % = 6, rising; the MF-101S taper's three points.
+  - Matches the bilinear-mapped prototype (rc^comp / (s² + s/Q + 1))² within 0.2 dB at
+    44.1/48/96 kHz, cutoff 500 / 2000 Hz, resonance 0/25/75/100 %, comp 0/50/100 %.
+  - Res comp at Q 6: full comp holds the cutoff at 0 dB (±0.25) with the lows below −30 dB; no
+    comp keeps the lows at unity and the peak at +31.1 dB; 50 % is half way.
+  - Bass suck at resonance 100 %: at 100 Hz full suck is Butterworth (−6.02 dB at the cutoff,
+    flat at 24 Hz); at 250 Hz half the excess Q goes; from 400 Hz nothing changes; 0 % keeps full
+    resonance at 100 Hz; 50 % removes half.
+  - Mod +2 oct moves 500 Hz to 2 kHz; envelope × −1 oct to 250 Hz; stereo channels alike.
+- `just rtsan` clean (filters render with JB LPF). `just swap-test` PASS (32/64/128).
+- Not heard yet.
+
+**Try.** `just run`, select a Filter box and switch its variant to **JB LPF**. Sweep Cutoff with
+Resonance 80 %: a smooth, vocal sweep whose peak never jumps out. Pull Cutoff under 400 Hz: the
+resonance fades away (Bass suck 100 %); set Bass suck 0 % to hear it boom. Res comp 0 % keeps
+the low end full and lets the peak sing; 100 % gives the classic ladder bass loss.
+
+**Gotchas for next session.**
+- With Res comp 100 % and high resonance the block gets much quieter (the lows drop by 1/Q²):
+  trim with `trim_out`, or lower Res comp.
+- Swapping SVF → JB LPF copies Resonance by role; the curves line up, so the amount of
+  resonance stays roughly the same (not the level: see Res comp).
+- Next: Bass suck and Res comp on Dual-SVF, OTA and Sallen-Key (pure dB blend, one default).
