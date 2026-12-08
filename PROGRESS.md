@@ -3070,6 +3070,6 @@ rendered 210 s of audio and engaged and measured far from the clock's grid. Rewr
 per rate and band-pass setting (6, not 24) at 300 BPM with the four tones summed, each read by a
 single-bin DFT over one beat in the middle of a grain (a whole number of cycles of every tone),
 same expectations (and 14 kHz now also checked with the band-pass off). It's out of `slow_tests`;
-`just test` now takes 2 min 16 s with the build (was 3 min 58 s), `just test-quick` about 1 min 45 s.
+`just test` now takes 2 min 16 s with the build (was 3 min 58 s); `just test-quick` is unchanged (it already skipped this test).
 Gates: `just test` passes (the full suite, run again after the short round); Stutter tests pass
 under RTSan too.
