@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingEdits.h"
 
+#include <cstdio>
+
 #include <map>
 #include <set>
 
@@ -266,6 +268,12 @@ std::string summary (const yup::DataTree& block)
         auto v = str (block, yup::Identifier (spec.key));
         if (v.empty() && spec.kind == SettingSpec::Kind::choice)
             v = spec.defaultChoice();
+        if (v.empty() && spec.kind == SettingSpec::Kind::number)
+        {
+            char text[32];
+            std::snprintf (text, sizeof (text), "%g", static_cast<double> (spec.def));
+            v = text;
+        }
         if (v.empty())
             continue;
         s += (s.empty() || spec.kind == SettingSpec::Kind::param ? (s.empty() ? "" : ".") : " ") + v;

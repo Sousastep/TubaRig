@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace tubarig
 {
@@ -25,8 +26,9 @@ float normaliseAxis (int axis, Sint16 raw) noexcept
 }
 } // namespace
 
-GamepadInput::GamepadInput (GamepadQueue& queue)
+GamepadInput::GamepadInput (GamepadQueue& queue, RumbleQueue& rumble)
     : audioQueue (queue)
+    , rumbleQueue (rumble)
 {
     pendingDeviceEvents.reserve (16);
     thread = std::thread ([this] { run(); });
@@ -76,6 +78,9 @@ void GamepadInput::run()
                 closeGamepad (e.gdevice.which, e.gdevice.timestamp);
         }
         pendingDeviceEvents.clear();
+
+        for (RumbleRequest r; rumbleQueue.pop (r);)
+            playRumble (r);
 
         std::this_thread::sleep_for (std::chrono::microseconds (1000));
     }
@@ -232,6 +237,15 @@ void GamepadInput::activate (SDL_JoystickID id, std::uint64_t timestampNs)
         e.value = 1.0f;
         deliver (e);
     }
+}
+
+void GamepadInput::playRumble (const RumbleRequest& r)
+{
+    const auto strength = [] (float v) { return static_cast<Uint16> (std::lround (std::clamp (v, 0.0f, 1.0f) * 65535.0f)); };
+    const auto active = activeId.load();
+    for (auto* pad : open)
+        if (r.allPads || SDL_GetGamepadID (pad) == active)
+            SDL_RumbleGamepad (pad, strength (r.low), strength (r.high), r.durationMs);  // false = no rumble motors: ignored
 }
 
 void GamepadInput::deliver (const GamepadEvent& e)

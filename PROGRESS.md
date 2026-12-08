@@ -3150,3 +3150,50 @@ binding block's description and ports.
 **Gotchas for next session.**
 - Palette hover help uses the same catalog texts as the inspector (`engine/graph/descriptions/`),
   so a new block's description shows in both places.
+
+## Interval and Rumble binding blocks — 2026-12-08
+
+At the human's request: a controller keep-alive from binding blocks (many controllers switch
+off after ~15 minutes without input). Planned in PLAN_APPENDIX §A12 (and §A4: Interval added,
+the old "Haptics, later" row is now Rumble).
+
+**Built** (`engine/bindings/blocks/UtilityBindingBlocks`, new **Utility** section of the
+Bindings palette).
+- **Interval** (in `enable` Gate, `reset` Trigger; out `trigger`, `phase` 0..1): a trigger every
+  `period_s` (0.1–600 s, default 240) of wall-clock time, on the first tick starting at or after
+  each period (within a microsecond). Time is the engine's sample clock (`TickContext::time`),
+  else the ticks' dt; a clock restart (device `prepare()`) keeps the count. It ignores the tempo
+  and runs while the transport is stopped. `start` after_period (default) or immediately (also
+  fires when it starts, is reset or enabled). Unwired `enable` = on; off stops and clears the
+  count. The count survives recompiles.
+- **Rumble** (in `trigger`, a Gate inlet: a Trigger or a held button both wire, one rumble per
+  rising edge): `low` / `high` motor 0–100 % (default 25 / 0), `duration_ms` 10–5000 (default
+  80), `pad` active (default) or all.
+- **Path:** `RumbleRequest` / `RumbleQueue` (`engine/io/Rumble.h`, SPSC, 63 slots, full = drop).
+  `Engine::setRumbleQueue()` (atomic pointer, read each block into `BindingEnvironment::rumble`);
+  the main app owns the queue; `GamepadInput`'s poll thread drains it every ~1 ms and calls
+  `SDL_RumbleGamepad` (joystick rumble: no `SDL_HAPTIC` needed).
+- A number setting shown on a box (`inLabel`) now shows its default when unset (`Interval 240`,
+  `Rumble 25`); no other block has one.
+- No factory keep-alive binding (the human's choice); the young-tubist docs are to mention the
+  recipe (PLAN_APPENDIX §A8).
+
+**Gates.** `just test` (+6 `UtilityBindings.*`: registry, defaults, clamping and refusals;
+Interval exact at 44.1/48/96 kHz × blocks 1/7/64/333/2048 × periods 0.1/1.5/2.3 s, and 600 s
+three times at blocks 64 and 2048, plus out-of-range clamping to 600; phase, start immediately,
+enable off/on, reset, a clock restart, the dt fallback; count across a recompile and a period
+change; Rumble one request per press with its settings, full queue drops, no queue is fine;
+Interval → Rumble through `Engine::process`: 10 requests in 1 s, none once unset), `just rtsan`
+clean (the engine test ticks both under RTSan), `just swap-test` PASS. Not felt yet: the rumble
+on the Elite 2 (the human checks).
+
+**Try.** `just run`, View: bindings. From **Utility** drop an **Interval** and a **Rumble**,
+wire Interval's `trigger` → Rumble. Set Interval's `period_s` to 2 for a test: the controller
+buzzes softly every 2 s. For the keep-alive, 240 s (the default) is plenty. Or Button → Rumble
+to feel it on demand.
+
+**Gotchas for next session.**
+- Bindings only tick while the audio runs and power is on: no keep-alive with Power off,
+  `--no-audio` or a stopped device.
+- Rumble support depends on the controller and connection (SDL returns false if it can't; the
+  request is ignored). Not yet checked over Bluetooth vs USB.

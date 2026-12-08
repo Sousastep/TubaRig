@@ -367,7 +367,7 @@ TEST (LooperStateBinding, ReadsEitherVariant)
     BlockConfig config;
     config.looper = &r.looper();
     ControllerState pad;
-    const TickContext ctx { pad, 0.001f, nullptr, nullptr, noTempo, noAnalysis, nullptr, 0.0, 64 };
+    const TickContext ctx { pad, 0.001f, nullptr, nullptr, noTempo, noAnalysis, nullptr, 0.0, 64, nullptr };
     Signal out[4];
     int starts = 0;
     const auto tick = [&]

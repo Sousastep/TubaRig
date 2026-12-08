@@ -71,7 +71,7 @@ In catalogs, **◆** marks what the mini-rig builds (PLAN.md §4) and **★** ma
 
 ---
 
-## A4. Binding block catalog: 44 blocks in 9 families
+## A4. Binding block catalog: 45 blocks in 9 families
 
 Every row is needed to express at least one line of `bindings.md`. Anything else can be built as a Macro.
 
@@ -145,6 +145,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | Sample & Hold | Trigger samples the input |
 | Envelope | AR/ADSR from a Gate |
 | Timer | time between Triggers or how long a Gate was held |
+| Interval | a Trigger every `period_s` (0.1–600 s) of wall-clock time, independent of tempo and transport; `enable` Gate (unwired = on), `reset` Trigger, `phase` 0–1 out. Built 2026-12-08 (§A12) |
 
 **G. Tempo**
 
@@ -172,7 +173,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | ◆ Graph Action | load preset, swap variant, bypass, mute a path, enable a send |
 | Transport / Looper | tap, start, stop, clear, set length |
 | Monitor | names a value for the Perform view |
-| Haptics | rumble, later (needs `SDL_HAPTIC` patched on) |
+| Rumble | on a Trigger, rumbles the controller: low and high motor strength, duration, active pad or all pads. Built 2026-12-08 (§A12) |
 
 **Deliberately missing:** general loops and arrays, strings, scripting, MIDI. Expression + Macro cover the long tail. If a SousaFX behavior can't be expressed, add the smallest block that closes the gap.
 
@@ -315,7 +316,7 @@ Each ends with gates green and a short demo note.
 
 **SousaFX-lite.** Using only the two editors (no new C++), rebuild as much of SousaFX's `bindings.md` and signal flow as possible as a factory Performance. Missing behaviors become small new blocks or engine fixes.
 
-**Young-tubist release.** Onboarding wizard (interface → mic gain with input meter → pair controller → starter Performance); docs for a 14-year-old (what a gain stage is, what a binding is, five recipes); signed and notarized macOS build; Windows build (YUP's WASAPI/ASIO); opt-in crash reporting. Gate: a fresh tester gets sound and wobble in < 15 minutes without help.
+**Young-tubist release.** Onboarding wizard (interface → mic gain with input meter → pair controller → starter Performance); docs for a 14-year-old (what a gain stage is, what a binding is, five recipes; mention the **controller keep-alive**: many controllers switch themselves off after ~15 minutes without input, and Interval (e.g. 240 s) → Rumble (soft, ~80 ms) keeps them awake; not shipped as a factory binding, by the human's choice); signed and notarized macOS build; Windows build (YUP's WASAPI/ASIO); opt-in crash reporting. Gate: a fresh tester gets sound and wobble in < 15 minutes without help.
 
 ---
 
@@ -354,3 +355,32 @@ Each ends with gates green and a short demo note.
 - `SDL_AddEventWatch` for `SDL_EVENT_GAMEPAD_ADDED/REMOVED`, `BUTTON_DOWN/UP`, `AXIS_MOTION` (later `SENSOR_UPDATE`). YUP's own SDL dispatch ignores these types. The callback copies `event.common.timestamp` (ns) and the payload into the SPSC FIFO and never blocks.
 - `ControllerState`: 15 buttons, 2 sticks (`vec2` in [−1, 1]), 2 triggers ([0, 1]), d-pad decoded to 8-way, gyro/accel (captured, unused at first), connection and battery.
 - Deadzones are binding blocks, not hard-wired; raw sticks stay available. Modes: scaled radial (default), radial, axial, sloped scaled axial, hybrid, plus an outer (saturation) deadzone.
+
+---
+
+## A12. Interval and Rumble (controller keep-alive)
+
+Added 2026-12-08 at the human's request. Many controllers turn off after about 15 minutes
+without input; a soft, short rumble every few minutes keeps them on. Two general blocks
+cover it, in a **Utility** section of the Bindings palette:
+
+- **Interval** (source; in `enable` Gate, `reset` Trigger; out `trigger`, `phase`). Fires every
+  `period_s` (0.1–600 s, default 240) of wall-clock time, counted from the binding ticks' `dt`,
+  so it ignores the tempo and keeps running while the transport is stopped. `start`:
+  `after_period` (default) or `immediately` (fire when it starts, is reset or enabled). An unwired
+  `enable` is on; turning it off stops and clears the count. At most one trigger per tick. Its
+  state survives recompiles (same id and type).
+- **Rumble** (sink; in `trigger`, a Gate so Triggers and held buttons both wire). On each rising edge it queues a request: `low` and `high`
+  motor strength (0–100 %, default 25 / 0), `duration_ms` (10–5000, default 80), `pad` active
+  (default) or all. The audio thread pushes a trivially copyable `RumbleRequest` into an SPSC
+  queue (`engine/io/Rumble.h`); the gamepad poll thread, which owns every SDL call, pops it
+  and calls `SDL_RumbleGamepad` (joystick rumble: no `SDL_HAPTIC` needed). A full queue drops
+  the request.
+- Limits: bindings tick only while audio runs and power is on, so no keep-alive with the power
+  off, in `--no-audio`, or with the audio device stopped. Not saved as a factory binding; the
+  young-tubist docs mention the recipe (§A8).
+- Gates: unit tests (Interval timing across block sizes and periods up to 600 s, enable,
+  reset, start mode, recompile survival; Rumble edge detection, settings and clamping, a
+  request through `Engine::process`); `just rtsan` clean with both ticked; the human feels the
+  rumble on the Elite 2.
+

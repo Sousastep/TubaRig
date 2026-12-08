@@ -6,6 +6,7 @@
 #include "engine/core/EffectNode.h"
 #include "engine/core/Tempo.h"
 #include "engine/io/ControllerState.h"
+#include "engine/io/Rumble.h"
 #include "engine/io/SpscQueue.h"
 
 #include <array>
@@ -127,6 +128,7 @@ struct BindingEnvironment
     TempoCommandSink* tempoSink = nullptr;        // Tap Tempo / Transport commands; applied before this block's audio
     double time = 0.0;                            // seconds since prepare(), at sample 0 of this tick
     int samples = 0;                              // samples this tick covers (0 = unknown)
+    RumbleQueue* rumble = nullptr;                // Rumble requests for the gamepad thread (null = dropped)
 };
 
 /** What a tick sees. Audio thread. */
@@ -141,6 +143,7 @@ struct TickContext
     TempoCommandSink* tempoSink;
     double time;  // seconds since prepare(), at sample 0 of this tick
     int samples;  // samples this tick covers
+    RumbleQueue* rumble = nullptr;  // Rumble requests for the gamepad thread (null = dropped)
 
     void write (int slot, float value, Combine mode, float priority) const noexcept;
 
@@ -149,6 +152,13 @@ struct TickContext
     {
         if (tempoSink != nullptr)
             tempoSink->push (command);
+    }
+
+    /** Queues a rumble for the gamepad thread (dropped if there is no queue or it is full). */
+    void sendRumble (const RumbleRequest& request) const noexcept
+    {
+        if (rumble != nullptr)
+            rumble->push (request);
     }
 };
 

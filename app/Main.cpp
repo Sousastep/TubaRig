@@ -747,8 +747,9 @@ public:
             return;
         }
 
-        gamepad = std::make_unique<tubarig::GamepadInput> (gamepadQueue);
+        gamepad = std::make_unique<tubarig::GamepadInput> (gamepadQueue, rumbleQueue);
         audio = std::make_unique<tubarig::AudioEngine> (gamepadQueue);
+        audio->getEngine().setRumbleQueue (&rumbleQueue);
 
         rig = std::make_unique<tubarig::RigSession> (audio->getEngine());
         if (const auto rigPath = argValue ("--rig"); rigPath.isNotEmpty())
@@ -822,6 +823,7 @@ public:
 
 private:
     tubarig::GamepadQueue gamepadQueue;
+    tubarig::RumbleQueue rumbleQueue;  // Rumble binding block -> gamepad poll thread
     std::unique_ptr<tubarig::GamepadInput> gamepad;
     std::unique_ptr<tubarig::AudioEngine> audio;
     std::unique_ptr<tubarig::RigSession> rig;

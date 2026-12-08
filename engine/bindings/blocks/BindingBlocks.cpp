@@ -2,6 +2,7 @@
 // The mini-rig binding blocks (PLAN.md §4.2; semantics PLAN_APPENDIX §A3, §A4).
 #include "engine/bindings/BindingBlock.h"
 #include "engine/bindings/blocks/TempoBindingBlocks.h"
+#include "engine/bindings/blocks/UtilityBindingBlocks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -609,6 +610,8 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             entry<TargetBlock>(), entry<GraphActionBlock>(),
         };
         for (auto& e : tempoBindingEntries())
+            v.push_back (std::move (e));
+        for (auto& e : utilityBindingEntries())
             v.push_back (std::move (e));
         return v;
     }();

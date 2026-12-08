@@ -97,6 +97,11 @@ public:
     /** Main thread: the next graph action a binding requested (bypass, variant, preset). */
     bool popGraphAction (GraphAction& action) noexcept { return graphActions.pop (action); }
 
+    /** Where the Rumble binding block's requests go (PLAN_APPENDIX §A12): the gamepad poll
+        thread pops them. Any thread; null (the default) drops them. The queue must outlive the
+        audio callback (or be unset first). */
+    void setRumbleQueue (RumbleQueue* queue) noexcept { rumbleQueue.store (queue, std::memory_order_release); }
+
     /** false: every change swaps hard, without fades or ring-out (swap-test reference). */
     void setSwapFades (bool enabled);
 
@@ -233,6 +238,7 @@ private:
     std::thread worker;
 
     GraphActionQueue graphActions;  // audio -> main
+    std::atomic<RumbleQueue*> rumbleQueue { nullptr };  // audio -> gamepad poll thread
     const ControllerState idlePad {};
 
     // Power (PLAN.md §5)

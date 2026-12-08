@@ -528,6 +528,7 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
             env.tempoSink = &bindingTempoCommands;
             env.time = static_cast<double> (tempoClock.getSampleCount()) / plan.sampleRate;
             env.samples = n;
+            env.rumble = rumbleQueue.load (std::memory_order_acquire);
             bindingTempoCommands.clear();
             snapshot->bindings->tick (pad != nullptr ? *pad : idlePad, static_cast<float> (n / plan.sampleRate), &graphActions, env);
             LinkBridge::Leads bindingLeads;

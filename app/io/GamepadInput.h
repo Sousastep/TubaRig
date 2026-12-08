@@ -2,6 +2,7 @@
 #pragma once
 
 #include "engine/io/ControllerState.h"
+#include "engine/io/Rumble.h"
 #include "engine/io/SpscQueue.h"
 
 #include <yup_core/yup_core.h>
@@ -29,11 +30,15 @@ using GamepadQueue = SpscQueue<GamepadEvent, 4096>;
     thread every block, one drained by the UI (pollUi(), main thread).
 
     Hot-plug: the first gamepad becomes active; when it disconnects, the next open one
-    takes over, starting with a snapshot of its current state. */
+    takes over, starting with a snapshot of its current state.
+
+    Rumble (PLAN_APPENDIX §A12): the poll thread also drains `rumbleQueue` (filled by the
+    Rumble binding block on the audio thread) and plays each request with SDL_RumbleGamepad,
+    on the active gamepad or on every open one. */
 class GamepadInput
 {
 public:
-    explicit GamepadInput (GamepadQueue& audioQueue);
+    GamepadInput (GamepadQueue& audioQueue, RumbleQueue& rumbleQueue);
     ~GamepadInput();
 
     /** Main thread: applies pending events to getState(). Returns the number applied. */
@@ -57,8 +62,10 @@ private:
     void closeGamepad (SDL_JoystickID id, std::uint64_t timestampNs);
     void activate (SDL_JoystickID id, std::uint64_t timestampNs);
     void deliver (const GamepadEvent& e);
+    void playRumble (const RumbleRequest& r);  // poll thread
 
     GamepadQueue& audioQueue;
+    RumbleQueue& rumbleQueue;  // consumer: the poll thread
     GamepadQueue uiQueue;
     ControllerState uiState;  // main thread
 
