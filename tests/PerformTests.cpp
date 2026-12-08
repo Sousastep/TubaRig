@@ -3,6 +3,7 @@
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigEdits.h"
 #include "engine/presets/Performance.h"
+#include "engine/core/Looper.h"
 
 #include <gtest/gtest.h>
 
@@ -167,7 +168,7 @@ TEST (Presets, FactoryPresetsLoadAndPlay)
     std::set<yup::String> names;
     for (const auto& f : files)
         names.insert (f.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false));
-    EXPECT_EQ (names, (std::set<yup::String> { "Clean Tuba", "Dub Delay Solo", "Gain Stage", "Grit + Plate", "Wobble Bass" }));
+    EXPECT_EQ (names, (std::set<yup::String> { "Clean Tuba", "Dub + Looper Jam", "Dub Delay Solo", "Gain Stage", "Grit + Plate", "Synced Wobble", "Wobble Bass" }));
 
     for (const auto& file : files)
     {
@@ -206,6 +207,122 @@ TEST (Presets, FactoryPresetsLoadAndPlay)
         EXPECT_GT (rmsDb (idle, idle.size() / 2), -30.0f);
         EXPECT_GT (rmsDb (loud, loud.size() / 2), -30.0f);
         EXPECT_LT (rmsDb (loud, loud.size() / 2), 6.0f);
+    }
+}
+
+namespace
+{
+ControllerState pressed (GamepadButton b)
+{
+    ControllerState s;
+    s.buttons = 1u << static_cast<unsigned> (b);
+    return s;
+}
+
+/** Loads a factory Performance into an engine (bindings, rig and its tempo defaults). */
+void loadFactory (Engine& engine, const char* name, Performance& p)
+{
+    ASSERT_TRUE (Performance::loadFromFile (yup::File (TUBARIG_FACTORY_DIR).getChildFile (yup::String (name) + ".tubaperf.json"), p).wasOk());
+    engine.prepare (rate, block);
+    engine.applyTempoDefaults (p.tempo);
+    engine.setBindings (BindingDescription::fromModel (p.bindings));
+    std::this_thread::sleep_for (std::chrono::milliseconds (50));
+    ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (p.rig)), "");
+    ASSERT_EQ (engine.getBindingError(), "");
+    ASSERT_TRUE (engine.getUnresolvedTargets().empty());
+}
+
+template <class T>
+T* findNode (const Engine& engine, const char* id)
+{
+    for (const auto& n : engine.getNodes())
+        if (n.id == id)
+            return dynamic_cast<T*> (n.node.get());
+    return nullptr;
+}
+
+bool bound (const Engine& engine, const char* node, const char* param)
+{
+    for (const auto& b : engine.getBoundParams())
+        if (b.node == node && b.param == param)
+            return true;
+    return false;
+}
+} // namespace
+
+// 8j: the synced factory Performances are v2 with their tempo, and their buttons do what the notes say
+TEST (Presets, SyncedFactoryPerformances)
+{
+    {
+        SCOPED_TRACE ("Synced Wobble");
+        Engine engine;
+        Performance p;
+        loadFactory (engine, "Synced Wobble", p);
+        EXPECT_EQ (p.tempo.bpm, 140.0);
+        for (auto [n, q] : { std::pair { "lfo", "subdiv" }, { "filter", "mod_depth" }, { "delay", "mix" }, { "stutter", "active" } })
+            EXPECT_TRUE (bound (engine, n, q)) << n << "." << q;
+
+        auto* lfo = findNode<EffectNode> (engine, "lfo");
+        auto* stutter = findNode<EffectNode> (engine, "stutter");
+        ASSERT_TRUE (lfo != nullptr && stutter != nullptr);
+        play (engine, {}, 0.2);
+        EXPECT_EQ (engine.getTempoSnapshot().bpm, 140.0);
+        EXPECT_EQ (static_cast<int> (lfo->getParam (lfo->findParam ("subdiv"))), 4);  // rest: 1/4
+        ControllerState half, full;
+        half.axes[static_cast<std::size_t> (GamepadAxis::leftY)] = 0.6f;
+        full.axes[static_cast<std::size_t> (GamepadAxis::leftY)] = 1.0f;
+        play (engine, half, 0.1);
+        EXPECT_EQ (static_cast<int> (lfo->getParam (lfo->findParam ("subdiv"))), 5);  // 1/8
+        play (engine, full, 0.1);
+        EXPECT_EQ (static_cast<int> (lfo->getParam (lfo->findParam ("subdiv"))), 6);  // 1/16
+
+        play (engine, pressed (GamepadButton::rightShoulder), 0.1);
+        EXPECT_EQ (stutter->getParam (stutter->findParam ("active")), 1.0f);
+        play (engine, {}, 0.1);
+        EXPECT_EQ (stutter->getParam (stutter->findParam ("active")), 0.0f);
+
+        // Start taps the tempo: four taps 0.5 s apart = 120 BPM
+        for (int t = 0; t < 4; ++t)
+        {
+            play (engine, pressed (GamepadButton::start), 0.05);
+            play (engine, {}, 0.45);
+        }
+        EXPECT_NEAR (engine.getTempoSnapshot().bpm, 120.0, 0.5);
+    }
+    {
+        SCOPED_TRACE ("Dub + Looper Jam");
+        Engine engine;
+        Performance p;
+        loadFactory (engine, "Dub + Looper Jam", p);
+        EXPECT_EQ (p.tempo.bpm, 90.0);
+        for (auto [n, q] : { std::pair { "looper", "button" }, { "stutter", "active" }, { "delay", "feedback" }, { "delay", "mix" },
+                             { "drums", "pad1" }, { "drums", "pad2" }, { "drums", "pad3" }, { "drums", "pad4" } })
+            EXPECT_TRUE (bound (engine, n, q)) << n << "." << q;
+
+        auto* looper = findNode<LooperSource> (engine, "looper");
+        auto* drums = findNode<EffectNode> (engine, "drums");
+        ASSERT_TRUE (looper != nullptr && drums != nullptr);
+        play (engine, {}, 0.2);
+
+        // The D-pad plays the pads: down = kick, up = snare, left = clap, right = tom
+        for (auto [b, pad] : { std::pair { GamepadButton::dpadDown, "pad1" }, { GamepadButton::dpadUp, "pad2" },
+                               { GamepadButton::dpadLeft, "pad3" }, { GamepadButton::dpadRight, "pad4" } })
+        {
+            play (engine, pressed (b), 0.05);
+            EXPECT_EQ (drums->getParam (drums->findParam (pad)), 1.0f) << pad;
+            play (engine, {}, 0.05);
+            EXPECT_EQ (drums->getParam (drums->findParam (pad)), 0.0f) << pad;
+        }
+
+        // A is the looper's button: a tap arms or records (the transport may be playing: bar quantize)
+        EXPECT_EQ (looper->getLooperStatus().state, LooperState::stopped);
+        play (engine, pressed (GamepadButton::south), 0.05);
+        play (engine, {}, 3.0);  // more than a bar at 90 BPM
+        EXPECT_EQ (looper->getLooperStatus().state, LooperState::recording);
+        play (engine, pressed (GamepadButton::south), 0.05);
+        play (engine, {}, 3.0);
+        EXPECT_TRUE (looper->getLooperStatus().hasLoop);
+        EXPECT_EQ (looper->getLooperStatus().state, LooperState::playing);
     }
 }
 

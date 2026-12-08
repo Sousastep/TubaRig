@@ -599,6 +599,13 @@ Planned 2026-12-07 (§7 #8–#13). Built after 8i, before 8j.
 
 ### 8j. Synced factory Performances & end-to-end verification (Sonnet)
 
+> **Done 2026-12-07** (PROGRESS.md). Differences from the list below: Dub + Looper Jam uses the
+> one-button Overdub looper on A (stop = double tap, clear = hold; §7 #10), so B toggles the
+> plate; a Stutter sits before the delay so the echoes repeat the stutters. The pads are D-pad
+> Targets (down kick, up snare, left clap, right tom). Synced Wobble's left stick steps the
+> LFO's subdivision through a Scale onto its `subdiv` param (the Subdivision block's inlet is an
+> Index, which a stick's Value can't feed); Start and D-pad up tap through Transport `tap`.
+
 - **Built:**
   - New factory Performances in `presets/factory/` (v2 schema, Xbox controller layout
     consistent with 5c):

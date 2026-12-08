@@ -1,0 +1,800 @@
+{
+  "schemaVersion": 2,
+  "kind": "performance",
+  "performance": {
+    "name": "Dub + Looper Jam",
+    "notes": "Gain -> EQ -> Stutter -> synced Dub Delay (dotted 1/4) -> Plate -> Looper (Overdub), with the Drum Sampler beside it (drums are not looped). 90 BPM. A: the looper's one button (tap: record / close / overdub / play; double tap: stop; hold 1 s: undo, or clear when stopped). Recording waits for the next bar while the transport plays. D-pad down: kick, up: snare, left: clap, right: tom (rolls 1/16 while held). Hold LB: stutter. Left stick up: dub feedback (45-92 %). RT: more echo (30-70 %). Tap B: plate on/off. Start: tap tempo. View: play/stop.",
+    "tempo": {
+      "bpm": 90.0,
+      "beatsPerBar": 4,
+      "swing": 0.0,
+      "linkEnabled": false
+    },
+    "rig": {
+      "schemaVersion": 2,
+      "kind": "rig",
+      "rig": {
+        "type": "Rig",
+        "properties": {
+          "name": "Dub + Looper Jam"
+        },
+        "children": [
+          {
+            "type": "Node",
+            "properties": {
+              "id": "in",
+              "type": "Input",
+              "x": 0,
+              "y": 0
+            },
+            "children": []
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "gain",
+              "type": "Gain",
+              "x": 0,
+              "y": 80
+            },
+            "children": []
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "eq",
+              "type": "EQ",
+              "x": 0,
+              "y": 160
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "hp_on",
+                  "value": 1.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "hp_hz",
+                  "value": 40.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "b2_hz",
+                  "value": 700.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "b2_gain_db",
+                  "value": 2.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "stutter",
+              "type": "Stutter",
+              "x": 0,
+              "y": 240
+            },
+            "children": []
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "delay",
+              "type": "Delay",
+              "variant": "Dub",
+              "x": 0,
+              "y": 360
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "sync",
+                  "value": 1.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "subdiv",
+                  "value": 9.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "feedback",
+                  "value": 55.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "mix",
+                  "value": 30.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "reverb",
+              "type": "Reverb",
+              "variant": "Plate",
+              "x": 0,
+              "y": 460
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "decay_s",
+                  "value": 2.5
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "mix",
+                  "value": 18.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "looper",
+              "type": "Looper",
+              "variant": "Overdub",
+              "x": 0,
+              "y": 560
+            },
+            "children": []
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "drums",
+              "type": "Drum Sampler",
+              "x": 240,
+              "y": 460
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "pad1_level_db",
+                  "value": -4.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "pad2_level_db",
+                  "value": -6.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "pad3_level_db",
+                  "value": -6.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "pad4_level_db",
+                  "value": -6.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "pad4_roll",
+                  "value": 3.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "out",
+              "type": "Output",
+              "x": 0,
+              "y": 680
+            },
+            "children": []
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "in",
+              "fromPort": 0,
+              "to": "gain",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "gain",
+              "fromPort": 0,
+              "to": "eq",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "eq",
+              "fromPort": 0,
+              "to": "stutter",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "stutter",
+              "fromPort": 0,
+              "to": "delay",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "stutter",
+              "fromPort": 1,
+              "to": "delay",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "delay",
+              "fromPort": 0,
+              "to": "reverb",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "reverb",
+              "fromPort": 0,
+              "to": "looper",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "looper",
+              "fromPort": 0,
+              "to": "out",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "looper",
+              "fromPort": 1,
+              "to": "out",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "drums",
+              "fromPort": 0,
+              "to": "out",
+              "toPort": 0
+            }
+          }
+        ]
+      }
+    },
+    "bindings": {
+      "schemaVersion": 1,
+      "kind": "bindings",
+      "bindings": {
+        "type": "Bindings",
+        "properties": {
+          "name": "Dub + Looper Jam"
+        },
+        "children": [
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsstick",
+              "type": "Stick",
+              "x": 0,
+              "y": 0,
+              "side": "left"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsdz",
+              "type": "Deadzone",
+              "x": 0,
+              "y": 60,
+              "mode": "scaled_radial",
+              "inner": 0.15
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsaxes",
+              "type": "SplitAxes",
+              "x": 0,
+              "y": 120
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lscurve",
+              "type": "Curve",
+              "x": 0,
+              "y": 180,
+              "shape": "power",
+              "amount": 2.0
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lssmooth",
+              "type": "Smooth",
+              "x": 0,
+              "y": 240,
+              "up_ms": 60,
+              "down_ms": 250
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsscale",
+              "type": "Scale",
+              "x": 0,
+              "y": 300,
+              "out_min": 45.0,
+              "out_max": 92.0
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lstarget",
+              "type": "Target",
+              "x": 0,
+              "y": 360,
+              "node": "delay",
+              "param": "feedback",
+              "node_type": "Delay"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rttrig",
+              "type": "AnalogTrigger",
+              "x": 240,
+              "y": 0,
+              "side": "right"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rtsmooth",
+              "type": "Smooth",
+              "x": 240,
+              "y": 60,
+              "up_ms": 30,
+              "down_ms": 150
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rtscale",
+              "type": "Scale",
+              "x": 240,
+              "y": 120,
+              "out_min": 30.0,
+              "out_max": 70.0
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rttarget",
+              "type": "Target",
+              "x": 240,
+              "y": 180,
+              "node": "delay",
+              "param": "mix",
+              "node_type": "Delay"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "a",
+              "type": "Button",
+              "x": 480,
+              "y": 0,
+              "button": "a"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "atarget",
+              "type": "Target",
+              "x": 480,
+              "y": 60,
+              "node": "looper",
+              "param": "button",
+              "node_type": "Looper"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "b",
+              "type": "Button",
+              "x": 720,
+              "y": 0,
+              "button": "b"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "bbypass",
+              "type": "GraphAction",
+              "x": 720,
+              "y": 60,
+              "action": "bypass",
+              "node": "reverb",
+              "arg": "toggle"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lb",
+              "type": "Button",
+              "x": 960,
+              "y": 0,
+              "button": "lb"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lbtarget",
+              "type": "Target",
+              "x": 960,
+              "y": 60,
+              "node": "stutter",
+              "param": "active",
+              "node_type": "Stutter"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "dpad",
+              "type": "DPad",
+              "x": 1200,
+              "y": 0
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "drumpad1",
+              "type": "Target",
+              "x": 1200,
+              "y": 80,
+              "node": "drums",
+              "param": "pad1",
+              "node_type": "Drum Sampler"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "drumpad2",
+              "type": "Target",
+              "x": 1360,
+              "y": 80,
+              "node": "drums",
+              "param": "pad2",
+              "node_type": "Drum Sampler"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "drumpad3",
+              "type": "Target",
+              "x": 1520,
+              "y": 80,
+              "node": "drums",
+              "param": "pad3",
+              "node_type": "Drum Sampler"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "drumpad4",
+              "type": "Target",
+              "x": 1680,
+              "y": 80,
+              "node": "drums",
+              "param": "pad4",
+              "node_type": "Drum Sampler"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "start",
+              "type": "Button",
+              "x": 1920,
+              "y": 0,
+              "button": "start"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "starttransport",
+              "type": "Transport",
+              "x": 1920,
+              "y": 60,
+              "action": "tap"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "back",
+              "type": "Button",
+              "x": 2160,
+              "y": 0,
+              "button": "back"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "backtransport",
+              "type": "Transport",
+              "x": 2160,
+              "y": 60,
+              "action": "toggle_play"
+            },
+            "children": []
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsstick",
+              "fromPort": 0,
+              "to": "lsdz",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsdz",
+              "fromPort": 0,
+              "to": "lsaxes",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsaxes",
+              "fromPort": 2,
+              "to": "lscurve",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lscurve",
+              "fromPort": 0,
+              "to": "lssmooth",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lssmooth",
+              "fromPort": 0,
+              "to": "lsscale",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsscale",
+              "fromPort": 0,
+              "to": "lstarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rttrig",
+              "fromPort": 0,
+              "to": "rtsmooth",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rtsmooth",
+              "fromPort": 0,
+              "to": "rtscale",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rtscale",
+              "fromPort": 0,
+              "to": "rttarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "a",
+              "fromPort": 0,
+              "to": "atarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "b",
+              "fromPort": 1,
+              "to": "bbypass",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lb",
+              "fromPort": 0,
+              "to": "lbtarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "dpad",
+              "fromPort": 2,
+              "to": "drumpad1",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "dpad",
+              "fromPort": 1,
+              "to": "drumpad2",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "dpad",
+              "fromPort": 3,
+              "to": "drumpad3",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "dpad",
+              "fromPort": 4,
+              "to": "drumpad4",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "start",
+              "fromPort": 1,
+              "to": "starttransport",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "back",
+              "fromPort": 1,
+              "to": "backtransport",
+              "toPort": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}

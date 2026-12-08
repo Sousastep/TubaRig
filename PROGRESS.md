@@ -2823,3 +2823,50 @@ Try both themes.
   ~6–13 lines and clips the rest.
 - `BlockInfo::description` / `sources` set by a block win over the table; the table wins over a
   ParamSpec's inline description (so a family can say what a common param means for it).
+
+## 8j. Synced factory Performances & verification — 2026-12-07
+
+The last sub-step of milestone 8 (PLAN_TEMPO). Two new factory Performances, the first saved as
+v2 (with their `tempo`); the five v1 factory files are unchanged on disk.
+
+**Built.**
+- **Synced Wobble** (140 BPM): Input → Filter SVF (24 dB LP 160 Hz, res 55 %, drive 9 dB) ← LFO
+  Classic (Sync, 1/8, Sync mode Lock) → Stutter (1/16, autopan 40 %, both outlets) → Delay Dub
+  (Sync, 1/4., feedback 45 %, mix 25 %) → Output.
+  - Left stick up steps the wobble 1/4 → 1/8 → 1/16 (a Scale onto the LFO's `subdiv`; Lock puts
+    each change on the grid). RT: wobble depth 2–5 octaves. Right stick up: echo mix 25–60 %.
+  - Hold RB: stutter. Tap A: filter on/off. Tap B: delay on/off.
+  - Start or D-pad up: tap tempo (Transport `tap`). View: play/stop.
+- **Dub + Looper Jam** (90 BPM): Input → Gain → EQ (HP 40, +2 dB at 700) → Stutter → Delay Dub
+  (Sync, 1/4., feedback 55 %, mix 30 %) → Plate (2.5 s, 18 %) → Looper Overdub (loop + dry) →
+  Output; a Drum Sampler beside it straight into the Output (drums aren't looped; pads at −4/−6 dB,
+  tom roll 1/16).
+  - A: the looper's one button (tap record / close / overdub / play, double tap stop, hold undo or
+    clear). D-pad down kick, up snare, left clap, right tom (rolls while held).
+  - Hold LB: stutter. Left stick up: dub feedback 45–92 %. RT: echo mix 30–70 %. Tap B: plate
+    on/off. Start: tap tempo. View: play/stop.
+- Differences from the plan's sketch (PLAN_TEMPO 8j note): the Jam uses the one-button Overdub
+  looper (no separate Stop/Clear buttons, §7 #10), so B toggles the plate; the Subdivision binding
+  block isn't used for the wobble (its inlet is an Index, a stick is a Value).
+- The files were written by a script (not saved by the app), like the 5c ones.
+
+**Gates.** All in one clean pass: `just test` (+ `Presets.SyncedFactoryPerformances`: both load
+with their tempo and every Target resolved; the left stick lands the LFO on 1/4, 1/8, 1/16; RB
+holds the stutter; four Start taps 0.5 s apart give 120 BPM; the D-pad drives pads 1–4; A records
+on the next bar and a second A closes the loop and plays; `Presets.FactoryPresetsLoadAndPlay` now
+covers all seven, the five v1 files migrating as before), `just rtsan` clean (the factory
+presets tick under RTSan), `just drift-test` PASS, `just swap-test` PASS (swap and edit at
+32/64/128), `just canvas-fps` 60.0 fps (paint 1.01 ms). **Not yet done: the human play-test** with
+tuba, Xbox controller and Link.
+
+**Try.** `just run`, View: perform, Load perf... → **Synced Wobble**: play low notes, push the
+left stick up in steps, hold RB for stutters, tap Start in time to set the tempo (or turn on Link
+with Live). Then **Dub + Looper Jam**: tap a beat on the D-pad, tap A to record a phrase on the
+next bar, tap A again to close it, tap A to overdub, hold LB for stutters, push the left stick up
+for dub throws.
+
+**Gotchas for next session.**
+- Loading either preset sets the toolbar tempo (140 / 90 BPM) unless Link has peers.
+- The Jam's looper quantizes to the bar while the transport plays; stopped, its first loop sets
+  the tempo (Auto) and starts the transport.
+- Milestone 8's planned sub-steps are all built; what's left is the human play-test.

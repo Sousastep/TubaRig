@@ -1,0 +1,754 @@
+{
+  "schemaVersion": 2,
+  "kind": "performance",
+  "performance": {
+    "name": "Synced Wobble",
+    "notes": "A tempo-synced wobble: LFO (1/8, locked to the beat) into a resonant 24 dB lowpass, then a Stutter and a dotted-1/4 Dub Delay, all on the toolbar tempo (140 BPM; Link follows). Left stick up: wobble 1/4 -> 1/8 -> 1/16. RT: deeper wobble (2-5 octaves). Right stick up: more echo (25-60 %). Hold RB: stutter (1/16). Tap A: filter on/off. Tap B: delay on/off. Start or D-pad up: tap tempo. View: play/stop.",
+    "tempo": {
+      "bpm": 140.0,
+      "beatsPerBar": 4,
+      "swing": 0.0,
+      "linkEnabled": false
+    },
+    "rig": {
+      "schemaVersion": 2,
+      "kind": "rig",
+      "rig": {
+        "type": "Rig",
+        "properties": {
+          "name": "Synced Wobble"
+        },
+        "children": [
+          {
+            "type": "Node",
+            "properties": {
+              "id": "in",
+              "type": "Input",
+              "x": 0,
+              "y": 0
+            },
+            "children": []
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "filter",
+              "type": "Filter",
+              "variant": "SVF",
+              "x": 0,
+              "y": 120
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "cutoff_hz",
+                  "value": 160.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "resonance",
+                  "value": 55.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "drive_db",
+                  "value": 9.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "mod_depth",
+                  "value": 3.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "slope",
+                  "value": 1.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "lfo",
+              "type": "LFO",
+              "variant": "Classic",
+              "x": 180,
+              "y": 40
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "sync",
+                  "value": 1.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "subdiv",
+                  "value": 5.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "sync_mode",
+                  "value": 1.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "stutter",
+              "type": "Stutter",
+              "x": 0,
+              "y": 240
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "subdiv",
+                  "value": 6.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "autopan",
+                  "value": 40.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "delay",
+              "type": "Delay",
+              "variant": "Dub",
+              "x": 0,
+              "y": 360
+            },
+            "children": [
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "sync",
+                  "value": 1.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "subdiv",
+                  "value": 9.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "feedback",
+                  "value": 45.0
+                }
+              },
+              {
+                "type": "Param",
+                "properties": {
+                  "id": "mix",
+                  "value": 25.0
+                }
+              }
+            ]
+          },
+          {
+            "type": "Node",
+            "properties": {
+              "id": "out",
+              "type": "Output",
+              "x": 0,
+              "y": 480
+            },
+            "children": []
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "in",
+              "fromPort": 0,
+              "to": "filter",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "lfo",
+              "fromPort": 0,
+              "to": "filter",
+              "toPort": 1
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "filter",
+              "fromPort": 0,
+              "to": "stutter",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "stutter",
+              "fromPort": 0,
+              "to": "delay",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "stutter",
+              "fromPort": 1,
+              "to": "delay",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Cord",
+            "properties": {
+              "from": "delay",
+              "fromPort": 0,
+              "to": "out",
+              "toPort": 0
+            }
+          }
+        ]
+      }
+    },
+    "bindings": {
+      "schemaVersion": 1,
+      "kind": "bindings",
+      "bindings": {
+        "type": "Bindings",
+        "properties": {
+          "name": "Synced Wobble"
+        },
+        "children": [
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsstick",
+              "type": "Stick",
+              "x": 0,
+              "y": 0,
+              "side": "left"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsdz",
+              "type": "Deadzone",
+              "x": 0,
+              "y": 60,
+              "mode": "scaled_radial",
+              "inner": 0.15
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsaxes",
+              "type": "SplitAxes",
+              "x": 0,
+              "y": 120
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lsscale",
+              "type": "Scale",
+              "x": 0,
+              "y": 180,
+              "out_min": 4.0,
+              "out_max": 6.98
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "lstarget",
+              "type": "Target",
+              "x": 0,
+              "y": 240,
+              "node": "lfo",
+              "param": "subdiv",
+              "node_type": "LFO"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rttrig",
+              "type": "AnalogTrigger",
+              "x": 240,
+              "y": 0,
+              "side": "right"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rtsmooth",
+              "type": "Smooth",
+              "x": 240,
+              "y": 60,
+              "up_ms": 30,
+              "down_ms": 150
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rtscale",
+              "type": "Scale",
+              "x": 240,
+              "y": 120,
+              "out_min": 2.0,
+              "out_max": 5.0
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rttarget",
+              "type": "Target",
+              "x": 240,
+              "y": 180,
+              "node": "filter",
+              "param": "mod_depth",
+              "node_type": "Filter"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rsstick",
+              "type": "Stick",
+              "x": 480,
+              "y": 0,
+              "side": "right"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rsdz",
+              "type": "Deadzone",
+              "x": 480,
+              "y": 60,
+              "mode": "scaled_radial",
+              "inner": 0.15
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rsaxes",
+              "type": "SplitAxes",
+              "x": 480,
+              "y": 120
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rscurve",
+              "type": "Curve",
+              "x": 480,
+              "y": 180,
+              "shape": "power",
+              "amount": 1.0
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rssmooth",
+              "type": "Smooth",
+              "x": 480,
+              "y": 240,
+              "up_ms": 120,
+              "down_ms": 400
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rsscale",
+              "type": "Scale",
+              "x": 480,
+              "y": 300,
+              "out_min": 25.0,
+              "out_max": 60.0
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rstarget",
+              "type": "Target",
+              "x": 480,
+              "y": 360,
+              "node": "delay",
+              "param": "mix",
+              "node_type": "Delay"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rb",
+              "type": "Button",
+              "x": 720,
+              "y": 0,
+              "button": "rb"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "rbtarget",
+              "type": "Target",
+              "x": 720,
+              "y": 60,
+              "node": "stutter",
+              "param": "active",
+              "node_type": "Stutter"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "a",
+              "type": "Button",
+              "x": 960,
+              "y": 0,
+              "button": "a"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "abypass",
+              "type": "GraphAction",
+              "x": 960,
+              "y": 60,
+              "action": "bypass",
+              "node": "filter",
+              "arg": "toggle"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "b",
+              "type": "Button",
+              "x": 1200,
+              "y": 0,
+              "button": "b"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "bbypass",
+              "type": "GraphAction",
+              "x": 1200,
+              "y": 60,
+              "action": "bypass",
+              "node": "delay",
+              "arg": "toggle"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "start",
+              "type": "Button",
+              "x": 1440,
+              "y": 0,
+              "button": "start"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "starttransport",
+              "type": "Transport",
+              "x": 1440,
+              "y": 60,
+              "action": "tap"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "up",
+              "type": "Button",
+              "x": 1440,
+              "y": 120,
+              "button": "up"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "uptransport",
+              "type": "Transport",
+              "x": 1440,
+              "y": 180,
+              "action": "tap"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "back",
+              "type": "Button",
+              "x": 1680,
+              "y": 0,
+              "button": "back"
+            },
+            "children": []
+          },
+          {
+            "type": "Block",
+            "properties": {
+              "id": "backtransport",
+              "type": "Transport",
+              "x": 1680,
+              "y": 60,
+              "action": "toggle_play"
+            },
+            "children": []
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsstick",
+              "fromPort": 0,
+              "to": "lsdz",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsdz",
+              "fromPort": 0,
+              "to": "lsaxes",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsaxes",
+              "fromPort": 2,
+              "to": "lsscale",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "lsscale",
+              "fromPort": 0,
+              "to": "lstarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rttrig",
+              "fromPort": 0,
+              "to": "rtsmooth",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rtsmooth",
+              "fromPort": 0,
+              "to": "rtscale",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rtscale",
+              "fromPort": 0,
+              "to": "rttarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rsstick",
+              "fromPort": 0,
+              "to": "rsdz",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rsdz",
+              "fromPort": 0,
+              "to": "rsaxes",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rsaxes",
+              "fromPort": 2,
+              "to": "rscurve",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rscurve",
+              "fromPort": 0,
+              "to": "rssmooth",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rssmooth",
+              "fromPort": 0,
+              "to": "rsscale",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rsscale",
+              "fromPort": 0,
+              "to": "rstarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "rb",
+              "fromPort": 0,
+              "to": "rbtarget",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "a",
+              "fromPort": 1,
+              "to": "abypass",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "b",
+              "fromPort": 1,
+              "to": "bbypass",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "start",
+              "fromPort": 1,
+              "to": "starttransport",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "up",
+              "fromPort": 1,
+              "to": "uptransport",
+              "toPort": 0
+            }
+          },
+          {
+            "type": "Wire",
+            "properties": {
+              "from": "back",
+              "fromPort": 1,
+              "to": "backtransport",
+              "toPort": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}
