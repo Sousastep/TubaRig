@@ -50,7 +50,9 @@ BlockInfo JbLpfFilter::info() const
         { "mix", "Mix", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "mix" },
         { "bass_suck", "Bass suck", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "bass_suck" },
         { "res_comp", "Res comp", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "res_comp" },
+        { "comp_source", "Comp source", 0.0f, 1.0f, 0.0f, Taper::integer, "", lin, 20.0f, "comp_source" },
     };
+    b.params[compSource].choices = "Post-suck|Pre-suck";
     b.tailPolicy = TailPolicy::crossfade;
     // A 4-pole lowpass at the 9.7 kHz cap still lags ~4.5 samples at 96 kHz (group delay,
     // not latency); mix 0 and bypass are exactly the undelayed dry.
@@ -63,7 +65,7 @@ void JbLpfFilter::prepare (double sampleRate, int)
     sr = sampleRate;
     cutoffCoeff = onePole (20.0, sr);
     resCoeff = onePole (5.0, sr);
-    for (auto* s : { &envSmooth, &modSmooth, &mixSmooth, &suckSmooth, &compSmooth })
+    for (auto* s : { &envSmooth, &modSmooth, &mixSmooth, &suckSmooth, &compSmooth, &preSmooth })
         s->prepare (sr, 20.0f);
     reset();
 }
@@ -79,6 +81,7 @@ void JbLpfFilter::reset() noexcept
     mixSmooth.reset (getParam (mix) * 0.01f);
     suckSmooth.reset (getParam (bassSuck) * 0.01f);
     compSmooth.reset (getParam (resComp) * 0.01f);
+    preSmooth.reset (getParam (compSource) >= 0.5f ? 1.0f : 0.0f);
     lastEnv = 0.0;
 }
 
@@ -96,6 +99,7 @@ void JbLpfFilter::process (AudioPorts& audio, ControlPorts& control, int n) noex
     mixSmooth.setTarget (getParam (mix) * 0.01f);
     suckSmooth.setTarget (getParam (bassSuck) * 0.01f);
     compSmooth.setTarget (getParam (resComp) * 0.01f);
+    preSmooth.setTarget (getParam (compSource) >= 0.5f ? 1.0f : 0.0f);
 
     // The analysis envelope is per block: glide across it
     const double env = envNorm (static_cast<double> (control.analysis->envelope));
@@ -110,7 +114,8 @@ void JbLpfFilter::process (AudioPorts& audio, ControlPorts& control, int n) noex
         const double mv = mod != nullptr ? static_cast<double> (std::clamp (mod[i], 0.0f, 1.0f)) : 0.0;
         const double octaves = static_cast<double> (envSmooth.next()) * e + static_cast<double> (modSmooth.next()) * mv;
         const double fc = std::clamp (std::exp (cutoffLog) * std::exp2 (octaves), cutoffMin, maxHz);
-        const double q = effectiveQ (fc, resonanceToQ (resSm), static_cast<double> (suckSmooth.next()));
+        const double qUser = resonanceToQ (resSm);
+        const double q = effectiveQ (fc, qUser, static_cast<double> (suckSmooth.next()));
 
         // Cytomic SVF coefficients (k = 1/Q), shared by both stages and every channel
         const double k = 1.0 / q;
@@ -118,7 +123,10 @@ void JbLpfFilter::process (AudioPorts& audio, ControlPorts& control, int n) noex
         const double a1 = 1.0 / (1.0 + g * (g + k));
         const double a2 = g * a1;
         const double a3 = g * a2;
-        const double rc = std::pow (std::min (1.0, k), static_cast<double> (compSmooth.next()));
+        // Res comp from the post-suck Q, the pre-suck Q, or a log blend while Comp source moves
+        const double pre = lowpass::sCurve (static_cast<double> (preSmooth.next()));
+        const double logComp = (1.0 - pre) * std::log (std::min (1.0, k)) + pre * std::log (std::min (1.0, 1.0 / qUser));
+        const double rc = std::exp (static_cast<double> (compSmooth.next()) * logComp);
         const double wet = static_cast<double> (mixSmooth.next());
 
         const auto tick = [&] (Stage& s, double x) noexcept

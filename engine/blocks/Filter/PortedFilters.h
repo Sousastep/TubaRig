@@ -29,11 +29,13 @@ namespace tubarig
     Bass suck and Res comp (from JB LPF, engine/blocks/Filter/LowpassShaping.h): Bass suck
     scales the resonance down as the cutoff falls from 400 to 100 Hz (default 0 %: off). Res
     comp is the output gain from the filter's linear loop: 0 % = the passband back at unity,
-    100 % = the resonant peak at 0 dB (default 25 %, nearest the sources' own makeups). */
+    100 % = the resonant peak at 0 dB (default 25 %, nearest the sources' own makeups). Comp
+    source picks the resonance Res comp reads: after Bass suck (Post-suck, default) or before
+    it (Pre-suck); a change blends over 20 ms. */
 class PortedFilterBlock : public EffectNode
 {
 public:
-    enum Param { cutoffHz, resonance, drive, envAmount, modDepth, mix, width, bassSuck, resComp, firstExtra };
+    enum Param { cutoffHz, resonance, drive, envAmount, modDepth, mix, width, bassSuck, resComp, compSource, firstExtra };
     static constexpr int oversampling = 2;
     static constexpr float defaultResCompPct = 25.0f;
     /** Res comp never cuts more than this (the peak runs to infinity at self-oscillation). */
@@ -52,6 +54,8 @@ protected:
         double g, gSide;  // tan (pi fc / osRate) for the filter and its +width copy
         double res;       // resonance 0..1 (the sources' in4), smoothed, after Bass suck
         double comp;      // Res comp 0..1
+        double resPre;    // resonance before Bass suck
+        double pre;       // Comp source: 0 post-suck .. 1 pre-suck (blends while it moves)
         double drive;     // linear drive gain
         double width;     // 0..1
         double extra;     // the variant's own smoothed param (damping, shape), else 0
@@ -68,13 +72,15 @@ protected:
     virtual double makeup (const Control& c) const noexcept = 0;
 
 private:
+    double compGain (const Control& c) const noexcept;
+
     yup::HalfbandOversampler<float, oversampling> os;
     std::vector<Control> controls;
     std::array<std::vector<float>, maxPortChannels> dryRing;
     double sr = 48000.0, osRate = 96000.0, cutoffLog = 0.0, cutoffCoeff = 0.0, resCoeff = 0.0;
     double resSm = 0.0, extraSm = 0.0, lastEnv = 0.0;
     int latency = 0, ringPos = 0;
-    LinearSmoother driveSmooth, envSmooth, modSmooth, mixSmooth, widthSmooth, suckSmooth, compSmooth;
+    LinearSmoother driveSmooth, envSmooth, modSmooth, mixSmooth, widthSmooth, suckSmooth, compSmooth, preSmooth;
 };
 
 /** Filter Dual-SVF: Octave CAT style 24 dB/oct lowpass, two TPT SVF sections inside one

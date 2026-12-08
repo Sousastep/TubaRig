@@ -2979,3 +2979,38 @@ Cutoff under 400 Hz with **Bass suck** 100 %: the resonance backs off as the cut
   is lower, so Res comp 100 % then sounds a little quiet.
 - OTA's BP/HP shapes get no Res comp (no DC passband), as before.
 - `peakDb()` needs a stable loop: Sallen-Key's table caps above a = 1.995 (resonance ≈ 97 %).
+
+## Comp source (pre/post Bass suck) — 2026-12-08
+
+At the human's request, after listening: a toggle for which resonance Res comp follows, on
+JB LPF, Dual-SVF, OTA and Sallen-Key.
+
+**Built.**
+- `comp_source` ("Comp source", `Post-suck|Pre-suck`, default Post-suck, role `comp_source`;
+  after `res_comp` in each variant).
+  - **Post-suck** (as before, and as jb.lpf.gendsp): Res comp reads the resonance Bass suck leaves,
+    so on low cutoffs the compensation eases off with the resonance and the lows come back up
+    (up to +31 dB for JB LPF at resonance 100 %, Res comp 100 %, cutoff ≤ 100 Hz).
+  - **Pre-suck:** Res comp reads the user's resonance, so the level stays put through 400 → 100 Hz;
+    Bass suck then only removes the peak.
+  - The filter itself always runs on the post-suck resonance.
+- A change blends over 20 ms, in log gain, on a raised-cosine S-curve (`lowpass::sCurve`): a
+  plain linear blend left a slope corner on a 30 dB level change (found by the new test).
+  JB LPF blends the per-stage scaling; the ported base (`PortedFilterBlock::compGain`) blends
+  the variant's makeup at the two resonances (one call when the toggle is at rest, or when
+  Bass suck isn't acting).
+
+**Gates.** `just test` (+ `Filter.CompSourcePreOrPostSuck`: at a 100 Hz cutoff with full suck
+and Res comp, Post-suck = the unresonant filter at unity, Pre-suck = that minus the full
+resonance's compensation (JB LPF −31.1 dB; the ported variants their resonance-70 % peak, by
+dense scan), no difference from 400 Hz up; `Filter.CompSourceChangeIsSmooth`: flipping it on a
+40 Hz tone (JB LPF, Dual-SVF) stays within 2× the steady second difference; conformance with the
+new param at both ends), `just rtsan` clean, `just swap-test` PASS (32/64/128). Not heard yet.
+
+**Try.** JB LPF, Resonance 90 %, Res comp 100 %, Bass suck 100 %. Sweep Cutoff from 600 Hz down
+to 80 Hz: on Post-suck the sound gets louder and fuller as the resonance fades; switch to
+Pre-suck and sweep again: the level stays about the same, only the peak melts away.
+
+**Gotchas for next session.**
+- Pre-suck at high resonance and Res comp keeps the low end quiet on low cutoffs (that is the
+  point); trim with `trim_out` if needed.

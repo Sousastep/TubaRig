@@ -24,6 +24,13 @@ inline double bassSuck (double fc, double suck) noexcept
     return smootheststep (t) * std::clamp (suck, 0.0, 1.0);
 }
 
+/** A raised-cosine S-curve on 0..1: blends driven by a linear smoother start and end with
+    zero slope, so a large level change (Comp source) has no slope corner. */
+inline double sCurve (double x) noexcept
+{
+    return 0.5 - 0.5 * std::cos (3.14159265358979323846 * std::clamp (x, 0.0, 1.0));
+}
+
 /** Res comp as an output gain in dB, for a filter whose (raw, linear) passband is
     passbandLossDb down and whose highest point is peakDb: comp 0 puts the passband back at
     unity, comp 1 puts the peak at 0 dB, a straight dB blend between. */

@@ -142,7 +142,9 @@ BlockInfo PortedFilterBlock::info() const
         { "width", "Width", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "width" },
         { "bass_suck", "Bass suck", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "bass_suck" },
         { "res_comp", "Res comp", 0.0f, 100.0f, defaultResCompPct, Taper::linear, "%", lin, 20.0f, "res_comp" },
+        { "comp_source", "Comp source", 0.0f, 1.0f, 0.0f, Taper::integer, "", lin, 20.0f, "comp_source" },
     };
+    b.params[compSource].choices = "Post-suck|Pre-suck";
     for (auto& p : extraParams())
         b.params.push_back (p);
     b.tailPolicy = TailPolicy::crossfade;
@@ -162,7 +164,7 @@ void PortedFilterBlock::prepare (double sampleRate, int maxBlockSize)
         ring.assign (static_cast<std::size_t> (latency + 1), 0.0f);
     cutoffCoeff = onePole (20.0, sr);
     resCoeff = onePole (5.0, sr);  // the sources smooth in4 over 5 ms
-    for (auto* s : { &driveSmooth, &envSmooth, &modSmooth, &mixSmooth, &widthSmooth, &suckSmooth, &compSmooth })
+    for (auto* s : { &driveSmooth, &envSmooth, &modSmooth, &mixSmooth, &widthSmooth, &suckSmooth, &compSmooth, &preSmooth })
         s->prepare (sr, 20.0f);
     reset();
 }
@@ -183,6 +185,7 @@ void PortedFilterBlock::reset() noexcept
     widthSmooth.reset (getParam (width) * 0.01f);
     suckSmooth.reset (getParam (bassSuck) * 0.01f);
     compSmooth.reset (getParam (resComp) * 0.01f);
+    preSmooth.reset (getParam (compSource) >= 0.5f ? 1.0f : 0.0f);
     lastEnv = 0.0;
     resetCore();
 }
@@ -204,6 +207,7 @@ void PortedFilterBlock::process (AudioPorts& audio, ControlPorts& control, int n
     widthSmooth.setTarget (getParam (width) * 0.01f);
     suckSmooth.setTarget (getParam (bassSuck) * 0.01f);
     compSmooth.setTarget (getParam (resComp) * 0.01f);
+    preSmooth.setTarget (getParam (compSource) >= 0.5f ? 1.0f : 0.0f);
 
     const double env = envNorm (static_cast<double> (control.analysis->envelope));
     const double envStep = (env - lastEnv) / static_cast<double> (std::max (1, n));
@@ -225,6 +229,8 @@ void PortedFilterBlock::process (AudioPorts& audio, ControlPorts& control, int n
         c.gSide = std::tan (pi * std::min (fc * std::exp2 (c.width), maxHz) / osRate);
         c.res = resSm * (1.0 - lowpass::bassSuck (fc, static_cast<double> (suckSmooth.next())));
         c.comp = static_cast<double> (compSmooth.next());
+        c.resPre = resSm;
+        c.pre = lowpass::sCurve (static_cast<double> (preSmooth.next()));
         c.drive = std::pow (10.0, 0.05 * static_cast<double> (driveSmooth.next()));
         c.extra = extraSm;
     }
@@ -243,7 +249,7 @@ void PortedFilterBlock::process (AudioPorts& audio, ControlPorts& control, int n
         const double yr = tickCore (1, xr, c, c.g);
         const double yd = tickCore (2, 0.5 * (xl + xr), c, c.gSide);
         const double side = c.width * (yd - 0.5 * (yl + yr));
-        const double gain = makeup (c);
+        const double gain = compGain (c);
         l[j] = static_cast<float> ((yl + side) * gain);
         r[j] = static_cast<float> ((yr - side) * gain);
     }
@@ -267,6 +273,19 @@ void PortedFilterBlock::process (AudioPorts& audio, ControlPorts& control, int n
         }
         ringPos = readPos;
     }
+}
+
+double PortedFilterBlock::compGain (const Control& c) const noexcept
+{
+    // Res comp from the post-suck resonance, the pre-suck one, or a log blend while Comp
+    // source moves (the filter itself always runs on the post-suck resonance)
+    if (c.pre <= 0.0 || c.resPre == c.res)
+        return makeup (c);
+    Control before = c;
+    before.res = c.resPre;
+    if (c.pre >= 1.0)
+        return makeup (before);
+    return std::pow (makeup (c), 1.0 - c.pre) * std::pow (makeup (before), c.pre);
 }
 
 //==============================================================================

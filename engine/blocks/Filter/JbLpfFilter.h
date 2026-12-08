@@ -25,11 +25,14 @@ namespace tubarig
       the source's roll-off.
     - Res comp: each stage's output is scaled by min (1, 1/Q)^comp. 100 % = the source: the
       resonant peak stays at 0 dB and the passband drops by 1/Q^2; 0 % = unity passband (the
-      peak grows instead). */
+      peak grows instead).
+    - Comp source: Res comp from the Q after Bass suck (Post-suck, the source: the lows come
+      back up as the resonance rolls off) or before it (Pre-suck: the level stays put). A
+      change blends over 20 ms. */
 class JbLpfFilter final : public EffectNode
 {
 public:
-    enum Param { cutoffHz, resonance, envAmount, modDepth, mix, bassSuck, resComp };
+    enum Param { cutoffHz, resonance, envAmount, modDepth, mix, bassSuck, resComp, compSource };
 
     static constexpr double qMin = 0.70710678118654752440;
     static constexpr double qMax = 6.0;
@@ -60,7 +63,7 @@ private:
 
     double sr = 48000.0, cutoffLog = 0.0, cutoffCoeff = 0.0, resCoeff = 0.0, resSm = 0.0, lastEnv = 0.0;
     std::array<Channel, maxPortChannels> channels {};
-    LinearSmoother envSmooth, modSmooth, mixSmooth, suckSmooth, compSmooth;
+    LinearSmoother envSmooth, modSmooth, mixSmooth, suckSmooth, compSmooth, preSmooth;
 };
 
 } // namespace tubarig

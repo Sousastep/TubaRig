@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <complex>
+#include <string>
 #include <vector>
 
 using namespace tubarig;
@@ -490,6 +491,72 @@ TEST (Filter, PortedResCompAndBassSuck)
         EXPECT_GT (std::abs (portedGainDb (variant, low, 100.0, sr) - portedGainDb (variant, flat, 100.0, sr)), 1.0) << variant;
         const std::vector<std::pair<const char*, float>> mid { { "cutoff_hz", 400.0f }, { "resonance", 70.0f }, { "drive_db", 0.0f } };
         EXPECT_NEAR (portedGainDb (variant, with ("bass_suck", 100.0f, mid), 400.0, sr), portedGainDb (variant, mid, 400.0, sr), 0.05) << variant;
+    }
+}
+
+
+TEST (Filter, CompSourcePreOrPostSuck)
+{
+    // Resonance up, Bass suck and Res comp 100 %, cutoff 100 Hz (all of the suck): Post-suck
+    // compensates the rolled-off resonance (nothing: the lows at unity), Pre-suck the user's
+    const double sr = 48000.0;
+    const auto jb = [&] (float source)
+    {
+        return jbGainDb ({ { "cutoff_hz", 100.0f }, { "resonance", 100.0f }, { "comp_source", source } }, 24.0, sr);
+    };
+    const double butter = jbAnalyticDb (24.0, 100.0, JbLpfFilter::qMin, 0.0, sr);
+    EXPECT_NEAR (jb (0.0f), butter, 0.2);
+    EXPECT_NEAR (jb (1.0f), butter - 40.0 * std::log10 (6.0), 0.2);
+    // From 400 Hz up there's nothing to suck: both the same
+    EXPECT_NEAR (jbGainDb ({ { "cutoff_hz", 500.0f }, { "resonance", 100.0f }, { "comp_source", 1.0f } }, 100.0, sr),
+                 jbGainDb ({ { "cutoff_hz", 500.0f }, { "resonance", 100.0f }, { "comp_source", 0.0f } }, 100.0, sr), 0.01);
+
+    for (const char* variant : { "Dual-SVF", "OTA", "Sallen-Key" })
+    {
+        const auto at = [&] (std::vector<std::pair<const char*, float>> p) { return portedGainDb (variant, p, 24.0, sr); };
+        const double flat = at ({ { "cutoff_hz", 100.0f }, { "resonance", 0.0f }, { "drive_db", 0.0f } });
+        const std::vector<std::pair<const char*, float>> base { { "cutoff_hz", 100.0f }, { "resonance", 70.0f }, { "drive_db", 0.0f }, { "bass_suck", 100.0f }, { "res_comp", 100.0f } };
+        auto with = [&] (float source)
+        {
+            auto p = base;
+            p.push_back ({ "comp_source", source });
+            return p;
+        };
+        // The resonance-70 % loop's full Res comp (its peak to 0 dB)
+        double peakComp = 0.0;
+        if (std::string (variant) == "Dual-SVF")
+            peakComp = resCompGain ([] (std::complex<double> s) { const auto g = 1.0 / (s * s + 1.4 * s + 1.0); return g * g / (1.0 + 4.0 * 0.49 * 0.7 * g * g); }, 0.0, 1.0);
+        else if (std::string (variant) == "OTA")
+            peakComp = resCompGain ([] (std::complex<double> s) { const auto p = 1.0 / std::pow (s + 1.0, 4); return p / (1.0 + 2.8 * p); }, 0.0, 1.0);
+        else
+            peakComp = resCompGain ([] (std::complex<double> s) { return 1.0 / (s * s + (2.0 - 2.05 * 0.7) * s + 1.0); }, 0.0, 1.0);
+        EXPECT_NEAR (at (with (0.0f)), flat, 0.1) << variant;
+        EXPECT_NEAR (at (with (1.0f)), flat + 20.0 * std::log10 (peakComp), 0.3) << variant;
+    }
+}
+
+TEST (Filter, CompSourceChangeIsSmooth)
+{
+    // Flipping Comp source moves the level by ~31 dB here: it must glide, not step
+    const double sr = 48000.0;
+    for (const char* variant : { "JB LPF", "Dual-SVF" })
+    {
+        std::vector<std::pair<const char*, float>> params { { "cutoff_hz", 100.0f }, { "resonance", 100.0f }, { "bass_suck", 100.0f }, { "res_comp", 100.0f } };
+        if (std::string (variant) != "JB LPF")
+            params.push_back ({ "drive_db", 0.0f });
+        NodeRunner r ("Filter", variant, params, sr, 64, 2);
+        const auto in = sine (40.0, sr, 24000);
+        const auto a = r.run (in);
+        r.set ("comp_source", 1.0f);
+        const auto b = r.run (in);
+        const auto maxStep = [] (const std::vector<float>& v, std::size_t from)
+        {
+            float m = 0.0f;
+            for (std::size_t i = from + 2; i < v.size(); ++i)
+                m = std::max (m, std::abs (v[i] - 2.0f * v[i - 1] + v[i - 2]));
+            return m;
+        };
+        EXPECT_LT (maxStep (b, 0), 2.0f * maxStep (a, 12000)) << variant;
     }
 }
 
