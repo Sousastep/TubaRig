@@ -2769,3 +2769,57 @@ other bindings (e.g. `recording` → a Target that lights or ducks something).
   alias an old stamp (not reachable in normal use).
 - 8j next: synced factory Performances (the Dub + Looper Jam layout should use the one-button
   loopers and the Drum Sampler pads).
+
+## UX pass: Inspector descriptions — 2026-12-07
+
+The human wants help while performing and learning: what each parameter does, and what each
+effect is and where it comes from, without leaving the rig.
+
+**Built.**
+- **Data in the engine.** `ParamSpec::description`, `FileSlot::description`, and
+  `BlockInfo::description` / `sources` (all defaulted, so existing specs compile unchanged).
+  `CatalogEntry` carries `description` and `sources`, and its ParamSpec / FileSlot copies get
+  their descriptions filled in by `blockCatalog()`. The common params (In trim, Out trim,
+  Bypass) have theirs inline in `EffectNode.cpp`.
+- **The words** live in `engine/graph/descriptions/` (one file per group of palette sections:
+  `UtilityDynamics`, `Filters`, `Pitch`, `Modulation`, `Drive`, `TimePerformance`;
+  `Descriptions.cpp` holds the lookup), not in the DSP files, so they read and edit as one text.
+  Each entry is (type, variant): a variant's own entry, then the type's shared entry (variant
+  "", for params all its variants share, e.g. every Overdrive's Drive / Pre-emphasis / Tone),
+  then the spec's inline text, then a `*` entry (Sync, Subdivision, Sync mode). File slots are
+  `file:<slot>` ids. Blocks whose output is a mod signal, sources with no input (Metronome, Drum
+  Sampler) and the Pitch Tracker override the common params' texts where they mean something else.
+- **Content:** all 101 blocks / variants and every parameter (~740 plus the common ones),
+  written for a young tubist: short, concrete, with units. Sources from PROGRESS / PLAN_EFFECTS:
+  the `sousa_fx_generator` name and rating, Airwindows / JClones (MIT), papers (Dattorro,
+  Zavalishin, McLeod NSDF, RBJ cookbook), or "Written for TubaRig".
+- **Inspector help panel** (`app/editor/Inspector`): the bottom ~30 % of the inspector
+  (96–180 px), under a rule; the parameter rows scroll above it. Hovering a row shows its name,
+  its range and default (numeric params), and its description; hovering a file-slot row its
+  description; hovering the header (block name / type + variant) the block's description and
+  its "Source:" line (dim). Nothing hovered: a one-line hint. Text wraps and clips to the
+  panel with `text::fillLines`; colours from `theme::colors`. `mouseMove` / `mouseExit`
+  (YUP's `Component` has both); the hovered row updates after a wheel scroll too.
+
+**Gates.** `just test` (+ `Catalog.EveryBlockIsDescribed`: every block, variant, param and file
+slot has a description and every block has sources, within panel-friendly lengths (param ≤ 240
+characters, description + sources ≤ 420); and every description entry names a registered
+block and only parameters it has, so renamed params can't leave stale text), `just rtsan`
+clean, `just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps` 60.0 fps (paint
+1.00 ms mean). Seen in the app (full-screen control, `--no-audio`): the panel under the Delay's
+rows shows the hint, then Feedback's range, default and text on hover, and the Delay Digital
+description with its dim "Source:" line over the header. Not checked: the light theme, file-slot
+rows, very long texts at the panel's minimum height.
+
+**Try.** `just run`, select a block (e.g. the Delay): point at **Feedback**: the panel at the
+bottom says what it does, with its range and default. Point at the block's name at the top:
+what the effect does and where its algorithm comes from. Point at a Drum Sampler's sample rows.
+Try both themes.
+
+**Gotchas for next session.**
+- **A new block or param needs its text** in `engine/graph/descriptions/` (or inline in its
+  spec); `Catalog.EveryBlockIsDescribed` fails until it has one.
+- Keep texts short: the inspector is 240 px wide (~33 characters a line); the panel shows
+  ~6–13 lines and clips the rest.
+- `BlockInfo::description` / `sources` set by a block win over the table; the table wins over a
+  ParamSpec's inline description (so a family can say what a common param means for it).

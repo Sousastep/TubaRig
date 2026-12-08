@@ -3,6 +3,8 @@
 // A new variant only has to be registered to be checked here; its own behaviour (what makes
 // it that effect) gets a unit test of its own.
 #include "engine/graph/BlockRegistry.h"
+#include "engine/graph/RigEdits.h"
+#include "engine/graph/descriptions/Descriptions.h"
 
 #include <gtest/gtest.h>
 
@@ -216,6 +218,54 @@ TEST (Catalog, CategoriesAndVariantOrder)
             seen[type] = true;
         }
         previous = type;
+    }
+}
+
+TEST (Catalog, EveryBlockIsDescribed)
+{
+    // The inspector's hover help: every block, variant, parameter and file slot has a
+    // description, every block names its sources, and each fits the inspector's panel
+    // (~33 characters a line)
+    for (const auto& e : blockCatalog())
+    {
+        if (e.type.rfind ("Test", 0) == 0)
+            continue;
+        const auto name = e.type + " " + e.variant;
+        EXPECT_FALSE (e.description.empty()) << name << ": no description";
+        EXPECT_FALSE (e.sources.empty()) << name << ": no sources";
+        EXPECT_LE (e.description.size() + e.sources.size(), 420u) << name << ": description + sources too long for the panel";
+        for (const auto& p : e.params)
+        {
+            EXPECT_NE (*p.description, 0) << name << ": parameter " << p.id << " has no description";
+            EXPECT_LE (std::string (p.description).size(), 240u) << name << ": parameter " << p.id << "'s description is too long";
+        }
+        for (const auto& f : e.files)
+            EXPECT_NE (*f.description, 0) << name << ": file slot " << f.id << " has no description";
+    }
+
+    // Every description entry names a registered block (and variant), and every parameter it
+    // describes exists there (in some variant, for a type's shared entry), so none goes stale
+    for (const auto& d : descriptions::all())
+    {
+        const std::string type = d.type, variant = d.variant;
+        if (type == "*")
+            continue;
+        std::vector<const CatalogEntry*> matches;
+        for (const auto& e : blockCatalog())
+            if (e.type == type && (variant.empty() || e.variant == variant))
+                matches.push_back (&e);
+        ASSERT_FALSE (matches.empty()) << "descriptions name an unknown block: " << type << " " << variant;
+        for (const auto& p : d.params)
+        {
+            const std::string id = p.id;
+            const bool known = std::any_of (matches.begin(), matches.end(), [&] (const CatalogEntry* e)
+            {
+                if (id.rfind ("file:", 0) == 0)
+                    return std::any_of (e->files.begin(), e->files.end(), [&] (const FileSlot& f) { return id.substr (5) == f.id; });
+                return std::any_of (e->params.begin(), e->params.end(), [&] (const ParamSpec& s) { return id == s.id; });
+            });
+            EXPECT_TRUE (known) << type << " " << variant << ": describes an unknown parameter " << id;
+        }
     }
 }
 
@@ -436,3 +486,4 @@ INSTANTIATE_TEST_SUITE_P (Blocks, Conformance, testing::ValuesIn (conformanceVar
                               std::replace_if (name.begin(), name.end(), [] (char c) { return ! std::isalnum (static_cast<unsigned char> (c)); }, '_');
                               return name;
                           });
+

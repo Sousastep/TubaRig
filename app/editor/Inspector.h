@@ -2,6 +2,7 @@
 #pragma once
 
 #include "app/RigSession.h"
+#include "engine/graph/RigEdits.h"
 
 #include <yup_gui_dialogs/yup_gui_dialogs.h>
 #include <yup_gui_widgets/yup_gui_widgets.h>
@@ -26,7 +27,11 @@ namespace tubarig
 
     A block's file slots (a Drum Sampler's samples) follow its parameters as menu rows: the
     factory sample, the built-in sound, or a WAV file chosen from disk. A file that can't be
-    read is shown in red (the block plays its built-in sound). */
+    read is shown in red (the block plays its built-in sound).
+
+    Hover help: a panel at the bottom (the rows scroll above it) shows what the hovered row
+    does (its range and default too), or, over the header, what the block does and where its
+    algorithm comes from. The texts are CatalogEntry's (engine/graph/descriptions/). */
 class Inspector final : public yup::Component
 {
 public:
@@ -54,8 +59,11 @@ public:
     void mouseUp (const yup::MouseEvent& e) override;
     void mouseDoubleClick (const yup::MouseEvent& e) override;
     bool mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel) override;
+    void mouseMove (const yup::MouseEvent& e) override;
+    void mouseExit (const yup::MouseEvent& e) override;
 
 private:
+    const CatalogEntry* entry() const;
     const std::vector<ParamSpec>* specs() const;
     const std::vector<FileSlot>* fileSlots() const;
     int numRows() const;
@@ -70,6 +78,9 @@ private:
     bool isOutputPair (const ParamSpec& spec) const;
     yup::String pairText (int firstChannel) const;
     void chooseOutputPair (const ParamSpec& spec, yup::Rectangle<float> area);
+    float listBottom() const;  // the rows end here; the help panel is below
+    void setHover (int row, bool header);
+    void paintHelp (yup::Graphics& g, const yup::Font& font);
 
     RigSession& session;
     Engine& engine;
@@ -77,6 +88,8 @@ private:
     int shownRevision = -1;
     std::map<std::string, float> bound;  // param id -> the live value, for params a Target drives
     float scroll = 0.0f;
+    int hoverRow = -1;         // the row under the pointer (-1: none)
+    bool hoverHeader = false;  // the pointer is over the block's name
 
     int dragRow = -1;
     float dragStartX = 0.0f, dragStartNorm = 0.0f;

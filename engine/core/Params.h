@@ -27,6 +27,7 @@ struct ParamSpec
     float smoothMs = 20.0f;
     const char* role = "";  // role tag: variants of a family share values by role
     const char* choices = nullptr;  // integer params: "A|B|C", the names of min, min + 1, ...
+    const char* description = "";   // what it does, for the inspector's hover help (else from BlockDescriptions)
 };
 
 /** The name of an integer param's value from its `choices`, or "" if it has none. */

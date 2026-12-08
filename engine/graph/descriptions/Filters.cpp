@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Hover help: EQ & filters section (see Descriptions.h).
+#include "Descriptions.h"
+
+namespace tubarig::descriptions
+{
+
+void addFilters (std::vector<Block>& b)
+{
+    b.push_back ({ "EQ", "",
+                   "Shapes the tone: cut rumble, boost or cut lows, mids and highs. A high-pass, low shelf, three bells, high "
+                   "shelf and low-pass.",
+                   "RBJ Audio EQ Cookbook biquads (yup_dsp), with smoothed controls; written for TubaRig.",
+                   { { "hp_on", "Switches on the high-pass filter, which removes everything below HP freq." },
+                     { "hp_hz", "The high-pass frequency, in Hz: below it the sound is cut. 30-40 Hz removes rumble only." },
+                     { "hp_24db", "Makes the high-pass steeper: 24 instead of 12 dB per octave." },
+                     { "ls_hz", "Where the low shelf works, in Hz: it boosts or cuts everything below this." },
+                     { "ls_gain_db", "How much the low shelf boosts (+) or cuts (-) the lows, in dB." },
+                     { "ls_q", "The shape of the low shelf's corner: higher makes a small bump at the edge." },
+                     { "b1_hz", "The centre of bell 1, in Hz. 200-300 Hz is where a tuba gets muddy." },
+                     { "b1_gain_db", "How much bell 1 boosts (+) or cuts (-) around its frequency, in dB." },
+                     { "b1_q", "How narrow bell 1 is. Low Q = broad and gentle, high Q = a narrow spike or notch." },
+                     { "b2_hz", "The centre of bell 2, in Hz. 700-1000 Hz adds bark and presence." },
+                     { "b2_gain_db", "How much bell 2 boosts (+) or cuts (-) around its frequency, in dB." },
+                     { "b2_q", "How narrow bell 2 is. Low Q = broad and gentle, high Q = a narrow spike or notch." },
+                     { "b3_hz", "The centre of bell 3, in Hz. 2-3 kHz adds edge and clarity." },
+                     { "b3_gain_db", "How much bell 3 boosts (+) or cuts (-) around its frequency, in dB." },
+                     { "b3_q", "How narrow bell 3 is. Low Q = broad and gentle, high Q = a narrow spike or notch." },
+                     { "hs_hz", "Where the high shelf works, in Hz: it boosts or cuts everything above this." },
+                     { "hs_gain_db", "How much the high shelf boosts (+) or cuts (-) the highs, in dB." },
+                     { "hs_q", "The shape of the high shelf's corner: higher makes a small bump at the edge." },
+                     { "lp_on", "Switches on the low-pass filter, which removes everything above LP freq." },
+                     { "lp_hz", "The low-pass frequency, in Hz: above it the sound is cut (darker)." },
+                     { "lp_24db", "Makes the low-pass steeper: 24 instead of 12 dB per octave." } } });
+
+    // Filter
+    b.push_back ({ "Filter", "",
+                   "", "",
+                   { { "cutoff_hz", "Where the filter starts cutting, in Hz. Sweep it to hear the classic wah-like filter move." },
+                     { "resonance", "Boosts the sound right at the cutoff, in %: higher = a sharper, whistling, vocal peak." },
+                     { "drive_db", "Pushes the sound into the filter harder, in dB, for grit. Quiet notes stay clean." },
+                     { "env_amount", "How far your playing level moves the cutoff, in octaves. + opens it when you play loud." },
+                     { "mod_depth", "How far the orange mod inlet moves the cutoff, in octaves. Wire an LFO there for a wobble." },
+                     { "mix", "Blends the filtered sound with the untouched one. 100 % = only filtered." },
+                     { "width", "Spreads the filter in stereo (a second copy tuned higher on the sides), in %. Mono stays the "
+                                "plain filter." } } });
+    b.push_back ({ "Filter", "SVF",
+                   "A clean synth filter: low-pass, band-pass, high-pass or notch, with resonance. Patch an LFO into its "
+                   "orange inlet for wobble bass.",
+                   "TPT (zero-delay-feedback) state-variable filter after Zavalishin, The Art of VA Filter Design; written "
+                   "for TubaRig.",
+                   { { "mode", "LP keeps the lows (darker), BP keeps a band, HP keeps the highs (thinner), Notch removes a band." },
+                     { "slope", "12 dB is gentle, 24 dB cuts twice as steeply." } } });
+    b.push_back ({ "Filter", "Dual-SVF",
+                   "A rounder, more vocal low-pass: two filter sections in one saturating loop, like Octave's CAT synth.",
+                   "sousa_fx_generator lp_cat_dual_svf_ladder (rated 5, the human's own).",
+                   { { "damping", "How damped the two sections are. Lower = more vocal and resonant; 1.06 is the original CAT." } } });
+    b.push_back ({ "Filter", "OTA",
+                   "A four-pole synth filter whose Shape morphs from a steep low-pass to band-pass and high-pass.",
+                   "sousa_fx_generator lp_pole_mixing_ota (rated 5, the human's own).",
+                   { { "shape", "Morphs the filter type: 0 % steep low-pass (LP4), then LP2, BP2, and 100 % high-pass (HP2)." } } });
+    b.push_back ({ "Filter", "Sallen-Key",
+                   "A screaming 12 dB filter modelled on the Korg35 / MS-20: past 80 % resonance with drive up, it screams.",
+                   "sousa_fx_generator lp_korg35_sallen_key (rated 4, the human's own).", {} });
+    b.push_back ({ "DJ Filter", "Sweep",
+                   "One knob filter, like a DJ mixer: turn left to thin the sound out, right to darken it, the middle is "
+                   "untouched.",
+                   "Written for TubaRig.",
+                   { { "sweep", "Left (-): a high-pass that thins the sound. Right (+): a low-pass that darkens it. The middle 5 % "
+                                "is dry." },
+                     { "resonance", "Adds a peak at the filter's edge, in %, for a sharper sweep." },
+                     { "mod_depth", "How far the orange mod inlet moves the sweep, in %." } } });
+
+    // Formant
+    b.push_back ({ "Formant", "",
+                   "", "",
+                   { { "vowel", "Which vowel it says: 0 % U (oo), 50 % O (oh), 100 % I (ee)." },
+                     { "shift_st", "Moves all the vowel's peaks up or down, in semitones: smaller or bigger 'mouth'." },
+                     { "resonance", "How strong and narrow the vowel peaks are, in %." },
+                     { "env_amount", "How much your playing level moves the vowel, in %: + opens toward I when you play loud." },
+                     { "mod_depth", "How far the orange mod inlet moves the vowel, in %. An LFO there makes the 'yoi' wobble." },
+                     { "mix", "Blends the vowel sound with the untouched one. 100 % = only filtered." },
+                     { "width", "Spreads the sound in stereo, in %." } } });
+    b.push_back ({ "Formant", "Cascade",
+                   "Makes the tuba talk: vowel filters (U-O-I) like a mouth shape. Five resonators in series; smooth and full.",
+                   "sousa_fx_generator yoi_cascade_formants (rated 5, the human's own).", {} });
+    b.push_back ({ "Formant", "Parallel",
+                   "Vowel filters (U-O-I) in parallel: vocal and nasal, the dubstep 'yoi'. Louder than its input; trim the "
+                   "output.",
+                   "sousa_fx_generator yoi_parallel_formants (rated 4, the human's own).", {} });
+    b.push_back ({ "Formant", "Peaking",
+                   "Vowel boosts (U-O-I) on top of the full sound, so the tuba keeps its body.",
+                   "sousa_fx_generator yoi_peaking_formants (rated 4, the human's own).",
+                   { { "max_boost_db", "How much the vowel peaks can boost at full resonance, in dB." } } });
+    b.push_back ({ "Formant", "Wah",
+                   "A Crybaby wah pedal with its saturating inductor. Move the pedal, or let Auto-wah follow your attacks.",
+                   "sousa_fx_generator filter_crybaby_fasel_inductor_wah (rated 4, the human's own).",
+                   { { "pedal", "The pedal position: 0 % heel (dark), 100 % toe (bright)." },
+                     { "core_sat", "How much the inductor saturates, in %: more = a growlier, less polite wah." },
+                     { "q_trim", "Scales the sharpness of the wah peak (x). Higher = more vocal." },
+                     { "env_sens", "Auto-wah: how much your attacks move the pedal. Negative moves it the other way." },
+                     { "drive_db", "How hard the wah's transistor is driven, in dB." },
+                     { "pitch_track", "How much the wah follows the note you play (x). 0 = it ignores the pitch." } } });
+
+    // Comb
+    b.push_back ({ "Comb", "",
+                   "", "",
+                   { { "tune_hz", "The note the comb rings at, in Hz. Set it to the note you play for a singing resonance." },
+                     { "feedback", "How long it rings, in %. High values sing on after the note." },
+                     { "mod_depth", "How far the orange mod inlet moves the tuning, in octaves." },
+                     { "mix", "Blends the comb with the untouched sound. 100 % = only the comb." },
+                     { "width", "Spreads the sound in stereo, in %." } } });
+    b.push_back ({ "Comb", "Scream",
+                   "A very short echo that rings at a pitch, with distortion in its loop: at high feedback it screams on by "
+                   "itself.",
+                   "sousa_fx_generator comb_tanh_scream (rated 5, the human's own).",
+                   { { "polarity", "+ rings at all harmonics; - flips the loop for hollow, odd harmonics (an octave lower)." },
+                     { "drive_db", "How hard the loop's distortion is driven, in dB." } } });
+    b.push_back ({ "Comb", "Pitch-tracked",
+                   "A ringing comb that follows the notes you play: a resonance an octave up, or a sub ring below.",
+                   "sousa_fx_generator 09_pitch_tracked_comb_resonator (rated 5, the human's own).",
+                   { { "ratio", "The ring's pitch as a multiple of your note: 2 = an octave up, 0.5 = an octave down." },
+                     { "feedback", "How long it rings, in %. Negative flips the loop for a hollow sound." },
+                     { "damping", "How dark the ringing is, in %: 100 % is darkest." },
+                     { "detune", "Detunes left and right a little for a wider sound, in %." },
+                     { "mod_depth", "How far the orange mod inlet moves the tuning, in octaves." } } });
+    b.push_back ({ "Comb", "Allpass",
+                   "A chain of allpass filters in a loop: metallic, bell-like ringing.",
+                   "sousa_fx_generator comb_allpass_cascade (rated 4, the human's own).",
+                   { { "stages", "How many allpass filters are in the loop (2-16). More = more metallic." } } });
+    b.push_back ({ "Comb", "Lowpass loop",
+                   "A comb with a darkening filter in its loop: a plucked-string resonance (Karplus-Strong).",
+                   "sousa_fx_generator comb_lowpass_loop (rated 4, the human's own).",
+                   { { "damping", "How fast the ringing gets darker, in %: like a softer string." } } });
+}
+
+} // namespace tubarig::descriptions

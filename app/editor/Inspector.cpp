@@ -51,6 +51,8 @@ void Inspector::show (const std::string& blockId)
         id = blockId;
         scroll = 0.0f;
         dragRow = -1;
+        hoverRow = -1;
+        hoverHeader = false;
         repaint();
     }
     else if (session.getRevision() != shownRevision)
@@ -129,22 +131,22 @@ void Inspector::refreshBound()
     }
 }
 
-const std::vector<ParamSpec>* Inspector::specs() const
+const CatalogEntry* Inspector::entry() const
 {
     const auto node = session.getModel().findNode (yup::String (id));
-    if (! node.isValid())
-        return nullptr;
-    const auto* entry = findCatalogEntry (prop (node, ids::type), prop (node, ids::variant));
-    return entry != nullptr ? &entry->params : nullptr;
+    return node.isValid() ? findCatalogEntry (prop (node, ids::type), prop (node, ids::variant)) : nullptr;
+}
+
+const std::vector<ParamSpec>* Inspector::specs() const
+{
+    const auto* e = entry();
+    return e != nullptr ? &e->params : nullptr;
 }
 
 const std::vector<FileSlot>* Inspector::fileSlots() const
 {
-    const auto node = session.getModel().findNode (yup::String (id));
-    if (! node.isValid())
-        return nullptr;
-    const auto* entry = findCatalogEntry (prop (node, ids::type), prop (node, ids::variant));
-    return entry != nullptr && ! entry->files.empty() ? &entry->files : nullptr;
+    const auto* e = entry();
+    return e != nullptr && ! e->files.empty() ? &e->files : nullptr;
 }
 
 int Inspector::numRows() const
@@ -268,7 +270,7 @@ yup::Rectangle<float> Inspector::rowBounds (int row) const
 int Inspector::rowAt (yup::Point<float> p) const
 {
     const auto* s = specs();
-    if (s == nullptr || p.getY() < headerHeight)
+    if (s == nullptr || p.getY() < headerHeight || p.getY() >= listBottom())
         return -1;
     const auto& t = rowTops();
     const float y = p.getY() - headerHeight + scroll;
@@ -303,7 +305,7 @@ void Inspector::paint (yup::Graphics& g)
     for (std::size_t i = 0; i < s->size(); ++i)
     {
         const auto r = rowBounds (static_cast<int> (i));
-        if (r.getBottom() < headerHeight || r.getY() > getHeight())
+        if (r.getBottom() < headerHeight || r.getY() > listBottom())
             continue;
         const auto& spec = (*s)[i];
         const auto live = bound.find (spec.id);
@@ -366,7 +368,7 @@ void Inspector::paint (yup::Graphics& g)
         for (std::size_t k = 0; k < f->size(); ++k)
         {
             const auto r = rowBounds (static_cast<int> (s->size() + k));
-            if (r.getBottom() < headerHeight || r.getY() > getHeight())
+            if (r.getBottom() < headerHeight || r.getY() > listBottom())
                 continue;
             const auto& slot = (*f)[k];
             const auto path = edits::filePath (session.getModel(), id, slot.id);
@@ -385,6 +387,107 @@ void Inspector::paint (yup::Graphics& g)
             g.setStrokeColor (ink);
             g.strokeRect (bar);
         }
+
+    paintHelp (g, font);
+}
+
+float Inspector::listBottom() const
+{
+    // The help panel: about a third of the height, enough for ~6-13 lines
+    return getHeight() - std::clamp (getHeight() * 0.3f, 96.0f, 180.0f);
+}
+
+void Inspector::setHover (int row, bool header)
+{
+    if (row != hoverRow || header != hoverHeader)
+    {
+        hoverRow = row;
+        hoverHeader = header;
+        repaint();
+    }
+}
+
+void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
+{
+    const float top = listBottom();
+    g.setFillColor (paper);  // over any row that scrolled into it
+    g.fillRect (yup::Rectangle<float> (1.0f, top, getWidth() - 1.0f, getHeight() - top));
+    g.setStrokeColor (ink);
+    g.setStrokeWidth (1.0f);
+    g.strokeLine (0.0f, top + 0.5f, getWidth(), top + 0.5f);
+
+    auto area = yup::Rectangle<float> (10.0f, top + 6.0f, getWidth() - 20.0f, getHeight() - top - 10.0f);
+    const float line = text::lineHeight (font);
+    const auto* e = entry();
+    const auto* s = specs();
+    const auto* f = fileSlots();
+    const int numParams = s != nullptr ? static_cast<int> (s->size()) : 0;
+
+    yup::String title, detail, body, sources;
+    if (e != nullptr && hoverHeader)
+    {
+        title = yup::String (e->type + (e->variant.empty() ? "" : " " + e->variant));
+        body = yup::String (e->description);
+        sources = "Source: " + yup::String (e->sources);
+    }
+    else if (s != nullptr && hoverRow >= 0 && hoverRow < numParams)
+    {
+        const auto& spec = (*s)[static_cast<std::size_t> (hoverRow)];
+        title = spec.name;
+        if (spec.taper != Taper::toggle && spec.choices == nullptr && ! isOutputPair (spec))
+            detail = format (spec, spec.min) + " to " + format (spec, spec.max) + ", default " + format (spec, spec.def);
+        body = yup::String (spec.description);
+    }
+    else if (f != nullptr && hoverRow >= numParams && hoverRow - numParams < static_cast<int> (f->size()))
+    {
+        const auto& slot = (*f)[static_cast<std::size_t> (hoverRow - numParams)];
+        title = slot.name;
+        body = yup::String (slot.description);
+    }
+    else
+    {
+        g.setFillColor (dim);
+        text::fillLines (g, e != nullptr ? "Point at a parameter, or at the block's name, to see what it does."
+                                         : "Point at a block's parameters for help.",
+                         font, area, yup::Justification::topLeft, std::max (1, static_cast<int> (area.getHeight() / line)));
+        return;
+    }
+
+    const auto take = [&] (int lines) { return area.removeFromTop (static_cast<float> (lines) * line); };
+    const auto linesLeft = [&] { return static_cast<int> (std::floor (area.getHeight() / line)); };
+
+    g.setFillColor (ink);
+    text::fillLine (g, title, font.withHeight (12.0f), take (1), yup::Justification::topLeft);
+    if (detail.isNotEmpty() && linesLeft() > 0)
+    {
+        g.setFillColor (dim);
+        text::fillLine (g, detail, font, take (1), yup::Justification::topLeft);
+    }
+    area.removeFromTop (4.0f);
+    if (body.isNotEmpty() && linesLeft() > 0)
+    {
+        const int lines = std::min (text::numLines (body, font, area.getWidth()), linesLeft());
+        g.setFillColor (ink);
+        text::fillLines (g, body, font, take (lines), yup::Justification::topLeft, lines);
+        area.removeFromTop (4.0f);
+    }
+    if (sources.isNotEmpty() && linesLeft() > 0)
+    {
+        const int lines = std::min (text::numLines (sources, font, area.getWidth()), linesLeft());
+        g.setFillColor (dim);
+        text::fillLines (g, sources, font, take (lines), yup::Justification::topLeft, lines);
+    }
+}
+
+void Inspector::mouseMove (const yup::MouseEvent& e)
+{
+    const auto p = e.getPosition();
+    setHover (rowAt (p), specs() != nullptr && p.getY() < headerHeight);
+}
+
+void Inspector::mouseExit (const yup::MouseEvent&)
+{
+    setHover (-1, false);
 }
 
 void Inspector::mouseDown (const yup::MouseEvent& e)
@@ -473,11 +576,12 @@ void Inspector::mouseDoubleClick (const yup::MouseEvent& e)
         onCommitted();
 }
 
-bool Inspector::mouseWheel (const yup::MouseEvent&, const yup::MouseWheelData& wheel)
+bool Inspector::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel)
 {
     const auto* s = specs();
     const float content = s != nullptr ? rowTops().back() : 0.0f;
-    scroll = std::clamp (scroll - wheel.getDeltaY() * 20.0f, 0.0f, std::max (0.0f, content - (getHeight() - headerHeight)));
+    scroll = std::clamp (scroll - wheel.getDeltaY() * 20.0f, 0.0f, std::max (0.0f, content - (listBottom() - headerHeight)));
+    setHover (rowAt (e.getPosition()), hoverHeader);  // the row now under the pointer
     repaint();
     return true;
 }

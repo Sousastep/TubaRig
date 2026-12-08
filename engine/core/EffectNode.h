@@ -49,6 +49,7 @@ struct FileSlot
     const char* id;
     const char* name;
     const char* def = "builtin:";
+    const char* description = "";  // the inspector's hover help
 };
 
 /** (slot id, path), one per FileSlot of a block, in its order. */
@@ -68,6 +69,11 @@ struct BlockInfo
         phase, a pitch or frequency shifter, an octaver): its delay can't be measured by
         correlating with the input, so the conformance latency check skips it. */
     bool latencyMeasurable = true;
+    /** The inspector's hover help: what the block does, and where its algorithm comes from.
+        Usually left empty here and written in engine/graph/descriptions/ instead (the catalog
+        fills them from there); a block may set them itself. */
+    const char* description = "";
+    const char* sources = "";
 };
 
 /** The device's audio, for Input and Output blocks. Valid only during process(). */

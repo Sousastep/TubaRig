@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "RigEdits.h"
+#include "engine/graph/descriptions/Descriptions.h"
 
 #include "engine/graph/BlockRegistry.h"
 
@@ -25,6 +26,14 @@ const std::vector<CatalogEntry>& blockCatalog()
                 entry.inputKinds.push_back (p.kind);
             for (const auto& p : info.outputs)
                 entry.outputKinds.push_back (p.kind);
+
+            // Hover help: the block's own text, else engine/graph/descriptions/
+            entry.description = *info.description != 0 ? info.description : descriptions::blockDescription (e.type, e.variant);
+            entry.sources = *info.sources != 0 ? info.sources : descriptions::blockSources (e.type, e.variant);
+            for (auto& p : entry.params)
+                p.description = descriptions::paramText (e.type, e.variant, p.id, p.description);
+            for (auto& f : entry.files)
+                f.description = descriptions::paramText (e.type, e.variant, std::string ("file:") + f.id, f.description);
             c.push_back (std::move (entry));
         }
         return c;

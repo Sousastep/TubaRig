@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Hover help: Utility, Modulators and Dynamics sections (see Descriptions.h).
+#include "Descriptions.h"
+
+namespace tubarig::descriptions
+{
+
+namespace
+{
+// Blocks whose output is a modulation signal (orange), not audio
+const Param modTrimIn { "trim_in", "Does nothing here: this block sends a control signal, not sound." };
+const Param modTrimOut { "trim_out", "Scales the control signal it sends (before it is kept within 0..1)." };
+const Param modBypass { "bypass", "Turns the modulator off: its output fades to 0, so what it controls stays still." };
+} // namespace
+
+void addUtility (std::vector<Block>& b)
+{
+    b.push_back ({ "Input", "",
+                   "Where your tuba comes in: one input of the audio interface. Its meter shows the raw signal, before any "
+                   "effect. Removes DC and rumble.",
+                   "Written for TubaRig.",
+                   { { "channel", "Which input of the audio interface to use. 0 is input 1." },
+                     { "hpf_hz", "Cuts rumble below this frequency, in Hz (stand noise, breath thumps). 0 = off. The lowest tuba "
+                                 "notes are around 30-40 Hz." } } });
+    b.push_back ({ "Output", "",
+                   "Sends the sound to a pair of the audio interface's outputs (1-2 is usually the PA or speakers). Add more "
+                   "Outputs for headphones, e.g. a metronome on 3-4.",
+                   "Written for TubaRig.",
+                   { { "first_channel", "Which pair of outputs this goes to: 1-2, 3-4, ... with the device's channel names." },
+                     { "hpf_hz", "Cuts everything below this frequency, in Hz, to protect small speakers. 0 = off." },
+                     { "trim_in", "The master volume of this output, in dB." },
+                     { "trim_out", "Does nothing: an Output has no outlet. Use In trim as the master volume." } } });
+    b.push_back ({ "Gain", "",
+                   "Makes the sound louder or quieter. Its orange mod inlet turns it into a VCA: an LFO there makes tremolo, an "
+                   "Env Follower makes ducking or swells.",
+                   "Written for TubaRig.",
+                   { { "gain_db", "How much louder (+) or quieter (-), in dB. +6 dB is about twice the level, -60 is nearly silent." },
+                     { "mod_db", "How far the orange mod inlet moves the gain, in dB, when the modulation is at full. -12 dB: "
+                                 "the modulator dips the sound by up to 12 dB." } } });
+    b.push_back ({ "Crossover", "",
+                   "", "Linkwitz-Riley crossovers built from TPT state-variable filters (Zavalishin); written for TubaRig.",
+                   { { "slope", "How sharply the bands split: 12, 24 or 48 dB per octave. Steeper keeps each band cleaner. The "
+                                "bands always add back up to the full sound." },
+                     { "bypass", "Off: the whole sound comes out of the low outlet; the other outlets go silent." } } });
+    b.push_back ({ "Crossover", "2-band",
+                   "Splits the sound into a low band and a high band, each on its own outlet, so you can treat them "
+                   "differently (e.g. drive only the highs) and mix them back.",
+                   "", { { "freq_hz", "Where the lows end and the highs begin, in Hz. 80 Hz keeps the tuba's fundamental in the "
+                                      "low band." } } });
+    b.push_back ({ "Crossover", "3-band",
+                   "Splits the sound into low, mid and high bands, each on its own outlet, to treat them separately and mix "
+                   "them back.",
+                   "", { { "freq_hz", "Where the low band ends and the mid band begins, in Hz." },
+                         { "high_hz", "Where the mid band ends and the high band begins, in Hz." } } });
+
+    std::vector<Param> mixer;
+    static const char* const levels[] = { "How loud inlet 1 is in the mix, in dB. -60 = off.",
+                                          "How loud inlet 2 is in the mix, in dB. -60 = off.",
+                                          "How loud inlet 3 is in the mix, in dB. -60 = off.",
+                                          "How loud inlet 4 is in the mix, in dB. -60 = off." };
+    static const char* const pans[] = { "Where inlet 1 sits left to right: -100 % left, 0 centre, +100 % right.",
+                                        "Where inlet 2 sits left to right: -100 % left, 0 centre, +100 % right.",
+                                        "Where inlet 3 sits left to right: -100 % left, 0 centre, +100 % right.",
+                                        "Where inlet 4 sits left to right: -100 % left, 0 centre, +100 % right." };
+    static const char* const levelIds[] = { "level_1", "level_2", "level_3", "level_4" };
+    static const char* const panIds[] = { "pan_1", "pan_2", "pan_3", "pan_4" };
+    for (int k = 0; k < 4; ++k)
+    {
+        mixer.push_back ({ levelIds[k], levels[k] });
+        mixer.push_back ({ panIds[k], pans[k] });
+    }
+    b.push_back ({ "Mixer", "",
+                   "Mixes up to four sounds into one stereo output, each with its own level and pan. Use it to bring split or "
+                   "parallel paths back together.",
+                   "Written for TubaRig.", mixer });
+    b.push_back ({ "Crossfade", "A/B",
+                   "Fades between two sounds, A and B. Move it by hand, by how loud you play, or with a modulator on its "
+                   "orange inlet.",
+                   "Written for TubaRig.",
+                   { { "position", "0 % = only A, 100 % = only B, in between = a blend." },
+                     { "env_amount", "How much your playing level moves the fade: + plays louder toward B, - toward A." },
+                     { "mod_depth", "How far the orange mod inlet moves the fade. 100 %: the modulator can sweep all the way." },
+                     { "fade_mode", "Equal power keeps the loudness steady in the middle. Linear is a straight blend (a dip in the "
+                                    "middle for different sounds)." } } });
+}
+
+void addModulators (std::vector<Block>& b)
+{
+    b.push_back ({ "LFO", "Classic",
+                   "A slow wave that moves other blocks: wire its orange outlet into an orange inlet (a filter's cutoff, a "
+                   "Gain) for wobble, tremolo or sweeps. Can lock to the tempo.",
+                   "Written for TubaRig.",
+                   { { "rate_hz", "How fast the wave repeats, in cycles per second (Hz). 0.2 Hz is a slow sweep, 8 Hz a fast wobble." },
+                     { "shape", "The wave's shape: smooth Sine, Tri(angle), ramps (Saw), on/off Square, or S&H: random steps." },
+                     { "skew", "Leans the wave: at 50 % it is even; other values make the square's on-part longer or shorter "
+                               "and the sine lopsided." },
+                     { "depth", "How big the wave is, from 0 to 100 %." },
+                     { "offset", "The lowest point the wave goes down to, in %. Lifts the whole wave up." },
+                     { "phase", "Where in its cycle the wave starts, in degrees (180 = half a cycle later)." },
+                     { "retrigger", "Restarts the wave: on each tongued note (Onset), when you start playing, on every bar or "
+                                    "every beat. Off: it runs freely." },
+                     { "env_scale", "How much your playing level controls the depth: at 100 % the wave only moves when you play "
+                                    "loud." },
+                     { "subdiv", "The length of one wave cycle when Sync is on: 1/4 = one beat, 1 bar = a whole bar." },
+                     modTrimIn, modTrimOut, modBypass } });
+    b.push_back ({ "Env Follower", "Follower",
+                   "Turns how loud you play into a control signal (orange outlet): play loud and it rises. Use it to open a "
+                   "filter, duck a sound or swell an effect.",
+                   "Written for TubaRig.",
+                   { { "source", "Tuba: follows the tuba analysis. Sidechain: follows whatever is wired into its audio inlet." },
+                     { "attack_ms", "How fast it rises when you play louder, in milliseconds." },
+                     { "release_ms", "How fast it falls when you play softer or stop, in milliseconds." },
+                     { "gain_db", "Boosts the signal before it is used, in dB, so soft playing can still reach the top." },
+                     { "curve", "0 %: follows the level directly. 100 %: follows it in dB, so soft playing moves it more." },
+                     { "invert", "Flips it: playing louder makes the output go down." },
+                     modTrimIn, modTrimOut, modBypass } });
+}
+
+void addDynamics (std::vector<Block>& b)
+{
+    // Compressor
+    b.push_back ({ "Compressor", "",
+                   "", "",
+                   { { "mix", "Blends the compressed sound with the untouched one (parallel compression). 100 % = only "
+                              "compressed." } } });
+    b.push_back ({ "Compressor", "Clean",
+                   "Evens out loud and soft notes by turning down what goes over the threshold. Clean and transparent, with "
+                   "the controls of Ableton Live's Compressor. Orange outlet: how much it turns down.",
+                   "Written for TubaRig, on the controls of Ableton Live 12's Compressor; soft knee after Giannoulis et al.",
+                   { { "threshold_db", "The level, in dB, above which it starts turning the sound down. Lower = more compression." },
+                     { "ratio", "How hard it squashes above the threshold. 4:1: 4 dB louder in gives 1 dB louder out. 100 = a "
+                                "wall (limiting)." },
+                     { "attack_ms", "How fast it grabs a loud note, in milliseconds. Slower lets the start of each note through "
+                                    "(punchier)." },
+                     { "release_ms", "How fast it lets go after a loud note, in milliseconds." },
+                     { "auto_release", "Sets the release by itself: fast after short peaks, slow on long loud passages." },
+                     { "knee_db", "How gently it starts compressing near the threshold, in dB. 0 = a sharp corner." },
+                     { "makeup_db", "Turns the result up again, in dB, to make up for what it turned down." },
+                     { "auto_makeup", "Sets the makeup gain for you." },
+                     { "sc_hpf_hz", "Makes it ignore the lowest notes when deciding how much to compress, in Hz. 10 = off. Try "
+                                    "80-150 Hz so low notes don't pump everything." },
+                     { "lookahead", "Lets it see peaks coming, 1 or 10 ms early, so it catches them cleanly. Adds that much delay." },
+                     { "detect", "Peak reacts to every peak. RMS reacts to average loudness (smoother). Expand makes loud notes "
+                                 "even louder instead." },
+                     { "envelope", "Lin or Log release. Log lets go faster after heavy compression (more natural)." } } });
+    b.push_back ({ "Compressor", "VCA",
+                   "A punchy bus compressor modelled on the SSL G384: glues the sound together, with automatic release and "
+                   "makeup, and a little VCA colour.",
+                   "sousa_fx_generator comp_ssl_g384_bus_vca (rated 5).",
+                   { { "threshold_db", "The level, in dB, above which it starts turning the sound down." },
+                     { "ratio", "How hard it squashes above the threshold: 2:1 gentle, 10:1 strong." },
+                     { "attack_ms", "How fast it grabs a loud note, in milliseconds. 10-30 ms keeps the attack punchy." },
+                     { "release_ms", "How fast it lets go, in milliseconds." },
+                     { "auto_release", "How much of the automatic two-speed release to use, in %: more = fast after peaks, slow "
+                                       "on long passages." },
+                     { "sc_hpf_hz", "Makes it ignore lows below this frequency, in Hz, when deciding how much to compress." },
+                     { "harmonics", "The VCA chip's colour (soft extra harmonics), in %." } } });
+    b.push_back ({ "Compressor", "Vari-mu",
+                   "A thick, slow tube limiter modelled on the Fairchild 670: smooths the sound and adds warmth. Its "
+                   "orange outlet shows how much it turns down.",
+                   "sousa_fx_generator comp_fairchild_6386_varimu (rated 5, the human's own).",
+                   { { "drive_db", "How hard you push the input, in dB. More drive = more compression and tube warmth." },
+                     { "ac_threshold", "How easily it starts compressing, in %. Higher = it compresses sooner." },
+                     { "dc_knee", "The DC threshold (the knee), in %: how gently compression begins." },
+                     { "time_constant", "The six speed settings of the original: 1 is fast (0.1 s release), 4 is slow (1.8 s); 5 and "
+                                        "6 adapt to the music." },
+                     { "harmonics", "The tubes' colour (extra harmonics), in %." } } });
+    b.push_back ({ "Compressor", "Opto",
+                   "A smooth levelling compressor modelled on the LA-2A: it reacts gently like a light-sensitive cell. "
+                   "Very sensitive to tuba lows.",
+                   "JClones CA2A (MIT).",
+                   { { "peak_reduction", "How much it compresses, in %. Turn it up until the needle moves as you like." },
+                     { "gain", "The output level, with the original's taper. 0 % is silent; around 40 % is close to unity." },
+                     { "mode", "Compress is gentle; Limit squashes harder." },
+                     { "r37", "A trimmer inside the original that changes how much it reacts to high frequencies, in %." },
+                     { "opto_cell", "Classic is slow and smooth; Fast reacts and lets go quicker." } } });
+
+    // Limiter
+    b.push_back ({ "Limiter", "Clean",
+                   "Stops the sound from ever going over the ceiling, so nothing clips; with Maximize it makes the sound "
+                   "louder. Put it last, before the Output.",
+                   "Written for TubaRig, on the controls of Ableton Live 12's Limiter.",
+                   { { "gain_db", "Turns the sound up before limiting, in dB. More = louder and more squashed." },
+                     { "ceiling_db", "The highest the output may go, in dBFS. -0.3 dB leaves a little room." },
+                     { "maximize", "On: Threshold pushes the sound up into the limit, and Gain becomes the output level." },
+                     { "threshold_db", "With Maximize on: how far down the limit starts, in dB. Lower = louder and denser." },
+                     { "release_ms", "How fast it lets go after a peak, in milliseconds (when Auto release is off)." },
+                     { "auto_release", "Sets the release by itself: fast after short peaks, slow on long loud passages." },
+                     { "lookahead", "How early it sees peaks coming: 1.5, 3 or 6 ms. Longer is cleaner but adds delay." },
+                     { "link", "How much the left and right sides are limited together, in %. 100 % keeps the stereo image steady." },
+                     { "routing", "Limits left and right (L/R), or the middle and the sides (M/S)." },
+                     { "ceiling_mode", "Standard holds the samples exactly. Soft Clip rounds peaks off. True Peak also catches "
+                                       "peaks between samples." } } });
+    b.push_back ({ "Limiter", "Brickwall",
+                   "A classic freeware mastering limiter: makes the sound louder while holding it under the ceiling.",
+                   "JClones Classic Master Limiter (MIT).",
+                   { { "gain_db", "Turns the sound up into the limiter, in dB. More = louder and more squashed." },
+                     { "ceiling_db", "The highest the output may go, in dBFS." } } });
+    b.push_back ({ "Limiter", "Modern",
+                   "A very fast, transparent limiter: catches peaks with almost no delay or colour.",
+                   "JClones FabModern Limiter (MIT).",
+                   { { "gain_db", "Turns the sound up before limiting, in dB." },
+                     { "ceiling_db", "The highest the output may go, in dBFS." } } });
+    b.push_back ({ "Limiter", "Clipper",
+                   "Shaves off peaks by clipping them, adding grit when pushed. Put a Clean or Brickwall limiter after it for a "
+                   "strict ceiling.",
+                   "Airwindows ADClip9 (MIT), ported from the C++.",
+                   { { "gain_db", "In Boost mode: how much to turn the sound up into the clipper, in dB." },
+                     { "match_db", "In Match mode: turns up the input and back down after, in dB, to hear the clipping alone." },
+                     { "noise", "Adds the original's tiny noise for smoother clipping (0 = none)." },
+                     { "ceiling_db", "The level it clips at, in dBFS." },
+                     { "mode", "Boost: louder and clipped. Match: same level, clipped. Clip Only: you hear just what is removed." } } });
+
+    b.push_back ({ "Noise Gate", "Gate",
+                   "Silences the sound when you're not playing, removing room, breath and valve noise. Orange outlet: 1 when "
+                   "the gate is shut.",
+                   "Written for TubaRig.",
+                   { { "threshold_db", "The level, in dB, above which the gate opens. Set it just above the noise." },
+                     { "hysteresis_db", "How far below the threshold it must drop to close again, in dB, so it doesn't chatter." },
+                     { "attack_ms", "How fast the gate opens, in milliseconds." },
+                     { "hold_ms", "How long it stays open after the sound drops, in milliseconds." },
+                     { "release_ms", "How fast it closes, in milliseconds. Longer lets notes fade naturally." },
+                     { "range_db", "How much it turns the sound down when shut, in dB. -80 = silent; -20 just softens the noise." } } });
+    b.push_back ({ "Transient Shaper", "LDR",
+                   "Changes the attack of each note without a threshold: punchier tonguing, or smoother legato with more "
+                   "sustain.",
+                   "sousa_fx_generator comp_ldr_microdynamics_shaper (rated 4, the human's own).",
+                   { { "amount", "1 = no change. Above 1: punchier attacks. Below 1: softer attacks and more sustain." },
+                     { "attack_ms", "How fast it follows the start of a note, in milliseconds." },
+                     { "release_ms", "How fast it follows a note's decay, in milliseconds." },
+                     { "macro_scale", "How much longer the slow follower is than the fast one (x). Larger shapes longer attacks." },
+                     { "max_boost_db", "The most it may turn a moment up or down, in dB." },
+                     { "trim_db", "The output level, in dB." },
+                     { "mix", "Blends the shaped sound with the untouched one. 100 % = only shaped." } } });
+}
+
+} // namespace tubarig::descriptions

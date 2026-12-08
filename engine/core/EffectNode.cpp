@@ -11,9 +11,12 @@ namespace tubarig
 namespace
 {
 const ParamSpec commonSpecs[EffectNode::numCommonParams] = {
-    { "trim_in", "In trim", -24.0f, 24.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "trim_in" },
-    { "trim_out", "Out trim", -24.0f, 24.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "trim_out" },
-    { "bypass", "Bypass", 0.0f, 1.0f, 0.0f, Taper::toggle, "", SmoothMode::linear, 30.0f, "bypass" },
+    { "trim_in", "In trim", -24.0f, 24.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "trim_in", nullptr,
+      "Turns the signal down or up as it enters this block, in dB. More in drives effects harder." },
+    { "trim_out", "Out trim", -24.0f, 24.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "trim_out", nullptr,
+      "Turns this block's output down or up, in dB. Use it to match the level with the effect off." },
+    { "bypass", "Bypass", 0.0f, 1.0f, 0.0f, Taper::toggle, "", SmoothMode::linear, 30.0f, "bypass", nullptr,
+      "Turns the effect off: you hear the signal as it came in. Echoes and reverb tails ring out." },
 };
 } // namespace
 
