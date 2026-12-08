@@ -3184,8 +3184,9 @@ three times at blocks 64 and 2048, plus out-of-range clamping to 600; phase, sta
 enable off/on, reset, a clock restart, the dt fallback; count across a recompile and a period
 change; Rumble one request per press with its settings, full queue drops, no queue is fine;
 Interval → Rumble through `Engine::process`: 10 requests in 1 s, none once unset), `just rtsan`
-clean (the engine test ticks both under RTSan), `just swap-test` PASS. Not felt yet: the rumble
-on the Elite 2 (the human checks).
+clean (the engine test ticks both under RTSan), `just swap-test` PASS. Felt by the human on the
+Elite 2: it rumbles over **Bluetooth, not over USB**. Accepted: the keep-alive is only needed
+unplugged.
 
 **Try.** `just run`, View: bindings. From **Utility** drop an **Interval** and a **Rumble**,
 wire Interval's `trigger` → Rumble. Set Interval's `period_s` to 2 for a test: the controller
@@ -3196,4 +3197,5 @@ to feel it on demand.
 - Bindings only tick while the audio runs and power is on: no keep-alive with Power off,
   `--no-audio` or a stopped device.
 - Rumble support depends on the controller and connection (SDL returns false if it can't; the
-  request is ignored). Not yet checked over Bluetooth vs USB.
+  request is ignored). The Elite 2 rumbles over Bluetooth only; over USB nothing happens (not
+  investigated: SDL's wired Xbox path on macOS). Worth a look if wired rumble is ever wanted.
