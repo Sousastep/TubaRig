@@ -24,12 +24,22 @@ inline double bassSuck (double fc, double suck) noexcept
     return smootheststep (t) * std::clamp (suck, 0.0, 1.0);
 }
 
-/** A raised-cosine S-curve on 0..1: blends driven by a linear smoother start and end with
-    zero slope, so a large level change (Comp source) has no slope corner. */
-inline double sCurve (double x) noexcept
+/** A one-pole after a linear smoother, rounding its corners: a big level change driven by
+    Comp source then starts and ends without a slope corner (a click on low notes). */
+struct CornerRounder
 {
-    return 0.5 - 0.5 * std::cos (3.14159265358979323846 * std::clamp (x, 0.0, 1.0));
-}
+    double y = 0.0, coeff = 1.0;
+
+    void prepare (double sampleRate, double ms) noexcept { coeff = 1.0 - std::exp (-1.0 / (ms * 0.001 * sampleRate)); }
+    void reset (double value) noexcept { y = value; }
+    double next (double x) noexcept
+    {
+        y += (x - y) * coeff;
+        if (std::abs (x - y) < 1.0e-9)
+            y = x;  // land exactly, so "at rest" tests (== 0, == 1) hold
+        return y;
+    }
+};
 
 /** Res comp as an output gain in dB, for a filter whose (raw, linear) passband is
     passbandLossDb down and whose highest point is peakDb: comp 0 puts the passband back at

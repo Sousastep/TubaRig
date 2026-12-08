@@ -495,7 +495,7 @@ TEST (Filter, PortedResCompAndBassSuck)
 }
 
 
-TEST (Filter, CompSourcePreOrPostSuck)
+TEST (Filter, CompSourceCrossfadesPreAndPostSuck)
 {
     // Resonance up, Bass suck and Res comp 100 %, cutoff 100 Hz (all of the suck): Post-suck
     // compensates the rolled-off resonance (nothing: the lows at unity), Pre-suck the user's
@@ -506,9 +506,12 @@ TEST (Filter, CompSourcePreOrPostSuck)
     };
     const double butter = jbAnalyticDb (24.0, 100.0, JbLpfFilter::qMin, 0.0, sr);
     EXPECT_NEAR (jb (0.0f), butter, 0.2);
-    EXPECT_NEAR (jb (1.0f), butter - 40.0 * std::log10 (6.0), 0.2);
+    EXPECT_NEAR (jb (100.0f), butter - 40.0 * std::log10 (6.0), 0.2);
+    // A crossfade in dB between them
+    EXPECT_NEAR (jb (50.0f), butter - 20.0 * std::log10 (6.0), 0.2);
+    EXPECT_NEAR (jb (25.0f), butter - 10.0 * std::log10 (6.0), 0.2);
     // From 400 Hz up there's nothing to suck: both the same
-    EXPECT_NEAR (jbGainDb ({ { "cutoff_hz", 500.0f }, { "resonance", 100.0f }, { "comp_source", 1.0f } }, 100.0, sr),
+    EXPECT_NEAR (jbGainDb ({ { "cutoff_hz", 500.0f }, { "resonance", 100.0f }, { "comp_source", 100.0f } }, 100.0, sr),
                  jbGainDb ({ { "cutoff_hz", 500.0f }, { "resonance", 100.0f }, { "comp_source", 0.0f } }, 100.0, sr), 0.01);
 
     for (const char* variant : { "Dual-SVF", "OTA", "Sallen-Key" })
@@ -531,13 +534,14 @@ TEST (Filter, CompSourcePreOrPostSuck)
         else
             peakComp = resCompGain ([] (std::complex<double> s) { return 1.0 / (s * s + (2.0 - 2.05 * 0.7) * s + 1.0); }, 0.0, 1.0);
         EXPECT_NEAR (at (with (0.0f)), flat, 0.1) << variant;
-        EXPECT_NEAR (at (with (1.0f)), flat + 20.0 * std::log10 (peakComp), 0.3) << variant;
+        EXPECT_NEAR (at (with (100.0f)), flat + 20.0 * std::log10 (peakComp), 0.3) << variant;
+        EXPECT_NEAR (at (with (50.0f)), flat + 10.0 * std::log10 (peakComp), 0.3) << variant;
     }
 }
 
 TEST (Filter, CompSourceChangeIsSmooth)
 {
-    // Flipping Comp source moves the level by ~31 dB here: it must glide, not step
+    // Jumping Comp source 0 -> 100 % moves the level by ~31 dB here: it must glide, not step
     const double sr = 48000.0;
     for (const char* variant : { "JB LPF", "Dual-SVF" })
     {
@@ -547,7 +551,7 @@ TEST (Filter, CompSourceChangeIsSmooth)
         NodeRunner r ("Filter", variant, params, sr, 64, 2);
         const auto in = sine (40.0, sr, 24000);
         const auto a = r.run (in);
-        r.set ("comp_source", 1.0f);
+        r.set ("comp_source", 100.0f);
         const auto b = r.run (in);
         const auto maxStep = [] (const std::vector<float>& v, std::size_t from)
         {

@@ -48,8 +48,8 @@ void addFilters (std::vector<Block>& b)
                                     "away, so low notes don't boom. 0 % = full resonance everywhere." },
                      { "res_comp", "What resonance does to the level, in %. 0 % = the lows stay put and the peak grows; 100 % = "
                                    "the peak stays at 0 dB and the lows drop (the classic ladder bass loss)." },
-                     { "comp_source", "Which resonance Res comp follows. Post-suck: after Bass suck, so the lows come back "
-                                      "up on low cutoffs. Pre-suck: before it, so the level stays put." } } });
+                     { "comp_source", "Which resonance Res comp follows, in %. 0 %: after Bass suck, so the lows come back "
+                                      "up on low cutoffs. 100 %: before it, so the level stays put. Between: a blend." } } });
     b.push_back ({ "Filter", "SVF",
                    "A clean synth filter: low-pass, band-pass, high-pass or notch, with resonance. Patch an LFO into its "
                    "orange inlet for wobble bass.",

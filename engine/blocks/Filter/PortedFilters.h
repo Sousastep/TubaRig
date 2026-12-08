@@ -4,6 +4,7 @@
 // lp_korg35_sallen_key [4]. PLAN_EFFECTS 7g2.
 #pragma once
 
+#include "engine/blocks/Filter/LowpassShaping.h"
 #include "engine/core/EffectNode.h"
 
 #include <yup_dsp/yup_dsp.h>
@@ -30,8 +31,8 @@ namespace tubarig
     scales the resonance down as the cutoff falls from 400 to 100 Hz (default 0 %: off). Res
     comp is the output gain from the filter's linear loop: 0 % = the passband back at unity,
     100 % = the resonant peak at 0 dB (default 25 %, nearest the sources' own makeups). Comp
-    source picks the resonance Res comp reads: after Bass suck (Post-suck, default) or before
-    it (Pre-suck); a change blends over 20 ms. */
+    source crossfades (in dB) the resonance Res comp reads: after Bass suck (0 %, default) to
+    before it (100 %). */
 class PortedFilterBlock : public EffectNode
 {
 public:
@@ -55,7 +56,7 @@ protected:
         double res;       // resonance 0..1 (the sources' in4), smoothed, after Bass suck
         double comp;      // Res comp 0..1
         double resPre;    // resonance before Bass suck
-        double pre;       // Comp source: 0 post-suck .. 1 pre-suck (blends while it moves)
+        double pre;       // Comp source: 0 post-suck .. 1 pre-suck, a dB crossfade
         double drive;     // linear drive gain
         double width;     // 0..1
         double extra;     // the variant's own smoothed param (damping, shape), else 0
@@ -81,6 +82,7 @@ private:
     double resSm = 0.0, extraSm = 0.0, lastEnv = 0.0;
     int latency = 0, ringPos = 0;
     LinearSmoother driveSmooth, envSmooth, modSmooth, mixSmooth, widthSmooth, suckSmooth, compSmooth, preSmooth;
+    lowpass::CornerRounder preRound;
 };
 
 /** Filter Dual-SVF: Octave CAT style 24 dB/oct lowpass, two TPT SVF sections inside one

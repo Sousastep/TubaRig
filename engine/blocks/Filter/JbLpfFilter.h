@@ -5,6 +5,7 @@
 // Res comp as parameters.
 #pragma once
 
+#include "engine/blocks/Filter/LowpassShaping.h"
 #include "engine/core/EffectNode.h"
 
 #include <array>
@@ -26,9 +27,9 @@ namespace tubarig
     - Res comp: each stage's output is scaled by min (1, 1/Q)^comp. 100 % = the source: the
       resonant peak stays at 0 dB and the passband drops by 1/Q^2; 0 % = unity passband (the
       peak grows instead).
-    - Comp source: Res comp from the Q after Bass suck (Post-suck, the source: the lows come
-      back up as the resonance rolls off) or before it (Pre-suck: the level stays put). A
-      change blends over 20 ms. */
+    - Comp source 0..100 %: a crossfade (in dB) of Res comp between the Q after Bass suck (0 %,
+      the source: the lows come back up as the resonance rolls off) and the Q before it
+      (100 %: the level stays put). */
 class JbLpfFilter final : public EffectNode
 {
 public:
@@ -64,6 +65,7 @@ private:
     double sr = 48000.0, cutoffLog = 0.0, cutoffCoeff = 0.0, resCoeff = 0.0, resSm = 0.0, lastEnv = 0.0;
     std::array<Channel, maxPortChannels> channels {};
     LinearSmoother envSmooth, modSmooth, mixSmooth, suckSmooth, compSmooth, preSmooth;
+    lowpass::CornerRounder preRound;
 };
 
 } // namespace tubarig

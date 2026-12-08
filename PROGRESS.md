@@ -3014,3 +3014,33 @@ Pre-suck and sweep again: the level stays about the same, only the peak melts aw
 **Gotchas for next session.**
 - Pre-suck at high resonance and Res comp keeps the low end quiet on low cutoffs (that is the
   point); trim with `trim_out` if needed.
+
+## Comp source as a crossfade — 2026-12-08
+
+At the human's request, after listening: `comp_source` is now a 0–100 % crossfade instead of
+a Post-suck / Pre-suck toggle, on JB LPF, Dual-SVF, OTA and Sallen-Key.
+
+**Changed.**
+- `comp_source` ("Comp source", 0–100 %, default 0 %, linear, role `comp_source`): 0 % = Res
+  comp follows the resonance after Bass suck (as before), 100 % = before it, and in between a
+  straight crossfade in dB of the two compensation gains (JB LPF: of each stage's
+  min (1, 1/Q)^comp; the ported variants: of the makeup at the two resonances).
+- Smoothing: the 20 ms linear smoother is followed by a 5 ms one-pole (`lowpass::CornerRounder`,
+  replacing the toggle's raised-cosine `sCurve`), so a jump of the whole range still glides
+  without a slope corner. It lands exactly on its target, so at 0 % the ported variants compute
+  one makeup per sample, not two.
+- A rig saved with the old toggle on Pre-suck (value 1) now reads 1 %.
+
+**Gates (a short round, at the human's request: the long full-suite runs were skipped).**
+`just build` clean; the Filter, DJ Filter, filter conformance and Catalog tests pass (48) in
+the Debug build and in the RTSan build (`Filter.CompSourceCrossfadesPreAndPostSuck` now also
+checks 25 % and 50 % land a quarter and half way in dB; the 0 → 100 % jump test passes);
+the filters fixture renders under RTSan. Not run this round: the full `just test` and
+`just rtsan` suites, `just swap-test`. Not heard yet.
+
+**Try.** JB LPF, Resonance 90 %, Res comp 100 %, Bass suck 100 %, Cutoff 100 Hz: sweep Comp
+source 0 → 100 %: the low end goes from full level to about −23 dB, smoothly.
+
+**Gotchas for next session.**
+- Run the full `just test` / `just rtsan` / `just swap-test` once before the next sub-step is
+  called done (skipped this round).
