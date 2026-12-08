@@ -24,12 +24,20 @@ namespace tubarig
     The sources take cutoff on in3 and resonance on in4; here cutoff is a param moved in
     octaves by env_amount x tuba envelope + mod_depth x mod, and resonance is a param. Their
     freq_offset_st is the cutoff param itself. Controls are computed once per base-rate sample
-    and held for both oversampled samples. */
+    and held for both oversampled samples.
+
+    Bass suck and Res comp (from JB LPF, engine/blocks/Filter/LowpassShaping.h): Bass suck
+    scales the resonance down as the cutoff falls from 400 to 100 Hz (default 0 %: off). Res
+    comp is the output gain from the filter's linear loop: 0 % = the passband back at unity,
+    100 % = the resonant peak at 0 dB (default 25 %, nearest the sources' own makeups). */
 class PortedFilterBlock : public EffectNode
 {
 public:
-    enum Param { cutoffHz, resonance, drive, envAmount, modDepth, mix, width, firstExtra };
+    enum Param { cutoffHz, resonance, drive, envAmount, modDepth, mix, width, bassSuck, resComp, firstExtra };
     static constexpr int oversampling = 2;
+    static constexpr float defaultResCompPct = 25.0f;
+    /** Res comp never cuts more than this (the peak runs to infinity at self-oscillation). */
+    static constexpr double peakCapDb = 30.0;
 
     BlockInfo info() const override;
     void prepare (double sampleRate, int maxBlockSize) override;
@@ -42,7 +50,8 @@ protected:
     struct Control
     {
         double g, gSide;  // tan (pi fc / osRate) for the filter and its +width copy
-        double res;       // resonance 0..1 (the sources' in4), smoothed
+        double res;       // resonance 0..1 (the sources' in4), smoothed, after Bass suck
+        double comp;      // Res comp 0..1
         double drive;     // linear drive gain
         double width;     // 0..1
         double extra;     // the variant's own smoothed param (damping, shape), else 0
@@ -55,7 +64,7 @@ protected:
     virtual void resetCore() noexcept = 0;
     /** One oversampled sample through slot `slot` (0 L, 1 R, 2 the side copy). */
     virtual double tickCore (int slot, double x, const Control& c, double g) noexcept = 0;
-    /** The variant's output gain for these controls. */
+    /** The variant's output gain for these controls (Res comp, from its linear loop). */
     virtual double makeup (const Control& c) const noexcept = 0;
 
 private:
@@ -65,13 +74,13 @@ private:
     double sr = 48000.0, osRate = 96000.0, cutoffLog = 0.0, cutoffCoeff = 0.0, resCoeff = 0.0;
     double resSm = 0.0, extraSm = 0.0, lastEnv = 0.0;
     int latency = 0, ringPos = 0;
-    LinearSmoother driveSmooth, envSmooth, modSmooth, mixSmooth, widthSmooth;
+    LinearSmoother driveSmooth, envSmooth, modSmooth, mixSmooth, widthSmooth, suckSmooth, compSmooth;
 };
 
 /** Filter Dual-SVF: Octave CAT style 24 dB/oct lowpass, two TPT SVF sections inside one
     saturated global feedback loop (Werner & McClellan, DAFx-20). `damping` is each section's
     r: 1.064 = the original CAT, lower = a vowel-like hump even without resonance. Resonance
-    100 % = the edge of self-oscillation; the feedback's passband loss is half made up. */
+    100 % = the edge of self-oscillation. */
 class DualSvfFilter final : public PortedFilterBlock
 {
 public:

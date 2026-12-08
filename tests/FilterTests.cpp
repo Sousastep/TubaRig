@@ -183,6 +183,18 @@ std::complex<double> sAt (double f, double fc, double sr)
     return { 0.0, std::tan (pi * f / os) / std::tan (pi * fc / os) };
 }
 
+/** Res comp's gain for a linear loop h (analog, cutoff at w = 1): a dense log scan for the
+    peak (capped like the block), a straight dB blend between unity passband and 0 dB peak. */
+template <typename Response>
+double resCompGain (Response h, double passbandLossDb, double comp)
+{
+    double peak = 0.0;
+    for (int i = 0; i <= 200000; ++i)
+        peak = std::max (peak, std::abs (h (std::complex<double> (0.0, std::pow (10.0, -3.0 + 4.5 * i / 200000.0)))));
+    const double peakDb = std::min (20.0 * std::log10 (peak), PortedFilterBlock::peakCapDb);
+    return std::pow (10.0, 0.05 * ((1.0 - comp) * passbandLossDb - comp * peakDb));
+}
+
 double portedGainDb (const char* variant, std::vector<std::pair<const char*, float>> params, double f, double sr)
 {
     params.push_back ({ "width", 0.0f });
@@ -198,17 +210,23 @@ TEST (Filter, DualSvfMatchesItsLinearLoop)
     const double sr = 48000.0, fc = 600.0;
     for (const double res : { 0.0, 0.6 })
         for (const double r : { 0.5, 1.064 })
-            for (const double f : { 100.0, 300.0, 600.0, 1200.0, 2400.0 })
+            for (const double comp : { 0.0, 0.25, 1.0 })
             {
-                const auto s = sAt (f, fc, sr);
-                const auto g = 1.0 / (s * s + 2.0 * r * s + 1.0);
                 const double k = 4.0 * r * r * res;
-                const double peakComp = r < 0.70710678 ? 2.0 * r * std::sqrt (1.0 - r * r) : 1.0;
-                const double expected = 20.0 * std::log10 (std::abs (g * g / (1.0 + k * g * g)) * std::sqrt (1.0 + k) * peakComp);
-                if (expected < -60.0)
-                    continue;
-                EXPECT_NEAR (portedGainDb ("Dual-SVF", { { "cutoff_hz", static_cast<float> (fc) }, { "resonance", static_cast<float> (res * 100.0) }, { "damping", static_cast<float> (r) }, { "drive_db", 0.0f } }, f, sr), expected, 0.2)
-                    << "res " << res << ", r " << r << ", " << f << " Hz";
+                const auto loop = [&] (std::complex<double> s)
+                {
+                    const auto g = 1.0 / (s * s + 2.0 * r * s + 1.0);
+                    return g * g / (1.0 + k * g * g);
+                };
+                const double makeup = resCompGain (loop, 20.0 * std::log10 (1.0 + k), comp);
+                for (const double f : { 100.0, 300.0, 600.0, 1200.0, 2400.0 })
+                {
+                    const double expected = 20.0 * std::log10 (std::abs (loop (sAt (f, fc, sr))) * makeup);
+                    if (expected < -60.0)
+                        continue;
+                    EXPECT_NEAR (portedGainDb ("Dual-SVF", { { "cutoff_hz", static_cast<float> (fc) }, { "resonance", static_cast<float> (res * 100.0) }, { "damping", static_cast<float> (r) }, { "drive_db", 0.0f }, { "res_comp", static_cast<float> (comp * 100.0) } }, f, sr), expected, 0.2)
+                        << "res " << res << ", r " << r << ", comp " << comp << ", " << f << " Hz";
+                }
             }
 }
 
@@ -228,7 +246,12 @@ TEST (Filter, OtaPoleMixingMatchesItsLinearLoop)
                 else if (m < 2.0 - 1e-9) { c1 = 2.0 * (m - 1.0); c2 = 1.0 - 3.0 * (m - 1.0); }
                 else { c0 = m - 2.0; c1 = 2.0 - 4.0 * (m - 2.0); c2 = -2.0 + 3.0 * (m - 2.0); }
                 const auto u = 1.0 / (1.0 + k * g * g * g * g);
-                const double makeup = std::pow (1.0 + k, 0.5 * std::clamp (1.0 - 0.5 * m, 0.0, 1.0));
+                const auto lp4 = [k] (std::complex<double> s)
+                {
+                    const auto p = 1.0 / std::pow (s + 1.0, 4);
+                    return p / (1.0 + k * p);
+                };
+                const double makeup = std::pow (resCompGain (lp4, 20.0 * std::log10 (1.0 + k), 0.25), std::clamp (1.0 - 0.5 * m, 0.0, 1.0));
                 const double expected = 20.0 * std::log10 (std::abs ((c0 + c1 * g + c2 * g * g + c4 * g * g * g * g) * u) * makeup);
                 if (expected < -60.0)
                     continue;
@@ -245,8 +268,8 @@ TEST (Filter, SallenKeyMatchesItsLinearLoopAndDiodesBoundIt)
         {
             const auto g = 1.0 / (1.0 + sAt (f, fc, sr));
             const double a = 2.05 * res;  // diode feedback slope at small signals: a (0.25 + 0.75)
-            const double q = 1.0 / std::max (2.0 - a, 0.05);
-            const double expected = 20.0 * std::log10 (std::abs (g * g / (1.0 - a * g + a * g * g)) * std::sqrt (std::sqrt (1.5 / (1.0 + std::min (q, 8.0)))));
+            const double makeup = resCompGain ([a] (std::complex<double> s) { return 1.0 / (s * s + (2.0 - a) * s + 1.0); }, 0.0, 0.25);
+            const double expected = 20.0 * std::log10 (std::abs (g * g / (1.0 - a * g + a * g * g)) * makeup);
             EXPECT_NEAR (portedGainDb ("Sallen-Key", { { "cutoff_hz", static_cast<float> (fc) }, { "resonance", static_cast<float> (res * 100.0) } }, f, sr), expected, 0.2)
                 << "res " << res << ", " << f << " Hz";
         }
@@ -438,3 +461,35 @@ TEST (Filter, JbLpfModAndEnvelopeMoveTheCutoff)
     for (std::size_t i = 0; i < l.size(); ++i)
         ASSERT_NEAR (l[i], st.right[i], 1.0e-6f);
 }
+
+TEST (Filter, PortedResCompAndBassSuck)
+{
+    // Small signals (linear loops). Res comp 0 %: the passband (fc / 16) back at unity;
+    // 100 %: the highest point of the response at 0 dB
+    const double sr = 48000.0, fc = 1600.0;
+    for (const char* variant : { "Dual-SVF", "OTA", "Sallen-Key" })
+    {
+        const std::vector<std::pair<const char*, float>> base { { "cutoff_hz", static_cast<float> (fc) }, { "resonance", 70.0f }, { "drive_db", 0.0f } };
+        auto with = [&] (const char* id, float v, std::vector<std::pair<const char*, float>> p)
+        {
+            p.push_back ({ id, v });
+            return p;
+        };
+        EXPECT_NEAR (portedGainDb (variant, with ("res_comp", 0.0f, base), fc / 16.0, sr), 0.0, 0.3) << variant;
+        double highest = -100.0;
+        for (double f = fc * 0.5; f < fc * 1.5; f *= 1.01)
+            highest = std::max (highest, portedGainDb (variant, with ("res_comp", 100.0f, base), f, sr));
+        EXPECT_NEAR (highest, 0.0, 0.3) << variant;
+        EXPECT_LT (portedGainDb (variant, with ("res_comp", 100.0f, base), fc / 16.0, sr), -3.0) << variant;
+
+        // Bass suck: at a 100 Hz cutoff, full suck = resonance 0 (whatever the resonance);
+        // at 400 Hz it does nothing; 0 % (the default) changes nothing anywhere
+        const std::vector<std::pair<const char*, float>> low { { "cutoff_hz", 100.0f }, { "resonance", 70.0f }, { "drive_db", 0.0f } };
+        const std::vector<std::pair<const char*, float>> flat { { "cutoff_hz", 100.0f }, { "resonance", 0.0f }, { "drive_db", 0.0f } };
+        EXPECT_NEAR (portedGainDb (variant, with ("bass_suck", 100.0f, low), 100.0, sr), portedGainDb (variant, flat, 100.0, sr), 0.05) << variant;
+        EXPECT_GT (std::abs (portedGainDb (variant, low, 100.0, sr) - portedGainDb (variant, flat, 100.0, sr)), 1.0) << variant;
+        const std::vector<std::pair<const char*, float>> mid { { "cutoff_hz", 400.0f }, { "resonance", 70.0f }, { "drive_db", 0.0f } };
+        EXPECT_NEAR (portedGainDb (variant, with ("bass_suck", 100.0f, mid), 400.0, sr), portedGainDb (variant, mid, 400.0, sr), 0.05) << variant;
+    }
+}
+

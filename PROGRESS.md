@@ -2930,3 +2930,52 @@ the low end full and lets the peak sing; 100 % gives the classic ladder bass los
 - Swapping SVF → JB LPF copies Resonance by role; the curves line up, so the amount of
   resonance stays roughly the same (not the level: see Res comp).
 - Next: Bass suck and Res comp on Dual-SVF, OTA and Sallen-Key (pure dB blend, one default).
+
+## Bass suck and Res comp on Dual-SVF, OTA, Sallen-Key — 2026-12-08
+
+At the human's request: JB LPF's two new controls on the three ported lowpass variants.
+
+**Built.**
+- `engine/blocks/Filter/LowpassShaping.h` (shared with JB LPF): `smootheststep`,
+  `bassSuck (fc, suck)` (the share of resonance to remove: 0 at ≥ 400 Hz, 1 at ≤ 100 Hz) and
+  `resCompDb (passbandLossDb, peakDb, comp)`.
+- `PortedFilterBlock` gains `bass_suck` (default 0 %) and `res_comp` (default 25 %), role-tagged
+  like JB LPF's and placed before each variant's own param (`firstExtra` moved).
+  - **Bass suck** scales the resonance (the feedback amount) by 1 − bassSuck (fc, suck), where fc
+    is the moving cutoff (envelope and mod included).
+  - **Res comp** replaces each variant's fixed makeup with an output gain from its linear loop:
+    0 % puts the passband back at unity, 100 % puts the highest point of the response at 0 dB,
+    a straight dB blend between (the human's choice: one meaning on every filter).
+    - Dual-SVF: passband loss 1 + 4r²·res; peak from a table over resonance × damping.
+    - OTA: the LP4 loop's loss and peak, scaled by the shape's lowpass share (LP4 all, LP2 half,
+      BP/HP none, as its old makeup).
+    - Sallen-Key: no passband loss; peak of 1 / (s² + (2 − a)s + 1). Still divides out the drive.
+  - The peaks have no closed form: `LoopPeaks` tabulates them once at static initialisation
+    (log scan + golden-section refine; 129 resonance points, 21 damping points for Dual-SVF),
+    interpolated on the audio thread. Res comp never cuts more than 30 dB (`peakCapDb`: the peak
+    runs to infinity at self-oscillation, and the saturators bound the real one).
+- **Default 25 % is the nearest single value to the old makeups** (the human chose one default
+  over reproducing them exactly): across resonance 0–95 % and damping 0.7 / 1.064, within 1.7 dB
+  RMS, 3.2 dB at worst (Dual-SVF at damping 0.7, high resonance). So existing rigs with these
+  filters change level by that much; the filters fixture moved by +0.9 (Dual-SVF), +1.1 (OTA)
+  and +0.4 dB (Sallen-Key). No factory preset uses them.
+
+**Gates.**
+- `just test`: the three linear-loop tests now expect the Res comp gain (Dual-SVF at comp
+  0/25/100 %, OTA and Sallen-Key at the default), computed independently by a dense scan; +
+  `Filter.PortedResCompAndBassSuck` (each variant at resonance 70 %: comp 0 % = unity at fc / 16,
+  comp 100 % = highest point at 0 dB ±0.3 with the lows down > 3 dB; bass suck 100 % at a 100 Hz
+  cutoff = resonance 0, no effect at 400 Hz, 0 % changes nothing). Conformance passes for all
+  three with the new params at their extremes.
+- `just rtsan` clean (filters render). `just swap-test` PASS (32/64/128).
+- Not heard yet.
+
+**Try.** `just run`, select a Filter, variant Dual-SVF / OTA / Sallen-Key, Resonance 70 %:
+sweep **Res comp** 0 → 100 % (full lows and a loud peak → peak held at 0 dB, thin lows). Set
+Cutoff under 400 Hz with **Bass suck** 100 %: the resonance backs off as the cutoff falls.
+
+**Gotchas for next session.**
+- The saturating variants are compensated from their *linear* loop: driven hard, the real peak
+  is lower, so Res comp 100 % then sounds a little quiet.
+- OTA's BP/HP shapes get no Res comp (no DC passband), as before.
+- `peakDb()` needs a stable loop: Sallen-Key's table caps above a = 1.995 (resonance ≈ 97 %).

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "JbLpfFilter.h"
+#include "LowpassShaping.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,13 +13,6 @@ namespace
 constexpr double pi = 3.14159265358979323846;
 double onePole (double ms, double sampleRate) { return 1.0 - std::exp (-1.0 / (ms * 0.001 * sampleRate)); }
 double envNorm (double e) { return std::clamp ((20.0 * std::log10 (e + 1.0e-9) + 60.0) / 60.0, 0.0, 1.0); }
-
-/** 7th-degree (C3) smoothstep. */
-double smootheststep (double x) noexcept
-{
-    x = std::clamp (x, 0.0, 1.0);
-    return x * x * x * x * (x * (x * (-20.0 * x + 70.0) - 84.0) + 35.0);
-}
 } // namespace
 
 double JbLpfFilter::resonanceToQ (double res) noexcept
@@ -29,8 +23,7 @@ double JbLpfFilter::resonanceToQ (double res) noexcept
 double JbLpfFilter::effectiveQ (double fc, double q, double suck) noexcept
 {
     const double qc = std::clamp (q, qMin, qMax);
-    const double t = (400.0 - std::clamp (fc, 100.0, 400.0)) / 300.0;  // 1 at <= 100 Hz, 0 at >= 400 Hz
-    return qc - (qc - qMin) * smootheststep (t) * std::clamp (suck, 0.0, 1.0);
+    return qc - (qc - qMin) * lowpass::bassSuck (fc, suck);
 }
 
 double JbLpfFilter::mf101sCutoffHz (double norm01) noexcept

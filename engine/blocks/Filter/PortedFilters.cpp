@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "PortedFilters.h"
+#include "LowpassShaping.h"
 
 #include <algorithm>
 #include <cmath>
+#include <array>
+#include <complex>
 
 namespace tubarig
 {
@@ -21,6 +24,103 @@ double lp1 (double& state, double x, double gg) noexcept
     state = y + v;
     return y;
 }
+
+double dbToGain (double db) noexcept { return std::pow (10.0, 0.05 * db); }
+
+//==============================================================================
+// Res comp needs each variant's linear-loop peak (the highest |H (j w)|, analog prototype,
+// cutoff at w = 1) for its resonance (and Dual-SVF's damping). It has no closed form, so it is
+// tabulated once at static initialisation (never on the audio thread) and interpolated.
+using Complex = std::complex<double>;
+
+template <typename Response>
+double peakDb (Response h) noexcept
+{
+    constexpr int n = 480;
+    const double lo = std::log (1.0e-3), hi = std::log (30.0);
+    const auto wAt = [&] (int i) { return std::exp (lo + (hi - lo) * static_cast<double> (i) / n); };
+    const auto mag = [&] (double w) { return std::abs (h (Complex (0.0, w))); };
+    int best = 0;
+    double bestMag = -1.0;
+    for (int i = 0; i <= n; ++i)
+        if (const double m = mag (wAt (i)); m > bestMag)
+        {
+            bestMag = m;
+            best = i;
+        }
+    // Golden-section refine between the neighbours (a sharp peak falls between grid points)
+    double a = wAt (std::max (best - 1, 0)), b = wAt (std::min (best + 1, n));
+    constexpr double phi = 0.6180339887498949;
+    double c = b - phi * (b - a), d = a + phi * (b - a);
+    for (int it = 0; it < 48; ++it)
+    {
+        if (mag (c) > mag (d))
+            b = d;
+        else
+            a = c;
+        c = b - phi * (b - a);
+        d = a + phi * (b - a);
+    }
+    bestMag = std::max (bestMag, mag (0.5 * (a + b)));
+    return std::min (20.0 * std::log10 (bestMag), PortedFilterBlock::peakCapDb);
+}
+
+Complex svfLp (Complex s, double r) { return 1.0 / (s * s + 2.0 * r * s + 1.0); }
+
+struct LoopPeaks
+{
+    static constexpr int numRes = 129, numDamping = 21;
+    static constexpr double dampingMin = 0.2, dampingMax = 1.2;
+    std::array<std::array<double, numRes>, numDamping> dual {};
+    std::array<double, numRes> ota {}, sallenKey {};
+
+    LoopPeaks()
+    {
+        for (int i = 0; i < numRes; ++i)
+        {
+            const double res = static_cast<double> (i) / (numRes - 1);
+            for (int j = 0; j < numDamping; ++j)
+            {
+                const double r = dampingMin + (dampingMax - dampingMin) * static_cast<double> (j) / (numDamping - 1);
+                const double k = 4.0 * r * r * res;
+                dual[static_cast<std::size_t> (j)][static_cast<std::size_t> (i)] = i == numRes - 1 ? PortedFilterBlock::peakCapDb : peakDb ([&] (Complex s)
+                {
+                    const auto g = svfLp (s, r);
+                    return g * g / (1.0 + k * g * g);
+                });
+            }
+            const double k = 4.0 * res;
+            ota[static_cast<std::size_t> (i)] = i == numRes - 1 ? PortedFilterBlock::peakCapDb : peakDb ([&] (Complex s)
+            {
+                const auto g = 1.0 / std::pow (s + 1.0, 4);
+                return g / (1.0 + k * g);
+            });
+            const double a = 2.05 * res;
+            sallenKey[static_cast<std::size_t> (i)] = a > 1.995 ? PortedFilterBlock::peakCapDb : peakDb ([&] (Complex s)
+            {
+                return 1.0 / (s * s + (2.0 - a) * s + 1.0);  // g^2 / (1 - a g + a g^2), g = 1 / (1 + s)
+            });
+        }
+    }
+
+    static double lookup (const std::array<double, numRes>& t, double res) noexcept
+    {
+        const double x = std::clamp (res, 0.0, 1.0) * (numRes - 1);
+        const int i = std::min (static_cast<int> (x), numRes - 2);
+        const double f = x - i;
+        return t[static_cast<std::size_t> (i)] + (t[static_cast<std::size_t> (i + 1)] - t[static_cast<std::size_t> (i)]) * f;
+    }
+    double dualAt (double res, double damping) const noexcept
+    {
+        const double y = (std::clamp (damping, dampingMin, dampingMax) - dampingMin) / (dampingMax - dampingMin) * (numDamping - 1);
+        const int j = std::min (static_cast<int> (y), numDamping - 2);
+        const double f = y - j;
+        const double lo = lookup (dual[static_cast<std::size_t> (j)], res), hi = lookup (dual[static_cast<std::size_t> (j + 1)], res);
+        return lo + (hi - lo) * f;
+    }
+};
+
+const LoopPeaks loopPeaks;
 } // namespace
 
 //==============================================================================
@@ -40,6 +140,8 @@ BlockInfo PortedFilterBlock::info() const
         { "mod_depth", "Mod depth", -6.0f, 6.0f, 3.0f, Taper::linear, "oct", lin, 20.0f, "mod_depth" },
         { "mix", "Mix", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "mix" },
         { "width", "Width", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "width" },
+        { "bass_suck", "Bass suck", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "bass_suck" },
+        { "res_comp", "Res comp", 0.0f, 100.0f, defaultResCompPct, Taper::linear, "%", lin, 20.0f, "res_comp" },
     };
     for (auto& p : extraParams())
         b.params.push_back (p);
@@ -60,7 +162,7 @@ void PortedFilterBlock::prepare (double sampleRate, int maxBlockSize)
         ring.assign (static_cast<std::size_t> (latency + 1), 0.0f);
     cutoffCoeff = onePole (20.0, sr);
     resCoeff = onePole (5.0, sr);  // the sources smooth in4 over 5 ms
-    for (auto* s : { &driveSmooth, &envSmooth, &modSmooth, &mixSmooth, &widthSmooth })
+    for (auto* s : { &driveSmooth, &envSmooth, &modSmooth, &mixSmooth, &widthSmooth, &suckSmooth, &compSmooth })
         s->prepare (sr, 20.0f);
     reset();
 }
@@ -79,6 +181,8 @@ void PortedFilterBlock::reset() noexcept
     modSmooth.reset (getParam (modDepth));
     mixSmooth.reset (getParam (mix) * 0.01f);
     widthSmooth.reset (getParam (width) * 0.01f);
+    suckSmooth.reset (getParam (bassSuck) * 0.01f);
+    compSmooth.reset (getParam (resComp) * 0.01f);
     lastEnv = 0.0;
     resetCore();
 }
@@ -98,6 +202,8 @@ void PortedFilterBlock::process (AudioPorts& audio, ControlPorts& control, int n
     modSmooth.setTarget (getParam (modDepth));
     mixSmooth.setTarget (getParam (mix) * 0.01f);
     widthSmooth.setTarget (getParam (width) * 0.01f);
+    suckSmooth.setTarget (getParam (bassSuck) * 0.01f);
+    compSmooth.setTarget (getParam (resComp) * 0.01f);
 
     const double env = envNorm (static_cast<double> (control.analysis->envelope));
     const double envStep = (env - lastEnv) / static_cast<double> (std::max (1, n));
@@ -117,7 +223,8 @@ void PortedFilterBlock::process (AudioPorts& audio, ControlPorts& control, int n
         c.width = static_cast<double> (widthSmooth.next());
         c.g = std::tan (pi * fc / osRate);
         c.gSide = std::tan (pi * std::min (fc * std::exp2 (c.width), maxHz) / osRate);
-        c.res = resSm;
+        c.res = resSm * (1.0 - lowpass::bassSuck (fc, static_cast<double> (suckSmooth.next())));
+        c.comp = static_cast<double> (compSmooth.next());
         c.drive = std::pow (10.0, 0.05 * static_cast<double> (driveSmooth.next()));
         c.extra = extraSm;
     }
@@ -204,10 +311,10 @@ double DualSvfFilter::tickCore (int slot, double x, const Control& c, double g) 
 
 double DualSvfFilter::makeup (const Control& c) const noexcept
 {
-    // Half the feedback's passband loss back; half the section peak off when r < 0.707
+    // The feedback's passband loss is 1 + k; the peak from the table
     const double r = std::clamp (c.extra, 0.2, 1.2);
-    const double peakComp = r < 0.70710678 ? 2.0 * r * std::sqrt (1.0 - r * r) : 1.0;
-    return std::sqrt (1.0 + 4.0 * r * r * c.res) * peakComp;
+    const double lossDb = 20.0 * std::log10 (1.0 + 4.0 * r * r * c.res);
+    return dbToGain (lowpass::resCompDb (lossDb, loopPeaks.dualAt (c.res, r), c.comp));
 }
 
 //==============================================================================
@@ -275,8 +382,11 @@ double OtaFilter::tickCore (int slot, double x, const Control& c, double g) noex
 
 double OtaFilter::makeup (const Control& c) const noexcept
 {
-    // LP4 gets half the feedback's passband loss back, LP2 a quarter, BP/HP none
-    return std::pow (1.0 + 4.0 * c.res, 0.5 * tapsFor (c.extra * 0.01).lpShare);
+    // Res comp from the LP4 loop, scaled by the shape's lowpass share (LP4 all, LP2 half,
+    // BP/HP none: they have no passband at DC to restore)
+    const double lossDb = 20.0 * std::log10 (1.0 + 4.0 * c.res);
+    const double db = lowpass::resCompDb (lossDb, LoopPeaks::lookup (loopPeaks.ota, c.res), c.comp);
+    return dbToGain (tapsFor (c.extra * 0.01).lpShare * db);
 }
 
 //==============================================================================
@@ -301,9 +411,8 @@ double SallenKeyFilter::tickCore (int slot, double x, const Control& c, double g
 
 double SallenKeyFilter::makeup (const Control& c) const noexcept
 {
-    // The diodes cap the peak, so only a quarter-power makeup; and undo the drive
-    const double q = 1.0 / std::max (2.0 - 2.05 * c.res, 0.05);
-    return std::sqrt (std::sqrt (1.5 / (1.0 + std::min (q, 8.0)))) / c.drive;
+    // No passband loss (unity at DC); the peak from the table; and undo the drive
+    return dbToGain (lowpass::resCompDb (0.0, LoopPeaks::lookup (loopPeaks.sallenKey, c.res), c.comp)) / c.drive;
 }
 
 } // namespace tubarig
