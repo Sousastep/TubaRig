@@ -28,9 +28,9 @@ run-no-audio: build
 test: build
     ctest --preset default
 
-# The suite without its slowest tests (each >= 3 s in Debug; together ~130 s of the ~240 s run), for
+# The suite without its slowest tests (each >= 3 s in Debug), for
 # iterating. Not a gate: run `just test` before calling a sub-step done. Extra args go to GoogleTest.
-slow_tests := "Stutter.BandpassIsTheSameAtEveryRate:Filter.PortedResCompAndBassSuck:Looper.MultiTapClearFromEveryStateAtAnyBlockSize:Presets.FactoryPresetsLoadAndPlay:TempoSync.BarLockedPortsFollowTheTempo:Reverb.VariantDecaysFollowTheSetting:Analysis.TrackerMatchesTheLabOnTubaRecordings"
+slow_tests := "Filter.PortedResCompAndBassSuck:Looper.MultiTapClearFromEveryStateAtAnyBlockSize:Presets.FactoryPresetsLoadAndPlay:TempoSync.BarLockedPortsFollowTheTempo:Reverb.VariantDecaysFollowTheSetting:Analysis.TrackerMatchesTheLabOnTubaRecordings"
 test-quick *args: build
     ./build/Debug/tubarig-tests --gtest_brief=1 --gtest_filter='-{{slow_tests}}' {{args}}
 

@@ -3051,7 +3051,7 @@ At the human's request: a faster test run for iterating.
 
 **Built.** `just test-quick [args]`: builds, then runs `tubarig-tests` without the seven slowest
 tests (each ≥ 3 s in Debug; the justfile's `slow_tests`): `Stutter.BandpassIsTheSameAtEveryRate`
-(104 s alone), `Filter.PortedResCompAndBassSuck`, `Looper.MultiTapClearFromEveryStateAtAnyBlockSize`,
+(104 s alone; since fixed, see below, and dropped from the list), `Filter.PortedResCompAndBassSuck`, `Looper.MultiTapClearFromEveryStateAtAnyBlockSize`,
 `Presets.FactoryPresetsLoadAndPlay`, `TempoSync.BarLockedPortsFollowTheTempo`,
 `Reverb.VariantDecaysFollowTheSetting`, `Analysis.TrackerMatchesTheLabOnTubaRecordings`. Extra args go
 to GoogleTest. Measured: 1 min 52 s with the build (the full suite 3 min 58 s); 645 pass, 212
@@ -3063,3 +3063,13 @@ sub-step (AGENTS.md, CLAUDE.md).
   each. Shorter runs (the measuring window is beats 4.5–5.5) would cut `just test` a lot.
 - The 51 s of conformance tests stay in the quick run (many short tests, the block contract).
 - A newly slow test isn't excluded until it's added to `slow_tests`.
+
+**Follow-up: the Stutter band-pass test, 104 s → 0.2 s.** It wasn't slow Stutter code: the test
+set `beat = 30 × rate` (30 s, a bar at 2 BPM, where 120 BPM is rate / 2), so each of its 24 runs
+rendered 210 s of audio and engaged and measured far from the clock's grid. Rewritten: one run
+per rate and band-pass setting (6, not 24) at 300 BPM with the four tones summed, each read by a
+single-bin DFT over one beat in the middle of a grain (a whole number of cycles of every tone),
+same expectations (and 14 kHz now also checked with the band-pass off). It's out of `slow_tests`;
+`just test` now takes 2 min 16 s with the build (was 3 min 58 s), `just test-quick` about 1 min 45 s.
+Gates: `just test` passes (the full suite, run again after the short round); Stutter tests pass
+under RTSan too.

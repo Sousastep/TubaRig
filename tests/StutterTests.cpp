@@ -7,7 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <complex>
 #include <iterator>
 #include <string_view>
 #include <vector>
@@ -618,24 +620,47 @@ TEST (Stutter, AutopanIsEqualPower)
 // (the source's response at 96 kHz: -3 dB near 18 kHz); off: all through
 TEST (Stutter, BandpassIsTheSameAtEveryRate)
 {
-    const auto wetDb = [] (double freq, float bandpass, double rate)
+    // One run per rate and band-pass setting: the four test tones summed, at 300 BPM (a beat =
+    // 0.2 s), engaged before beat 1 with half-note grains. Each tone's level is read with a
+    // single-bin DFT over beats 4.5..5.5, the middle of a grain: 0.2 s holds a whole number of
+    // cycles of every tone (5 Hz bins), so they don't leak into each other.
+    const std::array<double, 4> freqs { 20.0, 1000.0, 14000.0, 18000.0 };
+    const double amp = 0.2;
+    const auto wetDb = [&] (float bandpass, double rate)
     {
-        const double beat = 30.0 * rate;  // 120 BPM
+        const double beat = 60.0 / 300.0 * rate;
         NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub2) }, { "bandpass", bandpass } }), rate, 64, 2);
-        std::vector<float> input (static_cast<std::size_t> (7.0 * beat));
+        r.tempoClock.setBpm (300.0);
+        std::vector<float> input (static_cast<std::size_t> (6.0 * beat));
         for (std::size_t i = 0; i < input.size(); ++i)
-            input[i] = static_cast<float> (0.25 * std::sin (2.0 * pi * freq * static_cast<double> (i) / rate));
+        {
+            double x = 0.0;
+            for (const double f : freqs)
+                x += amp * std::sin (2.0 * pi * f * static_cast<double> (i) / rate);
+            input[i] = static_cast<float> (x);
+        }
         const auto out = runScript (r, input, beat, { { 0.5, "active", 1.0f } });
-        return 20.0 * std::log10 (rms (out.left, static_cast<std::size_t> (4.5 * beat), static_cast<std::size_t> (5.5 * beat)) / (0.25 / std::sqrt (2.0)));
+        const auto from = static_cast<std::size_t> (std::llround (4.5 * beat)), to = static_cast<std::size_t> (std::llround (5.5 * beat));
+        std::array<double, 4> db {};
+        for (std::size_t k = 0; k < freqs.size(); ++k)
+        {
+            std::complex<double> acc;
+            for (std::size_t i = from; i < to; ++i)
+                acc += static_cast<double> (out.left[i]) * std::polar (1.0, -2.0 * pi * freqs[k] * static_cast<double> (i) / rate);
+            db[k] = 20.0 * std::log10 (2.0 * std::abs (acc) / static_cast<double> (to - from) / amp);
+        }
+        return db;
     };
     for (const double rate : { 44100.0, 48000.0, 96000.0 })
     {
-        for (const double f : { 20.0, 1000.0, 18000.0 })
-            EXPECT_NEAR (wetDb (f, 0.0f, rate), 0.0, 0.3) << f << " Hz at " << rate;
-        EXPECT_LT (wetDb (20.0, 1.0f, rate), -12.0) << rate;
-        EXPECT_NEAR (wetDb (1000.0, 1.0f, rate), 0.0, 0.3) << rate;
-        EXPECT_NEAR (wetDb (14000.0, 1.0f, rate), -0.5, 1.0) << rate;
-        EXPECT_NEAR (wetDb (18000.0, 1.0f, rate), -4.0, 2.0) << rate;
+        const auto off = wetDb (0.0f, rate);
+        for (std::size_t k = 0; k < freqs.size(); ++k)
+            EXPECT_NEAR (off[k], 0.0, 0.3) << freqs[k] << " Hz at " << rate;
+        const auto on = wetDb (1.0f, rate);
+        EXPECT_LT (on[0], -12.0) << rate;
+        EXPECT_NEAR (on[1], 0.0, 0.3) << rate;
+        EXPECT_NEAR (on[2], -0.5, 1.0) << rate;
+        EXPECT_NEAR (on[3], -4.0, 2.0) << rate;
     }
 }
 
