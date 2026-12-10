@@ -69,7 +69,7 @@
           "id": "out",
           "type": "Output",
           "x": 0,
-          "y": 420
+          "y": 460
         },
         "children": []
       },
@@ -273,6 +273,32 @@
         ]
       },
       {
+        "type": "Node",
+        "properties": {
+          "id": "djjb",
+          "type": "DJ Filter",
+          "variant": "JB",
+          "x": 0,
+          "y": 400
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "sweep",
+              "value": -15.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mod_depth",
+              "value": 30.0
+            }
+          }
+        ]
+      },
+      {
         "type": "Cord",
         "properties": {
           "from": "in",
@@ -376,8 +402,26 @@
         "properties": {
           "from": "rot",
           "fromPort": 0,
+          "to": "djjb",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "djjb",
+          "fromPort": 0,
           "to": "out",
           "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "djjb",
+          "toPort": 1
         }
       }
     ]

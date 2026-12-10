@@ -11,5 +11,6 @@ namespace tubarig::presets
 const std::vector<Migration>& rigMigrations();
 
 yup::Result rigV1ToV2 (yup::DynamicObject& root);
+yup::Result rigV2ToV3 (yup::DynamicObject& root);
 
 } // namespace tubarig::presets

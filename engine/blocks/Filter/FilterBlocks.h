@@ -49,8 +49,8 @@ private:
     LinearSmoother slopeMix, resSmooth, driveSmooth, envSmooth, modSmooth, mixSmooth;
 };
 
-/** DJ Filter, variant Sweep: one bipolar knob. Left of centre a highpass rises from 10 Hz to
-    ~5 kHz, right of centre a lowpass falls from 20 kHz to ~80 Hz (12 dB/oct each, the sweep
+/** DJ Filter, variant Sweep: one bipolar knob. Left of centre a lowpass falls from 20 kHz to
+    ~80 Hz, right of centre a highpass rises from 10 Hz to ~5 kHz (12 dB/oct each, the sweep
     an exponential in octaves); the middle 5 % is the dry signal exactly, faded smoothly into
     the filter. The `mod` inlet adds mod_depth x mod to the sweep. */
 class DjFilterBlock final : public EffectNode

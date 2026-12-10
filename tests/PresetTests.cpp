@@ -57,7 +57,7 @@ TEST (Presets, SaveLoadRoundTripIsIdentical)
     file.deleteFile();
 }
 
-// Every committed fixture (schemaVersion 1) still loads, migrates to v2, and then round-trips
+// Every committed fixture (schemaVersion 1) still loads, migrates to the current version, and then round-trips
 TEST (Presets, OldFilesLoadAndMigrate)
 {
     const auto files = yup::File (TUBARIG_FIXTURES_DIR).getChildFile ("rigs").findChildFiles (yup::File::findFiles, false, "*.tubarig.json");
@@ -71,7 +71,9 @@ TEST (Presets, OldFilesLoadAndMigrate)
 
         RigModel m;
         ASSERT_TRUE (RigModel::loadFromFile (f, m).wasOk());
-        EXPECT_TRUE (m.getTree().isEquivalentTo (yup::DataTree::fromJson (raw.getProperty ("rig", {}))));  // content untouched
+        // Content untouched, except DJ Filter Sweep's sign flip (v3; checked in DjFilterSweepMigrates)
+        if (! f.loadFileAsString().contains ("\"DJ Filter\""))
+            EXPECT_TRUE (m.getTree().isEquivalentTo (yup::DataTree::fromJson (raw.getProperty ("rig", {}))));
 
         const auto saved = m.toJsonString();
         yup::var v2;
@@ -83,6 +85,53 @@ TEST (Presets, OldFilesLoadAndMigrate)
         ASSERT_TRUE (RigModel::fromJsonString (saved, again).wasOk());
         EXPECT_EQ (again.toJsonString(), saved);
     }
+}
+
+// v3: DJ Filter Sweep became low-pass left, high-pass right. A v2 rig keeps its sound: Sweep
+// and Mod depth change sign on Sweep (or unset-variant) nodes, Mod depth is written when it
+// was at its default, and DJ Filter JB and other blocks are left alone.
+TEST (Presets, DjFilterSweepMigrates)
+{
+    const char* v2 = R"({ "schemaVersion": 2, "kind": "rig", "rig": { "type": "Rig", "properties": {}, "children": [
+        { "type": "Node", "properties": { "id": "a", "type": "DJ Filter", "variant": "Sweep" }, "children": [
+            { "type": "Param", "properties": { "id": "sweep", "value": -20.0 } },
+            { "type": "Param", "properties": { "id": "mod_depth", "value": -40.0 } },
+            { "type": "Param", "properties": { "id": "resonance", "value": 60.0 } } ] },
+        { "type": "Node", "properties": { "id": "b", "type": "DJ Filter", "variant": "" }, "children": [] },
+        { "type": "Node", "properties": { "id": "c", "type": "DJ Filter", "variant": "JB" }, "children": [
+            { "type": "Param", "properties": { "id": "sweep", "value": -30.0 } } ] },
+        { "type": "Node", "properties": { "id": "d", "type": "Gain", "variant": "" }, "children": [
+            { "type": "Param", "properties": { "id": "gain_db", "value": -6.0 } } ] } ] } })";
+    RigModel m;
+    ASSERT_TRUE (RigModel::fromJsonString (v2, m).wasOk());
+    const auto paramIn = [] (const RigModel& model, const char* node, const char* id) -> yup::var
+    {
+        for (int i = 0; i < model.getTree().getNumChildren(); ++i)
+        {
+            const auto n = model.getTree().getChild (i);
+            if (n.getProperty ("id").toString() != node)
+                continue;
+            for (int j = 0; j < n.getNumChildren(); ++j)
+                if (n.getChild (j).getProperty ("id").toString() == id)
+                    return n.getChild (j).getProperty ("value");
+        }
+        return {};
+    };
+    const auto param = [&] (const char* node, const char* id) { return paramIn (m, node, id); };
+    EXPECT_DOUBLE_EQ (static_cast<double> (param ("a", "sweep")), 20.0);
+    EXPECT_DOUBLE_EQ (static_cast<double> (param ("a", "mod_depth")), 40.0);
+    EXPECT_DOUBLE_EQ (static_cast<double> (param ("a", "resonance")), 60.0);
+    EXPECT_TRUE (param ("b", "sweep").isVoid());
+    EXPECT_DOUBLE_EQ (static_cast<double> (param ("b", "mod_depth")), -50.0);
+    EXPECT_DOUBLE_EQ (static_cast<double> (param ("c", "sweep")), -30.0);
+    EXPECT_TRUE (param ("c", "mod_depth").isVoid());
+    EXPECT_DOUBLE_EQ (static_cast<double> (param ("d", "gain_db")), -6.0);
+
+    // The filters fixture (v1) arrives flipped: its DJ Filter was at sweep -20, mod depth -40
+    RigModel fixture;
+    ASSERT_TRUE (RigModel::loadFromFile (yup::File (TUBARIG_FIXTURES_DIR).getChildFile ("rigs/filters.tubarig.json"), fixture).wasOk());
+    EXPECT_DOUBLE_EQ (static_cast<double> (paramIn (fixture, "dj", "sweep")), 20.0);
+    EXPECT_DOUBLE_EQ (static_cast<double> (paramIn (fixture, "dj", "mod_depth")), 40.0);
 }
 
 TEST (Presets, RefusesWhatItCannotRead)

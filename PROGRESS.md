@@ -3297,3 +3297,74 @@ into a Filter's orange inlet.
   frame: a fast triangle's falling slope showed one frame late and its troughs cut off, and a
   frame with no audio block would read 0. Modulator bars now show the **current value** (the
   last sample, `MeterSlot::Reading::last`), held when no block arrived. Not checked by eye.
+
+## DJ Filter JB, Sweep flipped to Pioneer direction — 2026-12-10
+
+A port of the human's `jb.filtersweepstereo.rnbopat` (Max/RNBO), from the spec in
+`~/Documents/JB_filtersweep_port/TUBARIG_PORT_SPEC.md`, with the human's answers to the review
+(resonance mapping, and Sweep flipped to match).
+
+**Built.**
+- **DJ Filter JB** (`engine/blocks/Filter/JbDjFilter`, EQ & filters, after Sweep): one bipolar
+  knob, **left (-) low-pass, right (+) high-pass** (Pioneer DJM), 12 dB/oct TPT SVFs.
+  - Cutoffs on the patch's curve (MIDI 15.49..111.82, exponent 1.069; RNBO `scale` is
+    `pow (norm, exp)`, checked in RNBO's `scale.js`): low-pass 5.2 kHz -> 20 Hz, high-pass
+    20 Hz -> 5.2 kHz; 283.8 Hz at +/-50 % (the spec's "~300").
+  - Centre +/-2 % is the input bit for bit; the filter fades in to +/-20 % on a complementary C3
+    smoothstep (flat passband; the patch's equal-power fade bumped it +3 dB). Only the branch in
+    use runs; the other is reset (under a zero wet gain), so nothing stale crosses the centre.
+  - **Resonance (changed from the spec):** RNBO's `svf~` (`svf.js`) maps its resonance to
+    damping q = clip (((1 - res) x 1.2)^2, 0.001, 0.99), Q = 1/q, so the patch's curves are Q 1.01
+    at the centre, 1.59 at full low-pass, 2.78 at full high-pass (the spec's r = 0.707 (1 - res)
+    gave 0.79 / 1.07 / 1.41). Now Q = 0.7071 x (Q_patch / 0.7071)^(2 x resonance): 0 %
+    Butterworth, **50 % (default) the patch exactly**, 100 % its square, capped at Q 7.07.
+  - **Bass suck** (low-pass only, default 100 %): scales that exponent by 1 - the shared
+    400 -> 100 Hz roll-off (`lowpass::bassSuck`), so full suck at a low cutoff is Butterworth
+    (the patch eased to Q 1.01).
+  - `sweep` mod inlet x Mod depth (+/-100 %, default 50) added at audio rate; the knob glides
+    through a 20 ms one-pole that lands exactly (so 0 % returns to the bit-exact bypass).
+  - Not ported: svf~'s tiny cubic band-state saturation (-band^3 x 1e-4), the 50 ms/100 ms
+    control smoothing.
+- **DJ Filter Sweep flipped** to the same direction (left low-pass 20 kHz -> 78 Hz, right
+  high-pass 10 Hz -> 5.1 kHz), at the human's request. Both variants share the `sweep`,
+  `resonance` and `mod_depth` roles, so a variant swap keeps the direction.
+- **Rig schema v3** (`rig_v2_to_v3.cpp`): on every DJ Filter whose variant is Sweep (or unset),
+  Sweep and Mod depth change sign; Mod depth is written as -50 when it was at its default.
+  Older rigs (the filters fixture, your `current.tubarig.json`) sound as before. Performances
+  run it on their embedded rig.
+- Descriptions: a DJ Filter family entry (Mod depth), Sweep's text flipped, JB's own.
+- Fixture `filters.tubarig.json` gains a DJ Filter JB after the Phase Rotator (sweep -15 %, the
+  LFO at +30 % moving it across the centre); the fixture stays v1.
+
+**Gates.**
+- `just test`: +6 `JbDjFilter.*`, `Presets.DjFilterSweepMigrates`, the Sweep test mirrored,
+  + conformance for JB.
+  - Curves at the reference points; patch Q values; effectiveQ at 0/50/100 % and full suck.
+  - Centre (0, +/-1.5, 2 %) bit-exact at 44.1/48/96 kHz at resonance 100 %; -100 %: 1 kHz
+    < -60 dB; +100 %: 300 Hz < -45 dB; +/-50 % at resonance 0: -3.01 +/- 0.15 dB at the cutoff;
+    default resonance: full high-pass +8.87 dB at its cutoff, low-pass at -60 % (no suck) the
+    patch's Q, within 0.15 dB.
+  - Crossfade flat within 0.15 dB at +/-5, 11, 15 %.
+  - Bass suck: -70 % at resonance 100 % peaks at the expected Q with suck 0, Butterworth with
+    100 %; no effect above 400 Hz or on the high-pass.
+  - Mod inlet = the knob; stereo channels independent.
+  - Knob -100 -> +100 % over 2 s, and the mod across the centre and back, on a 200 Hz tone:
+    second difference under 1.5x the tone's (resonance 0 and 50 %).
+  - Migration: Sweep/Mod depth flipped on Sweep and unset nodes, -50 written, JB and other
+    blocks untouched; the fixture arrives flipped.
+- `just rtsan` clean (filters render with both DJ Filters). `just swap-test` PASS (32/64/128).
+- Not heard yet.
+
+**Try.** `just run`, select the DJ Filter box (or drop one) and pick **JB**. Turn Sweep left:
+the tuba darkens down to a rumble; right: it thins to a whistle, the resonance biting harder
+as you go. Resonance 0 % for a clean sweep, 100 % for DJ bite. Low cutoffs stay tight with
+Bass suck 100 %; set it to 0 % to hear them boom. Patch an LFO into its orange inlet for an
+auto-sweep across the centre. The Sweep variant now turns the same way.
+
+**Gotchas for next session.**
+- A binding Target on a Sweep variant's `sweep` (or `mod_depth`) isn't migrated: bindings don't
+  know the node's variant. Re-check any such binding (none in the factory presets or the
+  current bindings).
+- Loading your current rig migrates its DJ Filter (it gets Mod depth -50); the backup ring keeps
+  the v2 file.
+- Resonance 100 % on the full high-pass caps at Q 7.07 (+17 dB at the cutoff): loud.

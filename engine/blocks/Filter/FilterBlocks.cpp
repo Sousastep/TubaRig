@@ -197,8 +197,10 @@ BlockInfo DjFilterBlock::info() const
     return b;
 }
 
-double DjFilterBlock::lowpassHz (double s) noexcept { return s > 0.0 ? 20000.0 * std::exp2 (-8.0 * s) : 20000.0; }
-double DjFilterBlock::highpassHz (double s) noexcept { return s < 0.0 ? 10.0 * std::exp2 (9.0 * -s) : 10.0; }
+// Low-pass on the left, high-pass on the right, as on Pioneer DJM mixers (flipped 2026-12-10;
+// rig schema v3 migrates older rigs, rig_v2_to_v3.cpp)
+double DjFilterBlock::lowpassHz (double s) noexcept { return s < 0.0 ? 20000.0 * std::exp2 (8.0 * s) : 20000.0; }
+double DjFilterBlock::highpassHz (double s) noexcept { return s > 0.0 ? 10.0 * std::exp2 (9.0 * s) : 10.0; }
 
 void DjFilterBlock::prepare (double sampleRate, int)
 {

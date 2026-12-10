@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 7g: Filter (SVF) and DJ Filter (Sweep).
+// 7g: Filter (SVF) and DJ Filter (Sweep, JB).
 #include "NodeRunner.h"
 #include "engine/blocks/Filter/FilterBlocks.h"
+#include "engine/blocks/Filter/JbDjFilter.h"
 #include "engine/blocks/Filter/JbLpfFilter.h"
 #include "engine/blocks/Filter/PortedFilters.h"
 #include "engine/graph/Engine.h"
@@ -145,8 +146,8 @@ TEST (Filter, DriveSquashesLoudNotesOnly)
 TEST (DjFilter, CentreIsDryEdgesFilter)
 {
     const double sr = 48000.0;
-    EXPECT_DOUBLE_EQ (DjFilterBlock::lowpassHz (1.0), 78.125);
-    EXPECT_DOUBLE_EQ (DjFilterBlock::highpassHz (-1.0), 5120.0);
+    EXPECT_DOUBLE_EQ (DjFilterBlock::lowpassHz (-1.0), 78.125);
+    EXPECT_DOUBLE_EQ (DjFilterBlock::highpassHz (1.0), 5120.0);
 
     // The dead zone is the input exactly
     for (const float s : { 0.0f, 4.0f, -4.0f })
@@ -158,18 +159,209 @@ TEST (DjFilter, CentreIsDryEdgesFilter)
             ASSERT_EQ (out[i], in[i]) << "sweep " << s;
     }
 
-    // Right: lowpass falls to ~80 Hz; left: highpass rises to ~5 kHz
-    NodeRunner lp ("DJ Filter", "Sweep", { { "sweep", 100.0f }, { "resonance", 0.0f } }, sr, 64);
+    // Left: lowpass falls to ~80 Hz; right: highpass rises to ~5 kHz (Pioneer DJM)
+    NodeRunner lp ("DJ Filter", "Sweep", { { "sweep", -100.0f }, { "resonance", 0.0f } }, sr, 64);
     EXPECT_LT (gainDb (lp, 1000.0, sr), -40.0);
-    NodeRunner hp ("DJ Filter", "Sweep", { { "sweep", -100.0f }, { "resonance", 0.0f } }, sr, 64);
+    NodeRunner hp ("DJ Filter", "Sweep", { { "sweep", 100.0f }, { "resonance", 0.0f } }, sr, 64);
     EXPECT_LT (gainDb (hp, 300.0, sr), -45.0);
-    NodeRunner mid ("DJ Filter", "Sweep", { { "sweep", 50.0f }, { "resonance", 0.0f } }, sr, 64);
+    NodeRunner mid ("DJ Filter", "Sweep", { { "sweep", -50.0f }, { "resonance", 0.0f } }, sr, 64);
     EXPECT_NEAR (gainDb (mid, 1250.0, sr), -3.0, 0.3);  // 20 kHz x 2^-4 = 1250 Hz (HP at 10 Hz)
 
-    // The mod inlet adds mod_depth x mod to the sweep: 0 + 100 % x 0.5 = sweep 50
-    NodeRunner modded ("DJ Filter", "Sweep", { { "resonance", 0.0f }, { "mod_depth", 100.0f } }, sr, 64);
+    // The mod inlet adds mod_depth x mod to the sweep: 0 - 100 % x 0.5 = sweep -50
+    NodeRunner modded ("DJ Filter", "Sweep", { { "resonance", 0.0f }, { "mod_depth", -100.0f } }, sr, 64);
     modded.mod.assign (1, 0.5f);
     EXPECT_NEAR (gainDb (modded, 1250.0, sr), -3.0, 0.3);
+}
+
+//==============================================================================
+// DJ Filter JB (jb.filtersweepstereo.rnbopat, 2026-12-10)
+namespace
+{
+using Jb = JbDjFilterBlock;
+
+double maxD2 (const std::vector<float>& v, std::size_t from = 0)
+{
+    double m = 0.0;
+    for (std::size_t i = from + 2; i < v.size(); ++i)
+        m = std::max (m, std::abs (static_cast<double> (v[i]) - 2.0 * static_cast<double> (v[i - 1]) + static_cast<double> (v[i - 2])));
+    return m;
+}
+} // namespace
+
+TEST (JbDjFilter, CutoffCurvesAndResonanceMatchThePatch)
+{
+    EXPECT_NEAR (Jb::lowpassHz (-1.0), 20.0, 0.01);
+    EXPECT_NEAR (Jb::lowpassHz (-0.5), 283.75, 0.05);
+    EXPECT_NEAR (Jb::lowpassHz (-0.2), 1602.46, 0.05);
+    EXPECT_NEAR (Jb::lowpassHz (0.0), 5219.49, 0.05);
+    EXPECT_NEAR (Jb::highpassHz (0.0), 20.0, 0.01);
+    EXPECT_NEAR (Jb::highpassHz (0.2), 54.15, 0.01);
+    EXPECT_NEAR (Jb::highpassHz (0.5), 283.75, 0.05);
+    EXPECT_NEAR (Jb::highpassHz (1.0), 5219.49, 0.05);
+
+    // RNBO svf~: q = clip (((1 - res) 1.2)^2, 0.001, 0.99), Q = 1 / q
+    EXPECT_DOUBLE_EQ (Jb::patchQ (0.0), 1.0 / 0.99);  // res 0.10 clips
+    EXPECT_NEAR (Jb::patchQ (-1.0), 1.0 / (0.66 * 1.2 * 0.66 * 1.2), 1.0e-12);
+    EXPECT_NEAR (Jb::patchQ (1.0), 1.0 / 0.36, 1.0e-12);
+    // 0 % Butterworth, 50 % the patch, 100 % its square (capped at 7.07), full suck Butterworth
+    for (const double sw : { -1.0, -0.6, -0.1, 0.1, 0.5, 1.0 })
+    {
+        EXPECT_DOUBLE_EQ (Jb::effectiveQ (sw, 0.0, 0.0), Jb::butterworthQ);
+        EXPECT_NEAR (Jb::effectiveQ (sw, 0.5, 0.0), Jb::patchQ (sw), 1.0e-12);
+        EXPECT_NEAR (Jb::effectiveQ (sw, 1.0, 0.0), std::min (Jb::patchQ (sw) * Jb::patchQ (sw) / Jb::butterworthQ, Jb::maxQ), 1.0e-12);
+        EXPECT_DOUBLE_EQ (Jb::effectiveQ (sw, 1.0, 1.0), Jb::butterworthQ);
+    }
+    EXPECT_DOUBLE_EQ (Jb::effectiveQ (1.0, 1.0, 0.0), Jb::maxQ);
+    EXPECT_EQ (Jb::wetGain (0.02), 0.0);
+    EXPECT_EQ (Jb::wetGain (-0.2), 1.0);
+    EXPECT_NEAR (Jb::wetGain (0.11), 0.5, 1.0e-12);
+}
+
+TEST (JbDjFilter, CentreIsBitExactDryAndBranchesFilter)
+{
+    for (const double sr : { 44100.0, 48000.0, 96000.0 })
+    {
+        for (const float sw : { 0.0f, 1.5f, -1.5f, 2.0f })
+        {
+            NodeRunner r ("DJ Filter", "JB", { { "sweep", sw }, { "resonance", 100.0f } }, sr, 64);
+            const auto in = sine (40.0, sr, 4800);
+            const auto out = r.run (in);
+            for (std::size_t i = 0; i < in.size(); ++i)
+                ASSERT_EQ (out[i], in[i]) << sr << " sweep " << sw;
+        }
+        NodeRunner lp ("DJ Filter", "JB", { { "sweep", -100.0f }, { "resonance", 0.0f } }, sr, 64);
+        EXPECT_LT (gainDb (lp, 1000.0, sr), -60.0) << sr;
+        NodeRunner hp ("DJ Filter", "JB", { { "sweep", 100.0f }, { "resonance", 0.0f } }, sr, 64);
+        EXPECT_LT (gainDb (hp, 300.0, sr), -45.0) << sr;
+        NodeRunner lpMid ("DJ Filter", "JB", { { "sweep", -50.0f }, { "resonance", 0.0f } }, sr, 64);
+        EXPECT_NEAR (gainDb (lpMid, Jb::lowpassHz (-0.5), sr), -3.01, 0.15) << sr;
+        NodeRunner hpMid ("DJ Filter", "JB", { { "sweep", 50.0f }, { "resonance", 0.0f } }, sr, 64);
+        EXPECT_NEAR (gainDb (hpMid, Jb::highpassHz (0.5), sr), -3.01, 0.15) << sr;
+
+        // Default resonance (50 %) is the patch: full high-pass peaks at Q 2.78 (+8.87 dB) at
+        // its cutoff, full low-pass at 1.59 (+4.05 dB) with Bass suck off (20 Hz < 100 Hz)
+        NodeRunner hpPatch ("DJ Filter", "JB", { { "sweep", 100.0f } }, sr, 64);
+        EXPECT_NEAR (gainDb (hpPatch, Jb::highpassHz (1.0), sr), 20.0 * std::log10 (1.0 / 0.36), 0.15) << sr;
+        NodeRunner lpPatch ("DJ Filter", "JB", { { "sweep", -60.0f }, { "bass_suck", 0.0f } }, sr, 64);
+        EXPECT_NEAR (gainDb (lpPatch, Jb::lowpassHz (-0.6), sr), 20.0 * std::log10 (Jb::patchQ (-0.6)), 0.15) << sr;
+    }
+}
+
+TEST (JbDjFilter, CrossfadeHasNoPassbandBoost)
+{
+    const double sr = 48000.0;
+    for (const float sw : { -5.0f, -11.0f, -15.0f })
+    {
+        NodeRunner lp ("DJ Filter", "JB", { { "sweep", sw }, { "resonance", 0.0f } }, sr, 64);
+        EXPECT_NEAR (gainDb (lp, 100.0, sr), 0.0, 0.15) << sw;
+    }
+    for (const float sw : { 5.0f, 11.0f, 15.0f })
+    {
+        NodeRunner hp ("DJ Filter", "JB", { { "sweep", sw }, { "resonance", 0.0f } }, sr, 64);
+        EXPECT_NEAR (gainDb (hp, 1000.0, sr), 0.0, 0.15) << sw;
+    }
+}
+
+TEST (JbDjFilter, BassSuckTamesLowCutoffLowpassResonance)
+{
+    const double sr = 48000.0;
+    const double fcLow = Jb::lowpassHz (-0.7);  // 93 Hz: full suck
+    NodeRunner full ("DJ Filter", "JB", { { "sweep", -70.0f }, { "resonance", 100.0f }, { "bass_suck", 0.0f } }, sr, 64);
+    EXPECT_GT (gainDb (full, fcLow, sr), 3.0);
+    EXPECT_NEAR (gainDb (full, fcLow, sr), 20.0 * std::log10 (Jb::effectiveQ (-0.7, 1.0, 0.0)), 0.15);
+    NodeRunner sucked ("DJ Filter", "JB", { { "sweep", -70.0f }, { "resonance", 100.0f }, { "bass_suck", 100.0f } }, sr, 64);
+    EXPECT_NEAR (gainDb (sucked, fcLow, sr), -3.01, 0.2);
+
+    const double fcHigh = Jb::lowpassHz (-0.3);  // 894 Hz: above 400, no suck
+    NodeRunner a ("DJ Filter", "JB", { { "sweep", -30.0f }, { "resonance", 100.0f }, { "bass_suck", 0.0f } }, sr, 64);
+    NodeRunner b ("DJ Filter", "JB", { { "sweep", -30.0f }, { "resonance", 100.0f }, { "bass_suck", 100.0f } }, sr, 64);
+    EXPECT_NEAR (gainDb (a, fcHigh, sr), gainDb (b, fcHigh, sr), 1.0e-6);
+
+    // The high-pass has no suck
+    NodeRunner h0 ("DJ Filter", "JB", { { "sweep", 80.0f }, { "bass_suck", 0.0f } }, sr, 64);
+    NodeRunner h1 ("DJ Filter", "JB", { { "sweep", 80.0f }, { "bass_suck", 100.0f } }, sr, 64);
+    EXPECT_NEAR (gainDb (h0, 2000.0, sr), gainDb (h1, 2000.0, sr), 1.0e-6);
+}
+
+TEST (JbDjFilter, ModInletAndStereo)
+{
+    const double sr = 48000.0;
+    const auto in = sine (220.0, sr, 24000);
+    for (const float depth : { 50.0f, -50.0f })
+    {
+        NodeRunner modded ("DJ Filter", "JB", { { "mod_depth", depth } }, sr, 64);
+        modded.mod.assign (in.size(), 1.0f);
+        NodeRunner knob ("DJ Filter", "JB", { { "sweep", depth } }, sr, 64);
+        const auto a = modded.run (in), b = knob.run (in);
+        for (std::size_t i = 0; i < in.size(); ++i)
+            ASSERT_NEAR (a[i], b[i], 1.0e-6f) << depth << " " << i;
+    }
+
+    // Each channel of a stereo run equals a mono run of that channel alone
+    const int n = 9600;
+    const auto left = sine (110.0, sr, n), other = sine (523.0, sr, n, 0.4f);
+    auto runOne = [&] (const std::vector<float>& l, const std::vector<float>* rIn, std::vector<float>& lOut, std::vector<float>& rOut)
+    {
+        auto node = BlockRegistry::getInstance().create ("DJ Filter", "JB");
+        node->setParam (node->findParam ("sweep"), -40.0f);
+        node->prepareNode (sr, n);
+        const int ch = rIn != nullptr ? 2 : 1;
+        ChannelBuffer inBuf, outBuf;
+        inBuf.allocate (ch, n);
+        outBuf.allocate (ch, n);
+        std::copy (l.begin(), l.end(), inBuf.channel (0));
+        if (rIn != nullptr)
+            std::copy (rIn->begin(), rIn->end(), inBuf.channel (1));
+        AudioPorts audio;
+        audio.inputs[0] = &inBuf;
+        audio.numInputs = 1;
+        audio.outputs[0] = &outBuf;
+        audio.numOutputs = 1;
+        ControlPorts control;
+        node->processNode (audio, control, n);
+        lOut.assign (outBuf.channel (0), outBuf.channel (0) + n);
+        rOut.assign (outBuf.channel (ch - 1), outBuf.channel (ch - 1) + n);
+    };
+    std::vector<float> sl, sr2, ml, mr, ol, orr;
+    runOne (left, &other, sl, sr2);
+    runOne (left, nullptr, ml, mr);
+    runOne (other, nullptr, ol, orr);
+    for (int i = 0; i < n; ++i)
+    {
+        const auto k = static_cast<std::size_t> (i);
+        ASSERT_EQ (sl[k], ml[k]) << i;
+        ASSERT_EQ (sr2[k], ol[k]) << i;
+    }
+}
+
+TEST (JbDjFilter, CrossingTheCentreIsClickFree)
+{
+    // The knob turned from -100 % to +100 % over 2 s (block-rate steps through its 20 ms
+    // glide) on a 200 Hz tone: the branches wake and reset under a zero wet gain, so the
+    // output is never sharper than the tone itself. Also via the mod inlet at audio rate.
+    const double sr = 48000.0;
+    const int len = static_cast<int> (2.0 * sr), block = 64;
+    const auto in = sine (200.0, sr, len);
+    for (const float res : { 0.0f, 50.0f })
+    {
+        NodeRunner r ("DJ Filter", "JB", { { "sweep", -100.0f }, { "resonance", res } }, sr, block);
+        std::vector<float> out;
+        for (int pos = 0; pos < len; pos += block)
+        {
+            r.set ("sweep", -100.0f + 200.0f * static_cast<float> (pos) / static_cast<float> (len));
+            const std::vector<float> chunk (in.begin() + pos, in.begin() + pos + block);
+            const auto o = r.run (chunk);
+            out.insert (out.end(), o.begin(), o.end());
+        }
+        EXPECT_LT (maxD2 (out), 1.5 * maxD2 (in)) << "res " << res;
+
+        // Mod inlet: sweep 0, mod depth -100 %, the mod rising 0 -> 1 then back
+        NodeRunner m ("DJ Filter", "JB", { { "mod_depth", -100.0f }, { "resonance", res } }, sr, block);
+        m.mod.resize (in.size());
+        for (std::size_t i = 0; i < in.size(); ++i)
+            m.mod[i] = 1.0f - std::abs (2.0f * static_cast<float> (i) / static_cast<float> (len) - 1.0f);
+        EXPECT_LT (maxD2 (m.run (in)), 1.5 * maxD2 (in)) << "res " << res;
+    }
 }
 
 //==============================================================================

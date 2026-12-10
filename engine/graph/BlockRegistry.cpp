@@ -9,6 +9,7 @@
 #include "engine/blocks/Dynamics/LimiterBlocks.h"
 #include "engine/blocks/EQ/EqBlock.h"
 #include "engine/blocks/Filter/FilterBlocks.h"
+#include "engine/blocks/Filter/JbDjFilter.h"
 #include "engine/blocks/Filter/JbLpfFilter.h"
 #include "engine/blocks/Filter/PhaseRotatorBlock.h"
 #include "engine/blocks/Filter/PortedFilters.h"
@@ -93,6 +94,7 @@ BlockRegistry::BlockRegistry()
         { "Filter", "Sallen-Key", &make<SallenKeyFilter>, eq },
         { "Filter", "JB LPF", &make<JbLpfFilter>, eq },
         { "DJ Filter", "Sweep", &make<DjFilterBlock>, eq },
+        { "DJ Filter", "JB", &make<JbDjFilterBlock>, eq },
         { "Phase Rotator", "", &make<PhaseRotatorBlock>, eq },
         { "Formant", "Cascade", &make<CascadeFormant>, eq },
         { "Formant", "Parallel", &make<ParallelFormant>, eq },

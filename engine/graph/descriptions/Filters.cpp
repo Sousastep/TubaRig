@@ -72,14 +72,28 @@ void addFilters (std::vector<Block>& b)
                    "A smooth 24 dB low-pass inspired by the Moog MF-101S, voiced for low brass: the resonance backs off on "
                    "low cutoffs (Bass suck) and its peak can be held at 0 dB (Res comp).",
                    "jb.lpf.gendsp (Max gen~, the human's own): two Cytomic SVF stages in series; ported for TubaRig.", {} });
+    b.push_back ({ "DJ Filter", "",
+                   "", "",
+                   { { "mod_depth", "How far the orange mod inlet moves the sweep, in %. + pushes toward the high-pass, - toward "
+                                    "the low-pass." } } });
     b.push_back ({ "DJ Filter", "Sweep",
-                   "One knob filter, like a DJ mixer: turn left to thin the sound out, right to darken it, the middle is "
+                   "One knob filter, like a DJ mixer: turn left to darken the sound, right to thin it out, the middle is "
                    "untouched.",
                    "Written for TubaRig.",
-                   { { "sweep", "Left (-): a high-pass that thins the sound. Right (+): a low-pass that darkens it. The middle 5 % "
-                                "is dry." },
-                     { "resonance", "Adds a peak at the filter's edge, in %, for a sharper sweep." },
-                     { "mod_depth", "How far the orange mod inlet moves the sweep, in %." } } });
+                   { { "sweep", "Left (-): a low-pass that darkens, down to 80 Hz. Right (+): a high-pass that thins, up to "
+                                "5 kHz. The middle 5 % is dry." },
+                     { "resonance", "Adds a peak at the filter's edge, in %, for a sharper sweep." } } });
+    b.push_back ({ "DJ Filter", "JB",
+                   "One knob DJ filter voiced for tuba: left darkens, right thins, the middle is untouched. The resonance "
+                   "builds as you turn, more on the high-pass side.",
+                   "jb.filtersweepstereo.rnbopat (Max/RNBO, the human's own): parallel TPT SVF low-pass and high-pass; "
+                   "ported for TubaRig.",
+                   { { "sweep", "Left (-): a low-pass from 5.2 kHz down to 20 Hz. Right (+): a high-pass from 20 Hz up to "
+                                "5.2 kHz. The middle 2 % is dry; the filter fades in by 20 %." },
+                     { "resonance", "How much the resonance builds as you sweep, in %. 0 % = none, 50 % = the original patch, "
+                                    "100 % = extra bite." },
+                     { "bass_suck", "Eases the low-pass resonance away as its cutoff falls from 400 to 100 Hz, so low notes "
+                                    "don't boom, in %." } } });
     b.push_back ({ "Phase Rotator", "",
                    "Turns the phase across the spectrum without changing loudness (a 2nd-order allpass). Evens out "
                    "lopsided brass waveforms before drive or limiting, so peaks drop and they clip more evenly.",
