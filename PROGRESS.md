@@ -3368,3 +3368,10 @@ auto-sweep across the centre. The Sweep variant now turns the same way.
 - Loading your current rig migrates its DJ Filter (it gets Mod depth -50); the backup ring keeps
   the v2 file.
 - Resonance 100 % on the full high-pass caps at Q 7.07 (+17 dB at the cutoff): loud.
+
+**Follow-up (2026-12-10), after the human listened ("sounds good"):** **JB is now the default
+DJ Filter variant** (first in the registry), Sweep second. The v3 migration also pins an unset
+variant to `Sweep` (an unset variant now means JB); the app always writes the variant, so this
+only matters for hand-written files. `just test`, `just rtsan` pass; `just swap-test` PASS (one
+earlier run failed on a single 109 %-of-budget block in the edit test at 128, timing jitter in
+a script without a DJ Filter; the rerun's worst block was 23 %).

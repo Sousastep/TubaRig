@@ -88,8 +88,8 @@ TEST (Presets, OldFilesLoadAndMigrate)
 }
 
 // v3: DJ Filter Sweep became low-pass left, high-pass right. A v2 rig keeps its sound: Sweep
-// and Mod depth change sign on Sweep (or unset-variant) nodes, Mod depth is written when it
-// was at its default, and DJ Filter JB and other blocks are left alone.
+// and Mod depth change sign on Sweep (or unset-variant, pinned to Sweep) nodes, Mod depth is
+// written when it was at its default, and DJ Filter JB and other blocks are left alone.
 TEST (Presets, DjFilterSweepMigrates)
 {
     const char* v2 = R"({ "schemaVersion": 2, "kind": "rig", "rig": { "type": "Rig", "properties": {}, "children": [
@@ -123,6 +123,9 @@ TEST (Presets, DjFilterSweepMigrates)
     EXPECT_DOUBLE_EQ (static_cast<double> (param ("a", "resonance")), 60.0);
     EXPECT_TRUE (param ("b", "sweep").isVoid());
     EXPECT_DOUBLE_EQ (static_cast<double> (param ("b", "mod_depth")), -50.0);
+    for (int i = 0; i < m.getTree().getNumChildren(); ++i)
+        if (m.getTree().getChild (i).getProperty ("id").toString() == "b")
+            EXPECT_EQ (m.getTree().getChild (i).getProperty ("variant").toString(), "Sweep");  // pinned
     EXPECT_DOUBLE_EQ (static_cast<double> (param ("c", "sweep")), -30.0);
     EXPECT_TRUE (param ("c", "mod_depth").isVoid());
     EXPECT_DOUBLE_EQ (static_cast<double> (param ("d", "gain_db")), -6.0);

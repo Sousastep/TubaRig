@@ -10,8 +10,9 @@ yup::DynamicObject* propertiesOf (const yup::var& tree) { return tree.getPropert
 } // namespace
 
 // v3 flips DJ Filter Sweep to low-pass left, high-pass right (Pioneer DJM, like DJ Filter JB).
-// Older rigs keep their sound: on every DJ Filter whose variant is Sweep (or unset, the
-// default), Sweep and Mod depth change sign. Mod depth is written even when the file left it
+// Older rigs keep their sound: on every DJ Filter whose variant is Sweep (or unset, then the
+// default), Sweep and Mod depth change sign, and an unset variant is pinned to Sweep (JB is
+// the default since v3). Mod depth is written even when the file left it
 // at its default (+50 %), since the default now means the other direction.
 yup::Result rigV2ToV3 (yup::DynamicObject& root)
 {
@@ -28,6 +29,7 @@ yup::Result rigV2ToV3 (yup::DynamicObject& root)
         const auto variant = props->getProperty ("variant").toString();
         if (variant.isNotEmpty() && variant != "Sweep")
             continue;
+        props->setProperty ("variant", "Sweep");  // unset now means JB, the new default
 
         auto* children = node.getProperty ("children", {}).getArray();
         if (children == nullptr)
