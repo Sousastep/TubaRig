@@ -130,7 +130,7 @@ TEST (Modulators, LfoShapesAndSkew)
     EXPECT_EQ (L::wave (L::square, 0.3f, 0.25f, 0), 0.0f);
 }
 
-TEST (Modulators, LfoRateDepthAndFloor)
+TEST (Modulators, LfoRateSquareAndHold)
 {
     for (const double sr : { 44100.0, 48000.0, 96000.0 })
     {
@@ -148,15 +148,15 @@ TEST (Modulators, LfoRateDepthAndFloor)
         EXPECT_GT (maxOf (out, 1000), 0.999f);
     }
 
-    // Square, depth 50 %, floor 25 %: sits at 0.25 and 0.75
-    ModRunner sq ("LFO", { { "shape", 4.0f }, { "depth", 50.0f }, { "offset", 25.0f }, { "rate_hz", 2.0f } });
+    // Square: the raw 0..1 wave, high for the first half of the cycle
+    ModRunner sq ("LFO", { { "shape", 4.0f }, { "rate_hz", 2.0f } });
     const auto out = sq.run (48000);
-    EXPECT_NEAR (minOf (out, 1000), 0.25f, 1e-3f);
-    EXPECT_NEAR (maxOf (out, 1000), 0.75f, 1e-3f);
-    EXPECT_NEAR (out[6000], 0.75f, 1e-3f);   // first half of the cycle high
-    EXPECT_NEAR (out[18000], 0.25f, 1e-3f);  // second half low
+    EXPECT_EQ (minOf (out, 1000), 0.0f);
+    EXPECT_EQ (maxOf (out, 1000), 1.0f);
+    EXPECT_EQ (out[6000], 1.0f);
+    EXPECT_EQ (out[18000], 0.0f);
 
-    // S&H: a new value each cycle, held in between (after the 1.5 ms smoothing)
+    // S&H: a new value each cycle, held in between (after the 2.5 ms de-click)
     ModRunner sh ("LFO", { { "shape", 5.0f }, { "rate_hz", 4.0f } });
     const auto held = sh.run (48000);
     int changes = 0;
@@ -169,7 +169,7 @@ TEST (Modulators, LfoRateDepthAndFloor)
     EXPECT_GE (changes, 2);
 }
 
-TEST (Modulators, LfoRetriggerAndEnvScale)
+TEST (Modulators, LfoRetrigger)
 {
     // Saw Up at 1 Hz: an onset in block 150 (sample 9600 + 10) restarts the cycle there
     ModRunner r ("LFO", { { "shape", 3.0f }, { "rate_hz", 1.0f }, { "retrigger", 1.0f } });
@@ -183,14 +183,31 @@ TEST (Modulators, LfoRetriggerAndEnvScale)
     const auto played = p.run (24000, [] (int k) { AnalysisContext a; a.isPlaying = k >= 200; return a; });
     EXPECT_LT (played[12800 + 480], 0.02f);
     EXPECT_NEAR (played[12800 + 9600], 0.2f, 0.01f);
+}
 
-    // env_scale 100 %: depth follows the envelope (-60 dBFS -> 0, -30 -> half, 0 dBFS -> full)
-    for (const auto& [envelope, expected] : { std::pair { 0.0f, 0.0f }, { 0.0316228f, 0.5f }, { 1.0f, 1.0f } })
+TEST (Modulators, LfoClassicSmooth)
+{
+    // Default Smooth 25 %: a sine goes out unsmoothed (no lag)
+    ModRunner r ("LFO", { { "rate_hz", 3.0f } });
+    const auto sine3 = r.run (48000);
+    for (std::size_t i = 0; i < sine3.size(); i += 37)
+        EXPECT_NEAR (sine3[i], 0.5 - 0.5 * std::cos (2.0 * pi * 3.0 * static_cast<double> (i) / 48000.0), 2e-4) << i;
+
+    // Square edges: de-clicked over 2.5 ms at 25 %, raw at 0 %, slewed (~40 ms) at 100 %
+    const auto maxStep = [] (const std::vector<float>& v, std::size_t from, std::size_t to)
     {
-        ModRunner e ("LFO", { { "shape", 4.0f }, { "env_scale", 100.0f }, { "rate_hz", 1.0f } });
-        const auto o = e.run (12000, [envelope] (int) { AnalysisContext a; a.envelope = envelope; return a; });
-        EXPECT_NEAR (o[11000], expected, 0.01f) << envelope;  // square, high for the first half second
-    }
+        float m = 0.0f;
+        for (std::size_t i = from + 1; i < to; ++i)
+            m = std::max (m, std::abs (v[i] - v[i - 1]));
+        return m;
+    };
+    const auto square = [] (float smooth) { return ModRunner ("LFO", { { "shape", 4.0f }, { "rate_hz", 2.0f }, { "smooth", smooth } }).run (48000); };
+    const auto def = square (25.0f), raw = square (0.0f), slow = square (100.0f);
+    EXPECT_LT (maxStep (def, 11000, 13000), 0.025f);   // the edge at 12000
+    EXPECT_EQ (def[12000 + 121], 0.0f);                // raw again after 2.5 ms
+    EXPECT_GT (maxStep (raw, 11000, 13000), 0.99f);
+    EXPECT_GT (slow[12000 + 1920], 0.3f);              // 40 ms after the edge: still on its way down
+    EXPECT_LT (slow[12000 + 1920], 0.5f);
 }
 
 TEST (Modulators, EnvelopeFollowerTubaAndSidechain)
@@ -225,8 +242,9 @@ TEST (Modulation, CordsRouteSumAndFade)
     auto out = render (engine, input);
     EXPECT_NEAR (peak (out, 24000, out.size()), 0.5f, 0.01f);
 
-    // Two LFOs at a 50 % floor, no depth, sum to 1: -60 dB
-    const auto floorLfo = [] (std::string id) { return node (std::move (id), "LFO", { { "depth", 0.0f }, { "offset", 50.0f } }); };
+    // Two LFOs, each a slow square (high for its first 10 s) trimmed to 0.5, sum to 1: -60 dB
+    const auto floorLfo = [] (std::string id)
+    { return node (std::move (id), "LFO", { { "shape", 4.0f }, { "rate_hz", 0.05f }, { "trim_out", -6.0206f } }); };
     ASSERT_EQ (engine.setRigNow (vcaRig ({ floorLfo ("lfo"), floorLfo ("lfo2") })), "");
     out = render (engine, input);
     EXPECT_NEAR (peak (out, 24000, out.size()), 0.0005f, 0.0001f);

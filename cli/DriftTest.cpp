@@ -100,20 +100,23 @@ double runEngine (double sr, int block, double bpm)
 }
 /** A synced block (8d) run on its own for 5 minutes, block by block, with a TempoClock like
     the Engine's: the times its wave crosses 0.5 (interpolated) against the analytic times of
-    the same phase. The error at the first crossing (the LFO's smoother lag, a constant) is
-    taken off; what remains must stay under a sample. LFO Classic: synced sine 1/4, rising
-    through 0.5 at a quarter of each beat. Tremolo Classic: synced 1/4, depth 100 % on a
-    constant input, falling through 0.5 at a quarter of each beat. */
+    the same phase. The error at the first crossing (a constant offset) is taken off; what
+    remains must stay under a sample. LFO Classic: synced sine 1/4, rising through 0.5 at a
+    quarter of each beat. Tremolo Classic: synced 1/4, depth 100 % on a constant input,
+    falling through 0.5 at a quarter of each beat. LFO JB (kind 2): its default triangle at
+    1/4, rising through 0.5 at 11/12 of each beat. */
 struct SyncedResult
 {
     double drift = 0.0, maxError = 0.0;
     long long crossings = 0;
 };
 
-SyncedResult runSynced (bool tremolo, double sr, int block, double bpm)
+SyncedResult runSynced (int kind, double sr, int block, double bpm)
 {
-    auto node = tremolo ? tubarig::BlockRegistry::getInstance().create ("Tremolo", "Classic")
-                        : tubarig::BlockRegistry::getInstance().create ("LFO", "Classic");
+    const bool tremolo = kind == 1;
+    auto node = tremolo     ? tubarig::BlockRegistry::getInstance().create ("Tremolo", "Classic")
+              : kind == 2 ? tubarig::BlockRegistry::getInstance().create ("LFO", "JB")
+                            : tubarig::BlockRegistry::getInstance().create ("LFO", "Classic");
     SyncedResult r;
     if (node == nullptr)
     {
@@ -121,7 +124,8 @@ SyncedResult runSynced (bool tremolo, double sr, int block, double bpm)
         return r;
     }
     const auto set = [&node] (const char* id, float v) { node->setParam (node->findParam (id), v); };
-    set ("sync", 1.0f);
+    if (kind != 2)  // LFO JB is always synced (default 1/4)
+        set ("sync", 1.0f);
     set ("subdiv", static_cast<float> (tubarig::subdivQuarter));
     if (tremolo)
         set ("depth", 100.0f);
@@ -438,16 +442,17 @@ int runDriftTest()
     std::printf ("    worst %.3g samples after %.0f min\n", worstEngine, minutes);
 
     // Synced LFO Classic and Tremolo Classic (8d) at every rate and block size
-    for (const bool tremolo : { false, true })
+    for (const int kind : { 0, 1, 2 })
     {
-        std::printf ("  Synced %s (1/4; every quarter-beat crossing):\n", tremolo ? "Tremolo Classic" : "LFO Classic");
+        const char* names[] = { "LFO Classic", "Tremolo Classic", "LFO JB" };
+        std::printf ("  Synced %s (1/4; one crossing per beat):\n", names[kind]);
         double worst = 0.0, worstMaxSynced = 0.0;
         long long crossings = 0;
         for (const double sr : rates)
             for (const int block : blocks)
             {
                 const double bpm = tempos[static_cast<std::size_t> (block) % 3];
-                const auto r = runSynced (tremolo, sr, block, bpm);
+                const auto r = runSynced (kind, sr, block, bpm);
                 worst = std::max (worst, r.drift);
                 worstMaxSynced = std::max (worstMaxSynced, r.maxError);
                 crossings += r.crossings;

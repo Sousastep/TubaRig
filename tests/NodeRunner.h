@@ -88,6 +88,8 @@ public:
     TempoClock tempoClock;
     TempoContext lastTempo;  // the context of the last block run
 
+    EffectNode& getNode() { return *node; }
+
 private:
     EffectNodePtr node;
     ChannelBuffer inBuf, modBuf, outBuf;

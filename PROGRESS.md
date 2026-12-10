@@ -3199,3 +3199,89 @@ to feel it on demand.
 - Rumble support depends on the controller and connection (SDL returns false if it can't; the
   request is ignored). The Elite 2 rumbles over Bluetooth only; over USB nothing happens (not
   investigated: SDL's wired Xbox path on macOS). Worth a look if wired rumble is ever wanted.
+
+## LFO JB, LFO Classic cleanup — 2026-12-10
+
+A port of the human's SousaFX `JB_LFO` + `LFO_PLL` (RNBO), from the spec in
+`~/Documents/JB_LFO_port/TUBARIG_PORT_SPEC.md`, with the human's answers to the review
+(re-lock damping control, 0.5x–2x correction, snap rules, Classic de-clicks its own jumps, a
+better swing welcome).
+
+**Built.**
+- **LFO JB** (`engine/blocks/Modulators/JbLfoBlock`, Modulators, after Classic): always
+  tempo-synced, raw 0..1 out, no inputs.
+  - **Wave:** Shape (id `morph`, so a Classic ↔ JB swap doesn't carry Classic's `shape` enum
+    over): falling saw → triangle → rising saw (rise R = 0.5 + 0.45 s). Pow (exponent
+    2^(2 pow)) curves it before Tri-Square (clip gain 1 / max(0.01, 1 − ts)). A closed-form
+    offset puts the beat on the rising edge at 2/3 (Shape ≤ 0), rising to the peak at +100 %,
+    for every Shape / Tri-Square / Pow; on the square, Pow is the duty (93.75 / 50 / 15.9 %).
+    `evalWave()` is static for tests.
+  - **Accel** −100..+100 %: the cycle goes toward 84 ms / 8 s whatever the tempo (quadratic /
+    quartic, 75 ms ramp). At 0 % the phase is the grid: a Subdivision change lands at once
+    (de-clicked).
+  - **Re-lock** (new, at the human's request): back at 0 %, the speed ramps back (75 ms),
+    holds 200 ms, then a 2nd-order loop pulls the phase onto the grid. Re-lock is its damping:
+    0 % critically damped (ζ 1), 40 % default (ζ 0.5, some overshoot), 80 % ζ 0 (rings on),
+    100 % ζ −0.25 (unstable: grows to the speed limit and wobbles around the grid forever).
+    Correction limited to 0.5x–2x speed; natural frequency half the LFO rate (0.2–2 Hz).
+    Snaps onto the grid within 0.002 cycles and 1 % speed; a Subdivision change while
+    re-locking snaps at once. This replaces LFO_PLL's tan() detector and fixed 75 ms in-loop
+    lag (whose damping depended on the LFO rate, ~0.4 at 12 Hz).
+  - **Phase** 0..360° (20 ms glide), **180° Flip** (1 ms smoothstep3 glide).
+  - **Swing (redesigned):** a drum-machine swing of time: each Swing subdiv span (1 bar, 1/2,
+    1/4 (default), 1/8) is split long-short, its middle moved from 50 % to 50 + 25 × swing %
+    (66.7 % = triplet, 100 % = 3:1); the span start stays on the grid. It warps the beat the
+    LFO follows (before the PLL), so it swings in time whatever the LFO rate. JB_LFO's
+    |sin| warp (an amount in LFO cycles, plus a 0.03 offset that moved the beat) is gone.
+- **Shared output stage** (`LfoOutputStage.h`, both variants; `smooth` 0..100 %, default 25 %):
+  no continuous smoothing at 25 %; a 2.5 ms smoothstep3 de-click on triggers (JB: Subdivision,
+  Swing subdiv, Flip, a snap, a transport jump; Classic: subdiv/sync/sync mode/shape changes,
+  retriggers, S&H draws) and on any raw step over 0.05 (square edges, saw wraps, Lock/Cycle
+  snaps); 0 % raw; above 25 % a one-pole slew up to 40 ms at 100 %.
+- **LFO Classic:** `depth`, `offset` (Floor) and `env_scale` removed (destinations have mod
+  depth), `smooth` added, the always-on 1.5 ms smoother replaced by the output stage. Old rigs'
+  values for the removed params are ignored (no migration). `env_scale` left the filters
+  fixture and Wobble Bass (its wobble no longer follows playing; factory presets are to be
+  remade before the first release).
+- `engine/dsp/RnboHelpers.h`: `smoothstep3`, `RampSmooth`, `Slide` (moved out of Stutter;
+  `stutter::` names are aliases now).
+- Descriptions: an `LFO` family entry (Smooth, Subdivision, Phase) and every JB param.
+- `just drift-test` gains LFO JB; fixture `tempo_sync.tubarig.json` gains an LFO JB (1/8,
+  shape 60 %, tri-square 40 %, pow −30 %, swing 50 %, flipped) on the filter's mod inlet.
+- `NodeRunner::getNode()` for tests that read a block's state.
+
+**Gates.**
+- `just test`: +9 `JbLfo.*`, + `Modulators.LfoClassicSmooth`; Classic tests reworked
+  (raw square and S&H; retrigger; fan-in now two slow squares trimmed −6.02 dB); conformance
+  for JB.
+  - Wave: beat levels and peak phases as the spec (2/3; peaks at 0.0167 / 0.1667 / on the
+    beat); beat at k for 5 shapes × 5 pows × 2 tri-squares; square edges at the beat and
+    duties within 1 %; bounded.
+  - Locked to the grid within 1e-5 at 44.1/48/96 kHz × blocks 1/13/64/513 (137 BPM).
+  - Subdivision 1/4 → 1/8 → 1/16 → 1/4: no step, exact grid 2.5 ms later, PLL never engaged.
+  - Accel ±100 %: 84 ms and 8 s periods at 90 and 150 BPM.
+  - Re-lock: 0 % locks in ~1.25 s (after the hold) without crossing the grid; 40 %
+    overshoots, then locks; 80 % and 100 % never settle (still > 0.02 cycles off at 10 s).
+    After a re-lock a subdiv change is instant; during one it snaps.
+  - Phase 180° exact; Flip glides without a step and lands half a cycle on.
+  - Swing 50 % over 1/2 spans: the LFO's beat 2 at real beat 1.25, periodic every 2 beats.
+  - Smooth: 0 % jumps on its sample; 100 % square edges 10–90 % in 2.2 × 40 ms. Classic: an
+    unsmoothed sine (no lag), square edge ≤ 0.025/sample at 25 %, raw at 0 %.
+- `just rtsan` clean (tempo_sync render with LFO JB). `just drift-test` PASS (LFO JB worst
+  7.6e-5 samples/min, 0.00094 samples, 11 121 crossings). `just swap-test` PASS (32/64/128).
+- Not heard yet.
+
+**Try.** `just run`, drop an **LFO** (Modulators), switch its variant to **JB** and wire it
+into a Filter's orange inlet.
+- Sweep Shape −100 → +100 %, then Tri-Square up and Pow for pulse width.
+- Push **Accel** up (it races to a buzz) or down (a slow sweep), let go: it glides back onto
+  the beat. Try Re-lock 0 % (glides straight in), 40 %, 80 % (keeps swinging), 100 % (wild).
+- Swing 67 % with Swing subdiv 1/4 and Subdivision 1/8: the wobble swings like swung 8ths.
+- Bind a stick to Accel (Target `lfo.accel`, absolute, −100..100) for throws off the grid.
+
+**Gotchas for next session.**
+- Classic at the default Smooth 25 % is no longer smoothed between jumps: a 40 Hz sine with
+  a steep skew can trigger the jump de-click every cycle (it then rounds the steep part).
+- Re-lock 80–100 % never snaps back; a Subdivision change (or a transport jump) does.
+- JB keeps moving at the tempo while the transport is stopped (as 8d's synced blocks).
+- Swing's speed changes at the span's start and middle (slope corners, not steps).

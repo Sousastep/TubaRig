@@ -123,7 +123,7 @@ TEST (TempoSync, SyncedPhaseModes)
 TEST (TempoSync, LfoExactCyclesAt137)
 {
     // Saw Up synced to 1/8 at 137 BPM: every wrap lands on the analytic 1/8 grid (plus the
-    // output smoother's constant lag), at every rate and block size
+    // wrap de-click's constant lag), at every rate and block size
     for (const double sr : { 44100.0, 48000.0, 96000.0 })
         for (const int block : { 1, 7, 64, 333, 2048 })
         {
@@ -143,7 +143,7 @@ TEST (TempoSync, LfoExactCyclesAt137)
             const auto start = [sr] (double beat) { return std::ceil (sampleOfBeat (beat, 137.0, sr) - 1e-6); };
             const double lag = crossings[0] - start (0.5);
             EXPECT_GT (lag, 0.0);
-            EXPECT_LT (lag, 0.002 * sr);  // the 1.5 ms smoother, ln 2 x tau
+            EXPECT_LT (lag, 0.002 * sr);  // under the 2.5 ms de-click
             for (std::size_t k = 0; k < crossings.size(); ++k)
                 EXPECT_NEAR (crossings[k] - lag, start (0.5 * static_cast<double> (k + 1)), 0.05)
                     << sr << " " << block << " wrap " << k;

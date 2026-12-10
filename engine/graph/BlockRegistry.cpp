@@ -19,6 +19,7 @@
 #include "engine/blocks/Modulation/RotaryBlocks.h"
 #include "engine/blocks/Modulation/TremoloBlocks.h"
 #include "engine/blocks/IO/IOBlocks.h"
+#include "engine/blocks/Modulators/JbLfoBlock.h"
 #include "engine/blocks/Modulators/ModulatorBlocks.h"
 #include "engine/blocks/Drive/DistortionBlocks.h"
 #include "engine/blocks/Drive/WavefolderBlocks.h"
@@ -73,6 +74,7 @@ BlockRegistry::BlockRegistry()
         { "Mixer", "", &make<MixerBlock>, io },
         { "Crossfade", "A/B", &make<CrossfadeBlock>, io },
         { "LFO", "Classic", &make<LfoBlock>, mods },
+        { "LFO", "JB", &make<JbLfoBlock>, mods },
         { "Env Follower", "Follower", &make<EnvelopeFollowerBlock>, mods },
         { "Compressor", "Clean", &make<CleanCompressor>, dyn },
         { "Compressor", "VCA", &make<VcaCompressor>, dyn },

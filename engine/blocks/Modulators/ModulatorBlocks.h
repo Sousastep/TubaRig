@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/core/EffectNode.h"
+#include "engine/blocks/Modulators/LfoOutputStage.h"
 #include "engine/dsp/TempoSync.h"
 
 #include <cstdint>
@@ -12,11 +13,14 @@ namespace tubarig
 {
 
 /** LFO, variant Classic. Shapes Sine, Tri, Saw Down, Saw Up, Square, S&H; skew warps the
-    phase (pulse width for Square, a lopsided Sine/Tri, curved saws); out = offset + depth x
-    wave, where depth is scaled by the tuba's envelope by env_scale (0 = fixed depth, 100 % =
-    depth follows the envelope from -60 dBFS to 0). Retrigger restarts the cycle (at `phase`)
-    on each onset or when playing starts (7b analysis). The output is smoothed over ~1.5 ms so
-    Square and S&H edges and retriggers never click. No inputs.
+    phase (pulse width for Square, a lopsided Sine/Tri, curved saws). The raw wave, 0..1, goes
+    out (the destination's mod depth sets how much it moves). Retrigger restarts the cycle (at
+    `phase`) on each onset or when playing starts (7b analysis). No inputs.
+
+    Output: the shared LfoOutputStage. At the default Smooth 25 % the wave goes out unsmoothed,
+    and only its jumps (square edges, S&H steps, saw wraps, retriggers, Lock/Cycle snaps, a
+    change of subdiv, sync, sync mode or shape) get a 2.5 ms de-click; 0 % is raw, above 25 % a
+    continuous slew up to 40 ms.
 
     Tempo sync (8d): with Sync on, one cycle per Subdivision of the engine tempo, the phase
     taken from the clock's beat position (so it follows tempo changes, never drifts, and runs
@@ -28,7 +32,7 @@ namespace tubarig
 class LfoBlock final : public EffectNode
 {
 public:
-    enum Param { rateHz, shape, skew, depth, offset, phase, retrigger, envScale, sync, subdiv, syncMode };
+    enum Param { rateHz, shape, skew, phase, retrigger, sync, subdiv, syncMode, smooth };
     enum Shape { sine, triangle, sawDown, sawUp, square, sampleHold, numShapes };
     enum Retrigger { retriggerOff, retriggerOnset, retriggerPlay, retriggerBar, retriggerBeat };
 
@@ -43,15 +47,16 @@ public:
 private:
     float nextRandom() noexcept;
 
-    double sr = 48000.0, cycle = 0.0, rate = 2.0, rateCoeff = 0.0, envCoeff = 0.0, outCoeff = 0.0;
-    double env = 0.0, out = 0.0;
+    double sr = 48000.0, cycle = 0.0, rate = 2.0, rateCoeff = 0.0;
     float held = 0.5f;
+    int lastShape = -1, lastSubdiv = -1, lastSync = -1, lastSyncMode = -1;
     bool wasPlaying = false, wasSynced = false;
     double lastWhole = 0.0;  // synced: the cycle count at the last sample (S&H draws on each new cycle)
     tempo::BeatTracker beats;
     tempo::SyncedPhase phaser;
     std::uint32_t rng = 0x9e3779b9u;
-    LinearSmoother depthSmooth, offsetSmooth, phaseSmooth, skewSmooth, envScaleSmooth;
+    LinearSmoother phaseSmooth, skewSmooth;
+    LfoOutputStage output;
 };
 
 /** Envelope Follower, variant Follower. Follows the tuba (the 7b analysis envelope, a

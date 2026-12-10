@@ -103,13 +103,6 @@
                   "id": "retrigger",
                   "value": 1.0
                 }
-              },
-              {
-                "type": "Param",
-                "properties": {
-                  "id": "env_scale",
-                  "value": 40.0
-                }
               }
             ]
           },

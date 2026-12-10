@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/core/EffectNode.h"
+#include "engine/dsp/RnboHelpers.h"
 #include "engine/dsp/Svf.h"
 #include "engine/dsp/TempoSync.h"
 
@@ -17,55 +18,8 @@ namespace tubarig
 
 namespace stutter
 {
-/** RNBO rampsmooth~: a new linear segment toward each new input value, `up` samples long
-    when rising, `down` when falling; holds the input once there. */
-class RampSmooth
-{
-public:
-    void setTimes (double upSamples, double downSamples) noexcept
-    {
-        up = upSamples;
-        down = downSamples;
-    }
-    void reset (double v) noexcept
-    {
-        y = last = v;
-        remaining = 0;
-    }
-    double process (double x) noexcept
-    {
-        if (x != last)
-        {
-            const double n = std::max (1.0, x > y ? up : down);
-            remaining = static_cast<long> (std::lround (n));
-            inc = (x - y) / static_cast<double> (remaining);
-            last = x;
-        }
-        if (remaining > 0)
-            y = --remaining > 0 ? y + inc : x;
-        else
-            y = x;
-        return y;
-    }
-    double value() const noexcept { return y; }
-
-private:
-    double y = 0.0, last = 0.0, inc = 0.0, up = 1.0, down = 1.0;
-    long remaining = 0;
-};
-
-/** RNBO slide~ (a one-pole over `samples`). */
-class Slide
-{
-public:
-    void setSamples (double s) noexcept { k = 1.0 / std::max (1.0, s); }
-    void reset (double v) noexcept { y = v; }
-    double process (double x) noexcept { return y += (x - y) * k; }
-
-private:
-    double y = 0.0, k = 1.0;
-};
-
+using RampSmooth = rnbo::RampSmooth;
+using Slide = rnbo::Slide;
 } // namespace stutter
 
 /** Stutter: SousaFX's `jb.stutter`, a tempo-locked grain repeater over a half-note buffer.

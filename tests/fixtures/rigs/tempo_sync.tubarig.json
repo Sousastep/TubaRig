@@ -258,6 +258,60 @@
         ]
       },
       {
+        "type": "Node",
+        "properties": {
+          "id": "jb",
+          "type": "LFO",
+          "variant": "JB",
+          "x": 320,
+          "y": 320
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "subdiv",
+              "value": 5
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "morph",
+              "value": 60
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "tri_square",
+              "value": 40
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "pow",
+              "value": -30
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "swing",
+              "value": 50
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "phase_180",
+              "value": 1
+            }
+          }
+        ]
+      },
+      {
         "type": "Cord",
         "properties": {
           "from": "in",
@@ -324,6 +378,15 @@
         "type": "Cord",
         "properties": {
           "from": "lfo",
+          "fromPort": 0,
+          "to": "filter",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "jb",
           "fromPort": 0,
           "to": "filter",
           "toPort": 1

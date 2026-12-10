@@ -15,11 +15,7 @@ constexpr double pi = 3.141592653589793;
 constexpr double sqrt2 = 1.4142135623730951;
 
 /** smootheststep: zero 1st, 2nd and 3rd derivatives at both ends. */
-double smoothstep3 (double x) noexcept
-{
-    const double c = std::clamp (x, 0.0, 1.0);
-    return c * c * c * c * (((-20.0 * c + 70.0) * c - 84.0) * c + 35.0);
-}
+using rnbo::smoothstep3;
 
 std::int64_t pow2AtLeast (double n)
 {

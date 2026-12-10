@@ -28,14 +28,12 @@ BlockInfo LfoBlock::info() const
         { "rate_hz", "Rate", 0.05f, 40.0f, 2.0f, Taper::logarithmic, "Hz", mul, 20.0f, "rate" },
         { "shape", "Shape", 0.0f, static_cast<float> (numShapes - 1), 0.0f, Taper::integer, "", lin, 20.0f, "shape" },
         { "skew", "Skew", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "skew" },
-        { "depth", "Depth", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "depth" },
-        { "offset", "Floor", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "offset" },
         { "phase", "Phase", 0.0f, 360.0f, 0.0f, Taper::linear, "deg", lin, 20.0f, "phase" },
         { "retrigger", "Retrigger", 0.0f, 4.0f, 0.0f, Taper::integer, "", lin, 20.0f, "retrigger" },
-        { "env_scale", "Env scale", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "env_scale" },
         tempo::syncParam(),
         tempo::subdivParam(),
         tempo::syncModeParam(),
+        { "smooth", "Smooth", 0.0f, 100.0f, 25.0f, Taper::linear, "%", SmoothMode::none, 20.0f, "smooth" },
     };
     b.params[shape].choices = "Sine|Tri|Saw Down|Saw Up|Square|S&H";
     b.params[retrigger].choices = "Off|Onset|Play start|Bar|Beat";
@@ -47,9 +45,8 @@ void LfoBlock::prepare (double sampleRate, int)
 {
     sr = sampleRate;
     rateCoeff = onePole (20.0, sr);
-    envCoeff = onePole (10.0, sr);
-    outCoeff = onePole (1.5, sr);
-    for (auto* s : { &depthSmooth, &offsetSmooth, &phaseSmooth, &skewSmooth, &envScaleSmooth })
+    output.prepare (sr);
+    for (auto* s : { &phaseSmooth, &skewSmooth })
         s->prepare (sr, 20.0f);
     reset();
 }
@@ -58,22 +55,18 @@ void LfoBlock::reset() noexcept
 {
     cycle = 0.0;
     rate = static_cast<double> (getParam (rateHz));
-    depthSmooth.reset (getParam (depth) * 0.01f);
-    offsetSmooth.reset (getParam (offset) * 0.01f);
     phaseSmooth.reset (getParam (phase) / 360.0f);
     skewSmooth.reset (getParam (skew) * 0.01f);
-    envScaleSmooth.reset (getParam (envScale) * 0.01f);
-    env = 0.0;
     held = 0.5f;
+    lastShape = lastSubdiv = lastSync = lastSyncMode = -1;
     wasPlaying = wasSynced = false;
     lastWhole = 0.0;
     beats.reset();
     phaser.reset();
     rng = 0x9e3779b9u;
-    out = std::clamp (static_cast<double> (offsetSmooth.getCurrent()
-                                           + depthSmooth.getCurrent() * (1.0f - envScaleSmooth.getCurrent())
-                                                 * wave (static_cast<int> (getParam (shape)), phaseSmooth.getCurrent(), skewSmooth.getCurrent(), held)),
-                      0.0, 1.0);
+    output.setSmooth (static_cast<double> (getParam (smooth)));
+    output.reset (std::clamp (static_cast<double> (wave (static_cast<int> (getParam (shape)), phaseSmooth.getCurrent(), skewSmooth.getCurrent(), held)),
+                              0.0, 1.0));
 }
 
 float LfoBlock::nextRandom() noexcept
@@ -109,12 +102,20 @@ void LfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcep
     const double targetRate = static_cast<double> (getParam (rateHz));
     const int sh = std::clamp (static_cast<int> (getParam (shape)), 0, numShapes - 1);
     const int retrig = static_cast<int> (getParam (retrigger));
-    depthSmooth.setTarget (getParam (depth) * 0.01f);
-    offsetSmooth.setTarget (getParam (offset) * 0.01f);
     phaseSmooth.setTarget (getParam (phase) / 360.0f);
     skewSmooth.setTarget (getParam (skew) * 0.01f);
-    envScaleSmooth.setTarget (getParam (envScale) * 0.01f);
-    const double envTarget = envNorm (static_cast<double> (a.envelope));
+    output.setSmooth (static_cast<double> (getParam (smooth)));
+
+    // A change that can move the phase or the wave at once: de-click it (the first block after
+    // reset() only records the settings)
+    const int sub = static_cast<int> (getParam (subdiv)), syn = getParam (sync) >= 0.5f ? 1 : 0;
+    const int mode = static_cast<int> (getParam (syncMode));
+    if (lastShape >= 0 && (sh != lastShape || sub != lastSubdiv || syn != lastSync || mode != lastSyncMode))
+        output.trigger();
+    lastShape = sh;
+    lastSubdiv = sub;
+    lastSync = syn;
+    lastSyncMode = mode;
 
     const auto& t = *control.tempo;
     beats.begin (t, sr, n);
@@ -153,6 +154,7 @@ void LfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcep
                 phaser.restart (beat);
                 lastWhole = 0.0;
                 held = nextRandom();
+                output.trigger();
             }
             pos = phaser.position (beat);
             const double whole = std::floor (pos);
@@ -160,6 +162,8 @@ void LfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcep
             {
                 lastWhole = whole;
                 held = nextRandom();
+                if (sh == sampleHold)
+                    output.trigger();
             }
             pos -= whole;
         }
@@ -167,18 +171,14 @@ void LfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcep
         {
             cycle = pos = 0.0;
             held = nextRandom();
+            output.trigger();
         }
         rate += (targetRate - rate) * rateCoeff;
-        env += (envTarget - env) * envCoeff;
 
         double p = pos + static_cast<double> (phaseSmooth.next());
         p -= std::floor (p);
         const float w = wave (sh, static_cast<float> (p), skewSmooth.next(), held);
-        const float es = envScaleSmooth.next();
-        const float d = depthSmooth.next() * (1.0f - es + es * static_cast<float> (env));
-        const double target = std::clamp (static_cast<double> (offsetSmooth.next() + d * w), 0.0, 1.0);
-        out += (target - out) * outCoeff;
-        o[i] = static_cast<float> (out);
+        o[i] = static_cast<float> (output.process (std::clamp (static_cast<double> (w), 0.0, 1.0)));
 
         if (synced)
             continue;
@@ -187,6 +187,8 @@ void LfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcep
         {
             cycle -= std::floor (cycle);
             held = nextRandom();
+            if (sh == sampleHold)
+                output.trigger();
         }
     }
 }

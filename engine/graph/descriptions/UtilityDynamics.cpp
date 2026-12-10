@@ -86,6 +86,12 @@ void addUtility (std::vector<Block>& b)
 
 void addModulators (std::vector<Block>& b)
 {
+    b.push_back ({ "LFO", "",
+                   "", "",
+                   { { "smooth", "Smooths the wave's output. 25 %: only its jumps get a tiny 2.5 ms fade so they don't click; "
+                                 "0 %: raw, jumps and all; up to 100 %: everything is rounded off (up to 40 ms)." },
+                     { "subdiv", "The length of one wave cycle on the tempo: 1/4 = one beat, 1 bar = a whole bar." },
+                     { "phase", "Where in its cycle the wave sits, in degrees (180 = half a cycle later)." } } });
     b.push_back ({ "LFO", "Classic",
                    "A slow wave that moves other blocks: wire its orange outlet into an orange inlet (a filter's cutoff, a "
                    "Gain) for wobble, tremolo or sweeps. Can lock to the tempo.",
@@ -94,14 +100,27 @@ void addModulators (std::vector<Block>& b)
                      { "shape", "The wave's shape: smooth Sine, Tri(angle), ramps (Saw), on/off Square, or S&H: random steps." },
                      { "skew", "Leans the wave: at 50 % it is even; other values make the square's on-part longer or shorter "
                                "and the sine lopsided." },
-                     { "depth", "How big the wave is, from 0 to 100 %." },
-                     { "offset", "The lowest point the wave goes down to, in %. Lifts the whole wave up." },
                      { "phase", "Where in its cycle the wave starts, in degrees (180 = half a cycle later)." },
                      { "retrigger", "Restarts the wave: on each tongued note (Onset), when you start playing, on every bar or "
                                     "every beat. Off: it runs freely." },
-                     { "env_scale", "How much your playing level controls the depth: at 100 % the wave only moves when you play "
-                                    "loud." },
                      { "subdiv", "The length of one wave cycle when Sync is on: 1/4 = one beat, 1 bar = a whole bar." },
+                     modTrimIn, modTrimOut, modBypass } });
+    b.push_back ({ "LFO", "JB",
+                   "A tempo-locked wave from triangle to saw to square, with swing. Accel speeds it up or slows it down off "
+                   "the beat; let go and it glides back onto the beat. Orange outlet into an orange inlet.",
+                   "Ported from the human's SousaFX JB_LFO and LFO_PLL (RNBO); the re-lock loop and the swing are TubaRig's.",
+                   { { "accel", "Pushes the wave off the tempo: up to +100 % it speeds up (to 12 cycles a second), down to "
+                                "-100 % it slows (to one cycle in 8 s). Back at 0 % it glides back onto the beat." },
+                     { "relock", "How it lands back on the beat after Accel: 0 % glides straight in, 40 % overshoots a bit, "
+                                 "80 % keeps swinging around the beat, 100 % never settles (wild)." },
+                     { "morph", "-100 %: a falling ramp; 0 %: a triangle; +100 %: a rising ramp that swells into the beat." },
+                     { "tri_square", "Squares the wave off: 0 % is the plain shape, 100 % an on/off square." },
+                     { "pow", "Bends the wave: + makes it stay low and peak briefly, - stays high. On a square it sets how "
+                              "long it is on (16 % to 94 %)." },
+                     { "phase_180", "Shifts the wave by half a cycle, with a quick glide so it doesn't click." },
+                     { "swing", "Swings the wave like swung notes: each Swing subdiv span is split long-short. 67 % is a triplet "
+                                "swing, 100 % a hard 3:1." },
+                     { "swing_subdiv", "The span that gets swung: 1/4 swings the two halves of each beat (swung 8ths)." },
                      modTrimIn, modTrimOut, modBypass } });
     b.push_back ({ "Env Follower", "Follower",
                    "Turns how loud you play into a control signal (orange outlet): play loud and it rises. Use it to open a "
