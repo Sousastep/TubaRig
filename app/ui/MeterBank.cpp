@@ -28,7 +28,12 @@ void MeterBank::update()
         // A modulator's meter shows exactly what it outputs: no decay, no smoothing, no latch
         const float decay = m.modulator ? 0.0f : 0.85f;
         m.inPeak = std::max (in.peak, m.inPeak * decay);
-        m.outPeak = std::max (out.peak, m.outPeak * decay);
+        // A modulator's bar is its current value (the last sample), held if no audio block
+        // arrived since the last frame; a peak over the frame lagged a fast falling wave
+        if (m.modulator)
+            m.outPeak = out.fresh ? out.last : m.outPeak;
+        else
+            m.outPeak = std::max (out.peak, m.outPeak * decay);
         const float gr = v.node->takeGainReductionDb();
         m.grDb = gr < 0.0f ? -1.0f : std::max (gr, std::max (0.0f, m.grDb) * 0.85f);
         const auto& level = v.node->getInfo().outputs.empty() ? in : out;

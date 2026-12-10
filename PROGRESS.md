@@ -3285,3 +3285,15 @@ into a Filter's orange inlet.
 - Re-lock 80–100 % never snaps back; a Subdivision change (or a transport jump) does.
 - JB keeps moving at the tempo while the transport is stopped (as 8d's synced blocks).
 - Swing's speed changes at the span's start and middle (slope corners, not steps).
+
+**Follow-up (2026-12-10), from the human's first look:**
+- **"180° Flip" showed as "180Â°".** The UI makes `yup::String` from catalog text as ASCII, so
+  the UTF-8 degree sign became two characters. Renamed **180 Flip**; new test
+  `Catalog.TextIsAscii` keeps every shown catalog text (types, variants, categories, names,
+  units, choices, descriptions, sources, file slots) ASCII. It was the only non-ASCII one.
+- **LFO JB's meter "glitching".** Not reproduced in the engine: the human's own rig (JB 1/8)
+  run through `Engine::process`, its output meter read every block, changes by at most the
+  wave's own slope (0.011 per 64 samples). The canvas bar showed the *peak* since the last
+  frame: a fast triangle's falling slope showed one frame late and its troughs cut off, and a
+  frame with no audio block would read 0. Modulator bars now show the **current value** (the
+  last sample, `MeterSlot::Reading::last`), held when no block arrived. Not checked by eye.

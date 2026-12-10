@@ -221,6 +221,28 @@ TEST (Catalog, CategoriesAndVariantOrder)
     }
 }
 
+TEST (Catalog, TextIsAscii)
+{
+    // The UI turns these into yup::String as plain ASCII, so a UTF-8 character such as a
+    // degree sign shows up as two (e.g. "180 °" read as "180Â°"); keep every shown text ASCII
+    const auto ascii = [] (const std::string& t)
+    {
+        return std::all_of (t.begin(), t.end(), [] (char c) { return static_cast<unsigned char> (c) < 128; });
+    };
+    for (const auto& e : blockCatalog())
+    {
+        const auto name = e.type + " " + e.variant;
+        for (const auto& t : { e.type, e.variant, e.category, e.description, e.sources })
+            EXPECT_TRUE (ascii (t)) << name << ": " << t;
+        for (const auto& p : e.params)
+            for (const char* t : { p.id, p.name, p.unit, p.description, p.choices })
+                EXPECT_TRUE (t == nullptr || ascii (t)) << name << ": parameter " << p.id << ": " << t;
+        for (const auto& f : e.files)
+            for (const char* t : { f.id, f.name, f.description })
+                EXPECT_TRUE (t == nullptr || ascii (t)) << name << ": file slot " << f.id;
+    }
+}
+
 TEST (Catalog, EveryBlockIsDescribed)
 {
     // The inspector's hover help: every block, variant, parameter and file slot has a

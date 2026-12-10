@@ -40,7 +40,7 @@ BlockInfo JbLfoBlock::info() const
         { "tri_square", "Tri-Square", 0.0f, 100.0f, 0.0f, Taper::linear, "%", none, 20.0f, "tri_square" },
         { "pow", "Pow", -100.0f, 100.0f, 0.0f, Taper::linear, "%", none, 20.0f, "pow" },
         { "phase", "Phase", 0.0f, 360.0f, 0.0f, Taper::linear, "deg", none, 20.0f, "phase" },
-        { "phase_180", "180° Flip", 0.0f, 1.0f, 0.0f, Taper::toggle, "", none, 20.0f, "phase_180" },
+        { "phase_180", "180 Flip", 0.0f, 1.0f, 0.0f, Taper::toggle, "", none, 20.0f, "phase_180" },
         { "swing", "Swing", 0.0f, 100.0f, 0.0f, Taper::linear, "%", none, 20.0f, "swing" },
         { "swing_subdiv", "Swing subdiv", 0.0f, 3.0f, 2.0f, Taper::integer, "", none, 20.0f, "swing_subdiv" },
         { "smooth", "Smooth", 0.0f, 100.0f, 25.0f, Taper::linear, "%", none, 20.0f, "smooth" },

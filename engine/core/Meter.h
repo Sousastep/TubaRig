@@ -16,6 +16,8 @@ public:
     {
         float peak = 0.0f;
         float rms = 0.0f;
+        float last = 0.0f;     // channel 0's last sample (a modulator's current value)
+        bool fresh = false;    // any samples since the previous take()
         bool clipped = false;  // latched until clearClip()
     };
 
@@ -41,6 +43,8 @@ public:
         auto s = sumSqSince.load (std::memory_order_relaxed);
         while (! sumSqSince.compare_exchange_weak (s, s + sumSq, std::memory_order_relaxed)) {}
         samplesSince.fetch_add (static_cast<unsigned> (n * numChannels), std::memory_order_relaxed);
+        if (numChannels > 0 && n > 0)
+            lastSample.store (channels[0][n - 1], std::memory_order_relaxed);
 
         if (peak >= 1.0f)
             clip.store (true, std::memory_order_relaxed);
@@ -54,6 +58,8 @@ public:
         const auto sumSq = sumSqSince.exchange (0.0, std::memory_order_relaxed);
         const auto count = samplesSince.exchange (0, std::memory_order_relaxed);
         r.rms = count > 0 ? static_cast<float> (std::sqrt (sumSq / count)) : 0.0f;
+        r.last = lastSample.load (std::memory_order_relaxed);
+        r.fresh = count > 0;
         r.clipped = clip.load (std::memory_order_relaxed);
         return r;
     }
@@ -64,6 +70,7 @@ private:
     std::atomic<float> peakSince { 0.0f };
     std::atomic<double> sumSqSince { 0.0 };
     std::atomic<unsigned> samplesSince { 0 };
+    std::atomic<float> lastSample { 0.0f };
     std::atomic<bool> clip { false };
 };
 
