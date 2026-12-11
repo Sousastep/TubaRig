@@ -93,7 +93,7 @@ enum class Combine { last, add, multiply, max, min, priority };
 /** What a block needs, resolved on the compiling thread and fixed for one program. */
 struct BlockConfig
 {
-    std::array<float, 8> num {};
+    std::array<float, 16> num {};
     int slot = -1;              // Parameter Target: index into the program's parameter slots (-1 = unresolved: no-op)
     unsigned connected = 0;     // bit per input that has a wire
     GraphAction action;         // Graph Action: the request to send

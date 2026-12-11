@@ -82,7 +82,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | ◆ Button | Gate, Trigger(press), Trigger(release) | any face, shoulder, start/select, L3/R3 |
 | ◆ Trigger (analog) | Value | LT/RT 0–1 |
 | ◆ Stick | Vec2 | raw left or right stick |
-| ◆ D-pad | Index(0–8), 4× Gate | 8-way with diagonals, 0 = released |
+| ◆ D-pad | Index(0–8), 4× Gate, pressed Gate, press/release Trigger | 8-way with diagonals, 0 = released; `diagonal_mode` latch (default) / delay / off: jb.diagonally anti-ghosting (2026-12-10) |
 | ★ Engine Input | Value/Gate | tuba envelope, `isPlaying` (hysteresis, hang time), pitch Hz, pitch confidence, onset Trigger (`yup::OnsetDetector`, tuned on `tuba_recs/`), tempo, beat/bar phase, looper state, any DSP control-out |
 | Constant | Value/Index | |
 | Gyro | Vec2/Value | later |
@@ -106,7 +106,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | ◆ Long Press | Trigger after N ms held, plus "released before N ms" Trigger |
 | Double Press | same input twice in a row |
 | ★ Chord | N inputs within a window → Trigger/Gate; suppresses the individual presses |
-| ★ Layer (Modifier) | routes one input to one of K outputs by held modifiers (none / Start / Select / Start+Select) |
+| ★ Layer (Modifier) | routes one input to one of K outputs by held modifiers (none / Start / Select / Start+Select). Built 2026-12-10: an Index to none / a / b / ab, `on_switch` zero or hold |
 
 **D. Logic & routing**
 
@@ -115,7 +115,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | ◆ Logic | AND / OR / XOR / NOT, N inputs |
 | ★ Compare | Value vs threshold with hysteresis → Gate |
 | ★ Allow/Deny Latch | set/reset flip-flop with optional "reset only when X". The SousaFX idiom: "allowed after LB pressed, denied after LB released and stick in deadzone." |
-| ★ Gate | passes Value while open; when closed: hold, return to default, or ramp to default |
+| ★ Gate | passes Value while open; when closed: hold, return to default, or ramp to default. Built 2026-12-10 as **ValueGate**, plus `ignore` (default: changes made while closed never land) |
 | ◆ Select (Mux) | Index chooses one of N inputs |
 | Route (Demux) | Index sends input to one of N outputs |
 | Change | Trigger when the input changes |
@@ -153,6 +153,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | --- | --- |
 | ★ Tap Tempo | Trigger → BPM, sets beat 1, round-to-integer option |
 | ★ Subdivision | Index → note value (dotted, triplet, quintuplet table), out in ms, Hz, beats |
+| SubdivMap | 8-way direction → a latched subdivision index; `changed` Trigger, `repeat_hold` Gate (re-pressing the current length, for LFO JB's 180 Flip), `enable` lock-out. From jb.dpad_subdiv; built 2026-12-10 |
 | Clock | tempo → phase, beat and bar Triggers, swing |
 | LFO (control-rate) | sync or free, shapes, phase offset, reset |
 

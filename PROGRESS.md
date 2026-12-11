@@ -3375,3 +3375,73 @@ variant to `Sweep` (an unset variant now means JB); the app always writes the va
 only matters for hand-written files. `just test`, `just rtsan` pass; `just swap-test` PASS (one
 earlier run failed on a single 109 %-of-budget block in the edit test at 128, timing jitter in
 a script without a DJ Filter; the rerun's worst block was 23 %).
+
+## D-pad subdivisions: DPad anti-ghosting, Layer, ValueGate, SubdivMap — 2026-12-10
+
+Ports of the human's `jb.diagonally` and `jb.dpad_subdiv` (RNBO), from the spec in
+`~/Documents/JB_dpad_subdiv/dpad_subdiv_binding_spec.md`, with the human's answers to the review.
+
+**Built.**
+- `BlockConfig::num` is 16 floats (was 8).
+- **DPad** (upgraded; ports 0–4 unchanged): new outlets `pressed` (any raw D-pad button held),
+  `press` (Trigger when `direction` changes to non-zero) and `release` (the last button lets go).
+  - `diagonal_mode` **latch** (default): a diagonal commits at once and locks the cardinals out until
+    the whole D-pad is released, so rolling off a diagonal never fires its other cardinal.
+    **delay**: the lock-out ends `release_delay_ms` (60) after leaving the diagonal, then a held
+    cardinal commits at once. **off**: the raw pad, as before (a diagonal also raises two gates).
+  - `cardinal_delay_ms` (0–100, **default 0**, the human's call): how long a cardinal must be held
+    alone before it commits. jb.diagonally used 6 ms, but the Elite 2 reports every 8 ms over USB
+    (~23 ms over Bluetooth), so a diagonal's second switch can't arrive within 6 ms of the first in a
+    separate report; 6 ms only added latency. Kept to experiment with (useful values > 8 ms).
+- **Layer** (core palette): an Index to `none` / `a` / `b` / `ab` by two held modifier Gates
+  (unwired `mod_b` = a two-way shift). `on_switch` zero (default: banks you left read 0, so nothing
+  stays pressed) or hold. A direction held while pressing a modifier moves to the new bank at once.
+- **ValueGate** (core palette; the spec's "Gate", renamed so it isn't confused with the Gate port
+  type): passes `in` while `open` is high or unwired. Closed: **ignore** (default, the human's
+  addition: the output keeps its value and only follows changes made while open, so a change made
+  while closed never lands on reopen), hold (jumps to the input on reopen), default, ramp (linear
+  over `ramp_ms`, cancelled by a reopen).
+- **SubdivMap** (Tempo): 8 directions → a latched index into the subdivision table (a synced
+  param's `subdiv`). Each direction is a length or `none`; defaults are jb.dpad_subdiv's primary
+  layout (initial 1/8; up 1/4, up-right 1/4., right 1/8T, down-right 1/16T, down 1/16, down-left
+  1/32, left 1/8, up-left 1/8.). Out: `subdiv`, `changed` (a mapped direction newly pressed),
+  `repeat_hold` (held while re-pressing the length already selected: wire it to LFO JB's
+  `phase_180` for the patch's "offset 180° while a repeated subdiv is held").
+  - **Deviation from the spec: an `enable` Gate inlet** (unwired = on). While off, presses are
+    ignored, not deferred; a direction still held when it turns back on doesn't fire. This is the
+    patch's `gate` before the filter's mapping ("when tuba or any stutter is playing, disallow filter
+    subdiv changes"). A ValueGate after a shared SubdivMap can't do it: a length picked during the
+    lock-out, then picked again after, isn't a change, so it would never land. So the filter gets its
+    own SubdivMap with `enable` = Logic not (Logic or (EngineInput is_playing, the stutter button)).
+    (A ValueGate's Value output can't feed SubdivMap's Index inlet either.)
+- PLAN_APPENDIX §A4 rows updated.
+
+**Gates.** `just test` (+11 `DpadSubdiv.*`: registry, defaults, refusals, summaries; DPad off =
+the raw pad with press/release; latch: solo cardinal on its tick, diagonal at once with no cardinal
+gates, lock-out for 267 ms after rolling off until full release, opposite buttons cancel; a 10 ms
+cardinal delay swallows a cardinal followed 5 ms later by its diagonal and commits a solo one on the
+8th tick, once; delay mode reopens on the tick that reaches `release_delay_ms` without the extra
+cardinal delay; the lock-out survives a recompile; Layer in zero and hold modes and as a two-way
+shift; ValueGate's four modes, ramp timing, ramp 0, reopening mid-ramp; SubdivMap's 8 directions,
+`changed` for one tick, latch on release, `none`, `repeat_hold` (also on the first press when it
+equals `initial`), enable ignore-not-defer, recompile survival; through `Engine::process`: DPad →
+Layer (LB) → main/shifted/filter SubdivMaps → LFO JB `subdiv` and `phase_180`, the filter bank and
+a ValueGate locked out by x), `just rtsan` clean (the engine test ticks all four under RTSan),
+`just swap-test` PASS (32/64/128), `just canvas-fps` 60.0 fps (paint 1.00 ms). Not checked in the
+app: the new boxes and SubdivMap's nine settings in the settings panel. Not played yet.
+
+**Try.** `just run`, View: bindings. DPad → Layer (`mod_a` from Button lb) → `none` → **SubdivMap**
+→ Target `lfo.subdiv` (absolute), and SubdivMap `repeat_hold` → Target `lfo.phase_180` (an LFO JB
+in the rig). Press D-pad directions: the wobble's note length follows; press the current one again
+and hold: the LFO flips 180° until you let go. Roll a diagonal off to one side: nothing fires until
+you release. Hold LB for a second SubdivMap on the `a` outlet (set its directions to 1/4T, 1/4Q, …).
+
+**Gotchas for next session.**
+- Existing bindings with a DPad now get latch (accepted: factory presets get remade before
+  release). In the Dub + Looper Jam, pressing two drum pads at once is now a diagonal and plays
+  neither; set its DPad to `off` if that matters before the remake.
+- Ticks are one device block (1.33 ms at 64), so the delays are rounded up to whole ticks.
+- ValueGate `ignore` on a continuous input jumps to the input on its first move after reopening.
+- Out of scope (spec): the Timer block (`*_subdiv_timer`), Start+Select song playback, and
+  jb.dpad_subdiv's phase reset on dotted/slow-triplet lengths (LFO JB and Stutter already lock to
+  the grid on a subdivision change).

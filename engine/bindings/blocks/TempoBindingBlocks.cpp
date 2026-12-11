@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace tubarig
 {
@@ -255,6 +256,87 @@ public:
 };
 
 //==============================================================================
+/** "none|4 bar|2 bar|...": a direction's choices (built once, off the audio thread). */
+const char* subdivOrNoneChoices()
+{
+    static const std::string all = std::string ("none|") + subdivisionChoices;
+    return all.c_str();
+}
+
+/** An 8-way direction (Index 0 released, 1 up, clockwise to 8 up-left; e.g. DPad.direction) ->
+    a latched index into the subdivision table (the `subdiv` a synced parameter takes), from
+    jb.dpad_subdiv. Each direction names a note length or none (ignored); `initial` is the
+    output before the first press. `changed` fires when a mapped direction is newly pressed;
+    `repeat_hold` is on while holding a direction that picked the length already selected
+    (for LFO JB's 180 Flip), off on release or another press. `enable` (unwired = on): while
+    off, presses are ignored, not deferred (the patch's lock-out while the tuba or a stutter
+    plays); a direction still held when it turns back on doesn't fire. */
+class SubdivMapBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("SubdivMap", { { "direction", P::index }, { "enable", P::gate } },
+                          { { "subdiv", P::index }, { "changed", P::trigger }, { "repeat_hold", P::gate } },
+                          { { "initial", K::choice, subdivisionChoices, 0, "1/8", true },
+                            { "up", K::choice, subdivOrNoneChoices(), 0, "1/4" },
+                            { "up_right", K::choice, subdivOrNoneChoices(), 0, "1/4." },
+                            { "right", K::choice, subdivOrNoneChoices(), 0, "1/8T" },
+                            { "down_right", K::choice, subdivOrNoneChoices(), 0, "1/16T" },
+                            { "down", K::choice, subdivOrNoneChoices(), 0, "1/16" },
+                            { "down_left", K::choice, subdivOrNoneChoices(), 0, "1/32" },
+                            { "left", K::choice, subdivOrNoneChoices(), 0, "1/8" },
+                            { "up_left", K::choice, subdivOrNoneChoices(), 0, "1/8." } },
+                          "8 directions -> note lengths, latched; repeat_hold while re-pressing the current one", "Tempo")
+
+    std::string configure (const BindingSettings& s, BlockConfig& c) const override
+    {
+        std::string e;
+        c.num[0] = static_cast<float> (subdivisionSetting (s, "initial", "1/8", e));
+        const auto& specs = info().settings;
+        for (int d = 1; d <= 8; ++d)
+        {
+            const auto& spec = specs[static_cast<std::size_t> (d)];
+            const auto v = s.str (spec.key, spec.defText);
+            c.num[static_cast<std::size_t> (d)] = v == "none" ? -1.0f : static_cast<float> (subdivisionSetting (s, spec.key, spec.defText, e));
+        }
+        return e;
+    }
+
+    void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext&) noexcept override
+    {
+        if (! started)
+            current = static_cast<int> (c.num[0]), started = true;
+        const bool enabled = (c.connected & 2u) == 0 || in[1]->on();
+        const int dir = in[0]->index();
+        bool fired = false;
+        if (dir >= 1 && dir <= 8)
+        {
+            if (dir != prevDir)
+            {
+                const int mapped = static_cast<int> (c.num[static_cast<std::size_t> (dir)]);
+                if (! enabled || mapped < 0)
+                    repeatHold = false;
+                else
+                {
+                    repeatHold = mapped == current;
+                    current = mapped;
+                    fired = true;
+                }
+            }
+        }
+        else
+            repeatHold = false;
+        prevDir = dir;
+        out[0].x = static_cast<float> (current);
+        out[1].x = fired ? 1.0f : 0.0f;
+        out[2].x = repeatHold ? 1.0f : 0.0f;
+    }
+
+private:
+    int current = 0, prevDir = 0;
+    bool started = false, repeatHold = false;
+};
+
+//==============================================================================
 /** The engine's beat as a binding clock: out `beat_phase`, `bar_phase` (0..1 at the block
     start), `beat`, `bar` and `subdiv` triggers (`subdiv`: every note of that length; `swing`
     0..100 % delays every second one by swing x 2/3 of a note, so 50 % is triplet swing). A
@@ -482,7 +564,7 @@ int subdivisionInTable (int table, int index) noexcept
 
 std::vector<BindingRegistry::Entry> tempoBindingEntries()
 {
-    return { entry<EngineInputBlock>(), entry<TapTempoBlock>(), entry<SubdivisionBlock>(),
+    return { entry<EngineInputBlock>(), entry<TapTempoBlock>(), entry<SubdivisionBlock>(), entry<SubdivMapBlock>(),
              entry<ClockBlock>(), entry<ControlLfoBlock>(), entry<TransportBlock>(), entry<LooperStateBlock>() };
 }
 

@@ -129,22 +129,136 @@ public:
     }
 };
 
-/** 8-way D-pad: Index 0 (released), 1 = up, clockwise to 8 = up-left; plus a Gate per direction. */
+/** 8-way D-pad with the jb.diagonally anti-ghosting state machine. Out: `direction` Index
+    (0 released, 1 up, clockwise to 8 up-left), a debounced Gate per cardinal, `pressed` (any
+    raw D-pad button held), `press` (Trigger when `direction` changes to a non-zero value) and
+    `release` (Trigger when the last D-pad button lets go).
+    `diagonal_mode` latch (default): a diagonal commits at once and locks the cardinals out
+    until the whole D-pad is released (rolling off one switch of a diagonal never fires the
+    other's cardinal). delay: the lock-out ends `release_delay_ms` (60) after leaving the
+    diagonal, then a still-held cardinal commits at once. off: the raw pad (the pre-2026-12-10
+    behaviour). `cardinal_delay_ms` (0..100, default 0): how long a cardinal must be held alone
+    before it commits, giving a diagonal's second switch time to arrive (an Elite 2 reports every
+    8 ms over USB, ~23 ms over Bluetooth, so useful values are above that). */
 class DPadBlock final : public BindingBlock
 {
 public:
-    TUBARIG_BINDING_INFO ("DPad", {}, { { "direction", P::index }, { "up", P::gate }, { "down", P::gate }, { "left", P::gate }, { "right", P::gate } },
-                          {}, "8-way D-pad: 0 released, 1 up, clockwise to 8")
+    TUBARIG_BINDING_INFO ("DPad", {},
+                          { { "direction", P::index }, { "up", P::gate }, { "down", P::gate }, { "left", P::gate }, { "right", P::gate },
+                            { "pressed", P::gate }, { "press", P::trigger }, { "release", P::trigger } },
+                          { { "diagonal_mode", SettingSpec::Kind::choice, "latch|delay|off", 0, "", true },
+                            { "cardinal_delay_ms", SettingSpec::Kind::number, "", 0.0f },
+                            { "release_delay_ms", SettingSpec::Kind::number, "", 60.0f } },
+                          "8-way D-pad (0 released, 1 up, clockwise to 8) with diagonal anti-ghosting")
 
-    std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
-
-    void tick (const BlockConfig&, const Signal* const*, Signal* out, const TickContext& ctx) noexcept override
+    std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
-        out[0].x = static_cast<float> (ctx.pad.dpadDirection());
-        const GamepadButton dirs[] = { GamepadButton::dpadUp, GamepadButton::dpadDown, GamepadButton::dpadLeft, GamepadButton::dpadRight };
-        for (int i = 0; i < 4; ++i)
-            out[i + 1].x = ctx.pad.button (dirs[i]) ? 1.0f : 0.0f;
+        std::string e;
+        c.num[0] = static_cast<float> (choice (s, "diagonal_mode", { "latch", "delay", "off" }, "latch", e));
+        c.num[1] = std::clamp (s.num ("cardinal_delay_ms", 0.0f), 0.0f, 100.0f) * 0.001f;
+        c.num[2] = std::clamp (s.num ("release_delay_ms", 60.0f), 0.0f, 250.0f) * 0.001f;
+        return e;
     }
+
+    void tick (const BlockConfig& c, const Signal* const*, Signal* out, const TickContext& ctx) noexcept override
+    {
+        const int mode = static_cast<int> (c.num[0]);  // 0 latch, 1 delay, 2 off
+        const float cardinalDelay = c.num[1], releaseDelay = c.num[2];
+        const bool rawU = ctx.pad.button (GamepadButton::dpadUp), rawD = ctx.pad.button (GamepadButton::dpadDown);
+        const bool rawL = ctx.pad.button (GamepadButton::dpadLeft), rawR = ctx.pad.button (GamepadButton::dpadRight);
+        const bool rawPressed = rawU || rawD || rawL || rawR;
+        const int rawDir = ctx.pad.dpadDirection();
+        const bool isDiag = rawDir == 2 || rawDir == 4 || rawDir == 6 || rawDir == 8;
+        const bool isCard = rawDir == 1 || rawDir == 3 || rawDir == 5 || rawDir == 7;
+
+        int outDir = 0;
+        if (mode == 2)
+        {
+            outDir = rawDir;
+            out[1].x = rawU ? 1.0f : 0.0f;
+            out[2].x = rawD ? 1.0f : 0.0f;
+            out[3].x = rawL ? 1.0f : 0.0f;
+            out[4].x = rawR ? 1.0f : 0.0f;
+            clearLatch (true);
+        }
+        else
+        {
+            if (isDiag)
+            {
+                outDir = rawDir;
+                diagActive = true;
+                clearLatch (false);
+            }
+            else if (! rawPressed)
+            {
+                diagActive = false;
+                clearLatch (true);
+            }
+            else  // a cardinal, or opposite buttons cancelling to 0 while held
+            {
+                if (diagActive)
+                    diagActive = false, releaseTimer = 0.0f;
+                if (! cardinalGateOpen)
+                {
+                    if (mode == 1)
+                    {
+                        releaseTimer += ctx.dt;
+                        if (releaseTimer >= releaseDelay)
+                        {
+                            cardinalGateOpen = true;  // commits at once (jb.diagonally's t b 1)
+                            committedCardDir = rawDir;
+                            outDir = rawDir;
+                        }
+                    }
+                }
+                else if (! isCard)
+                {
+                    pendingCardDir = 0, cardTimer = 0.0f, committedCardDir = 0;
+                }
+                else if (cardinalDelay <= 0.0f || rawDir == committedCardDir)
+                {
+                    committedCardDir = rawDir;
+                    outDir = rawDir;
+                }
+                else
+                {
+                    if (rawDir != pendingCardDir)
+                        pendingCardDir = rawDir, cardTimer = 0.0f;
+                    cardTimer += ctx.dt;
+                    if (cardTimer >= cardinalDelay)
+                    {
+                        committedCardDir = rawDir;
+                        outDir = rawDir;
+                    }
+                }
+            }
+            out[1].x = outDir == 1 ? 1.0f : 0.0f;
+            out[2].x = outDir == 5 ? 1.0f : 0.0f;
+            out[3].x = outDir == 7 ? 1.0f : 0.0f;
+            out[4].x = outDir == 3 ? 1.0f : 0.0f;
+        }
+
+        out[0].x = static_cast<float> (outDir);
+        out[5].x = rawPressed ? 1.0f : 0.0f;
+        out[6].x = outDir != 0 && outDir != prevOutDir ? 1.0f : 0.0f;
+        out[7].x = ! rawPressed && prevRawPressed ? 1.0f : 0.0f;
+        prevOutDir = outDir;
+        prevRawPressed = rawPressed;
+    }
+
+private:
+    void clearLatch (bool gateOpen) noexcept
+    {
+        cardinalGateOpen = gateOpen;
+        releaseTimer = 0.0f;
+        pendingCardDir = 0;
+        cardTimer = 0.0f;
+        committedCardDir = 0;
+    }
+
+    bool diagActive = false, cardinalGateOpen = true, prevRawPressed = false;
+    float releaseTimer = 0.0f, cardTimer = 0.0f;
+    int pendingCardDir = 0, committedCardDir = 0, prevOutDir = 0;
 };
 
 //==============================================================================
@@ -341,6 +455,98 @@ public:
         const int i = std::clamp (in[0]->index() - static_cast<int> (c.num[0]), 0, 3);
         out[0].x = in[1 + i]->x;
     }
+};
+
+/** Routes an Index to one of four outputs by two held modifiers: `none`, `a` (mod_a only),
+    `b` (mod_b only), `ab` (both). Unwired mod_b = a two-way shift. `on_switch` zero (default):
+    the outputs not selected read 0 (a released D-pad, so nothing stays pressed in a bank you
+    left); hold: they keep their last value. */
+class LayerBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("Layer", { { "in", P::index }, { "mod_a", P::gate }, { "mod_b", P::gate } },
+                          { { "none", P::index }, { "a", P::index }, { "b", P::index }, { "ab", P::index } },
+                          { { "on_switch", SettingSpec::Kind::choice, "zero|hold", 0, "", false } },
+                          "routes an index to one of four banks by two held modifiers")
+
+    std::string configure (const BindingSettings& s, BlockConfig& c) const override
+    {
+        std::string e;
+        c.num[0] = static_cast<float> (choice (s, "on_switch", { "zero", "hold" }, "zero", e));
+        return e;
+    }
+
+    void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext&) noexcept override
+    {
+        const bool holdMode = c.num[0] > 0.5f;
+        const std::size_t active = (in[1]->on() ? 1u : 0u) + (in[2]->on() ? 2u : 0u);
+        const float v = static_cast<float> (in[0]->index());
+        held[active] = v;
+        for (std::size_t i = 0; i < 4; ++i)
+            out[i].x = i == active ? v : (holdMode ? held[i] : 0.0f);
+    }
+
+private:
+    std::array<float, 4> held {};
+};
+
+/** Passes `in` while `open` is high (or unwired). Closed, `when_closed` decides: ignore
+    (default): the output keeps its value and only follows changes made while open, so a
+    change made while closed never lands on reopen; hold: keeps the value, then jumps to the
+    input on reopen; default: jumps to `default_value`; ramp: moves there linearly over
+    `ramp_ms` (50). */
+class ValueGateBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("ValueGate", { { "in", P::value }, { "open", P::gate } }, { { "out", P::value } },
+                          { { "when_closed", SettingSpec::Kind::choice, "ignore|hold|default|ramp", 0, "", true },
+                            { "default_value", SettingSpec::Kind::number, "", 0.0f }, { "ramp_ms", SettingSpec::Kind::number, "", 50.0f } },
+                          "passes a value while open; closed: ignore changes, hold, jump or ramp to a default")
+
+    std::string configure (const BindingSettings& s, BlockConfig& c) const override
+    {
+        std::string e;
+        c.num[0] = static_cast<float> (choice (s, "when_closed", { "ignore", "hold", "default", "ramp" }, "ignore", e));
+        c.num[1] = s.num ("default_value", 0.0f);
+        c.num[2] = std::clamp (s.num ("ramp_ms", 50.0f), 0.0f, 10000.0f) * 0.001f;
+        return e;
+    }
+
+    void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext& ctx) noexcept override
+    {
+        const bool isOpen = (c.connected & 2u) == 0 || in[1]->on();
+        const int mode = static_cast<int> (c.num[0]);  // 0 ignore, 1 hold, 2 default, 3 ramp
+        const float x = in[0]->x, def = c.num[1], rampTime = c.num[2];
+        if (! started)
+        {
+            value = isOpen || mode <= 1 ? x : def;
+            lastIn = x;
+            started = true;
+        }
+
+        if (isOpen)
+        {
+            if (mode != 0 || x != lastIn)
+                value = x;
+            ramping = false;
+        }
+        else if (mode == 2)
+            value = def;
+        else if (mode == 3)
+        {
+            if (! ramping)
+                rampStart = value, rampElapsed = 0.0f, ramping = true;
+            rampElapsed += ctx.dt;
+            const float t = rampTime <= 0.0f ? 1.0f : std::min (rampElapsed / rampTime, 1.0f);
+            value = rampStart + t * (def - rampStart);
+        }
+        lastIn = x;
+        out[0].x = value;
+    }
+
+private:
+    float value = 0.0f, lastIn = 0.0f, rampStart = 0.0f, rampElapsed = 0.0f;
+    bool started = false, ramping = false;
 };
 
 //==============================================================================
@@ -603,7 +809,7 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             entry<ButtonBlock>(), entry<AnalogTriggerBlock>(), entry<StickBlock>(), entry<DPadBlock>(),
             entry<DeadzoneBlock>(), entry<SplitAxesBlock>(),
             entry<ToggleBlock>(), entry<LongPressBlock>(),
-            entry<LogicBlock>(), entry<SelectBlock>(),
+            entry<LogicBlock>(), entry<SelectBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),
             entry<ScaleBlock>(), entry<CurveBlock>(),
             entry<SmoothBlock>(),
             entry<MenuBlock>(),
