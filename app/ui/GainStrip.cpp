@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "GainStrip.h"
+#include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
 #include "engine/graph/RigEdits.h"
@@ -101,9 +102,31 @@ void GainStrip::paint (yup::Graphics& g)
     if (shown.empty())
         return;
 
-    const float top = 34.0f, labelH = 14.0f, deltaH = 14.0f;
-    const float bottom = getHeight() - labelH - deltaH - 4.0f;
-    const float slot = std::min (48.0f, (getWidth() - 20.0f) / static_cast<float> (shown.size()));
+    // Labels run diagonally (45 degrees, reading up to the right, ending under their meter), so
+    // long block ids show whole instead of wrapping in a narrow slot. The label area is as tall as
+    // the longest one needs (capped); the first meters move right so their labels fit on the left.
+    constexpr float diag = 0.70710678f, maxLabelArea = 90.0f;
+    const float lineH = text::lineHeight (font);
+    std::vector<float> widths;
+    float longest = 0.0f;
+    for (const auto& [id, m] : shown)
+    {
+        widths.push_back (text::width (yup::String (id), font));
+        longest = std::max (longest, widths.back());
+    }
+    const float labelArea = std::min (maxLabelArea, longest * diag + lineH * diag) + 4.0f;
+    const float top = 34.0f, deltaH = 14.0f;
+    const float bottom = getHeight() - labelArea - deltaH - 4.0f;
+    float left = 10.0f, slot = 48.0f;
+    for (int pass = 0; pass < 3; ++pass)  // the pad depends on the slot width, and back
+    {
+        slot = std::min (48.0f, (getWidth() - 10.0f - left) / static_cast<float> (shown.size()));
+        float need = 10.0f;
+        for (std::size_t i = 0; i < shown.size(); ++i)
+            need = std::max (need, std::min (widths[i], (labelArea - 4.0f) / diag) * diag + lineH * 0.5f + 2.0f - slot * (static_cast<float> (i) + 0.5f));
+        left = std::min (need, getWidth() * 0.5f);
+    }
+    const float labelY = bottom + deltaH + 6.0f;
     const float barW = std::min (12.0f, slot * 0.5f);
     const auto yOf = [&] (float db) { return bottom - (bottom - top) * std::clamp ((db - floorDb) / -floorDb, 0.0f, 1.0f); };
 
@@ -112,7 +135,7 @@ void GainStrip::paint (yup::Graphics& g)
     for (std::size_t i = 0; i < shown.size(); ++i)
     {
         const auto& [id, m] = shown[i];
-        const float cx = 10.0f + slot * (static_cast<float> (i) + 0.5f);
+        const float cx = left + slot * (static_cast<float> (i) + 0.5f);
         const float x = cx - barW * 0.5f;
 
         // Zone backdrop, then the RMS bar coloured by zone, then the peak-hold tick
@@ -144,8 +167,13 @@ void GainStrip::paint (yup::Graphics& g)
             g.fillRect (x, top - 7.0f, barW, 5.0f);
         }
 
-        g.setFillColor (ink);
-        g.fillFittedText (yup::String (id), font, { cx - slot * 0.5f, getHeight() - labelH - 2.0f, slot, labelH }, yup::Justification::center);
+        {
+            const auto saved = g.saveState();
+            g.addTransform (yup::AffineTransform::rotation (-0.78539816f, cx, labelY));
+            g.setFillColor (ink);
+            const float w = std::min (widths[i], (labelArea - 4.0f) / diag) + 2.0f;
+            text::fillLine (g, yup::String (id), font, { cx - w, labelY - lineH * 0.5f, w, lineH }, yup::Justification::centerRight);
+        }
 
         if (m->modulator)
             continue;  // not a gain stage: no delta to or from it

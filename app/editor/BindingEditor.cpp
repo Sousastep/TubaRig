@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingEditor.h"
+#include "app/ui/PaneZoom.h"
+#include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
+#include "engine/bindings/BindingDescriptions.h"
+#include "engine/graph/Arrange.h"
 
 #include <algorithm>
 #include <cmath>
@@ -134,8 +138,10 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     };
     canvas.onMoved = [this] (const std::vector<std::pair<std::string, yup::Point<float>>>& moved)
     {
+        std::vector<std::pair<std::string, std::pair<float, float>>> moves;
         for (const auto& [id, pos] : moved)
-            bedits::moveBlock (session.getBindingsForEdit(), id, pos.getX(), pos.getY());
+            moves.push_back ({ id, { pos.getX(), pos.getY() } });
+        bedits::moveBlocks (session.getBindingsForEdit(), moves);  // one undo step for the whole selection
         session.commitBindings (false);
         shownRevision = session.getBindingRevision();
     };
@@ -147,14 +153,63 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     canvas.onKey = [this] (const yup::KeyPress& key) { return handleKey (key); };
     canvas.onBackgroundMenu = [this] (yup::Point<float> pos, yup::Point<float> screen) { showAddMenu (pos, screen); };
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintValues (g, box, r); };
+    canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
+    {
+        const auto* info = bedits::infoFor (session.getBindings(), id);
+        if (info == nullptr)
+            return {};
+        const auto& ports = isInput ? info->inputs : info->outputs;
+        if (port < 0 || port >= static_cast<int> (ports.size()))
+            return {};
+        const auto& p = ports[static_cast<std::size_t> (port)];
+        const yup::String title = yup::String (isInput ? "inlet " : "outlet ") + yup::String (port + 1) + ": " + p.name + "  ("
+                                + toString (p.type) + ")";
+        return { title, yup::String (bdescriptions::portText (info->type, isInput, p.name)) };
+    };
+}
+
+void BindingEditor::setPanelExternal (bool external)
+{
+    if (external == panelExternal)
+        return;
+    panelExternal = external;
+    if (! external)
+        addAndMakeVisible (settings);
+    resized();
+}
+
+void BindingEditor::setPaneZooms (float paletteScale, float panelScale)
+{
+    paletteZoom = paletteScale;
+    panelZoom = panelScale;
+    resized();
+}
+
+void BindingEditor::arrange (int how)
+{
+    const auto selected = canvas.getSelectedBounds();
+    std::vector<arrange::Box> boxes;
+    for (const auto& [id, r] : selected)
+        boxes.push_back ({ r.getX(), r.getY(), r.getWidth(), r.getHeight() });
+    const auto to = how == 0 ? arrange::align (boxes) : arrange::distribute (boxes, how == 1);
+    std::vector<std::pair<std::string, std::pair<float, float>>> moves;
+    for (std::size_t i = 0; i < selected.size(); ++i)
+        if (to[i].x != boxes[i].x || to[i].y != boxes[i].y)
+            moves.push_back ({ selected[i].first, { to[i].x, to[i].y } });
+    if (moves.empty())
+        return;
+    bedits::moveBlocks (session.getBindingsForEdit(), moves);
+    session.commitBindings (false);
+    rebuild();
 }
 
 void BindingEditor::resized()
 {
     auto area = getLocalBounds();
     area.removeFromBottom (statusHeight);
-    palette.setBounds (area.removeFromLeft (palette.getPreferredWidth()));
-    settings.setBounds (area.removeFromRight (240.0f));
+    zoom::setBounds (palette, area.removeFromLeft (std::round (palette.getPreferredWidth() * paletteZoom)), paletteZoom);
+    if (! panelExternal)
+        zoom::setBounds (settings, area.removeFromRight (std::round (240.0f * panelZoom)), panelZoom);
     canvas.setBounds (area);
     if (shownRevision < 0)
         rebuild();
@@ -171,18 +226,18 @@ void BindingEditor::paint (yup::Graphics& g)
 
     const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f);
     const auto error = engine.getBindingError();
-    yup::String text;
+    yup::String message;
     yup::Color colour = dim;
     if (! error.empty())
-        text = yup::String (error), colour = red;
+        message = yup::String (error), colour = red;
     else if (learning)
-        text = "LEARN: move a gamepad control to add its source, or click a parameter in the Rig view to add a target", colour = blue;
+        message = "LEARN: move a gamepad control to add its source, or click a parameter in the Rig view to add a target", colour = blue;
     else if (! unresolved.empty())
-        text = yup::String (static_cast<int> (unresolved.size())) + " target(s) not found in the rig (red): they do nothing", colour = red;
+        message = yup::String (static_cast<int> (unresolved.size())) + " target(s) not found in the rig (red): they do nothing", colour = red;
     else
-        text = "drag blocks from the palette; outlet -> inlet to wire; right-click for Add";
+        message = "drag blocks from the palette; outlet -> inlet to wire; right-click for Add";
     g.setFillColor (colour);
-    g.fillFittedText (text, font, status.reduced (8.0f, 0.0f), yup::Justification::centerLeft);
+    tubarig::text::fillLine (g, message, font, status.reduced (8.0f, 0.0f), yup::Justification::centerLeft);
 }
 
 void BindingEditor::commit()
@@ -318,10 +373,13 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
         return false;
     auto& model = session.getBindingsForEdit();
     const int k = key.getKey();
-    if (k == yup::KeyPress::textZKey || k == yup::KeyPress::textYKey)
+    if (mods.isShiftDown() && mods.isAltDown() && (k == yup::KeyPress::textHKey || k == yup::KeyPress::textVKey))
+        arrange (k == yup::KeyPress::textHKey ? 1 : 2);
+    else if (k == yup::KeyPress::textYKey)
+        arrange (0);
+    else if (k == yup::KeyPress::textZKey)
     {
-        const bool redo = k == yup::KeyPress::textYKey || mods.isShiftDown();
-        if (redo ? model.getUndoManager().redo() : model.getUndoManager().undo())
+        if (mods.isShiftDown() ? model.getUndoManager().redo() : model.getUndoManager().undo())
             commit();
     }
     else if (k == yup::KeyPress::textCKey || k == yup::KeyPress::textXKey)

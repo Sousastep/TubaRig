@@ -22,6 +22,8 @@ struct CatalogEntry
     std::vector<ParamSpec> params;  // block-specific first, then trim_in, trim_out, bypass
     std::vector<FileSlot> files;    // samples the block loads
     std::string description {}, sources {};  // the inspector's hover help (every description filled in)
+    std::vector<std::string> inputNames, outputNames;  // one per port
+    std::vector<std::string> inputHelp, outputHelp;    // one per port: the canvas tooltip text
 };
 
 const std::vector<CatalogEntry>& blockCatalog();
@@ -78,6 +80,8 @@ void disconnect (RigModel& model, int cordIndex);
 void setVariant (RigModel& model, const std::string& id, const std::string& variant);
 
 void moveBlock (RigModel& model, const std::string& id, float x, float y);
+/** Several blocks moved in one undo step (a drag of a selection, align, distribute). */
+void moveBlocks (RigModel& model, const std::vector<std::pair<std::string, std::pair<float, float>>>& moves);
 
 /** Inspector: sets a parameter. newTransaction false appends to the current undo
     transaction (a knob drag: beginNewTransaction() on mouse-down, then one undo step). */

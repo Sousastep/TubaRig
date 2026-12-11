@@ -238,6 +238,20 @@ void moveBlock (BindingModel& model, const std::string& id, float x, float y)
     tx.setProperty (bids::y, static_cast<double> (y));
 }
 
+void moveBlocks (BindingModel& model, const std::vector<std::pair<std::string, std::pair<float, float>>>& moves)
+{
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Move");
+    for (const auto& [id, pos] : moves)
+    {
+        auto b = model.findBlock (yup::String (id));
+        if (! b.isValid())
+            continue;
+        auto tx = b.beginTransaction (&model.getUndoManager());
+        tx.setProperty (bids::x, static_cast<double> (pos.first));
+        tx.setProperty (bids::y, static_cast<double> (pos.second));
+    }
+}
+
 void set (BindingModel& model, const std::string& id, const std::string& key, const yup::var& value)
 {
     if (! model.findBlock (yup::String (id)).isValid())

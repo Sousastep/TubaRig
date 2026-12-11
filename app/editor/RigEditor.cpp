@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "RigEditor.h"
+#include "app/ui/PaneZoom.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
+#include "engine/graph/Arrange.h"
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/RigEdits.h"
 
@@ -90,8 +92,10 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     };
     canvas.onMoved = [this] (const std::vector<std::pair<std::string, yup::Point<float>>>& moved)
     {
+        std::vector<std::pair<std::string, std::pair<float, float>>> moves;
         for (const auto& [id, pos] : moved)
-            edits::moveBlock (session.getModelForEdit(), id, pos.getX(), pos.getY());
+            moves.push_back ({ id, { pos.getX(), pos.getY() } });
+        edits::moveBlocks (session.getModelForEdit(), moves);  // one undo step for the whole selection
         session.commit (false);  // positions don't change the sound
         shownRevision = session.getRevision();
     };
@@ -108,14 +112,66 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     canvas.onVariantClicked = [this] (const std::string& id, yup::Rectangle<float> area) { showVariantMenu (id, area); };
     canvas.onBackgroundMenu = [this] (yup::Point<float> pos, yup::Point<float> screen) { showAddMenu (pos, screen); };
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintMeters (g, box, r); };
+    canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
+    {
+        const auto node = session.getModel().findNode (yup::String (id));
+        const auto* entry = node.isValid() ? findCatalogEntry (prop (node, ids::type), prop (node, ids::variant)) : nullptr;
+        if (entry == nullptr)
+            return {};
+        const auto& names = isInput ? entry->inputNames : entry->outputNames;
+        const auto& help = isInput ? entry->inputHelp : entry->outputHelp;
+        const auto& kinds = isInput ? entry->inputKinds : entry->outputKinds;
+        const auto k = static_cast<std::size_t> (port);
+        if (k >= names.size() || k >= help.size())
+            return {};
+        const yup::String title = yup::String (isInput ? "inlet " : "outlet ") + yup::String (port + 1) + ": " + yup::String (names[k])
+                                + (kinds[k] == PortKind::mod ? "  (modulation)" : "  (audio)");
+        return { title, yup::String (help[k]) };
+    };
+}
+
+void RigEditor::setPanelExternal (bool external)
+{
+    if (external == panelExternal)
+        return;
+    panelExternal = external;
+    if (! external)
+        addAndMakeVisible (inspector);
+    resized();
+}
+
+void RigEditor::setPaneZooms (float paletteScale, float panelScale)
+{
+    paletteZoom = paletteScale;
+    panelZoom = panelScale;
+    resized();
+}
+
+void RigEditor::arrange (int how)
+{
+    const auto selected = canvas.getSelectedBounds();
+    std::vector<arrange::Box> boxes;
+    for (const auto& [id, r] : selected)
+        boxes.push_back ({ r.getX(), r.getY(), r.getWidth(), r.getHeight() });
+    const auto to = how == 0 ? arrange::align (boxes) : arrange::distribute (boxes, how == 1);
+    std::vector<std::pair<std::string, std::pair<float, float>>> moves;
+    for (std::size_t i = 0; i < selected.size(); ++i)
+        if (to[i].x != boxes[i].x || to[i].y != boxes[i].y)
+            moves.push_back ({ selected[i].first, { to[i].x, to[i].y } });
+    if (moves.empty())
+        return;
+    edits::moveBlocks (session.getModelForEdit(), moves);
+    session.commit (false);  // positions don't change the sound
+    rebuild();
 }
 
 
 void RigEditor::resized()
 {
     auto area = getLocalBounds();
-    palette.setBounds (area.removeFromLeft (palette.getPreferredWidth()));
-    inspector.setBounds (area.removeFromRight (240.0f));
+    zoom::setBounds (palette, area.removeFromLeft (std::round (palette.getPreferredWidth() * paletteZoom)), paletteZoom);
+    if (! panelExternal)
+        zoom::setBounds (inspector, area.removeFromRight (std::round (240.0f * panelZoom)), panelZoom);
     canvas.setBounds (area);
     if (shownRevision < 0)
         rebuild();
@@ -216,10 +272,12 @@ bool RigEditor::handleKey (const yup::KeyPress& key)
     if (! mods.isCommandDown())
         return false;
     const int k = key.getKey();
-    if (k == yup::KeyPress::textZKey)
+    if (mods.isShiftDown() && mods.isAltDown() && (k == yup::KeyPress::textHKey || k == yup::KeyPress::textVKey))
+        arrange (k == yup::KeyPress::textHKey ? 1 : 2);
+    else if (k == yup::KeyPress::textZKey)
         mods.isShiftDown() ? redo() : undo();
     else if (k == yup::KeyPress::textYKey)
-        redo();
+        arrange (0);
     else if (k == yup::KeyPress::textCKey || k == yup::KeyPress::textXKey)
     {
         const auto& sel = canvas.getSelection();

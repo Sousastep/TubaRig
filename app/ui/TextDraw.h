@@ -33,6 +33,12 @@ inline float lineHeight (const yup::Font& font)
     return layout ("Mg", font, -1.0f, yup::Justification::topLeft, false).getComputedTextBounds().getHeight();
 }
 
+/** The width of the text on one line. */
+inline float width (const yup::String& s, const yup::Font& font)
+{
+    return layout (s, font, -1.0f, yup::Justification::topLeft, false).getComputedTextBounds().getWidth();
+}
+
 /** How many lines the text wraps to at this width. */
 inline int numLines (const yup::String& s, const yup::Font& font, float width)
 {

@@ -3,10 +3,12 @@
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
+#include "engine/bindings/BindingDescriptions.h"
 #include "engine/bindings/BindingEdits.h"
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace tubarig
 {
@@ -60,7 +62,11 @@ void BindingSettingsPanel::show (const std::string& blockId)
     if (blockId != id || session.getBindingRevision() != shownRevision)
     {
         if (blockId != id)
+        {
             textEditor.close();
+            hoverSetting = hoverPort = -1;
+            hoverHeader = false;
+        }
         id = blockId;
         shownRevision = session.getBindingRevision();
         repaint();
@@ -87,6 +93,7 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
     g.strokeLine (0.5f, 0.0f, 0.5f, getHeight());
 
     const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f);
+    portRows.clear();
     if (const auto* hovered = paletteType.empty() ? nullptr : bedits::infoForType (paletteType))
     {
         paintPaletteHelp (g, font, *hovered);
@@ -98,6 +105,7 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
     if (info == nullptr)
     {
         g.fillFittedText ("select one block", font, { 10.0f, 6.0f, getWidth() - 20.0f, 18.0f }, yup::Justification::centerLeft);
+        paintHelp (g, font, nullptr);
         return;
     }
 
@@ -139,6 +147,114 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
         g.fillFittedText (yup::String ("no ") + prop (block, "node") + "." + prop (block, "param") + " in the rig: does nothing", font,
                           { 10.0f, y + 4.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
     }
+    paintHelp (g, font, info);
+}
+
+float BindingSettingsPanel::listBottom() const
+{
+    // The help panel: about a third of the height, as in the Rig inspector
+    return getHeight() - std::clamp (getHeight() * 0.3f, 96.0f, 180.0f);
+}
+
+void BindingSettingsPanel::setHover (int setting, int port, bool header)
+{
+    if (setting != hoverSetting || port != hoverPort || header != hoverHeader)
+    {
+        hoverSetting = setting;
+        hoverPort = port;
+        hoverHeader = header;
+        repaint();
+    }
+}
+
+void BindingSettingsPanel::mouseMove (const yup::MouseEvent& e)
+{
+    const auto p = e.getPosition();
+    const auto* info = paletteType.empty() ? bedits::infoFor (session.getBindings(), id) : nullptr;
+    if (info == nullptr || p.getY() >= listBottom())
+    {
+        setHover (-1, -1, false);
+        return;
+    }
+    int setting = -1, port = -1;
+    for (std::size_t i = 0; i < info->settings.size(); ++i)
+        if (const auto r = valueBounds (static_cast<int> (i)); p.getY() >= r.getY() - 2.0f && p.getY() < r.getBottom() + 2.0f)
+            setting = static_cast<int> (i);
+    for (std::size_t i = 0; i < portRows.size(); ++i)
+        if (portRows[i].bounds.contains (p))
+            port = static_cast<int> (i);
+    setHover (setting, port, p.getY() < headerHeight - 4.0f);
+}
+
+void BindingSettingsPanel::mouseExit (const yup::MouseEvent&)
+{
+    setHover (-1, -1, false);
+}
+
+void BindingSettingsPanel::paintHelp (yup::Graphics& g, const yup::Font& font, const BindingBlockInfo* info)
+{
+    const float top = listBottom();
+    g.setFillColor (paper);  // over any row that reaches into it
+    g.fillRect (yup::Rectangle<float> (1.0f, top, getWidth() - 1.0f, getHeight() - top));
+    g.setStrokeColor (ink);
+    g.setStrokeWidth (1.0f);
+    g.strokeLine (0.0f, top + 0.5f, getWidth(), top + 0.5f);
+
+    auto area = yup::Rectangle<float> (10.0f, top + 6.0f, getWidth() - 20.0f, getHeight() - top - 10.0f);
+    const float line = text::lineHeight (font);
+    yup::String title, detail, body;
+    if (info != nullptr && hoverHeader)
+    {
+        title = info->type;
+        body = yup::String (bdescriptions::about (info->type));
+    }
+    else if (info != nullptr && hoverSetting >= 0 && hoverSetting < static_cast<int> (info->settings.size()))
+    {
+        const auto& spec = info->settings[static_cast<std::size_t> (hoverSetting)];
+        title = spec.key;
+        if (spec.kind == SettingSpec::Kind::number)
+            detail = "default " + yup::String (spec.def, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+        else if (spec.kind == SettingSpec::Kind::choice)
+            detail = "default " + yup::String (spec.defaultChoice());
+        body = yup::String (bdescriptions::settingText (info->type, spec.key));
+    }
+    else if (info != nullptr && hoverPort >= 0 && hoverPort < static_cast<int> (portRows.size()))
+    {
+        const auto& row = portRows[static_cast<std::size_t> (hoverPort)];
+        const auto& ports = row.input ? info->inputs : info->outputs;
+        if (row.index < static_cast<int> (ports.size()))
+        {
+            const auto& p = ports[static_cast<std::size_t> (row.index)];
+            title = yup::String (row.input ? "inlet " : "outlet ") + yup::String (row.index + 1) + ": " + p.name;
+            detail = toString (p.type);
+            body = yup::String (bdescriptions::portText (info->type, row.input, p.name));
+        }
+    }
+    if (title.isEmpty())
+    {
+        g.setFillColor (dim);
+        text::fillLines (g, info != nullptr ? "Point at a setting, a port, or the block's name to see what it does."
+                                            : "Point at a block in the palette to see what it does, or select one for its settings.",
+                         font, area, yup::Justification::topLeft, std::max (1, static_cast<int> (area.getHeight() / line)));
+        return;
+    }
+
+    const auto take = [&] (int lines) { return area.removeFromTop (static_cast<float> (lines) * line); };
+    const auto linesLeft = [&] { return static_cast<int> (std::floor (area.getHeight() / line)); };
+    g.setFillColor (ink);
+    text::fillLine (g, title, font.withHeight (12.0f), take (1), yup::Justification::topLeft);
+    if (detail.isNotEmpty() && linesLeft() > 0)
+    {
+        g.setFillColor (dim);
+        text::fillLine (g, detail, font, take (1), yup::Justification::topLeft);
+    }
+    area.removeFromTop (4.0f);
+    if (body.isNotEmpty() && linesLeft() > 0)
+    {
+        g.setFillColor (ink);
+        const int lines = std::min (text::numLines (body, font, area.getWidth()), linesLeft());
+        text::fillLines (g, body, font, take (lines), yup::Justification::topLeft, lines);
+    }
 }
 
 void BindingSettingsPanel::showPaletteHelp (const std::string& type)
@@ -160,8 +276,11 @@ float BindingSettingsPanel::paintPorts (yup::Graphics& g, const yup::Font& font,
         g.fillFittedText (title, font, { 10.0f, y, getWidth() - 20.0f, 14.0f }, yup::Justification::centerLeft);
         y += 14.0f;
         for (std::size_t i = 0; i < list.size(); ++i, y += 14.0f)
+        {
+            portRows.push_back ({ { 10.0f, y, getWidth() - 20.0f, 14.0f }, &list == &info.inputs, static_cast<int> (i) });
             g.fillFittedText (yup::String (static_cast<int> (i)) + "  " + list[i].name + "  " + toString (list[i].type), font,
                               { 18.0f, y, getWidth() - 28.0f, 14.0f }, yup::Justification::centerLeft);
+        }
         y += 6.0f;
     };
     ports ("inlets", info.inputs);
@@ -176,7 +295,8 @@ void BindingSettingsPanel::paintPaletteHelp (yup::Graphics& g, const yup::Font& 
     g.setFillColor (ink);
     text::fillLine (g, yup::String (info.type), font.withHeight (12.0f), { 10.0f, 4.0f, width, 18.0f }, yup::Justification::centerLeft);
     float y = 26.0f;
-    const yup::String description (info.description);
+    const auto about = bdescriptions::about (info.type);
+    const yup::String description (about.empty() ? info.description : about.c_str());
     if (description.isNotEmpty())
     {
         const int lines = std::min (text::numLines (description, font, width), 8);

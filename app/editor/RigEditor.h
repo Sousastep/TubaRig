@@ -19,8 +19,8 @@ namespace tubarig
     click a cord or box and press Delete (deleting a box closes the gap); click a box's
     underlined variant for the variant dropdown (a hot-swap). Right-click the background
     for an Add menu. The inspector on the right edits the selected block's parameters.
-    cmd+Z / shift+cmd+Z (or cmd+Y) undo and redo; cmd+C, cmd+X, cmd+V copy, cut and paste
-    blocks. Every edit goes through edits:: (engine/graph/RigEdits.h) and
+    cmd+Z / shift+cmd+Z undo and redo; cmd+C, cmd+X, cmd+V copy, cut and paste blocks; cmd+Y
+    aligns the selected blocks, shift+opt+cmd+H / V distributes them (as in Max). Every edit goes through edits:: (engine/graph/RigEdits.h) and
     RigSession::commit(), so the engine crossfades it while playing. Thin in/out meter
     bars sit beside each box. */
 class RigEditor final : public yup::Component
@@ -36,6 +36,14 @@ public:
 
     Canvas& getCanvas() noexcept { return canvas; }
     Inspector& getInspector() noexcept { return inspector; }
+    Palette& getPalette() noexcept { return palette; }
+
+    /** Split view: the inspector is laid out by the main window (beside both canvases); false
+        takes it back. */
+    void setPanelExternal (bool external);
+
+    /** The palette's and the inspector's zoom (Cmd+= / Cmd+- over them). */
+    void setPaneZooms (float paletteZoom, float panelZoom);
 
     void resized() override;
     void paint (yup::Graphics& g) override;
@@ -53,9 +61,13 @@ private:
     /** Beside a Looper box (after its meters, from xStart): its state and progress bars. */
     void paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, const LooperStatus& status, float xStart, bool overdub);
 
+    void arrange (int how);  // 0 align, 1 distribute horizontally, 2 vertically
+
     RigSession& session;
     Engine& engine;
     MeterBank& meters;
+    bool panelExternal = false;
+    float paletteZoom = 1.0f, panelZoom = 1.0f;
     unsigned shownOnsets = 0;
     double onsetFlashUntil = 0.0;
     Canvas canvas;

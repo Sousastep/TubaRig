@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Canvas tooltips for the Rig blocks' inlets and outlets (see Descriptions.h). Ports not listed
+// here get a text for their kind: the main sound in or out, a modulation inlet or outlet.
+#include "Descriptions.h"
+
+namespace tubarig::descriptions
+{
+
+namespace
+{
+const Param grOut { "out:gr", "Gain reduction (orange, 0 to 1 over 0 to 24 dB): how hard it is turning the sound down right now. "
+                              "Wire it into a Gain's mod inlet to duck something else." };
+const Param modOut { "out:out", "The wave (orange, 0 to 1). Wire it into an orange inlet: a filter's cutoff, a Gain's mod, a "
+                                "Crossfade's mix..." };
+} // namespace
+
+const std::vector<Block>& portEntries()
+{
+    static const std::vector<Block> t {
+        { "Input", "", "", "", { { "out:out", "Your tuba from the interface input: wire it into the first effect." } } },
+        { "Output", "", "", "", { { "in:in", "Whatever is wired here goes to this pair of device outputs." } } },
+        { "Gain", "", "", "",
+          { { "in:mod", "Modulation in (orange, 0 to 1): turns the level down or up by Mod depth. An LFO here makes tremolo, an "
+                        "Env Follower ducking or swells." } } },
+        { "Crossover", "", "", "",
+          { { "out:low", "The low band: everything below Frequency." },
+            { "out:mid", "The mid band: between Frequency and High frequency." },
+            { "out:high", "The high band: everything above the (highest) split." } } },
+        { "Mixer", "", "", "",
+          { { "in:in 1", "Mixer inlet 1, with its own Level 1 and Pan 1." },
+            { "in:in 2", "Mixer inlet 2, with its own Level 2 and Pan 2." },
+            { "in:in 3", "Mixer inlet 3, with its own Level 3 and Pan 3." },
+            { "in:in 4", "Mixer inlet 4, with its own Level 4 and Pan 4." },
+            { "out:out", "All four inlets mixed, in stereo." } } },
+        { "Crossfade", "", "", "",
+          { { "in:a", "Sound A: what you hear at position 0 %." },
+            { "in:b", "Sound B: what you hear at position 100 %." },
+            { "in:mix", "Modulation in (orange, 0 to 1): moves the fade toward B by Mod depth." },
+            { "out:out", "The blend of A and B, in stereo." } } },
+        { "LFO", "", "", "", { modOut } },
+        { "Env Follower", "", "", "",
+          { { "in:side", "Sidechain: the sound to follow when Source is Sidechain (ignored when Source is Tuba)." },
+            { "out:out", "How loud it is (orange, 0 to 1): wire it into an orange inlet to follow your playing." } } },
+        { "Compressor", "", "", "", { grOut } },
+        { "Limiter", "", "", "", { grOut } },
+        { "Transient Shaper", "", "", "",
+          { { "out:gr", "How much it is cutting right now (orange, 0 to 1 over 0 to 24 dB). Only the cuts, not the boosts." } } },
+        { "Noise Gate", "", "", "",
+          { { "out:isGating", "1 while the gate is shut, 0 while it is open (orange): wire it in for a \"when I stop "
+                              "playing\" move." } } },
+        { "Stutter", "", "", "",
+          { { "out:stutter", "Only the repeats (silent while not stuttering). Wire it AND the dry outlet onward, or you lose "
+                             "your sound." },
+            { "out:dry", "Your sound: turned off while the repeats play (Dry mode Gated), or always on (Thru)." } } },
+        { "Looper", "", "", "",
+          { { "out:loop", "Only the loop playing back. Wire it AND the dry outlet onward." },
+            { "out:dry", "Your live sound, untouched." } } },
+        { "Drum Sampler", "", "", "",
+          { { "out:out", "The drums, in stereo." },
+            { "out:kick", "The kick drum's level (orange, 0 to 1): wire it into a Gain's mod inlet to duck the tuba on each "
+                          "kick." } } },
+        { "Metronome", "", "", "",
+          { { "out:out", "The clicks. Wire them to an Output on your headphone pair (3-4), so the audience doesn't hear "
+                         "them." } } },
+    };
+    return t;
+}
+
+} // namespace tubarig::descriptions

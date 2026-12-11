@@ -3496,3 +3496,86 @@ old pile-up. View: bindings: tap a button wired to a Toggle and watch its `press
   node was deleted.
 - `trim_in` is filtered in `blockCatalog()` by the same rule `EffectNode::processNode` uses;
   a block that later gains an audio input 0 shows it again automatically.
+
+## QA pass B: views, toolbar, zoom, arrange, hover help — 2026-12-11
+
+From `PLAN_QA_B.md` (now in `archive/`), with the human's answers. Item 5 (tighter space
+between the blocks and the canvas edge) is **not done**, at the human's request: it gets its own
+review. What was found about it: the scroll margin has been 60 px since 6a; the big empty
+space comes from `Canvas::centreOnBoxes()` centring a small rig on load and from the scroll
+limit letting a rig that fits slide to either edge.
+
+**Built.**
+- **View button** (`ViewButton` in `app/Main.cpp`): its left third goes to the previous view,
+  its right third to the next (rig, bindings, perform), its middle toggles **Split view**. A blue
+  bar sits under the third of the view shown (under the first two in Split); dim `<` and `>`
+  mark the sides. The label reads `View: split` in Split view.
+- **Split view:** the Rig editor on the left, the Bindings editor on the right (each with its
+  palette), a divider between. The editor last clicked is the active one: its side panel (the
+  Inspector, or the binding settings) moves into the right column above the Gain Strip (the
+  controller view hides), and Load/Save follow it. Choosing Perform leaves Split view. Editors
+  have `setPanelExternal()`; the main window reparents the panels and gives them back.
+- **Toolbar overflow:** nothing is squeezed any more. Items that don't fit move into a `>>`
+  menu at the right end, in this order: status text, Theme, beat cells, Link, time signature,
+  Audio..., Tap, BPM (Power, Load, Save, View, Learn and Play never hide). The menu offers what
+  they did: the status as a line, Tempo +1 / -1 / +10 / -10 BPM, Tap tempo, a Time signature
+  submenu, Link, the current beat, Audio settings..., Theme. The status text now shows on one
+  line, whole, or goes into the menu; the toolbar re-lays out when it changes.
+  `TransportBar::setHiddenParts` / `widthFor` / `addMenuItems` / `handleMenuItem`.
+- **Gain Strip labels** run diagonally (45 degrees, reading up to the right, ending under their
+  meter), so long block ids show whole. The label area is as tall as the longest id needs (at
+  most 90 px); the meters start further right when the first labels need the room.
+  `text::width()` added to `TextDraw.h`.
+- **Per-pane zoom** (`app/ui/PaneZoom.h`): Cmd+= / Cmd+- (Cmd+0 resets) zoom whatever pane is
+  under the pointer, each independently: the palettes (both share one), the Rig canvas, the
+  Bindings canvas, the Perform view (Active Bindings and its big Gain Strip), the Inspector
+  (and the binding settings panel). Steps of 12 %, 50-200 % for panels; canvases use their own
+  zoom (as Cmd+scroll, 25-400 %, about the pointer). Panels zoom through YUP Component
+  transforms, so their clicks and wheel follow. A `PaneInputFilter` (a `DesktopInputFilter`)
+  sees the keys before the focused component. Saved in `Application Support/TubaRig/ui-zoom.txt`.
+  `Canvas::zoomBy` / `setZoom`; `centreOnBoxes()` keeps the zoom.
+- **Align / Distribute** (both editors, as in Max): **Cmd+Y** aligns the selection (a row takes
+  the topmost box's y, a column the leftmost box's x, by how the centres spread);
+  **Shift+Opt+Cmd+H / V** spreads 3+ boxes evenly (the outer boxes stay, equal gaps between
+  edges). Maths in `engine/graph/Arrange.h`. **Cmd+Y is no longer Redo** (Shift+Cmd+Z is).
+  Moves go through the new `edits::moveBlocks` / `bedits::moveBlocks`: one undo step, so
+  dragging a multi-selection is now one undo step too (it was one per box).
+- **Binding settings hover help** (`BindingSettingsPanel`): a help panel at the bottom, as in
+  the Rig inspector: hovering the block's name shows what it does, a setting its default and
+  description, a port its type and description. Texts in `engine/bindings/BindingDescriptions`
+  (every block, setting, inlet and outlet); the palette hover help uses them too.
+- **Port tooltips on both canvases:** rest the pointer on any inlet or outlet for 0.5 s: a box
+  shows `inlet N: name (type)` and what it is for. Rig ports: `CatalogEntry::inputNames /
+  outputNames / inputHelp / outputHelp`, from `engine/graph/descriptions/Ports.cpp` (specific
+  texts: Input, Output, Gain's mod, Crossover bands, Mixer, Crossfade, LFO, Env Follower,
+  gain-reduction outlets, the Gate's isGating, Stutter, Looper, Drum Sampler, Metronome) or a
+  text for the port's kind. Binding ports: `bdescriptions::portText`. `Canvas::portHelp`.
+- The Bindings view's status line no longer wraps (it's narrow in Split view).
+
+**Gates.** `just test` (+5: `Arrange.*` align picks the axis, distribute evens the gaps,
+`moveBlocks` is one undo step in both models; `BindingDescriptions.EveryBlockSettingAndPortIsDescribed`;
+`Catalog.EveryPortHasATooltip`, every port of every block has an ASCII tooltip and the table
+names only real ports), `just rtsan` clean, `just swap-test` PASS, `just canvas-fps` 60.0 fps
+(paint 0.93 ms). Seen in the app (full-screen control): Split view with the panel in the right
+column, the View button's bar, palette and inspector zoom, a canvas port tooltip, the binding
+settings help (setting and block name), the overflow menu wide and narrow (Audio, Tap, time
+signature, Link, beat cells and Theme collapse; BPM stays), Cmd+Y and Shift+Opt+Cmd+V on the
+bindings then Cmd+Z (one step each; the saved bindings unchanged after), the diagonal Gain Strip
+labels on 20 meters. Not checked in the app: the Perform view's zoom, Distribute H, popup menus
+opened from a zoomed panel (their placement), the light theme.
+
+**Try.** `just run`. Click the middle of **View**: Split view; click a block on either side and
+the right column shows its panel. Point at the palette and press Cmd+= twice, Cmd+0 to reset.
+Rest the pointer on an outlet. Select three blocks: Cmd+Y, then Shift+Opt+Cmd+H. Narrow the
+window: toolbar items move into `>>`.
+
+**Gotchas for next session.**
+- Popup menus opened from a zoomed panel (Inspector pair/file menus, binding settings menus)
+  are placed by YUP from the panel's target area; if they land off at 150 %+, convert the area
+  with `getRelativeArea` to an unzoomed parent.
+- In Split view the Inspector and settings panel are children of the main component, not of
+  their editors; `setPanelExternal (false)` hands them back (leaving Split does it).
+- The Gain Strip's stage deltas still crowd at very narrow slots (as before).
+- A new Rig block with a second audio port or a mod outlet should get a line in
+  `descriptions/Ports.cpp`; new binding blocks need their texts in `BindingDescriptions.cpp`
+  (the tests fail until they have them).

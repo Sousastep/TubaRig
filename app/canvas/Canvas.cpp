@@ -3,6 +3,7 @@
 // Zoom/pan maths, hit tests and the wire-drag state machine are adapted from YUP's
 // AudioGraphComponent (modules/yup_audio_gui/graph, ISC licence, (c) kunitoki).
 #include "Canvas.h"
+#include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
 #include <algorithm>
@@ -15,7 +16,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &paper = theme::colors.paper, &ink = theme::colors.ink, &blue = theme::colors.blue, &grey = theme::colors.grey, &red = theme::colors.red, &green = theme::colors.green, &modColor = theme::colors.mod;
+const yup::Color &paper = theme::colors.paper, &ink = theme::colors.ink, &blue = theme::colors.blue, &grey = theme::colors.grey, &red = theme::colors.red, &green = theme::colors.green, &modColor = theme::colors.mod, &dim = theme::colors.dim;
 
 /** Dotted, dashed or doubled straight line (Pd-style control cords). */
 void strokeStyled (yup::Graphics& g, yup::Point<float> a, yup::Point<float> b, CordStyle style, float zoom)
@@ -317,9 +318,93 @@ void Canvas::centreOnBoxes()
     auto bounds = boxBounds (boxes.front());
     for (const auto& b : boxes)
         bounds = bounds.unionWith (boxBounds (b));
-    zoom = 1.0f;
-    offset = getLocalBounds().getCenter() - bounds.getCenter();
+    offset = getLocalBounds().getCenter() - bounds.getCenter() * zoom;
     repaint();
+}
+
+void Canvas::zoomBy (float factor, yup::Point<float> about)
+{
+    const auto anchor = screenToCanvas (about);
+    zoom = std::clamp (zoom * factor, 0.25f, 4.0f);
+    offset = about - anchor * zoom;
+    setTooltipPort (std::nullopt, {});
+    repaint();
+}
+
+void Canvas::setZoom (float newZoom)
+{
+    zoomBy (newZoom / zoom, getLocalBounds().getCenter());
+}
+
+std::vector<std::pair<std::string, yup::Rectangle<float>>> Canvas::getSelectedBounds() const
+{
+    std::vector<std::pair<std::string, yup::Rectangle<float>>> r;
+    for (const auto& b : boxes)
+        if (selection.count (b.id) != 0)
+            r.emplace_back (b.id, boxBounds (b));
+    return r;
+}
+
+void Canvas::setTooltipPort (std::optional<PortHit> port, yup::Point<float> at)
+{
+    const bool same = port.has_value() == tipPort.has_value()
+                   && (! port.has_value() || (port->box == tipPort->box && port->port == tipPort->port && port->isInput == tipPort->isInput));
+    if (same)
+        return;
+    tipPort = port;
+    tipAt = at;
+    tipSince = yup::Time::getMillisecondCounterHiRes();
+    repaint();
+}
+
+void Canvas::mouseMove (const yup::MouseEvent& e)
+{
+    setTooltipPort (portHelp ? portAt (e.getPosition()) : std::nullopt, e.getPosition());
+}
+
+void Canvas::mouseExit (const yup::MouseEvent&)
+{
+    setTooltipPort (std::nullopt, {});
+}
+
+void Canvas::paintTooltip (yup::Graphics& g)
+{
+    if (! tipPort.has_value() || interaction != Interaction::idle || ! portHelp
+        || yup::Time::getMillisecondCounterHiRes() - tipSince < tooltipDelayMs
+        || tipPort->box < 0 || tipPort->box >= static_cast<int> (boxes.size()))
+        return;
+    const auto [title, body] = portHelp (boxes[static_cast<std::size_t> (tipPort->box)].id, tipPort->isInput, tipPort->port);
+    if (title.isEmpty())
+        return;
+
+    // A box beside the port: below an outlet, above an inlet; kept inside the view
+    const float width = std::min (260.0f, getWidth() - 16.0f), pad = 6.0f;
+    const auto bodyFont = font.withHeight (11.0f), titleFont = font.withHeight (12.0f);
+    const float line = text::lineHeight (bodyFont);
+    const int lines = body.isEmpty() ? 0 : std::min (8, text::numLines (body, bodyFont, width - 2.0f * pad));
+    const float height = pad * 2.0f + text::lineHeight (titleFont) + (lines > 0 ? 3.0f + static_cast<float> (lines) * line : 0.0f);
+    const auto port = portScreenPos (*tipPort);
+    float x = std::clamp (port.getX() - 12.0f, 8.0f, std::max (8.0f, getWidth() - width - 8.0f));
+    float y = tipPort->isInput ? port.getY() - height - 10.0f : port.getY() + 10.0f;
+    if (y < 4.0f)
+        y = port.getY() + 10.0f;
+    if (y + height > getHeight() - 4.0f)
+        y = std::max (4.0f, port.getY() - height - 10.0f);
+    const yup::Rectangle<float> r (x, y, width, height);
+    g.setFillColor (paper);
+    g.fillRect (r);
+    g.setStrokeColor (ink);
+    g.setStrokeWidth (1.0f);
+    g.strokeRect (r.reduced (0.5f));
+    auto area = r.reduced (pad);
+    g.setFillColor (ink);
+    text::fillLine (g, title, titleFont, area.removeFromTop (text::lineHeight (titleFont)), yup::Justification::topLeft);
+    if (lines > 0)
+    {
+        area.removeFromTop (3.0f);
+        g.setFillColor (dim);
+        text::fillLines (g, body, bodyFont, area, yup::Justification::topLeft, lines);
+    }
 }
 
 //==============================================================================
@@ -444,12 +529,17 @@ void Canvas::paintContent (yup::Graphics& g)
         g.setFillColor (grey);
         g.fillFittedText (*previewLabel, font.withHeight (fontHeight * zoom), r.reduced (5.0f * zoom, 0.0f), yup::Justification::centerLeft);
     }
+
+    paintTooltip (g);
 }
 
 //==============================================================================
 void Canvas::mouseDown (const yup::MouseEvent& e)
 {
     takeKeyboardFocus();
+    setTooltipPort (std::nullopt, {});
+    if (onActivated)
+        onActivated();
     const auto pos = e.getPosition();
     downScreen = lastScreen = pos;
 
@@ -681,10 +771,7 @@ bool Canvas::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wh
 {
     if (e.getModifiers().isCommandDown())
     {
-        const auto pos = e.getPosition();
-        const auto anchor = screenToCanvas (pos);
-        zoom = std::clamp (zoom * std::pow (1.12f, wheel.getDeltaY()), 0.25f, 4.0f);
-        offset = pos - anchor * zoom;
+        zoomBy (std::pow (1.12f, wheel.getDeltaY()), e.getPosition());
     }
     else
     {

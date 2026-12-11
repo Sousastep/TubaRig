@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "BindingDescriptions.h"
+
+namespace tubarig::bdescriptions
+{
+
+const std::vector<Block>& all()
+{
+    static const std::vector<Block> t {
+        // Gamepad
+        { "Button", "One gamepad button. Held is on while you hold it; press and release fire once when it goes down and up.",
+          { { "button", "Which button: a b x y, the bumpers lb rb, the stick clicks ls rs, start, back, guide, share, the D-pad "
+                        "arrows, or the Elite paddles p1 to p4." },
+            { "out:held", "On (gate) while the button is held down." },
+            { "out:press", "Fires once (trigger) when the button goes down." },
+            { "out:release", "Fires once (trigger) when the button comes back up." } } },
+        { "AnalogTrigger", "One of the analog triggers (LT or RT): how far it is squeezed, from 0 (resting) to 1 (all the way).",
+          { { "side", "Which trigger: left (LT) or right (RT)." },
+            { "out:value", "How far the trigger is squeezed, 0 to 1." } } },
+        { "Stick", "One thumbstick, raw: x and y from -1 to 1, up and right positive. Usually followed by a Deadzone and a "
+                   "SplitAxes.",
+          { { "side", "Which stick: left or right." },
+            { "out:xy", "The stick's position (x, y), each -1 to 1." } } },
+        { "DPad", "The D-pad as one direction (0 released, 1 up, then clockwise to 8 up-left) and four arrow gates. It stops "
+                  "a rolled diagonal from firing a stray arrow.",
+          { { "diagonal_mode", "latch: a diagonal locks out single arrows until you let go of the pad. delay: the lock ends a "
+                               "moment after you leave the diagonal. off: the raw pad." },
+            { "cardinal_delay_ms", "How long a single arrow must be held alone before it counts, in ms. 0 = at once." },
+            { "release_delay_ms", "delay mode: how long after leaving a diagonal single arrows count again, in ms." },
+            { "out:direction", "The direction: 0 released, 1 up, 2 up-right, 3 right ... 8 up-left." },
+            { "out:up", "On while up is pressed." },
+            { "out:down", "On while down is pressed." },
+            { "out:left", "On while left is pressed." },
+            { "out:right", "On while right is pressed." },
+            { "out:pressed", "On while any D-pad button is held." },
+            { "out:press", "Fires when the direction changes to a new one." },
+            { "out:release", "Fires when the last D-pad button lets go." } } },
+        { "Deadzone", "Ignores small stick movements near the centre, so a resting stick reads 0, then rescales so full throw "
+                      "still reaches 1.",
+          { { "mode", "scaled_radial: a round deadzone, smooth outside it (best for most uses). radial: round, with a step "
+                      "at its edge. axial: each axis on its own." },
+            { "inner", "The deadzone's size, 0 to 1 of full throw. 0.15 hides most stick drift." },
+            { "outer", "Where full output is reached, 0 to 1. Below 1 reaches the top before the stick's edge." },
+            { "in:xy", "A stick's raw position." },
+            { "out:xy", "The position with the deadzone removed, -1 to 1." },
+            { "out:inDeadzone", "On while the stick rests inside the deadzone." } } },
+        { "SplitAxes", "Splits a stick into separate values: x and y (-1 to 1), and each direction on its own (0 to 1).",
+          { { "in:xy", "A stick position (after a Deadzone, usually)." },
+            { "out:x", "Left-right, -1 (left) to 1 (right)." },
+            { "out:y", "Down-up, -1 (down) to 1 (up)." },
+            { "out:up", "How far the stick is pushed up, 0 to 1." },
+            { "out:down", "How far it is pushed down, 0 to 1." },
+            { "out:left", "How far it is pushed left, 0 to 1." },
+            { "out:right", "How far it is pushed right, 0 to 1." } } },
+        { "Rumble", "Makes the controller rumble when its inlet goes on. Wire an Interval into it as a keep-alive, so the "
+                    "controller doesn't switch itself off.",
+          { { "low", "The low (big) motor's strength, in %." },
+            { "high", "The high (small) motor's strength, in %." },
+            { "duration_ms", "How long each rumble lasts, in ms." },
+            { "pad", "active: the controller in use. all: every connected controller." },
+            { "in:trigger", "Rumbles once each time this goes on (a trigger, or a button press)." } } },
+
+        // Shape
+        { "Scale", "Maps one range of numbers onto another: e.g. a stick's 0 to 1 onto a delay feedback of 45 to 110.",
+          { { "in_min", "The input value that maps to out_min." },
+            { "in_max", "The input value that maps to out_max." },
+            { "out_min", "What in_min becomes." },
+            { "out_max", "What in_max becomes. Smaller than out_min flips the direction." },
+            { "clamp", "1: never go past out_min / out_max. 0: keep going beyond them." },
+            { "in:in", "The value to rescale." },
+            { "out:out", "The rescaled value." } } },
+        { "Curve", "Bends a 0 to 1 value so it moves slowly at first and faster later (or the other way): finer control "
+                   "where you need it.",
+          { { "shape", "power: x to the Amount. exp and log: steep at one end. scurve: gentle at both ends. audio: like a "
+                       "volume knob." },
+            { "amount", "How strongly it bends (power: the exponent; 1 = straight)." },
+            { "bipolar", "1: bends -1 to 1 the same way on both sides of 0 (for stick x and y). 0: 0 to 1 only." },
+            { "in:in", "The value to bend, 0 to 1 (or -1 to 1 when bipolar)." },
+            { "out:out", "The bent value." } } },
+        { "Smooth", "Lets a value glide instead of jumping, with separate times for going up and coming down.",
+          { { "up_ms", "How long it takes to rise, in ms (about two thirds of the way)." },
+            { "down_ms", "How long it takes to fall, in ms. Longer = it eases back after you let go." },
+            { "in:in", "The value to smooth." },
+            { "out:out", "The smoothed value." } } },
+
+        // Logic
+        { "Toggle", "Each trigger flips it on or off: tap a button once for on, again for off.",
+          { { "initial", "1: starts on. 0: starts off." },
+            { "in:toggle", "Each trigger flips the state." },
+            { "in:reset", "A trigger here sets it back to the initial state." },
+            { "out:on", "On or off." } } },
+        { "LongPress", "Tells a tap from a hold: one button, two actions.",
+          { { "ms", "How long you must hold for a long press, in ms." },
+            { "in:gate", "A button's held output." },
+            { "out:long", "Fires once the button has been held for ms." },
+            { "out:short", "Fires when the button is released before ms." } } },
+        { "Logic", "Combines on/off signals: and (all on), or (any on), xor (an odd number on), not (flips a).",
+          { { "op", "and, or, xor over the wired inlets; not flips inlet a." },
+            { "in:a", "An on/off input." },
+            { "in:b", "An on/off input." },
+            { "in:c", "An on/off input." },
+            { "in:d", "An on/off input." },
+            { "out:out", "The result, on or off." } } },
+        { "Select", "Picks one of four values by an index: e.g. a Menu choosing between four fixed settings.",
+          { { "offset", "Subtracted from the index first: offset 1 makes index 1 pick in0." },
+            { "in:index", "Which value to pick: 0 to 3." },
+            { "in:in0", "The value picked by index 0." },
+            { "in:in1", "The value picked by index 1." },
+            { "in:in2", "The value picked by index 2." },
+            { "in:in3", "The value picked by index 3." },
+            { "out:out", "The picked value." } } },
+        { "Menu", "A number you step through with next and prev, like a preset menu: 0, 1, 2 ... items - 1.",
+          { { "items", "How many choices. Names, if given, sets this by itself." },
+            { "wrap", "1: after the last choice comes the first again. 0: it stops at the ends." },
+            { "initial", "The choice it starts on, from 0." },
+            { "names", "Optional names for the choices, separated by commas." },
+            { "in:next", "Steps to the next choice." },
+            { "in:prev", "Steps to the previous choice." },
+            { "in:set", "Jumps to the value inlet's choice." },
+            { "in:value", "The choice set jumps to." },
+            { "out:index", "The current choice, from 0." } } },
+        { "Layer", "Gives one control several jobs with modifier buttons: e.g. hold LB and the D-pad does something else.",
+          { { "on_switch", "zero: the banks you leave read 0, so nothing stays pressed. hold: they keep their last value." },
+            { "in:in", "The index to route (a D-pad direction, say)." },
+            { "in:mod_a", "Modifier A (a held button)." },
+            { "in:mod_b", "Modifier B (a held button). Unwired: a two-way shift on A alone." },
+            { "out:none", "The index while no modifier is held." },
+            { "out:a", "The index while only A is held." },
+            { "out:b", "The index while only B is held." },
+            { "out:ab", "The index while A and B are both held." } } },
+        { "ValueGate", "Lets a value through only while open: e.g. lock a control out while another button is held.",
+          { { "when_closed", "ignore: keep the value, skip changes made while closed. hold: keep it, jump on reopen. default: "
+                             "go to Default value. ramp: glide there." },
+            { "default_value", "The value it goes to while closed (default and ramp)." },
+            { "ramp_ms", "ramp: how long the glide to Default value takes, in ms." },
+            { "in:in", "The value to pass on." },
+            { "in:open", "On = open. Unwired = always open." },
+            { "out:out", "The value." } } },
+
+        // Rig
+        { "Target", "Moves a Rig block's parameter: the end of most bindings. The parameter is outlined blue in the inspector "
+                    "while bound.",
+          { { "node", "Which Rig block to move." },
+            { "param", "Which of its parameters." },
+            { "mode", "absolute: the input in the parameter's own units. normalized: 0 to 1 across its range. relative: the "
+                      "input nudges it up or down." },
+            { "combine", "When several Targets move the same parameter: last wins, or add, multiply, max, min, or priority." },
+            { "priority", "With several Targets on one parameter, a higher priority always wins." },
+            { "rate", "relative: how fast a full input moves it, in ranges per second." },
+            { "node_type", "If the block is deleted, the first block of this type with the same parameter is used instead." },
+            { "in:in", "The value to write." } } },
+        { "GraphAction", "On a trigger, changes the rig itself: bypass a block, switch its variant, or load a preset.",
+          { { "action", "bypass: on/off. variant: switch the block's variant. preset: load a saved rig." },
+            { "node", "Which Rig block (bypass and variant)." },
+            { "arg", "bypass: toggle, on or off. variant: next, prev or a name. preset: the preset's name." },
+            { "in:trigger", "Does it once each time this fires." } } },
+
+        // Tempo
+        { "EngineInput", "Reads the engine: the tempo and beat, or the tuba analysis (level, pitch, playing, onsets).",
+          { { "signal", "tempo (BPM), beat_phase / bar_phase (0 to 1), beat / bar (counts), playing, envelope (your level, 0 "
+                        "to 1), is_playing, pitch_hz, pitch_conf, onset." },
+            { "out:value", "The signal's value." },
+            { "out:trigger", "Fires on the signal's event: each beat, bar or onset, or when a gate turns on." } } },
+        { "TapTempo", "Tap a button in time to set the tempo; the first tap of a run lands on beat 1.",
+          { { "round_bpm", "1: round the tempo to a whole BPM. 0: keep the exact average." },
+            { "timeout_s", "A pause this long, in seconds, starts a new run of taps." },
+            { "max_taps", "How many of the latest taps are averaged (2 to 16)." },
+            { "in:tap", "Each trigger is one tap." },
+            { "out:bpm", "The tempo the taps set." },
+            { "out:tapped", "Fires on each tap." } } },
+        { "Subdivision", "Turns an index into a note length at the current tempo: in ms, Hz and beats.",
+          { { "table", "Which note lengths the index steps through: all, or only straight, dotted, triplet or quintuplet." },
+            { "offset", "Added to the index: offset 5 makes index 0 the sixth length." },
+            { "in:index", "Which note length, from 0." },
+            { "out:ms", "The length in milliseconds (wire it to a delay's time)." },
+            { "out:hz", "The rate in Hz (one per note length)." },
+            { "out:beats", "The length in beats (quarter notes)." },
+            { "out:subdiv", "The note length as a subdivision choice, for a synced block's Subdivision." } } },
+        { "SubdivMap", "Gives each D-pad direction a note length: press one to switch a synced effect to it.",
+          { { "initial", "The note length before any press." },
+            { "up", "The note length for up (none = ignore)." },
+            { "up_right", "The note length for up-right (none = ignore)." },
+            { "right", "The note length for right (none = ignore)." },
+            { "down_right", "The note length for down-right (none = ignore)." },
+            { "down", "The note length for down (none = ignore)." },
+            { "down_left", "The note length for down-left (none = ignore)." },
+            { "left", "The note length for left (none = ignore)." },
+            { "up_left", "The note length for up-left (none = ignore)." },
+            { "in:direction", "A D-pad direction (0 to 8)." },
+            { "in:enable", "Off: presses are ignored. Unwired = on." },
+            { "out:subdiv", "The chosen note length, for a synced block's Subdivision." },
+            { "out:changed", "Fires when a press picks a length." },
+            { "out:repeat_hold", "On while you hold the direction of the length already chosen (e.g. flip an LFO)." } } },
+        { "Clock", "The engine's beat as triggers and phases: a trigger on every beat, bar or note length, with swing.",
+          { { "subdiv", "The note length the subdiv outlet fires on." },
+            { "swing", "Delays every second note, in %: 50 % is a triplet swing." },
+            { "in:reset", "Makes this moment beat 1." },
+            { "out:beat_phase", "Where it is in the beat, 0 to 1." },
+            { "out:bar_phase", "Where it is in the bar, 0 to 1." },
+            { "out:beat", "Fires on every beat." },
+            { "out:bar", "Fires on every bar line." },
+            { "out:subdiv", "Fires on every note of Subdivision (swung)." } } },
+        { "ControlLFO", "A slow wave for bindings, 0 to 1: free in Hz or locked to the tempo. Wire it through Scale into a "
+                        "Target.",
+          { { "sync", "free: Rate in Hz. sync: locked to the tempo, at Subdivision." },
+            { "sync_mode", "On a Subdivision change while synced. off: smooth. lock: jumps onto the beat. cycle: lands on the "
+                           "beat at the next bar." },
+            { "rate_hz", "Cycles per second when free." },
+            { "subdiv", "The length of one cycle when synced." },
+            { "shape", "sine, tri, saw_up, saw_down or square." },
+            { "phase", "Shifts the wave, 0 to 1 of a cycle." },
+            { "in:reset", "Restarts the wave from its start." },
+            { "out:value", "The wave, 0 to 1." } } },
+        { "Transport", "On a trigger, works the engine clock: tap tempo, play, stop, or put beat 1 here.",
+          { { "action", "tap, play, stop, toggle_play, or align_beat_1 (the next bar line starts now)." },
+            { "in:trigger", "Does the action each time this fires." } } },
+        { "LooperState", "Reads a Looper: what it is doing, where it is in the loop, and when each loop starts.",
+          { { "node", "Which Looper block in the rig." },
+            { "node_type", "If that block is gone, the first block of this type is used." },
+            { "out:state", "0 stopped, 1 armed, 2 recording, 3 playing, 4 overdubbing, 5 stopping." },
+            { "out:position", "Where it is in the loop, 0 to 1." },
+            { "out:recording", "On while recording or overdubbing." },
+            { "out:loop_start", "Fires when recording starts and at the top of each loop." } } },
+
+        // Utility
+        { "Interval", "Fires every few seconds, whatever the tempo. Into a Rumble, it keeps a wireless controller awake.",
+          { { "period_s", "How often it fires, in seconds (up to 600). 240 keeps most controllers awake." },
+            { "start", "after_period: first fires one period in. immediately: also fires when it starts." },
+            { "in:enable", "Off stops it. Unwired = on." },
+            { "in:reset", "Restarts the count." },
+            { "out:trigger", "Fires once every period." },
+            { "out:phase", "How far through the period it is, 0 to 1." } } },
+    };
+    return t;
+}
+
+namespace
+{
+const Block* find (const std::string& type)
+{
+    for (const auto& b : all())
+        if (type == b.type)
+            return &b;
+    return nullptr;
+}
+
+std::string textFor (const std::string& type, const std::string& id)
+{
+    if (const auto* b = find (type))
+        for (const auto& t : b->texts)
+            if (id == t.id)
+                return t.text;
+    return {};
+}
+} // namespace
+
+std::string about (const std::string& type)
+{
+    const auto* b = find (type);
+    return b != nullptr ? b->about : "";
+}
+
+std::string settingText (const std::string& type, const std::string& key) { return textFor (type, key); }
+
+std::string portText (const std::string& type, bool input, const std::string& name)
+{
+    return textFor (type, (input ? "in:" : "out:") + name);
+}
+
+} // namespace tubarig::bdescriptions

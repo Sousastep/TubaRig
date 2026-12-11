@@ -84,4 +84,30 @@ const char* paramText (const std::string& type, const std::string& variant, cons
     return "";
 }
 
+std::string portText (const std::string& type, const std::string& variant, bool input, int index, const std::string& name, bool mod)
+{
+    const auto key = std::string (input ? "in:" : "out:") + name;
+    const auto findPort = [] (const std::string& t, const std::string& v) -> const Block*
+    {
+        for (const auto& b : portEntries())
+            if (t == b.type && v == b.variant)
+                return &b;
+        return nullptr;
+    };
+    if (const auto* t = paramIn (findPort (type, variant), key))
+        return t;
+    if (! variant.empty())
+        if (const auto* t = paramIn (findPort (type, ""), key))
+            return t;
+    if (mod && input)
+        return "Modulation in (0 to 1): wire an LFO, Env Follower or another orange outlet here to move " + name
+             + ". Mod depth sets how far.";
+    if (mod)
+        return "Modulation out (0 to 1): wire it into an orange inlet to move another block's setting.";
+    if (input)
+        return index == 0 ? "The sound coming in, to be processed." : "Another sound coming in (" + name + ").";
+    return index == 0 ? "The processed sound: wire it to the next block, a Mixer or an Output."
+                      : "Another sound going out (" + name + ").";
+}
+
 } // namespace tubarig::descriptions

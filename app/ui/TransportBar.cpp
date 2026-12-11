@@ -142,20 +142,111 @@ void TransportBar::update()
     repaint();
 }
 
+namespace
+{
+constexpr float playW = 52.0f, bpmW = 92.0f, tapW = 44.0f, signatureW = 46.0f, linkW = 66.0f, beatsW = 112.0f, gapW = 6.0f;
+}
+
+float TransportBar::widthFor (int mask)
+{
+    float w = playW;
+    if ((mask & bpmPart) == 0)
+        w += gapW + bpmW;
+    if ((mask & tapPart) == 0)
+        w += gapW + tapW;
+    if ((mask & signaturePart) == 0)
+        w += gapW + signatureW;
+    if ((mask & linkPart) == 0 && Engine::isLinkAvailable())
+        w += gapW + linkW;
+    if ((mask & beatsPart) == 0)
+        w += gapW + 2.0f + beatsW;
+    return w;
+}
+
+void TransportBar::setHiddenParts (int mask)
+{
+    if (mask == hidden)
+        return;
+    hidden = mask;
+    resized();
+    repaint();
+}
+
 void TransportBar::resized()
 {
     auto r = getLocalBounds();
-    playButton.setBounds (r.removeFromLeft (52.0f));
-    r.removeFromLeft (6.0f);
-    bpmReadout->setBounds (r.removeFromLeft (92.0f));
-    r.removeFromLeft (6.0f);
-    tapButton.setBounds (r.removeFromLeft (44.0f));
-    r.removeFromLeft (6.0f);
-    signatureButton.setBounds (r.removeFromLeft (46.0f));
-    r.removeFromLeft (6.0f);
-    linkButton.setBounds (r.removeFromLeft (66.0f));
-    r.removeFromLeft (8.0f);
-    indicatorArea = r;
+    playButton.setBounds (r.removeFromLeft (playW));
+    const auto place = [&] (yup::Component& c, int part, float w)
+    {
+        const bool show = (hidden & part) == 0 && (part != linkPart || Engine::isLinkAvailable());
+        c.setVisible (show);
+        if (show)
+        {
+            r.removeFromLeft (gapW);
+            c.setBounds (r.removeFromLeft (w));
+        }
+    };
+    place (*bpmReadout, bpmPart, bpmW);
+    place (tapButton, tapPart, tapW);
+    place (signatureButton, signaturePart, signatureW);
+    place (linkButton, linkPart, linkW);
+    if ((hidden & beatsPart) == 0)
+    {
+        r.removeFromLeft (gapW + 2.0f);
+        indicatorArea = r;
+    }
+    else
+        indicatorArea = {};
+}
+
+void TransportBar::addMenuItems (yup::PopupMenu& m, int mask, int firstId)
+{
+    if ((mask & bpmPart) != 0)
+    {
+        m.addItem ("Tempo: " + yup::String (shown.bpm, 1) + " BPM", firstId, false);
+        m.addItem ("Tempo +1 BPM", firstId + 1);
+        m.addItem ("Tempo -1 BPM", firstId + 2);
+        m.addItem ("Tempo +10 BPM", firstId + 3);
+        m.addItem ("Tempo -10 BPM", firstId + 4);
+    }
+    if ((mask & tapPart) != 0)
+        m.addItem ("Tap tempo", firstId + 5, true, false, "T");
+    if ((mask & signaturePart) != 0)
+    {
+        auto sub = yup::PopupMenu::create();
+        for (std::size_t i = 0; i < std::size (signatureBeats); ++i)
+            sub->addItem (timeSignatureName (signatureBeats[i]), firstId + 10 + static_cast<int> (i), true, signatureBeats[i] == shown.beatsPerBar);
+        m.addSubMenu ("Time signature: " + timeSignatureName (shown.beatsPerBar), sub);
+    }
+    if ((mask & linkPart) != 0 && Engine::isLinkAvailable())
+        m.addItem (linkButtonText (shown.linkEnabled, shown.linkPeers), firstId + 20, true, shown.linkEnabled);
+    if ((mask & beatsPart) != 0 && shown.playing)
+    {
+        const int beats = std::clamp (shown.beatsPerBar, minBeatsPerBar, maxBeatsPerBar);
+        m.addItem ("Beat " + yup::String (static_cast<int> (shown.barPhase * beats) % beats + 1) + " of " + yup::String (beats), firstId + 30, false);
+    }
+}
+
+void TransportBar::handleMenuItem (int id, int firstId)
+{
+    const int k = id - firstId;
+    if (k >= 1 && k <= 4)
+    {
+        const double steps[] = { 1.0, -1.0, 10.0, -10.0 };
+        engine.setBpm (std::clamp (std::round ((shown.bpm + steps[k - 1]) * 10.0) / 10.0, minBpm, maxBpm));
+    }
+    else if (k == 5)
+        tap();
+    else if (k >= 10 && k < 10 + static_cast<int> (std::size (signatureBeats)))
+    {
+        const int beats = signatureBeats[static_cast<std::size_t> (k - 10)];
+        engine.setBeatsPerBar (beats);
+        shown.beatsPerBar = beats;
+        updateButtons();
+    }
+    else if (k == 20)
+        linkButton.onClick();
+    repaint();
 }
 
 void TransportBar::paint (yup::Graphics& g)
@@ -164,6 +255,8 @@ void TransportBar::paint (yup::Graphics& g)
     // the rest outlined; nothing is lit while stopped
     const auto& colors = theme::colors;
     const int beats = std::clamp (shown.beatsPerBar, minBeatsPerBar, maxBeatsPerBar);
+    if (indicatorArea.isEmpty())
+        return;
     const float cell = std::min (indicatorArea.getHeight(), std::min (16.0f, indicatorArea.getWidth() / static_cast<float> (beats)));
     if (cell < 4.0f)
         return;

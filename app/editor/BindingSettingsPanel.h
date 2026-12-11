@@ -13,7 +13,10 @@ namespace tubarig
 /** The Binding editor's settings panel: the selected block's settings (click a value: a
     menu for choices, Rig blocks, parameters and action arguments; a text field for numbers
     and names), its ports with their types, and why it is red if it is. While a block is
-    hovered in the palette, the panel shows that block type instead: what it does and its ports. */
+    hovered in the palette, the panel shows that block type instead: what it does and its ports.
+
+    Hover help, as in the Rig inspector: a panel at the bottom says what the hovered setting or
+    port does, or, over the block's name, what the block does (engine/bindings/BindingDescriptions). */
 class BindingSettingsPanel final : public yup::Component
 {
 public:
@@ -27,6 +30,8 @@ public:
 
     void paint (yup::Graphics& g) override;
     void mouseDown (const yup::MouseEvent& e) override;
+    void mouseMove (const yup::MouseEvent& e) override;
+    void mouseExit (const yup::MouseEvent& e) override;
 
 private:
     yup::Rectangle<float> valueBounds (int row) const;
@@ -35,6 +40,21 @@ private:
     void set (const SettingSpec& spec, const yup::var& value);
     void paintPaletteHelp (yup::Graphics& g, const yup::Font& font, const BindingBlockInfo& info);
     float paintPorts (yup::Graphics& g, const yup::Font& font, const BindingBlockInfo& info, float y);
+
+    float listBottom() const;  // the rows end here; the help panel is below
+    void paintHelp (yup::Graphics& g, const yup::Font& font, const BindingBlockInfo* info);
+    void setHover (int setting, int port, bool header);
+
+    struct PortRow
+    {
+        yup::Rectangle<float> bounds;
+        bool input = false;
+        int index = 0;
+    };
+    std::vector<PortRow> portRows;  // laid out by paint(), for hover
+
+    int hoverSetting = -1, hoverPort = -1;  // hoverPort indexes portRows
+    bool hoverHeader = false;
 
     RigSession& session;
     Engine& engine;

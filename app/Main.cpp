@@ -20,6 +20,7 @@
 #include "app/ui/GainStrip.h"
 #include "app/ui/ActiveBindings.h"
 #include "app/ui/GamepadView.h"
+#include "app/ui/PaneZoom.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/WheelUnderPointer.h"
 #include "app/ui/Theme.h"
@@ -82,6 +83,53 @@ struct GamepadRateStats
 };
 
 //==============================================================================
+/** The toolbar's View button: its left third goes to the previous view, its right third to the
+    next (rig, bindings, perform), its middle toggles Split view (rig and bindings side by side).
+    A blue bar under the button sits under the third of the view shown (under the first two in
+    Split view); dim < and > mark the sides. */
+class ViewButton final : public yup::TextButton
+{
+public:
+    enum class Region { previous, split, next };
+
+    /** Where the last press landed. */
+    Region lastRegion() const noexcept { return region; }
+
+    /** Thirds lit: rig 0, bindings 1, perform 2; split lights 0 and 1. */
+    void setIndicator (int first, int count)
+    {
+        litFirst = first;
+        litCount = count;
+        repaint();
+    }
+
+    void mouseDown (const yup::MouseEvent& e) override
+    {
+        const float x = e.getPosition().getX() / std::max (1.0f, getWidth());
+        region = x < 1.0f / 3.0f ? Region::previous : x > 2.0f / 3.0f ? Region::next : Region::split;
+        yup::TextButton::mouseDown (e);
+    }
+
+protected:
+    void paintButton (yup::Graphics& g) override
+    {
+        yup::TextButton::paintButton (g);
+        const auto& colors = tubarig::theme::colors;
+        const float third = getWidth() / 3.0f;
+        g.setFillColor (colors.blue);
+        g.fillRect (third * static_cast<float> (litFirst) + 4.0f, getHeight() - 4.0f, third * static_cast<float> (litCount) - 8.0f, 3.0f);
+        g.setFillColor (colors.dim);
+        const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (11.0f);
+        g.fillFittedText ("<", font, { 3.0f, 0.0f, 10.0f, getHeight() }, yup::Justification::centerLeft);
+        g.fillFittedText (">", font, { getWidth() - 13.0f, 0.0f, 10.0f, getHeight() }, yup::Justification::centerRight);
+    }
+
+private:
+    Region region = Region::next;
+    int litFirst = 0, litCount = 1;
+};
+
+//==============================================================================
 class MainComponent final : public yup::Component
     , private yup::Timer
 {
@@ -103,7 +151,15 @@ public:
         updatePowerButton();
         addAndMakeVisible (powerButton);
 
-        viewButton.onClick = [this] { showView (view == View::rig ? View::bindings : view == View::bindings ? View::perform : View::rig); };
+        viewButton.onClick = [this]
+        {
+            switch (viewButton.lastRegion())
+            {
+                case ViewButton::Region::previous: showView (view == View::rig ? View::perform : view == View::bindings ? View::rig : View::bindings); break;
+                case ViewButton::Region::next: showView (view == View::rig ? View::bindings : view == View::bindings ? View::perform : View::rig); break;
+                case ViewButton::Region::split: setSplit (! split); break;
+            }
+        };
         addAndMakeVisible (viewButton);
         learnButton.onClick = [this] { setLearning (! bindingEditor.isLearning()); };
         addAndMakeVisible (learnButton);
@@ -148,6 +204,12 @@ public:
         addAndMakeVisible (gamepadView);
         addAndMakeVisible (gainStrip);
 
+        overflowButton.setButtonText (">>");
+        overflowButton.onClick = [this] { showOverflowMenu(); };
+        addChildComponent (overflowButton);
+
+        loadZooms();
+
         gamepad.onActiveChanged = [this] { gamepadView.setControllerName (gamepad.getActiveName()); };
         gamepadView.setControllerName (gamepad.getActiveName());
 
@@ -169,36 +231,83 @@ public:
     void resized() override
     {
         auto area = getLocalBounds();
-        auto toolbar = area.removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
-        powerButton.setBounds (toolbar.removeFromLeft (90.0f));
-        toolbar.removeFromLeft (8.0f);
-        settingsButton.setBounds (toolbar.removeFromLeft (80.0f));
-        toolbar.removeFromLeft (8.0f);
-        loadButton.setBounds (toolbar.removeFromLeft (110.0f));
-        toolbar.removeFromLeft (8.0f);
-        saveButton.setBounds (toolbar.removeFromLeft (110.0f));
-        toolbar.removeFromLeft (16.0f);
-        viewButton.setBounds (toolbar.removeFromLeft (120.0f));
-        toolbar.removeFromLeft (8.0f);
-        learnButton.setBounds (toolbar.removeFromLeft (100.0f));
-        toolbar.removeFromLeft (16.0f);
-        transportBar.setBounds (toolbar.removeFromLeft (tubarig::TransportBar::preferredWidth));
-        themeButton.setBounds (toolbar.removeFromRight (90.0f));
-        auto right = area.removeFromRight (340.0f);
+        layoutToolbar (area.removeFromTop (toolbarHeight).reduced (8.0f, 6.0f));
+
+        auto right = area.removeFromRight (rightColumn);
+        const float strip = 230.0f;
+        rigEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
+        bindingEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
         if (view == View::perform)
         {
             // Perform view (PLAN.md §5): Active Bindings over a big Gain Strip; the controller on the right
-            gainStrip.setBounds (area.removeFromBottom (std::max (230.0f, area.getHeight() * 0.5f)));
-            activeBindings.setBounds (area);
+            const float z = zooms[performPane];
+            zoom::setBounds (gainStrip, area.removeFromBottom (std::max (strip, area.getHeight() * 0.5f)), z);
+            zoom::setBounds (activeBindings, area, z);
             gamepadView.setBounds (right);
         }
         else
         {
-            gainStrip.setBounds (right.removeFromBottom (230.0f));
-            gamepadView.setBounds (right);
+            zoom::setBounds (gainStrip, right.removeFromBottom (strip), 1.0f);
+            if (split)
+            {
+                // The active editor's side panel sits in the right column; the controller view hides
+                auto& panel = activePanel();
+                zoom::setBounds (panel, right, zooms[inspectorPane]);
+            }
+            else
+                gamepadView.setBounds (right);
         }
-        rigEditor.setBounds (area);
-        bindingEditor.setBounds (area);
+        if (split)
+        {
+            auto left = area.removeFromLeft (std::round (area.getWidth() * 0.5f));
+            rigEditor.setBounds (left);
+            area.removeFromLeft (1.0f);  // the divider (paint)
+            bindingEditor.setBounds (area);
+        }
+        else
+        {
+            rigEditor.setBounds (area);
+            bindingEditor.setBounds (area);
+        }
+    }
+
+    /** Zooms the pane under a point (this component's coordinates): +1 in, -1 out, 0 back to 100 %.
+        Returns false if no pane is there. */
+    bool zoomPaneAt (yup::Point<float> p, int direction)
+    {
+        const int pane = paneAt (p);
+        if (pane < 0)
+            return false;
+        if (pane == rigCanvasPane || pane == bindingCanvasPane)
+        {
+            auto& canvas = pane == rigCanvasPane ? rigEditor.getCanvas() : bindingEditor.getCanvas();
+            if (direction == 0)
+                canvas.setZoom (1.0f);
+            else
+                canvas.zoomBy (direction > 0 ? zoom::step : 1.0f / zoom::step, canvas.getLocalPoint (this, p));
+            zooms[pane] = canvas.getZoom();
+        }
+        else
+        {
+            zooms[pane] = zoom::stepped (zooms[pane], direction);
+            resized();
+        }
+        saveZooms();
+        repaint();
+        return true;
+    }
+
+    /** A mouse-down anywhere (before the component under it sees it): in Split view the editor
+        clicked becomes the active one (its side panel shows, Load/Save follow it). */
+    void noteMouseDown (yup::Point<float> p)
+    {
+        if (! split)
+            return;
+        const auto inside = [&] (yup::Component& c) { return c.isVisible() && c.getBounds().contains (p); };
+        if (inside (rigEditor) && view != View::rig)
+            setActiveSplitView (View::rig);
+        else if (inside (bindingEditor) && view != View::bindings)
+            setActiveSplitView (View::bindings);
     }
 
     /** T taps the tempo (the canvas and the other views pass unused keys up to here). */
@@ -217,37 +326,254 @@ public:
         g.setFillColor (colors.paper);
         g.fillAll();
 
-        auto toolbar = getLocalBounds().removeFromTop (toolbarHeight).reduced (8.0f, 6.0f);
-        toolbar.removeFromLeft (90.0f + 80.0f + 110.0f + 110.0f + 120.0f + 100.0f + 8.0f * 4.0f + 16.0f + 8.0f + 16.0f + tubarig::TransportBar::preferredWidth);
-        toolbar.removeFromRight (90.0f + 8.0f);
-
         const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
-        g.setFillColor (colors.ink);
-        auto status = (audio.getEngine().isPowered() ? yup::String() : yup::String ("POWER OFF   ")) + deviceStatus() + "   rig: " + rig.getName() + rigStatus();
-        if (yup::Time::getMillisecondCounterHiRes() < flashUntil)
-            status = flashText;
-        tubarig::text::fillLines (g, status, font, toolbar, yup::Justification::centerLeft, 2);  // never a third line
+        if (! statusArea.isEmpty())
+        {
+            g.setFillColor (colors.ink);
+            tubarig::text::fillLine (g, statusText(), font, statusArea, yup::Justification::centerLeft);
+        }
 
         g.setStrokeWidth (1.0f);
         g.setStrokeColor (colors.ink);
         g.strokeLine (0.0f, toolbarHeight, getWidth(), toolbarHeight);
-        g.strokeLine (getWidth() - 340.5f, toolbarHeight, getWidth() - 340.5f, getHeight());
+        g.strokeLine (getWidth() - rightColumn - 0.5f, toolbarHeight, getWidth() - rightColumn - 0.5f, getHeight());
+        if (split && view != View::perform)
+        {
+            const float x = rigEditor.getRight() + 0.5f;
+            g.strokeLine (x, toolbarHeight, x, getHeight());
+        }
+    }
+
+    ~MainComponent() override
+    {
+        zooms[rigCanvasPane] = rigEditor.getCanvas().getZoom();
+        zooms[bindingCanvasPane] = bindingEditor.getCanvas().getZoom();
+        saveZooms();
     }
 
 private:
-    static constexpr float toolbarHeight = 40.0f;
+    static constexpr float toolbarHeight = 40.0f, rightColumn = 340.0f;
 
     enum class View { rig, bindings, perform };
 
+    // Per-pane zoom (Cmd+= / Cmd+- / Cmd+0 over a pane), saved in ui-zoom.txt
+    enum Pane { palettePane, rigCanvasPane, bindingCanvasPane, performPane, inspectorPane, numPanes };
+    float zooms[numPanes] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+
+    static yup::File zoomFile() { return AudioEngine::getSettingsDirectory().getChildFile ("ui-zoom.txt"); }
+
+    void loadZooms()
+    {
+        const auto tokens = yup::StringArray::fromTokens (zoomFile().loadFileAsString(), true);
+        for (int i = 0; i < numPanes && i < tokens.size(); ++i)
+        {
+            const float z = tokens[i].getFloatValue();
+            const bool canvas = i == rigCanvasPane || i == bindingCanvasPane;
+            if (z > 0.0f)
+                zooms[i] = std::clamp (z, canvas ? 0.25f : zoom::minZoom, canvas ? 4.0f : zoom::maxZoom);
+        }
+        rigEditor.getCanvas().setZoom (zooms[rigCanvasPane]);
+        bindingEditor.getCanvas().setZoom (zooms[bindingCanvasPane]);
+    }
+
+    void saveZooms() const
+    {
+        yup::String text;
+        for (const float z : zooms)
+            text << yup::String (z, 3) << " ";
+        const auto file = zoomFile();
+        file.getParentDirectory().createDirectory();
+        file.replaceWithText (text.trim());
+    }
+
+    /** The pane at a point (this component's coordinates), or -1. */
+    int paneAt (yup::Point<float> p)
+    {
+        auto* c = findComponentAtForMouseEvent (p);
+        for (; c != nullptr && c != this; c = c->getParentComponent())
+        {
+            if (c == &rigEditor.getPalette() || c == &bindingEditor.getPalette())
+                return palettePane;
+            if (c == &rigEditor.getCanvas())
+                return rigCanvasPane;
+            if (c == &bindingEditor.getCanvas())
+                return bindingCanvasPane;
+            if (c == &rigEditor.getInspector() || c == &bindingEditor.getSettingsPanel())
+                return inspectorPane;
+            if (c == &activeBindings || (c == &gainStrip && view == View::perform))
+                return performPane;
+        }
+        return -1;
+    }
+
     void showView (View v)
     {
+        if (v == View::perform && split)
+            leaveSplit();
         view = v;
-        rigEditor.setVisible (v == View::rig);
-        bindingEditor.setVisible (v == View::bindings);
+        rigEditor.setVisible (v == View::rig || (split && v != View::perform));
+        bindingEditor.setVisible (v == View::bindings || (split && v != View::perform));
         activeBindings.setVisible (v == View::perform);
+        gamepadView.setVisible (! split || v == View::perform);
         updateViewButtons();
         resized();
         repaint();
+    }
+
+    yup::Component& activePanel()
+    {
+        return view == View::bindings ? static_cast<yup::Component&> (bindingEditor.getSettingsPanel())
+                                      : static_cast<yup::Component&> (rigEditor.getInspector());
+    }
+
+    /** Split view: both canvases side by side, one side panel (the active editor's) on the right. */
+    void setSplit (bool shouldSplit)
+    {
+        if (shouldSplit == split)
+            return;
+        if (! shouldSplit)
+        {
+            leaveSplit();
+            showView (view);
+            return;
+        }
+        split = true;
+        if (view == View::perform)
+            view = View::rig;
+        rigEditor.setPanelExternal (true);
+        bindingEditor.setPanelExternal (true);
+        addChildComponent (rigEditor.getInspector());
+        addChildComponent (bindingEditor.getSettingsPanel());
+        rigEditor.getInspector().setVisible (view == View::rig);
+        bindingEditor.getSettingsPanel().setVisible (view == View::bindings);
+        showView (view);
+    }
+
+    void leaveSplit()
+    {
+        if (! split)
+            return;
+        split = false;
+        rigEditor.setPanelExternal (false);
+        bindingEditor.setPanelExternal (false);
+        rigEditor.getInspector().setVisible (true);
+        bindingEditor.getSettingsPanel().setVisible (true);
+    }
+
+    void setActiveSplitView (View v)
+    {
+        view = v;
+        rigEditor.getInspector().setVisible (v == View::rig);
+        bindingEditor.getSettingsPanel().setVisible (v == View::bindings);
+        updateViewButtons();
+        resized();
+        repaint();
+    }
+
+    //==============================================================================
+    // The toolbar: items that don't fit go into the >> overflow menu, in this order
+    // (status first, BPM last); Power, Load, Save, View, Learn and Play never hide.
+    enum Hideable { hideStatus = 1, hideTheme = 2, hideBeats = 4, hideLink = 8, hideSignature = 16, hideAudio = 32, hideTap = 64, hideBpm = 128 };
+    static constexpr int hideOrder[] = { hideStatus, hideTheme, hideBeats, hideLink, hideSignature, hideAudio, hideTap, hideBpm };
+
+    static int transportMask (int hiddenMask)
+    {
+        int m = 0;
+        if (hiddenMask & hideBeats) m |= TransportBar::beatsPart;
+        if (hiddenMask & hideLink) m |= TransportBar::linkPart;
+        if (hiddenMask & hideSignature) m |= TransportBar::signaturePart;
+        if (hiddenMask & hideTap) m |= TransportBar::tapPart;
+        if (hiddenMask & hideBpm) m |= TransportBar::bpmPart;
+        return m;
+    }
+
+    yup::String statusText() const
+    {
+        if (yup::Time::getMillisecondCounterHiRes() < flashUntil)
+            return flashText;
+        return (audio.getEngine().isPowered() ? yup::String() : yup::String ("POWER OFF   ")) + deviceStatus() + "   rig: " + rig.getName() + rigStatus();
+    }
+
+    void layoutToolbar (yup::Rectangle<float> bar)
+    {
+        const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
+        laidOutStatus = statusText();
+        const float statusWidth = tubarig::text::width (laidOutStatus, font) + 4.0f;
+        const auto needed = [&] (int mask)
+        {
+            float w = 90.0f + 8.0f + 110.0f + 8.0f + 110.0f + 16.0f + 120.0f + 8.0f + 100.0f + 16.0f
+                    + tubarig::TransportBar::widthFor (transportMask (mask));
+            if ((mask & hideAudio) == 0) w += 80.0f + 8.0f;
+            if ((mask & hideStatus) == 0) w += 16.0f + statusWidth;
+            if ((mask & hideTheme) == 0) w += 8.0f + 90.0f;
+            if (mask != 0) w += 8.0f + 32.0f;
+            return w;
+        };
+        hiddenItems = 0;
+        for (const int item : hideOrder)
+        {
+            if (needed (hiddenItems) <= bar.getWidth())
+                break;
+            hiddenItems |= item;
+        }
+
+        powerButton.setBounds (bar.removeFromLeft (90.0f));
+        bar.removeFromLeft (8.0f);
+        settingsButton.setVisible ((hiddenItems & hideAudio) == 0);
+        if (settingsButton.isVisible())
+        {
+            settingsButton.setBounds (bar.removeFromLeft (80.0f));
+            bar.removeFromLeft (8.0f);
+        }
+        loadButton.setBounds (bar.removeFromLeft (110.0f));
+        bar.removeFromLeft (8.0f);
+        saveButton.setBounds (bar.removeFromLeft (110.0f));
+        bar.removeFromLeft (16.0f);
+        viewButton.setBounds (bar.removeFromLeft (120.0f));
+        bar.removeFromLeft (8.0f);
+        learnButton.setBounds (bar.removeFromLeft (100.0f));
+        bar.removeFromLeft (16.0f);
+        transportBar.setHiddenParts (transportMask (hiddenItems));
+        transportBar.setBounds (bar.removeFromLeft (tubarig::TransportBar::widthFor (transportMask (hiddenItems))));
+
+        overflowButton.setVisible (hiddenItems != 0);
+        if (hiddenItems != 0)
+        {
+            overflowButton.setBounds (bar.removeFromRight (32.0f));
+            bar.removeFromRight (8.0f);
+        }
+        themeButton.setVisible ((hiddenItems & hideTheme) == 0);
+        if (themeButton.isVisible())
+        {
+            themeButton.setBounds (bar.removeFromRight (90.0f));
+            bar.removeFromRight (8.0f);
+        }
+        statusArea = (hiddenItems & hideStatus) == 0 ? bar.withTrimmedLeft (16.0f) : yup::Rectangle<float>();
+    }
+
+    void showOverflowMenu()
+    {
+        constexpr int statusId = 1, themeId = 2, audioId = 3, transportFirst = 100;
+        overflowMenu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (overflowButton.getBounds()));
+        if (hiddenItems & hideStatus)
+        {
+            overflowMenu->addItem (statusText(), statusId, false);
+            overflowMenu->addSeparator();
+        }
+        transportBar.addMenuItems (*overflowMenu, transportMask (hiddenItems), transportFirst);
+        if (hiddenItems & hideAudio)
+            overflowMenu->addItem ("Audio settings...", audioId);
+        if (hiddenItems & hideTheme)
+            overflowMenu->addItem (tubarig::theme::isDark() ? "Theme: dark (switch to light)" : "Theme: light (switch to dark)", themeId);
+        overflowMenu->show ([this] (int chosen)
+        {
+            if (chosen == themeId)
+                themeButton.onClick();
+            else if (chosen == audioId)
+                showAudioSettings();
+            else if (chosen >= transportFirst)
+                transportBar.handleMenuItem (chosen, transportFirst);
+        });
     }
 
     void setLearning (bool learn)
@@ -261,7 +587,11 @@ private:
     void updateViewButtons()
     {
         const char* what = view == View::rig ? "rig" : view == View::bindings ? "bind" : "perf";
-        viewButton.setButtonText (view == View::rig ? "View: rig" : view == View::bindings ? "View: bindings" : "View: perform");
+        viewButton.setButtonText (split ? "View: split" : view == View::rig ? "View: rig" : view == View::bindings ? "View: bindings" : "View: perform");
+        if (split)
+            viewButton.setIndicator (0, 2);
+        else
+            viewButton.setIndicator (view == View::rig ? 0 : view == View::bindings ? 1 : 2, 1);
         learnButton.setButtonText (bindingEditor.isLearning() ? "Learn: ON" : "Learn: off");
         loadButton.setButtonText (yup::String ("Load ") + what + "...");
         saveButton.setButtonText (yup::String ("Save ") + what + "...");
@@ -271,6 +601,7 @@ private:
     {
         flashText = text;
         flashUntil = yup::Time::getMillisecondCounterHiRes() + 3000.0;
+        resized();
         repaint();
     }
 
@@ -357,6 +688,11 @@ private:
     {
         gamepad.pollUi();
         transportBar.update();
+        if (statusText() != laidOutStatus)
+        {
+            resized();  // the status may now fit, or not
+            repaint();
+        }
         if (rig.getRevision() != outputsRevision)
         {
             // Switch on the device outputs the rig's Output blocks send to (an Output on 3-4)
@@ -409,7 +745,13 @@ private:
     GamepadView gamepadView;
     tubarig::TransportBar transportBar;
     View view = View::rig;
-    yup::TextButton powerButton, settingsButton, loadButton, saveButton, viewButton, learnButton, themeButton;
+    yup::TextButton powerButton, settingsButton, loadButton, saveButton, learnButton, themeButton, overflowButton;
+    ViewButton viewButton;
+    bool split = false;
+    int hiddenItems = 0;
+    yup::Rectangle<float> statusArea;
+    yup::String laidOutStatus;
+    yup::PopupMenu::Ptr overflowMenu;
     yup::String flashText;
     double flashUntil = 0.0;
     yup::FileChooser::Ptr chooser;
@@ -419,19 +761,59 @@ private:
 };
 
 //==============================================================================
+/** Sees input before the components do: Cmd+= / Cmd+- / Cmd+0 zoom the pane under the pointer
+    (whatever has keyboard focus), and a mouse-down picks the active editor in Split view. */
+class PaneInputFilter final : public yup::DesktopInputFilter
+{
+public:
+    explicit PaneInputFilter (MainComponent& c) : content (c) {}
+
+    bool keyDownFiltered (yup::Component& root, const yup::KeyPress& key, const yup::Point<float>& position) override
+    {
+        const auto mods = key.getModifiers();
+        if (! mods.isCommandDown() || mods.isAltDown() || mods.isControlDown())
+            return false;
+        const int k = key.getKey();
+        const int direction = (k == yup::KeyPress::equalKey || k == yup::KeyPress::kpEqualKey || k == '+') ? 1
+                            : k == yup::KeyPress::minusKey                                                  ? -1
+                            : k == yup::KeyPress::number0Key                                                ? 0
+                                                                                                            : 2;
+        if (direction == 2)
+            return false;
+        return content.zoomPaneAt (content.getLocalPoint (&root, position), direction);
+    }
+
+    bool mouseEventFiltered (InputEventType type, yup::Component& root, const yup::MouseEvent& event) override
+    {
+        if (type == InputEventType::mouseDown)
+            content.noteMouseDown (content.getLocalPoint (&root, event.getPosition()));
+        return false;  // the click goes on as usual
+    }
+
+private:
+    MainComponent& content;
+};
+
+//==============================================================================
 class MainWindow final : public yup::DocumentWindow
 {
 public:
     MainWindow (AudioEngine& audio, GamepadInput& gamepad, RigSession& rig)
         : yup::DocumentWindow (yup::ComponentNative::Options().withResizableWindow (true), tubarig::theme::colors.paper)
         , content (audio, gamepad, rig)
+        , panes (content)
     {
         setTitle ("TubaRig");
         addAndMakeVisible (content);
         yup::Desktop::getInstance()->addInputFilter (&wheel);
+        yup::Desktop::getInstance()->addInputFilter (&panes);
     }
 
-    ~MainWindow() override { yup::Desktop::getInstance()->removeInputFilter (&wheel); }
+    ~MainWindow() override
+    {
+        yup::Desktop::getInstance()->removeInputFilter (&panes);
+        yup::Desktop::getInstance()->removeInputFilter (&wheel);
+    }
 
     MainComponent& getContent() noexcept { return content; }
 
@@ -445,6 +827,7 @@ public:
 private:
     tubarig::WheelUnderPointer wheel;
     MainComponent content;
+    PaneInputFilter panes;
 };
 
 //==============================================================================

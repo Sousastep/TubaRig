@@ -14,7 +14,8 @@ namespace tubarig
     a Target whose parameter is gone is red), live number boxes beside every block, and the
     settings panel. Learn: with learning on, moving a gamepad control drops its Source block
     and clicking a parameter in the Rig editor's inspector drops a Target for it. Same keys as
-    the Rig editor (Delete, cmd+Z / shift+cmd+Z, cmd+C/X/V, cmd+A). */
+    the Rig editor (Delete, cmd+Z / shift+cmd+Z, cmd+C/X/V, cmd+A, cmd+Y align, shift+opt+cmd+H / V
+    distribute). Hovering a port shows what it is for. */
 class BindingEditor final : public yup::Component
 {
 public:
@@ -34,6 +35,14 @@ public:
     std::function<void (const yup::String& what)> onLearned;
 
     Canvas& getCanvas() noexcept { return canvas; }
+    Palette& getPalette() noexcept { return palette; }
+    BindingSettingsPanel& getSettingsPanel() noexcept { return settings; }
+
+    /** Split view: the settings panel is laid out by the main window; false takes it back. */
+    void setPanelExternal (bool external);
+
+    /** The palette's and the settings panel's zoom (Cmd+= / Cmd+- over them). */
+    void setPaneZooms (float paletteZoom, float panelZoom);
 
     void resized() override;
     void paint (yup::Graphics& g) override;
@@ -47,8 +56,12 @@ private:
     yup::Point<float> learnSpot (bool source) const;
     std::string add (const std::string& type, yup::Point<float> at, std::initializer_list<std::pair<const char*, yup::var>> blockSettings);
 
+    void arrange (int how);  // 0 align, 1 distribute horizontally, 2 vertically
+
     RigSession& session;
     Engine& engine;
+    bool panelExternal = false;
+    float paletteZoom = 1.0f, panelZoom = 1.0f;
     Canvas canvas;
     BindingSettingsPanel settings;
     Palette palette;

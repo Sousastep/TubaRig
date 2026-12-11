@@ -24,9 +24,15 @@ const std::vector<CatalogEntry>& blockCatalog()
             const auto info = node->info();
             CatalogEntry entry { e.type, e.variant, e.category, e.experimental, static_cast<int> (info.inputs.size()), static_cast<int> (info.outputs.size()), {}, {}, info.tailPolicy, node->getParamSpecs(), info.files };
             for (const auto& p : info.inputs)
+            {
                 entry.inputKinds.push_back (p.kind);
+                entry.inputNames.push_back (p.name);
+            }
             for (const auto& p : info.outputs)
+            {
                 entry.outputKinds.push_back (p.kind);
+                entry.outputNames.push_back (p.name);
+            }
 
             // In trim acts only on an audio port-0 input (EffectNode::processNode); generators,
             // modulators and analysers don't show it. The node keeps the param (saved rigs and
@@ -45,6 +51,12 @@ const std::vector<CatalogEntry>& blockCatalog()
                 p.description = descriptions::paramText (e.type, e.variant, p.id, p.description);
             for (auto& f : entry.files)
                 f.description = descriptions::paramText (e.type, e.variant, std::string ("file:") + f.id, f.description);
+            for (std::size_t i = 0; i < info.inputs.size(); ++i)
+                entry.inputHelp.push_back (descriptions::portText (e.type, e.variant, true, static_cast<int> (i), info.inputs[i].name,
+                                                                   info.inputs[i].kind == PortKind::mod));
+            for (std::size_t i = 0; i < info.outputs.size(); ++i)
+                entry.outputHelp.push_back (descriptions::portText (e.type, e.variant, false, static_cast<int> (i), info.outputs[i].name,
+                                                                    info.outputs[i].kind == PortKind::mod));
             c.push_back (std::move (entry));
         }
         return c;
@@ -367,6 +379,20 @@ void moveBlock (RigModel& model, const std::string& id, float x, float y)
     tx.setProperty (ids::x, static_cast<double> (x));
     tx.setProperty (ids::y, static_cast<double> (y));
 }
+void moveBlocks (RigModel& model, const std::vector<std::pair<std::string, std::pair<float, float>>>& moves)
+{
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Move");
+    for (const auto& [id, pos] : moves)
+    {
+        auto node = model.findNode (yup::String (id));
+        if (! node.isValid())
+            continue;
+        auto tx = node.beginTransaction (&model.getUndoManager());
+        tx.setProperty (ids::x, static_cast<double> (pos.first));
+        tx.setProperty (ids::y, static_cast<double> (pos.second));
+    }
+}
+
 void setParam (RigModel& model, const std::string& id, const std::string& param, float value, bool newTransaction)
 {
     if (! model.findNode (yup::String (id)).isValid())

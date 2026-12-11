@@ -35,6 +35,8 @@ bool canWire (const BindingModel& model, const std::string& from, int fromPort, 
 bool connect (BindingModel& model, const std::string& from, int fromPort, const std::string& to, int toPort);
 void disconnect (BindingModel& model, int wireIndex);
 void moveBlock (BindingModel& model, const std::string& id, float x, float y);
+/** Several blocks moved in one undo step (a drag of a selection, align, distribute). */
+void moveBlocks (BindingModel& model, const std::vector<std::pair<std::string, std::pair<float, float>>>& moves);
 void set (BindingModel& model, const std::string& id, const std::string& key, const yup::var& value);
 /** Several settings in one undo step. */
 void set (BindingModel& model, const std::string& id, const std::vector<std::pair<std::string, yup::var>>& settings);

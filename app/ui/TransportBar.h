@@ -25,7 +25,18 @@ public:
     explicit TransportBar (Engine& engine);
     ~TransportBar() override;
 
-    static constexpr float preferredWidth = 472.0f;
+    static constexpr float preferredWidth = 444.0f;
+
+    /** Parts the toolbar can hide when the window is narrow (Play/Stop never hides). The
+        toolbar's overflow menu offers what they do (addMenuItems / handleMenuItem). */
+    enum Part { bpmPart = 1, tapPart = 2, signaturePart = 4, linkPart = 8, beatsPart = 16 };
+    void setHiddenParts (int mask);
+    /** The width with these parts hidden. */
+    static float widthFor (int hiddenMask);
+    /** Menu items for the hidden parts, with ids from firstId (up to firstId + 49). */
+    void addMenuItems (yup::PopupMenu& menu, int hiddenMask, int firstId);
+    /** An id addMenuItems gave: does it. */
+    void handleMenuItem (int id, int firstId);
 
     /** Called at 60 Hz: refreshes the readouts and the indicator. */
     void update();
@@ -49,6 +60,7 @@ private:
     void updateButtons();
 
     Engine& engine;
+    int hidden = 0;
     TempoSnapshot shown;
     yup::TextButton playButton, tapButton, signatureButton, linkButton;
     std::unique_ptr<BpmReadout> bpmReadout;

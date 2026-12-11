@@ -87,8 +87,26 @@ public:
     /** The cord highlighted blue for a drop (palette preview or a dragged box), or -1. */
     int getDropCord() const noexcept { return hoverAllowed ? hoverCord : -1; }
 
-    /** Scrolls so the boxes' bounding box is centred, at zoom 1. */
+    /** Scrolls so the boxes' bounding box is centred (at the current zoom). */
     void centreOnBoxes();
+
+    /** Zooms by a factor about a point (screen, this component's coordinates), as cmd+scroll
+        does; kept within 0.25..4. */
+    void zoomBy (float factor, yup::Point<float> about);
+    /** Sets the zoom about the view's centre. */
+    void setZoom (float newZoom);
+
+    /** The selected boxes (in the canvas's order) and their bounds in canvas units. */
+    std::vector<std::pair<std::string, yup::Rectangle<float>>> getSelectedBounds() const;
+
+    /** Called on any mouse-down in the canvas (the editor becomes the active one in Split view). */
+    std::function<void()> onActivated;
+
+    /** Hover tooltip for a port: its title and description ("" title: none). Shown after the
+        pointer rests on the port for tooltipDelayMs; the canvas repaints every frame (editors
+        call repaint() at 60 Hz), so it appears on time. */
+    std::function<std::pair<yup::String, yup::String> (const std::string& boxId, bool isInput, int port)> portHelp;
+    static constexpr double tooltipDelayMs = 500.0;
 
     // Edits requested by the user
     std::function<void (const std::string& from, int fromPort, const std::string& to, int toPort)> onConnect;
@@ -117,6 +135,8 @@ public:
     void mouseDrag (const yup::MouseEvent& e) override;
     void mouseUp (const yup::MouseEvent& e) override;
     bool mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel) override;
+    void mouseMove (const yup::MouseEvent& e) override;
+    void mouseExit (const yup::MouseEvent& e) override;
     bool keyDown (const yup::KeyPress& key, const yup::Point<float>& position) override;
     bool keyUp (const yup::KeyPress& key, const yup::Point<float>& position) override;
 
@@ -142,6 +162,8 @@ private:
     yup::Rectangle<float> previewBounds() const;
     void clampOffset (yup::Point<float> previous);
     void paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) const;
+    void paintTooltip (yup::Graphics& g);
+    void setTooltipPort (std::optional<PortHit> port, yup::Point<float> at);
 
     std::vector<CanvasBox> boxes;
     std::vector<CanvasCord> cords;
@@ -163,6 +185,10 @@ private:
     std::string shiftDownId;  // shift-press on a box: select toggle on click, extract on drag
     std::optional<PortHit> wireTarget;  // port under a dragged cord
     static constexpr float scrollMargin = 60.0f;  // screen px past the furthest boxes
+
+    std::optional<PortHit> tipPort;  // the port under the resting pointer
+    yup::Point<float> tipAt;
+    double tipSince = 0.0;
 
     PaintStats stats;
     void paintContent (yup::Graphics& g);
