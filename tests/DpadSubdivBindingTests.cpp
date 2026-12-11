@@ -100,7 +100,7 @@ TEST (DpadSubdiv, RegisteredWithDefaultsAndRefusals)
         const auto* info = bedits::infoForType (type);
         ASSERT_NE (info, nullptr) << type;
         EXPECT_STRNE (info->description, "") << type;
-        EXPECT_STREQ (info->group, std::string (type) == "SubdivMap" ? "Tempo" : "") << type;
+        EXPECT_STREQ (info->group, std::string (type) == "SubdivMap" ? "Tempo" : std::string (type) == "DPad" ? "Gamepad" : "Logic") << type;
         BlockConfig c;
         EXPECT_EQ (BindingRegistry::create (type)->configure ({}, c), "") << type;
     }

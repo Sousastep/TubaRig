@@ -372,7 +372,7 @@ TEST (DrumSampler, EightVoicesTheOldestFadesOut)
     // A long constant sample: n voices sum to n x 0.1. The ninth hit fades the first out over
     // 2 ms, so the level returns to 0.8, with no step from the fading voice
     const auto path = writeWav ("dc_long", 48000.0, std::vector<float> (96000, 0.1f));
-    Drums d (48000.0, 100, { { "pad4", path } });
+    Drums d (48000.0, 100, { { "pad4", path } }, { { "pad4_mode", static_cast<float> (DrumSamplerBlock::overlap) } });
     d.run (20000, [&d] (std::size_t pos) { d.set ("pad4", (pos / 100) % 2 == 0 && pos < 1800 ? 1.0f : 0.0f); });  // 9 presses, 200 samples apart
     const float unit = 3277.0f / 32768.0f;
     EXPECT_NEAR (d.left[1500], 8.0f * unit, 1.0e-5f);   // 8 voices
@@ -382,6 +382,62 @@ TEST (DrumSampler, EightVoicesTheOldestFadesOut)
     for (std::size_t i = 1603; i < 1800; ++i)
         worstStep = std::max (worstStep, std::abs (d.left[i] - d.left[i - 1]));
     EXPECT_LT (worstStep, unit * 0.02f);  // a 96-sample raised cosine: < 1/48 of the voice per sample
+}
+
+TEST (DrumSampler, RetriggerChokesThePadsLastHitOverlapLetsItRing)
+{
+    // Defaults: Retrigger on kick, snare and tom, Overlap on the clap
+    const auto* entry = findCatalogEntry ("Drum Sampler", "");
+    ASSERT_NE (entry, nullptr);
+    for (const auto& [id, def] : { std::pair { "pad1_mode", 0.0f }, { "pad2_mode", 0.0f }, { "pad3_mode", 1.0f }, { "pad4_mode", 0.0f } })
+    {
+        const auto spec = std::find_if (entry->params.begin(), entry->params.end(), [id] (const ParamSpec& p) { return std::string (p.id) == id; });
+        ASSERT_NE (spec, entry->params.end()) << id;
+        EXPECT_EQ (spec->def, def) << id;
+        EXPECT_STREQ (spec->choices, "Retrigger|Overlap");
+    }
+
+    // A long constant sample. Retrigger: the second press (sample 1000) fades the first hit out
+    // over 3 ms from the new hit's first sample, so one voice is left, with no step
+    const auto path = writeWav ("dc_choke", 48000.0, std::vector<float> (96000, 0.1f));
+    const float unit = 3277.0f / 32768.0f;
+    const auto press = [] (Drums& d, const char* pad) { d.run (8000, [&d, pad] (std::size_t pos) { d.set (pad, pos == 0 || pos == 1000 ? 1.0f : 0.0f); }); };
+    Drums kick (48000.0, 100, { { "pad1", path } });
+    press (kick, "pad1");
+    EXPECT_NEAR (kick.left[900], unit, 1.0e-5f);
+    EXPECT_NEAR (kick.left[1001], unit, 1.0e-5f);  // the new hit's lead: the old one hasn't started fading
+    EXPECT_NEAR (kick.left[1002 + 150], unit, 1.0e-5f);  // 3 ms later: one voice
+    EXPECT_NEAR (kick.left[6000], unit, 1.0e-5f);
+    float worst = 0.0f;  // after the new hit's onset (its interpolator lead-in), the fade is smooth
+    for (std::size_t i = 1005; i < 1200; ++i)
+        worst = std::max (worst, std::abs (kick.left[i] - kick.left[i - 1]));
+    EXPECT_LT (worst, unit * 0.02f);
+
+    // Overlap (the clap's default): both ring on
+    Drums clap (48000.0, 100, { { "pad3", path } });
+    press (clap, "pad3");
+    EXPECT_NEAR (clap.left[6000], 2.0f * unit, 1.0e-5f);
+
+    // Retrigger only chokes its own pad: a kick doesn't cut the snare
+    Drums two (48000.0, 100, { { "pad1", path }, { "pad2", path } });
+    two.run (8000, [&two] (std::size_t pos)
+    {
+        two.set ("pad2", pos == 0 ? 1.0f : 0.0f);
+        two.set ("pad1", pos == 1000 ? 1.0f : 0.0f);
+    });
+    EXPECT_NEAR (two.left[6000], 2.0f * unit, 1.0e-5f);
+
+    // A 1/16 roll at odd block sizes: each hit chokes the last one from its own (mid-block) sample
+    for (const int block : { 1, 7, 333 })
+    {
+        Drums roll (48000.0, block, { { "pad4", path } }, { { "pad4_roll", 3.0f } });
+        roll.run (36000, [&roll] (std::size_t pos) { roll.set ("pad4", pos < 30000 ? 1.0f : 0.0f); });
+        float peak = 0.0f;
+        for (const float v : roll.left)
+            peak = std::max (peak, v);
+        EXPECT_LT (peak, 2.01f * unit) << block;  // the new hit over the old one's fade, never more
+        EXPECT_NEAR (roll.left[6000 + 2 + 200], unit, 1.0e-5f) << block;  // one voice between hits
+    }
 }
 
 TEST (DrumSampler, KickOutletPulsesOnKickHitsOnly)

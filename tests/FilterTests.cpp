@@ -79,7 +79,7 @@ TEST (Filter, MatchesTheAnalogPrototype)
                 for (const double res : { 0.0, 0.7 })
                     for (const double f : { 50.0, 200.0, 500.0, 800.0, 1500.0, 4000.0 })
                     {
-                        NodeRunner r ("Filter", "SVF", { { "cutoff_hz", 500.0f }, { "resonance", static_cast<float> (res * 100.0) }, { "mode", static_cast<float> (mode) }, { "slope", steep ? 1.0f : 0.0f } }, sr, 64);
+                        NodeRunner r ("Multimode Filter", "", { { "cutoff_hz", 500.0f }, { "resonance", static_cast<float> (res * 100.0) }, { "mode", static_cast<float> (mode) }, { "slope", steep ? 1.0f : 0.0f } }, sr, 64);
                         const double expected = analyticDb (mode, steep, f, 500.0, res, sr);
                         if (expected < -60.0)
                             continue;
@@ -91,20 +91,20 @@ TEST (Filter, ModAndEnvelopeMoveTheCutoffInOctaves)
 {
     // Butterworth lowpass: -3.01 dB at its cutoff. 500 Hz, mod 1 x +2 oct -> 2 kHz
     const double sr = 48000.0;
-    NodeRunner m ("Filter", "SVF", { { "cutoff_hz", 500.0f }, { "resonance", 0.0f }, { "mod_depth", 2.0f } }, sr, 64);
+    NodeRunner m ("Multimode Filter", "", { { "cutoff_hz", 500.0f }, { "resonance", 0.0f }, { "mod_depth", 2.0f } }, sr, 64);
     m.mod.assign (1, 1.0f);
     EXPECT_NEAR (gainDb (m, 2000.0, sr), -3.01, 0.05);
 
     // Mod above 1 is clamped (fan-in can sum past it); depth -1 oct -> 250 Hz
-    NodeRunner down ("Filter", "SVF", { { "cutoff_hz", 500.0f }, { "resonance", 0.0f }, { "mod_depth", -1.0f } }, sr, 64);
+    NodeRunner down ("Multimode Filter", "", { { "cutoff_hz", 500.0f }, { "resonance", 0.0f }, { "mod_depth", -1.0f } }, sr, 64);
     down.mod.assign (1, 1.7f);
     EXPECT_NEAR (gainDb (down, 250.0, sr), -3.01, 0.05);
 
     // Tuba envelope at 0 dBFS (1.0) x env_amount -1 oct -> 250 Hz; at -30 dBFS half of it
-    NodeRunner e ("Filter", "SVF", { { "cutoff_hz", 500.0f }, { "resonance", 0.0f }, { "env_amount", -1.0f } }, sr, 64);
+    NodeRunner e ("Multimode Filter", "", { { "cutoff_hz", 500.0f }, { "resonance", 0.0f }, { "env_amount", -1.0f } }, sr, 64);
     e.analysis.envelope = 1.0f;
     EXPECT_NEAR (gainDb (e, 250.0, sr), -3.01, 0.05);
-    NodeRunner half ("Filter", "SVF", { { "cutoff_hz", 500.0f }, { "resonance", 0.0f }, { "env_amount", -2.0f } }, sr, 64);
+    NodeRunner half ("Multimode Filter", "", { { "cutoff_hz", 500.0f }, { "resonance", 0.0f }, { "env_amount", -2.0f } }, sr, 64);
     half.analysis.envelope = 0.0316228f;
     EXPECT_NEAR (gainDb (half, 250.0, sr), -3.01, 0.05);
 }
@@ -127,18 +127,18 @@ TEST (Filter, DriveSquashesLoudNotesOnly)
     // Highpass at 20 Hz, so the filter itself is transparent at 100 Hz
     const std::vector<std::pair<const char*, float>> base { { "cutoff_hz", 20.0f }, { "mode", 2.0f }, { "resonance", 0.0f } };
 
-    NodeRunner clean ("Filter", "SVF", base, sr, 64);
+    NodeRunner clean ("Multimode Filter", "", base, sr, 64);
     const auto loudIn = sine (100.0, sr, 24000, 0.8f);
     EXPECT_LT (highHarmonics (clean.run (loudIn), 100.0), 1.0e-4);
 
     auto drivenParams = base;
     drivenParams.push_back ({ "drive_db", 24.0f });
-    NodeRunner driven ("Filter", "SVF", drivenParams, sr, 64);
+    NodeRunner driven ("Multimode Filter", "", drivenParams, sr, 64);
     const auto loud = driven.run (loudIn);
     EXPECT_GT (highHarmonics (loud, 100.0), 0.1);
     EXPECT_LT (rms (loud, 12000), rms (loudIn, 12000) * 0.5);  // squashed
 
-    NodeRunner quiet ("Filter", "SVF", drivenParams, sr, 64);
+    NodeRunner quiet ("Multimode Filter", "", drivenParams, sr, 64);
     const auto quietIn = sine (100.0, sr, 24000, 0.0005f);  // -66 dBFS: under the knee
     EXPECT_NEAR (20.0 * std::log10 (rms (quiet.run (quietIn), 12000) / rms (quietIn, 12000)), 0.0, 0.2);
 }
@@ -499,12 +499,12 @@ TEST (Filter, PortedWidthCancelsInMono)
 
 TEST (Filter, VariantSwapMonoToStereoIsSmooth)
 {
-    // SVF (mono out here) -> Dual-SVF (stereo out) under a kept Delay: the delay's input
-    // widens from mono to stereo mid-run; no step, nothing blows up
-    const auto rigWith = [] (const char* variant)
+    // Multimode Filter (mono out here) -> Filter Dual-SVF (stereo out) under a kept Delay: the
+    // delay's input widens from mono to stereo mid-run; no step, nothing blows up
+    const auto rigWith = [] (const char* type, const char* variant)
     {
         RigDescription rig;
-        rig.nodes = { { "in", "Input", "", { { "hpf_hz", 0.0f } } }, { "filter", "Filter", variant, { { "cutoff_hz", 2000.0f }, { "resonance", 0.0f }, { "drive_db", 0.0f } } },
+        rig.nodes = { { "in", "Input", "", { { "hpf_hz", 0.0f } } }, { "filter", type, variant, { { "cutoff_hz", 2000.0f }, { "resonance", 0.0f }, { "drive_db", 0.0f } } },
                       { "delay", "Delay", "Digital", { { "mix", 30.0f } } }, { "out", "Output", "", {} } };
         rig.cords = { { "in", "filter", 0, 0 }, { "filter", "delay", 0, 0 }, { "delay", "out", 0, 0 } };
         return rig;
@@ -522,9 +522,9 @@ TEST (Filter, VariantSwapMonoToStereoIsSmooth)
             engine.process (ins, 1, outs, 2, 64);
         }
     };
-    ASSERT_EQ (engine.setRigNow (rigWith ("SVF")), "");
+    ASSERT_EQ (engine.setRigNow (rigWith ("Multimode Filter", "")), "");
     render();
-    ASSERT_EQ (engine.setRigNow (rigWith ("Dual-SVF")), "");
+    ASSERT_EQ (engine.setRigNow (rigWith ("Filter", "Dual-SVF")), "");
     render();
     float worst = 0.0f, level = 0.0f;
     for (std::size_t i = 1; i < in.size(); ++i)

@@ -112,7 +112,7 @@ TEST (UtilityBindings, RegisteredWithInfoDefaultsAndClamps)
     {
         const auto* info = bedits::infoForType (type);
         ASSERT_NE (info, nullptr) << type;
-        EXPECT_STREQ (info->group, "Utility") << type;
+        EXPECT_STREQ (info->group, std::string (type) == "Rumble" ? "Gamepad" : "Utility") << type;
         EXPECT_STRNE (info->description, "") << type;
         BlockConfig c;
         EXPECT_EQ (BindingRegistry::create (type)->configure ({}, c), "") << type;

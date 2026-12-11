@@ -16,17 +16,17 @@ constexpr double envAttack = 0.001, envRelease = 0.060;  // the kick outlet's en
 ParamSpec padSpec (int pad, DrumSamplerBlock::PadParam p)
 {
     // String literals: ParamSpec keeps pointers
-    static const char* const ids[4][5] = {
-        { "pad1", "pad1_level_db", "pad1_pan", "pad1_tune", "pad1_roll" },
-        { "pad2", "pad2_level_db", "pad2_pan", "pad2_tune", "pad2_roll" },
-        { "pad3", "pad3_level_db", "pad3_pan", "pad3_tune", "pad3_roll" },
-        { "pad4", "pad4_level_db", "pad4_pan", "pad4_tune", "pad4_roll" },
+    static const char* const ids[4][6] = {
+        { "pad1", "pad1_level_db", "pad1_pan", "pad1_tune", "pad1_roll", "pad1_mode" },
+        { "pad2", "pad2_level_db", "pad2_pan", "pad2_tune", "pad2_roll", "pad2_mode" },
+        { "pad3", "pad3_level_db", "pad3_pan", "pad3_tune", "pad3_roll", "pad3_mode" },
+        { "pad4", "pad4_level_db", "pad4_pan", "pad4_tune", "pad4_roll", "pad4_mode" },
     };
-    static const char* const names[4][5] = {
-        { "Kick", "Kick level", "Kick pan", "Kick tune", "Kick roll" },
-        { "Snare", "Snare level", "Snare pan", "Snare tune", "Snare roll" },
-        { "Clap", "Clap level", "Clap pan", "Clap tune", "Clap roll" },
-        { "Tom", "Tom level", "Tom pan", "Tom tune", "Tom roll" },
+    static const char* const names[4][6] = {
+        { "Kick", "Kick level", "Kick pan", "Kick tune", "Kick roll", "Kick mode" },
+        { "Snare", "Snare level", "Snare pan", "Snare tune", "Snare roll", "Snare mode" },
+        { "Clap", "Clap level", "Clap pan", "Clap tune", "Clap roll", "Clap mode" },
+        { "Tom", "Tom level", "Tom pan", "Tom tune", "Tom roll", "Tom mode" },
     };
     const char* id = ids[pad][p];
     const char* name = names[pad][p];
@@ -44,6 +44,14 @@ ParamSpec padSpec (int pad, DrumSamplerBlock::PadParam p)
         {
             ParamSpec s { id, name, 0.0f, 6.0f, 0.0f, Taper::integer, "", SmoothMode::none, 0.0f, id };
             s.choices = "Off|1/4|1/8|1/16|1/32|1/8T|1/16T";
+            return s;
+        }
+        case DrumSamplerBlock::mode:
+        {
+            // The clap rings on by default (layered claps); the others choke their last hit
+            const float def = pad == 2 ? static_cast<float> (DrumSamplerBlock::overlap) : static_cast<float> (DrumSamplerBlock::retrigger);
+            ParamSpec s { id, name, 0.0f, 1.0f, def, Taper::integer, "", SmoothMode::none, 0.0f, id };
+            s.choices = "Retrigger|Overlap";
             return s;
         }
     }
@@ -199,7 +207,8 @@ void DrumSamplerBlock::prepare (double sampleRate, int maxBlockSize)
     padL.assign (m, 0.0f);
     padR.assign (m, 0.0f);
     kickScratch.assign (m, 0.0f);
-    fadeStep = static_cast<float> (1.0 / std::max (1.0, stealSeconds * sampleRate));
+    stealStep = static_cast<float> (1.0 / std::max (1.0, stealSeconds * sampleRate));
+    chokeStep = static_cast<float> (1.0 / std::max (1.0, chokeSeconds * sampleRate));
     reset();
 }
 
@@ -227,6 +236,16 @@ float DrumSamplerBlock::tailEstimateSeconds() const
 
 void DrumSamplerBlock::trigger (int pad, double offset) noexcept
 {
+    // Retrigger: the pad's sounding hits fade out (3 ms) from the new hit's first sample
+    if (static_cast<int> (std::lround (getParam (paramIndex (pad, mode)))) == retrigger)
+        for (auto& v : voices)
+            if (v.on && ! v.releasing && v.pad == pad)
+            {
+                v.releasing = true;
+                v.fadeStep = chokeStep;
+                v.releaseStart = offset + lead;
+            }
+
     // At most maxVoices sound: the oldest of them fades out (2 ms)
     int sounding = 0;
     Voice* oldest = nullptr;
@@ -238,7 +257,11 @@ void DrumSamplerBlock::trigger (int pad, double offset) noexcept
                 oldest = &v;
         }
     if (sounding >= maxVoices && oldest != nullptr)
+    {
         oldest->releasing = true;
+        oldest->fadeStep = stealStep;
+        oldest->releaseStart = 0.0;
+    }
 
     // A free slot, else the oldest fading one
     Voice* slot = nullptr;
@@ -301,11 +324,11 @@ void DrumSamplerBlock::renderVoice (Voice& v, float* l, float* r, float* kick, i
             break;
         }
         float g = v.fade;
-        if (v.releasing)
+        if (v.releasing && static_cast<double> (i) >= v.releaseStart)
         {
             const float x = v.fade;  // raised-cosine of the linear fade
             g = 0.5f - 0.5f * std::cos (3.14159265f * x);
-            v.fade = std::max (0.0f, v.fade - fadeStep);
+            v.fade = std::max (0.0f, v.fade - v.fadeStep);
         }
         l[i] += hermite (xl, len, pos) * v.gainL * g;
         r[i] += hermite (xr, len, pos) * v.gainR * g;
@@ -316,6 +339,7 @@ void DrumSamplerBlock::renderVoice (Voice& v, float* l, float* r, float* kick, i
         }
     }
     v.start -= static_cast<double> (n);
+    v.releaseStart -= static_cast<double> (n);
 }
 
 void DrumSamplerBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcept

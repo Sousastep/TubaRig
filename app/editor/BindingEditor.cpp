@@ -73,7 +73,7 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     , engine (e)
     , settings (s, e)
     , palette (canvas, "bindings", [] {
-        // One section per block group, in registry order (the mini-rig blocks unnamed first)
+        // One section per block group, in the order each first appears in the registry
         std::vector<Palette::Section> sections;
         for (const auto& e : BindingRegistry::entries())
         {
@@ -239,6 +239,23 @@ void BindingEditor::update()
         repaint();
     }
     values = engine.getBindingValues();
+    // A changed edge count means the value went on since the last frame: hold its square lit.
+    // A count back at 0 is a recompile (counts restart), not a pulse.
+    const double now = yup::Time::getMillisecondCounterHiRes();
+    const auto edges = engine.getBindingEdges();
+    for (const auto& [id, counts] : edges)
+    {
+        auto& b = blinks[id];
+        b.resize (counts.size());
+        for (std::size_t k = 0; k < counts.size(); ++k)
+        {
+            if (counts[k] != b[k].edges && counts[k] != 0)
+                b[k].litUntil = now + blinkHoldMs;
+            b[k].edges = counts[k];
+        }
+    }
+    for (auto it = blinks.begin(); it != blinks.end();)
+        it = edges.count (it->first) != 0 ? std::next (it) : blinks.erase (it);
     const auto& sel = canvas.getSelection();
     settings.show (sel.size() == 1 ? *sel.begin() : std::string());
     canvas.repaint();
@@ -253,6 +270,8 @@ void BindingEditor::paintValues (yup::Graphics& g, const CanvasBox& box, yup::Re
     const float z = canvas.getZoom();
     const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (10.0f * z);
     const auto& ports = info->outputs.empty() ? info->inputs : info->outputs;
+    const auto blink = blinks.find (box.id);
+    const double now = yup::Time::getMillisecondCounterHiRes();
     float x = r.getRight() + 5.0f * z;
     const float h = 14.0f * z, y = r.getCenterY() - h * 0.5f;
     for (std::size_t k = 0; k < it->second.size() && k < ports.size(); ++k)
@@ -265,7 +284,8 @@ void BindingEditor::paintValues (yup::Graphics& g, const CanvasBox& box, yup::Re
             g.setStrokeColor (ink);
             g.setStrokeWidth (1.0f);
             g.strokeRect (t);
-            if (v.on())
+            const bool held = blink != blinks.end() && k < blink->second.size() && now < blink->second[k].litUntil;
+            if (v.on() || held)
             {
                 g.setFillColor (ink);
                 g.fillRect (t.reduced (3.0f * z));
@@ -342,7 +362,7 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
 
 void BindingEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen)
 {
-    // The unnamed group's blocks directly, then one submenu per named group (as the palette)
+    // One submenu per group, as the palette (a block with no group would go in the menu itself)
     const auto types = blockTypes();
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
     std::vector<std::pair<std::string, yup::PopupMenu::Ptr>> groups;

@@ -176,7 +176,13 @@ TEST (Metronome, SubdivisionsLandAtExactFractions)
             for (const int subdiv : { 0, 1, 2, 3 })
             {
                 const int d = MetronomeBlock::divisionsFor[subdiv];
-                NodeRunner r ("Metronome", "", { { "subdiv_click", static_cast<float> (subdiv) } }, sr, block);
+                // Sub level: the default (-6 dB) on 1/8, then -12 and 0 dB
+                constexpr float subDbFor[] = { -6.0f, -6.0f, -12.0f, 0.0f };
+                const float subDb = subDbFor[subdiv];
+                std::vector<std::pair<const char*, float>> params { { "subdiv_click", static_cast<float> (subdiv) } };
+                if (subdiv >= 2)
+                    params.emplace_back ("sub_db", subDb);
+                NodeRunner r ("Metronome", "", params, sr, block);
                 r.tempoClock.setBpm (bpm);
                 r.tempoClock.setBeatsPerBar (3);
                 const double seconds = 3.0;
@@ -205,7 +211,7 @@ TEST (Metronome, SubdivisionsLandAtExactFractions)
                 }
                 EXPECT_GT (accentPeak, beatPeak);
                 if (d > 1)
-                    EXPECT_NEAR (toDb (subPeak) - toDb (beatPeak), static_cast<double> (MetronomeBlock::subLevelDb), 1.5);
+                    EXPECT_NEAR (toDb (subPeak) - toDb (beatPeak), static_cast<double> (subDb), 1.5);
                 for (const float x : m)
                     ASSERT_TRUE (std::isfinite (x));
             }

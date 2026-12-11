@@ -72,7 +72,7 @@ struct BindingBlockInfo
     std::vector<BindingPort> inputs, outputs;
     std::vector<SettingSpec> settings;
     const char* description = "";  // one line, for the palette and the settings panel
-    const char* group = "";        // palette section ("" = the unnamed first section)
+    const char* group = "";        // palette section (every block names one: Gamepad, Shape, Logic, Rig, Tempo, Utility)
 };
 
 /** A request from the audio thread to change the Rig (PLAN.md §3): applied on the main

@@ -9,6 +9,7 @@ const std::vector<Migration>& rigMigrations()
     static const std::vector<Migration> all {
         { 1, "tag the file with \"kind\": \"rig\"", rigV1ToV2 },
         { 2, "DJ Filter Sweep: low-pass left, high-pass right (flip Sweep and Mod depth)", rigV2ToV3 },
+        { 3, "Filter SVF becomes its own type, Multimode Filter (JB LPF is the default Filter)", rigV3ToV4 },
     };
     return all;
 }

@@ -83,6 +83,9 @@ public:
     std::vector<std::string> getUnresolvedTargets() const;
     /** Main thread: the live program's last values per block id (outputs; input 0 for sinks). */
     std::map<std::string, std::vector<Signal>> getBindingValues() const;
+    /** Main thread: per block id and value, how many times it has gone on in the live program
+        (counts from 0 on each recompile), so a pulse between two UI frames still shows. */
+    std::map<std::string, std::vector<std::uint32_t>> getBindingEdges() const;
 
     /** One Rig parameter that the live bindings write (Perform view, Active Bindings). */
     struct BoundParam

@@ -8,7 +8,6 @@ namespace tubarig::descriptions
 namespace
 {
 // Blocks whose output is a modulation signal (orange), not audio
-const Param modTrimIn { "trim_in", "Does nothing here: this block sends a control signal, not sound." };
 const Param modTrimOut { "trim_out", "Scales the control signal it sends (before it is kept within 0..1)." };
 const Param modBypass { "bypass", "Turns the modulator off: its output fades to 0, so what it controls stays still." };
 } // namespace
@@ -104,7 +103,7 @@ void addModulators (std::vector<Block>& b)
                      { "retrigger", "Restarts the wave: on each tongued note (Onset), when you start playing, on every bar or "
                                     "every beat. Off: it runs freely." },
                      { "subdiv", "The length of one wave cycle when Sync is on: 1/4 = one beat, 1 bar = a whole bar." },
-                     modTrimIn, modTrimOut, modBypass } });
+                     modTrimOut, modBypass } });
     b.push_back ({ "LFO", "JB",
                    "A tempo-locked wave from triangle to saw to square, with swing. Accel speeds it up or slows it down off "
                    "the beat; let go and it glides back onto the beat. Orange outlet into an orange inlet.",
@@ -121,7 +120,7 @@ void addModulators (std::vector<Block>& b)
                      { "swing", "Swings the wave like swung notes: each Swing subdiv span is split long-short. 67 % is a triplet "
                                 "swing, 100 % a hard 3:1." },
                      { "swing_subdiv", "The span that gets swung: 1/4 swings the two halves of each beat (swung 8ths)." },
-                     modTrimIn, modTrimOut, modBypass } });
+                     modTrimOut, modBypass } });
     b.push_back ({ "Env Follower", "Follower",
                    "Turns how loud you play into a control signal (orange outlet): play loud and it rises. Use it to open a "
                    "filter, duck a sound or swell an effect.",
@@ -132,7 +131,7 @@ void addModulators (std::vector<Block>& b)
                      { "gain_db", "Boosts the signal before it is used, in dB, so soft playing can still reach the top." },
                      { "curve", "0 %: follows the level directly. 100 %: follows it in dB, so soft playing moves it more." },
                      { "invert", "Flips it: playing louder makes the output go down." },
-                     modTrimIn, modTrimOut, modBypass } });
+                     modTrimOut, modBypass } });
 }
 
 void addDynamics (std::vector<Block>& b)

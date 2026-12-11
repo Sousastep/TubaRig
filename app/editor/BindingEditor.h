@@ -55,6 +55,15 @@ private:
     int shownRevision = -1;
     std::vector<std::string> unresolved;
     std::map<std::string, std::vector<Signal>> values;
+    /** Squares (Gates, Triggers) stay lit at least this long after the value goes on, so a
+        pulse shorter than a frame shows. Per block id and value: last edge count, lit until (ms). */
+    static constexpr double blinkHoldMs = 100.0;
+    struct Blink
+    {
+        std::uint32_t edges = 0;
+        double litUntil = 0.0;
+    };
+    std::map<std::string, std::vector<Blink>> blinks;
     bedits::Clip clipboard;
     int pastes = 0;
     yup::PopupMenu::Ptr menu;

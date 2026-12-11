@@ -29,6 +29,7 @@ BlockInfo MetronomeBlock::info() const
         { "subdiv_click", "Subdivision", 0.0f, 3.0f, 0.0f, Taper::integer, "", SmoothMode::none, 0.0f, "subdiv_click" },
         { "accent_db", "Accent", 0.0f, 12.0f, 6.0f, Taper::linear, "dB", SmoothMode::none, 0.0f, "accent" },
         { "tone_hz", "Tone", 600.0f, 2400.0f, 1200.0f, Taper::logarithmic, "Hz", SmoothMode::none, 0.0f, "tone" },
+        { "sub_db", "Sub level", -24.0f, 0.0f, -6.0f, Taper::decibels, "dB", SmoothMode::none, 0.0f, "sub_level" },
     };
     b.params[subdivClick].choices = "Off|1/8|1/8T|1/16";
     b.tailPolicy = TailPolicy::instant;
@@ -89,7 +90,7 @@ void MetronomeBlock::trigger (Kind kind, double offset) noexcept
         case Kind::sub:
             v->freq = tone * 2.0;
             v->tau = 0.006;
-            v->amp = dbToGain (subLevelDb);
+            v->amp = dbToGain (getParam (subDb));
             break;
     }
     v->length = v->tau * 7.0;

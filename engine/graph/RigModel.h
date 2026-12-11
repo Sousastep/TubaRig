@@ -18,7 +18,7 @@ struct Kind;
             File { id, path }          one per file slot not at its default (a sample)
           Cord { from, fromPort, to, toPort }
 
-    Saved as *.tubarig.json: { "schemaVersion": 3, "kind": "rig", "rig": <DataTree JSON> };
+    Saved as *.tubarig.json: { "schemaVersion": 4, "kind": "rig", "rig": <DataTree JSON> };
     older files are migrated on load (engine/presets/).
     Main thread only. */
 class RigModel
@@ -26,7 +26,7 @@ class RigModel
 public:
     /** v2: the file carries "kind": "rig" (engine/presets/migrations/rig_v1_to_v2.cpp).
         v3: DJ Filter Sweep is low-pass left, high-pass right (rig_v2_to_v3.cpp). */
-    static constexpr int schemaVersion = 3;
+    static constexpr int schemaVersion = 4;
     static const presets::Kind& presetKind();
 
     RigModel();

@@ -115,7 +115,7 @@ public:
     TUBARIG_BINDING_INFO ("Rumble", { { "trigger", P::gate } }, {},
                           { { "low", K::number, "", 25.0f, "", true }, { "high", K::number, "", 0.0f }, { "duration_ms", K::number, "", 80.0f },
                             { "pad", K::choice, "active|all" } },
-                          "on a trigger: rumbles the controller (low and high motor, duration)", "Utility")
+                          "on a trigger: rumbles the controller (low and high motor, duration)", "Gamepad")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {

@@ -3,7 +3,7 @@
   "kind": "performance",
   "performance": {
     "name": "Wobble Bass",
-    "notes": "LFO into a resonant 24 dB lowpass (Filter SVF, 160 Hz, 3 octaves of sweep), restarted on each tongued note; softer notes wobble less. Left stick up: faster wobble (1.5-8 Hz). RT: deeper wobble (2-5 octaves). Tap A: filter on/off.",
+    "notes": "LFO into a resonant 24 dB lowpass (Multimode Filter, 160 Hz, 3 octaves of sweep), restarted on each tongued note; softer notes wobble less. Left stick up: faster wobble (1.5-8 Hz). RT: deeper wobble (2-5 octaves). Tap A: filter on/off.",
     "rig": {
       "schemaVersion": 2,
       "kind": "rig",
@@ -189,7 +189,7 @@
               "y": 180,
               "node": "filter",
               "param": "mod_depth",
-              "node_type": "Filter"
+              "node_type": "Multimode Filter"
             },
             "children": []
           },

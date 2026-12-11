@@ -5,6 +5,7 @@
 #include "engine/core/Realtime.h"
 
 #include <atomic>
+#include <cstdint>
 
 namespace tubarig
 {
@@ -38,6 +39,10 @@ public:
         x and y, written at the end of every tick. */
     std::unique_ptr<std::atomic<float>[]> monitor;
     std::vector<int> monitorFirst, monitorCount;  // per step, in signals
+    /** Per monitored signal: how many times it went on (rising edges, a Trigger's every
+        firing), so the editor can show a pulse shorter than a UI frame (held 100 ms there). */
+    std::unique_ptr<std::atomic<std::uint32_t>[]> monitorEdges;
+    std::vector<std::uint8_t> monitorWasOn;  // audio thread only
 
     /** Last tick's value of a block's output (tests, the Perform view later). Main thread
         reads are racy but harmless for display. */

@@ -161,15 +161,21 @@ void addPerformance (std::vector<Block>& b)
                      { "subdiv_click", "Adds softer ticks between the beats: eighths, triplets or sixteenths." },
                      { "accent_db", "How much louder beat 1 is, in dB." },
                      { "tone_hz", "The pitch of the click, in Hz." },
-                     { "trim_in", "Does nothing: the metronome has no input." },
+                     { "sub_db", "How loud the subdivision ticks are against the beat click, in dB. 0 dB = as loud." },
                      { "bypass", "Off: the click goes silent." } } });
 
     std::vector<Param> drums;
-    static const char* const ids[4][5] = {
-        { "pad1", "pad1_level_db", "pad1_pan", "pad1_tune", "pad1_roll" },
-        { "pad2", "pad2_level_db", "pad2_pan", "pad2_tune", "pad2_roll" },
-        { "pad3", "pad3_level_db", "pad3_pan", "pad3_tune", "pad3_roll" },
-        { "pad4", "pad4_level_db", "pad4_pan", "pad4_tune", "pad4_roll" },
+    static const char* const ids[4][6] = {
+        { "pad1", "pad1_level_db", "pad1_pan", "pad1_tune", "pad1_roll", "pad1_mode" },
+        { "pad2", "pad2_level_db", "pad2_pan", "pad2_tune", "pad2_roll", "pad2_mode" },
+        { "pad3", "pad3_level_db", "pad3_pan", "pad3_tune", "pad3_roll", "pad3_mode" },
+        { "pad4", "pad4_level_db", "pad4_pan", "pad4_tune", "pad4_roll", "pad4_mode" },
+    };
+    static const char* const modeTexts[4] = {
+        "Retrigger: a new kick cuts off the last one (tight rolls). Overlap: they ring on together.",
+        "Retrigger: a new snare cuts off the last one (tight rolls). Overlap: they ring on together.",
+        "Overlap: claps ring on together (a fuller, layered clap). Retrigger: a new clap cuts off the last.",
+        "Retrigger: a new tom cuts off the last one (tight rolls). Overlap: they ring on together.",
     };
     static const char* const files[4] = { "file:pad1", "file:pad2", "file:pad3", "file:pad4" };
     static const char* const texts[4][6] = {
@@ -194,9 +200,9 @@ void addPerformance (std::vector<Block>& b)
     {
         for (int k = 0; k < 5; ++k)
             drums.push_back ({ ids[p][k], texts[p][k] });
+        drums.push_back ({ ids[p][5], modeTexts[p] });
         drums.push_back ({ files[p], texts[p][5] });
     }
-    drums.push_back ({ "trim_in", "Does nothing: the drum sampler has no input." });
     drums.push_back ({ "bypass", "Off: new hits are ignored; the ones already sounding ring out." });
     b.push_back ({ "Drum Sampler", "",
                    "Four drum pads (kick, snare, clap, tom) to play with gamepad buttons, with tempo-synced rolls. The orange "

@@ -12,8 +12,7 @@ void addPitch (std::vector<Block>& b)
                    "on each tongued note. Needs no cords.",
                    "Port of tuba_freq_tracker_v3 from sousa_fx_generator pitch_lab (rated 5): a lag-adaptive sliding NSDF "
                    "(after McLeod & Wyvill).",
-                   { { "trim_in", "Does nothing: the tracker always listens to the tuba's input." },
-                     { "trim_out", "Does nothing: the tracker has no sound output." },
+                   { { "trim_out", "Does nothing: the tracker has no sound output." },
                      { "bypass", "Does nothing: the tracker only displays." } } });
 
     // Octaver

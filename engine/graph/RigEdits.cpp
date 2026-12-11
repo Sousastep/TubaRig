@@ -5,6 +5,7 @@
 #include "engine/graph/BlockRegistry.h"
 
 #include <algorithm>
+#include <cstring>
 #include <map>
 #include <set>
 
@@ -26,6 +27,16 @@ const std::vector<CatalogEntry>& blockCatalog()
                 entry.inputKinds.push_back (p.kind);
             for (const auto& p : info.outputs)
                 entry.outputKinds.push_back (p.kind);
+
+            // In trim acts only on an audio port-0 input (EffectNode::processNode); generators,
+            // modulators and analysers don't show it. The node keeps the param (saved rigs and
+            // indices unchanged); the catalog, so the inspector and Target menus, leave it out.
+            const bool modOut = ! info.outputs.empty() && info.outputs[0].kind == PortKind::mod;
+            const bool audioIn = ! info.inputs.empty() && info.inputs[0].kind == PortKind::audio && ! modOut;
+            if (! audioIn)
+                entry.params.erase (std::remove_if (entry.params.begin(), entry.params.end(),
+                                                    [] (const ParamSpec& p) { return std::strcmp (p.id, "trim_in") == 0; }),
+                                    entry.params.end());
 
             // Hover help: the block's own text, else engine/graph/descriptions/
             entry.description = *info.description != 0 ? info.description : descriptions::blockDescription (e.type, e.variant);

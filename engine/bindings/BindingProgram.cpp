@@ -25,8 +25,13 @@ void BindingProgram::tick (const ControllerState& pad, float dt, GraphActionQueu
         for (int k = 0; k < monitorCount[i]; ++k)
         {
             const Signal& v = sink ? *inputs[static_cast<std::size_t> (step.firstInput)] : outputs[static_cast<std::size_t> (step.firstOutput + k)];
-            monitor[static_cast<std::size_t> ((monitorFirst[i] + k) * 2)].store (v.x, std::memory_order_relaxed);
-            monitor[static_cast<std::size_t> ((monitorFirst[i] + k) * 2 + 1)].store (v.y, std::memory_order_relaxed);
+            const auto slot = static_cast<std::size_t> (monitorFirst[i] + k);
+            monitor[slot * 2].store (v.x, std::memory_order_relaxed);
+            monitor[slot * 2 + 1].store (v.y, std::memory_order_relaxed);
+            const auto on = static_cast<std::uint8_t> (v.on() ? 1 : 0);
+            if (on != 0 && monitorWasOn[slot] == 0)
+                monitorEdges[slot].fetch_add (1, std::memory_order_relaxed);
+            monitorWasOn[slot] = on;
         }
     }
 
@@ -236,6 +241,8 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
         total += count;
     }
     program->monitor = std::make_unique<std::atomic<float>[]> (static_cast<std::size_t> (std::max (1, total * 2)));
+    program->monitorEdges = std::make_unique<std::atomic<std::uint32_t>[]> (static_cast<std::size_t> (std::max (1, total)));
+    program->monitorWasOn.assign (static_cast<std::size_t> (std::max (1, total)), 0);
 
     state = std::move (next);
     result.program = std::move (program);

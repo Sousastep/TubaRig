@@ -17,7 +17,8 @@ namespace tubarig
 
     An accented click on beat 1 (a fifth above `tone_hz`, `accent_db` louder), a click on the
     other beats (at `tone_hz`) and, optionally, a softer, shorter tick on the subdivisions
-    (`subdiv_click` 1/8, 1/8T or 1/16; 12 dB under the beat click, an octave above). Each click
+    (`subdiv_click` 1/8, 1/8T or 1/16; `sub_db` under the beat click, default 6 dB, an octave
+    above). Each click
     is a short sine with an inharmonic partial (a woodblock) plus a high-passed noise burst,
     with a 0.3 ms raised-cosine attack and a smooth end.
 
@@ -28,12 +29,10 @@ namespace tubarig
 class MetronomeBlock final : public EffectNode
 {
 public:
-    enum Param { active, levelDb, subdivClick, accentDb, toneHz };
+    enum Param { active, levelDb, subdivClick, accentDb, toneHz, subDb };
 
     /** Subdivision clicks per beat for each `subdiv_click` choice (Off, 1/8, 1/8T, 1/16). */
     static constexpr int divisionsFor[] = { 1, 2, 3, 4 };
-    /** The sub tick's level against the beat click. */
-    static constexpr float subLevelDb = -12.0f;
 
     BlockInfo info() const override;
     void prepare (double sampleRate, int maxBlockSize) override;

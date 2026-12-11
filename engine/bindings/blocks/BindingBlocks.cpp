@@ -66,7 +66,7 @@ class ButtonBlock final : public BindingBlock
 public:
     TUBARIG_BINDING_INFO ("Button", {}, { { "held", P::gate }, { "press", P::trigger }, { "release", P::trigger } },
                           { { "button", SettingSpec::Kind::choice, "a|b|x|y|lb|rb|ls|rs|start|back|guide|share|up|down|left|right|p1|p2|p3|p4", 0, "", true } },
-                          "a gamepad button: held, press, release")
+                          "a gamepad button: held, press, release", "Gamepad")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -94,7 +94,7 @@ private:
 class AnalogTriggerBlock final : public BindingBlock
 {
 public:
-    TUBARIG_BINDING_INFO ("AnalogTrigger", {}, { { "value", P::value } }, { { "side", SettingSpec::Kind::choice, "left|right", 0, "", true } }, "LT or RT, 0..1")
+    TUBARIG_BINDING_INFO ("AnalogTrigger", {}, { { "value", P::value } }, { { "side", SettingSpec::Kind::choice, "left|right", 0, "", true } }, "LT or RT, 0..1", "Gamepad")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -113,7 +113,7 @@ public:
 class StickBlock final : public BindingBlock
 {
 public:
-    TUBARIG_BINDING_INFO ("Stick", {}, { { "xy", P::vec2 } }, { { "side", SettingSpec::Kind::choice, "left|right", 0, "", true } }, "a raw stick, -1..1, up and right positive")
+    TUBARIG_BINDING_INFO ("Stick", {}, { { "xy", P::vec2 } }, { { "side", SettingSpec::Kind::choice, "left|right", 0, "", true } }, "a raw stick, -1..1, up and right positive", "Gamepad")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -149,7 +149,7 @@ public:
                           { { "diagonal_mode", SettingSpec::Kind::choice, "latch|delay|off", 0, "", true },
                             { "cardinal_delay_ms", SettingSpec::Kind::number, "", 0.0f },
                             { "release_delay_ms", SettingSpec::Kind::number, "", 60.0f } },
-                          "8-way D-pad (0 released, 1 up, clockwise to 8) with diagonal anti-ghosting")
+                          "8-way D-pad (0 released, 1 up, clockwise to 8) with diagonal anti-ghosting", "Gamepad")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -271,7 +271,7 @@ class DeadzoneBlock final : public BindingBlock
 public:
     TUBARIG_BINDING_INFO ("Deadzone", { { "xy", P::vec2 } }, { { "xy", P::vec2 }, { "inDeadzone", P::gate } },
                           { { "mode", SettingSpec::Kind::choice, "scaled_radial|radial|axial", 0, "", true }, { "inner", SettingSpec::Kind::number, "", 0.15f }, { "outer", SettingSpec::Kind::number, "", 1.0f } },
-                          "stick deadzone; inDeadzone while inside it")
+                          "stick deadzone; inDeadzone while inside it", "Gamepad")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -313,7 +313,7 @@ class SplitAxesBlock final : public BindingBlock
 public:
     TUBARIG_BINDING_INFO ("SplitAxes", { { "xy", P::vec2 } },
                           { { "x", P::value }, { "y", P::value }, { "up", P::value }, { "down", P::value }, { "left", P::value }, { "right", P::value } },
-                          {}, "stick -> x, y (-1..1) and up, down, left, right (0..1)")
+                          {}, "stick -> x, y (-1..1) and up, down, left, right (0..1)", "Gamepad")
 
     std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
 
@@ -337,7 +337,7 @@ class ToggleBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("Toggle", { { "toggle", P::trigger }, { "reset", P::trigger } }, { { "on", P::gate } },
-                          { { "initial", SettingSpec::Kind::number, "", 0.0f } }, "a trigger flips it on and off")
+                          { { "initial", SettingSpec::Kind::number, "", 0.0f } }, "a trigger flips it on and off", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -365,7 +365,7 @@ class LongPressBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("LongPress", { { "gate", P::gate } }, { { "long", P::trigger }, { "short", P::trigger } },
-                          { { "ms", SettingSpec::Kind::number, "", 500.0f } }, "held for ms: long; released sooner: short")
+                          { { "ms", SettingSpec::Kind::number, "", 500.0f } }, "held for ms: long; released sooner: short", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -404,7 +404,7 @@ class LogicBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("Logic", { { "a", P::gate }, { "b", P::gate }, { "c", P::gate }, { "d", P::gate } }, { { "out", P::gate } },
-                          { { "op", SettingSpec::Kind::choice, "and|or|xor|not", 0, "", true } }, "and / or / xor over the wired inputs; not a")
+                          { { "op", SettingSpec::Kind::choice, "and|or|xor|not", 0, "", true } }, "and / or / xor over the wired inputs; not a", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -442,7 +442,7 @@ class SelectBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("Select", { { "index", P::index }, { "in0", P::value }, { "in1", P::value }, { "in2", P::value }, { "in3", P::value } },
-                          { { "out", P::value } }, { { "offset", SettingSpec::Kind::number, "", 0.0f } }, "the index picks one of four values")
+                          { { "out", P::value } }, { { "offset", SettingSpec::Kind::number, "", 0.0f } }, "the index picks one of four values", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -467,7 +467,7 @@ public:
     TUBARIG_BINDING_INFO ("Layer", { { "in", P::index }, { "mod_a", P::gate }, { "mod_b", P::gate } },
                           { { "none", P::index }, { "a", P::index }, { "b", P::index }, { "ab", P::index } },
                           { { "on_switch", SettingSpec::Kind::choice, "zero|hold", 0, "", false } },
-                          "routes an index to one of four banks by two held modifiers")
+                          "routes an index to one of four banks by two held modifiers", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -501,7 +501,7 @@ public:
     TUBARIG_BINDING_INFO ("ValueGate", { { "in", P::value }, { "open", P::gate } }, { { "out", P::value } },
                           { { "when_closed", SettingSpec::Kind::choice, "ignore|hold|default|ramp", 0, "", true },
                             { "default_value", SettingSpec::Kind::number, "", 0.0f }, { "ramp_ms", SettingSpec::Kind::number, "", 50.0f } },
-                          "passes a value while open; closed: ignore changes, hold, jump or ramp to a default")
+                          "passes a value while open; closed: ignore changes, hold, jump or ramp to a default", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -560,7 +560,7 @@ public:
     TUBARIG_BINDING_INFO ("Scale", { { "in", P::value } }, { { "out", P::value } },
                           { { "in_min", SettingSpec::Kind::number, "", 0.0f }, { "in_max", SettingSpec::Kind::number, "", 1.0f }, { "out_min", SettingSpec::Kind::number, "", 0.0f },
                             { "out_max", SettingSpec::Kind::number, "", 1.0f }, { "clamp", SettingSpec::Kind::number, "", 1.0f } },
-                          "maps in_min..in_max to out_min..out_max")
+                          "maps in_min..in_max to out_min..out_max", "Shape")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -583,7 +583,7 @@ class CurveBlock final : public BindingBlock
 public:
     TUBARIG_BINDING_INFO ("Curve", { { "in", P::value } }, { { "out", P::value } },
                           { { "shape", SettingSpec::Kind::choice, "power|exp|log|scurve|audio", 0, "", true }, { "amount", SettingSpec::Kind::number, "", 2.0f }, { "bipolar", SettingSpec::Kind::number, "", 0.0f } },
-                          "bends 0..1 (or -1..1 when bipolar)")
+                          "bends 0..1 (or -1..1 when bipolar)", "Shape")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -626,7 +626,7 @@ class SmoothBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("Smooth", { { "in", P::value } }, { { "out", P::value } },
-                          { { "up_ms", SettingSpec::Kind::number, "", 50.0f }, { "down_ms", SettingSpec::Kind::number, "", 200.0f } }, "lag with separate rise and fall times")
+                          { { "up_ms", SettingSpec::Kind::number, "", 50.0f }, { "down_ms", SettingSpec::Kind::number, "", 200.0f } }, "lag with separate rise and fall times", "Shape")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -662,7 +662,7 @@ public:
                           { { "index", P::index } },
                           { { "items", SettingSpec::Kind::number, "", 4.0f }, { "wrap", SettingSpec::Kind::number, "", 1.0f },
                             { "initial", SettingSpec::Kind::number, "", 0.0f }, { "names", SettingSpec::Kind::text } },
-                          "an index stepped by next / prev")
+                          "an index stepped by next / prev", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -716,7 +716,7 @@ public:
                             { "mode", SettingSpec::Kind::choice, "absolute|normalized|relative" }, { "combine", SettingSpec::Kind::choice, "last|add|multiply|max|min|priority" },
                             { "priority", SettingSpec::Kind::number, "", 0.0f }, { "rate", SettingSpec::Kind::number, "", 1.0f },
                             { "node_type", SettingSpec::Kind::text } },
-                          "writes a Rig parameter (if its node is gone: the first block of `node_type` with that param)")
+                          "writes a Rig parameter (if its node is gone: the first block of `node_type` with that param)", "Rig")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -763,7 +763,7 @@ class GraphActionBlock final : public BindingBlock
 public:
     TUBARIG_BINDING_INFO ("GraphAction", { { "trigger", P::trigger } }, {},
                           { { "action", SettingSpec::Kind::choice, "bypass|variant|preset", 0, "", true }, { "node", SettingSpec::Kind::node, "", 0, "", true }, { "arg", SettingSpec::Kind::arg, "", 0, "", true } },
-                          "on a trigger: bypass, swap variant or load a preset")
+                          "on a trigger: bypass, swap variant or load a preset", "Rig")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -806,14 +806,13 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
     static const std::vector<Entry> all = []
     {
         std::vector<Entry> v {
+            // Palette sections in this order (Rumble, listed with the utilities, joins Gamepad)
             entry<ButtonBlock>(), entry<AnalogTriggerBlock>(), entry<StickBlock>(), entry<DPadBlock>(),
-            entry<DeadzoneBlock>(), entry<SplitAxesBlock>(),
-            entry<ToggleBlock>(), entry<LongPressBlock>(),
-            entry<LogicBlock>(), entry<SelectBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),
-            entry<ScaleBlock>(), entry<CurveBlock>(),
-            entry<SmoothBlock>(),
-            entry<MenuBlock>(),
-            entry<TargetBlock>(), entry<GraphActionBlock>(),
+            entry<DeadzoneBlock>(), entry<SplitAxesBlock>(),                     // Gamepad
+            entry<ScaleBlock>(), entry<CurveBlock>(), entry<SmoothBlock>(),      // Shape
+            entry<ToggleBlock>(), entry<LongPressBlock>(), entry<LogicBlock>(), entry<SelectBlock>(),
+            entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
+            entry<TargetBlock>(), entry<GraphActionBlock>(),                    // Rig
         };
         for (auto& e : tempoBindingEntries())
             v.push_back (std::move (e));

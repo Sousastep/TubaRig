@@ -50,13 +50,6 @@ void addFilters (std::vector<Block>& b)
                                    "the peak stays at 0 dB and the lows drop (the classic ladder bass loss)." },
                      { "comp_source", "Which resonance Res comp follows, in %. 0 %: after Bass suck, so the lows come back "
                                       "up on low cutoffs. 100 %: before it, so the level stays put. Between: a blend." } } });
-    b.push_back ({ "Filter", "SVF",
-                   "A clean synth filter: low-pass, band-pass, high-pass or notch, with resonance. Patch an LFO into its "
-                   "orange inlet for wobble bass.",
-                   "TPT (zero-delay-feedback) state-variable filter after Zavalishin, The Art of VA Filter Design; written "
-                   "for TubaRig.",
-                   { { "mode", "LP keeps the lows (darker), BP keeps a band, HP keeps the highs (thinner), Notch removes a band." },
-                     { "slope", "12 dB is gentle, 24 dB cuts twice as steeply." } } });
     b.push_back ({ "Filter", "Dual-SVF",
                    "A rounder, more vocal low-pass: two filter sections in one saturating loop, like Octave's CAT synth.",
                    "sousa_fx_generator lp_cat_dual_svf_ladder (rated 5, the human's own).",
@@ -72,6 +65,19 @@ void addFilters (std::vector<Block>& b)
                    "A smooth 24 dB low-pass inspired by the Moog MF-101S, voiced for low brass: the resonance backs off on "
                    "low cutoffs (Bass suck) and its peak can be held at 0 dB (Res comp).",
                    "jb.lpf.gendsp (Max gen~, the human's own): two Cytomic SVF stages in series; ported for TubaRig.", {} });
+    b.push_back ({ "Multimode Filter", "",
+                   "A clean synth filter: low-pass, band-pass, high-pass or notch, with resonance. Patch an LFO into its "
+                   "orange inlet for wobble bass.",
+                   "TPT (zero-delay-feedback) state-variable filter after Zavalishin, The Art of VA Filter Design; written "
+                   "for TubaRig.",
+                   { { "cutoff_hz", "Where the filter starts cutting, in Hz. Sweep it to hear the classic wah-like filter move." },
+                     { "resonance", "Boosts the sound right at the cutoff, in %: higher = a sharper, whistling, vocal peak." },
+                     { "drive_db", "Pushes the sound into the filter harder, in dB, for grit. Quiet notes stay clean." },
+                     { "env_amount", "How far your playing level moves the cutoff, in octaves. + opens it when you play loud." },
+                     { "mod_depth", "How far the orange mod inlet moves the cutoff, in octaves. Wire an LFO there for a wobble." },
+                     { "mix", "Blends the filtered sound with the untouched one. 100 % = only filtered." },
+                     { "mode", "LP keeps the lows (darker), BP keeps a band, HP keeps the highs (thinner), Notch removes a band." },
+                     { "slope", "12 dB is gentle, 24 dB cuts twice as steeply." } } });
     b.push_back ({ "DJ Filter", "",
                    "", "",
                    { { "mod_depth", "How far the orange mod inlet moves the sweep, in %. + pushes toward the high-pass, - toward "

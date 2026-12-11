@@ -3445,3 +3445,54 @@ you release. Hold LB for a second SubdivMap on the `a` outlet (set its direction
 - Out of scope (spec): the Timer block (`*_subdiv_timer`), Start+Select song playback, and
   jb.dpad_subdiv's phase reset on dotted/slow-triplet lengths (LFO JB and Stutter already lock to
   the grid on a subdivision change).
+
+## QA pass A: Multimode Filter, Metronome, Drum Sampler, binding palette, blinks — 2026-12-11
+
+From `PLAN_QA_A.md` (now in `archive/`), with the human's answers to the review.
+
+**Built.**
+- **Multimode Filter** (EQ & filters): Filter SVF is now a type of its own (`SvfFilterBlock`,
+  no variant), as the only filter with LP/BP/HP/Notch. **JB LPF is the default Filter**, then
+  Dual-SVF, OTA, Sallen-Key.
+  - **Rig schema v4** (`rig_v3_to_v4.cpp`): every Filter whose variant is SVF or unset becomes a
+    Multimode Filter with the same id, params and cords. The fixtures (v1) and the Wobble Bass /
+    Synced Wobble factory files migrate on load; their Targets' `node_type` fallback now says
+    `Multimode Filter`.
+  - A variant swap SVF ↔ JB LPF is no longer possible (delete and insert instead).
+- **In trim hidden where it does nothing:** blocks with no audio port-0 input (Metronome, Drum
+  Sampler, both LFOs, Env Follower, Pitch Tracker) leave `trim_in` out of the catalog, so the
+  inspector and Target menus don't show it. The node keeps the param (saved rigs unchanged).
+- **Metronome Sub level** (`sub_db`, −24..0 dB, default −6; was a fixed −12 dB): the human
+  couldn't hear the subdivision ticks. The ticks themselves worked.
+- **Drum Sampler voice mode** (`padN_mode`, Retrigger | Overlap; Overlap on the clap, Retrigger
+  on the rest): Retrigger fades the pad's sounding hits over 3 ms, starting on the new hit's own
+  (mid-block, fractional) sample, so rolls no longer pile up. Only the pad's own hits are cut.
+- **Binding palette sections:** every block now names one. **Gamepad** (Button, AnalogTrigger,
+  Stick, DPad, Deadzone, SplitAxes, Rumble, moved from Utility), **Shape** (Scale, Curve, Smooth),
+  **Logic** (Toggle, LongPress, Logic, Select, Menu, Layer, ValueGate), **Rig** (Target,
+  GraphAction), then Tempo and Utility (Interval). The right-click Add menu has the same submenus.
+- **Activity squares hold 100 ms:** the binding monitor counts each value's rising edges
+  (`BindingProgram::monitorEdges`, audio thread, relaxed atomics); `Engine::getBindingEdges()`;
+  the Bindings editor lights a Gate/Trigger square for 100 ms whenever the count changes, so a
+  one-tick Trigger (1.3 ms) always shows. A count back at 0 (recompile) doesn't blink.
+
+**Gates.** `just test` pass (+ `Presets.FilterSvfBecomesMultimode`,
+`DrumSampler.RetriggerChokesThePadsLastHitOverlapLetsItRing` (defaults; choke from the new hit's
+sample, smooth; overlap rings; other pads untouched; 1/16 rolls at blocks 1/7/333 never exceed two
+voices), Metronome sub levels −6/−12/0 dB, binding groups for every block, edge counts in
+`Bindings.LiveValuesForNumberBoxes`), `just rtsan` clean, `just swap-test` PASS (swap and edit at
+32/64/128), `just canvas-fps` 60.0 fps (paint 0.83 ms). Seen in the app (`--no-audio`): the
+Bindings palette's sections (Gamepad with Rumble, Shape, Logic, Rig, Tempo) and Multimode Filter
+in the Rig palette. Not checked in the app: the blink hold (needs audio and a gamepad), the new
+inspector rows (background clicks don't reach the window). Not heard yet.
+
+**Try.** `just run`. Metronome with Subdivision 1/16, Sub level 0 dB: the ticks are as loud as
+the beats. Drum Sampler: Tom roll 1/16, hold Tom: a tight roll; set Tom mode Overlap to hear the
+old pile-up. View: bindings: tap a button wired to a Toggle and watch its `press` square flash.
+
+**Gotchas for next session.**
+- A user bindings file whose Target uses `node_type: Filter` as a fallback for an SVF node now
+  falls back to JB LPF-type nodes; the node id still resolves first, so it only matters if the
+  node was deleted.
+- `trim_in` is filtered in `blockCatalog()` by the same rule `EffectNode::processNode` uses;
+  a block that later gains an audio input 0 shows it again automatically.

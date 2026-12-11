@@ -352,7 +352,7 @@
               "y": 180,
               "node": "filter",
               "param": "mod_depth",
-              "node_type": "Filter"
+              "node_type": "Multimode Filter"
             },
             "children": []
           },

@@ -16,7 +16,7 @@ namespace tubarig
 {
 
 /** What the three ports share: the Filter family's role-tagged params (cutoff, resonance,
-    drive, env_amount, mod_depth, mix, as Filter SVF), the `cutoff` mod inlet, stereo out with
+    drive, env_amount, mod_depth, mix, as Multimode Filter), the `cutoff` mod inlet, stereo out with
     the sources' `width` (a copy of the filter tuned up to +1 octave on the mono sum, added as
     side: L+R is exactly the plain filter), and 2x oversampling around the saturating
     feedback loop (rule 4; yup's polyphase IIR halfband, latency reported, the dry path inside

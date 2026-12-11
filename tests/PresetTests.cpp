@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "engine/graph/BlockRegistry.h"
+#include "engine/graph/RigDescription.h"
 #include "engine/graph/RigEdits.h"
 #include "engine/presets/BackupRing.h"
 
@@ -72,7 +74,8 @@ TEST (Presets, OldFilesLoadAndMigrate)
         RigModel m;
         ASSERT_TRUE (RigModel::loadFromFile (f, m).wasOk());
         // Content untouched, except DJ Filter Sweep's sign flip (v3; checked in DjFilterSweepMigrates)
-        if (! f.loadFileAsString().contains ("\"DJ Filter\""))
+        // and Filter SVF's new type (v4; checked in FilterSvfBecomesMultimode)
+        if (! f.loadFileAsString().contains ("\"DJ Filter\"") && ! f.loadFileAsString().contains ("\"SVF\""))
             EXPECT_TRUE (m.getTree().isEquivalentTo (yup::DataTree::fromJson (raw.getProperty ("rig", {}))));
 
         const auto saved = m.toJsonString();
@@ -135,6 +138,61 @@ TEST (Presets, DjFilterSweepMigrates)
     ASSERT_TRUE (RigModel::loadFromFile (yup::File (TUBARIG_FIXTURES_DIR).getChildFile ("rigs/filters.tubarig.json"), fixture).wasOk());
     EXPECT_DOUBLE_EQ (static_cast<double> (paramIn (fixture, "dj", "sweep")), 20.0);
     EXPECT_DOUBLE_EQ (static_cast<double> (paramIn (fixture, "dj", "mod_depth")), 40.0);
+}
+
+// v4: Filter SVF became its own type, Multimode Filter, and JB LPF the default Filter. A v3 rig's SVF
+// (or unset-variant) Filter becomes a Multimode Filter with its id, params and cords; the other
+// Filter variants stay Filters.
+TEST (Presets, FilterSvfBecomesMultimode)
+{
+    const char* v3 = R"({ "schemaVersion": 3, "kind": "rig", "rig": { "type": "Rig", "properties": {}, "children": [
+        { "type": "Node", "properties": { "id": "a", "type": "Filter", "variant": "SVF" }, "children": [
+            { "type": "Param", "properties": { "id": "mode", "value": 2.0 } } ] },
+        { "type": "Node", "properties": { "id": "b", "type": "Filter", "variant": "" }, "children": [] },
+        { "type": "Node", "properties": { "id": "c", "type": "Filter", "variant": "OTA" }, "children": [] },
+        { "type": "Cord", "properties": { "from": "a", "fromPort": 0, "to": "c", "toPort": 0 } } ] } })";
+    RigModel m;
+    ASSERT_TRUE (RigModel::fromJsonString (v3, m).wasOk());
+    const auto d = RigDescription::fromModel (m);
+    ASSERT_GE (d.nodes.size(), 3u);
+    for (const auto& n : d.nodes)
+    {
+        if (n.id == "a" || n.id == "b")
+        {
+            EXPECT_EQ (n.type, "Multimode Filter");
+            EXPECT_EQ (n.variant, "");
+        }
+        if (n.id == "a")
+        {
+            ASSERT_EQ (n.params.size(), 1u);
+            EXPECT_EQ (n.params[0].first, "mode");
+            EXPECT_FLOAT_EQ (n.params[0].second, 2.0f);
+        }
+        if (n.id == "c")
+        {
+            EXPECT_EQ (n.type, "Filter");
+            EXPECT_EQ (n.variant, "OTA");
+        }
+    }
+    EXPECT_EQ (d.cords.size(), 1u);
+    // JB LPF is the default (first) Filter variant
+    for (const auto& e : BlockRegistry::getInstance().getEntries())
+        if (std::string (e.type) == "Filter")
+        {
+            EXPECT_STREQ (e.variant, "JB LPF");
+            break;
+        }
+
+    // The fixtures (v1) arrive as Multimode Filters
+    for (const char* file : { "rigs/filters.tubarig.json", "rigs/tempo_sync.tubarig.json" })
+    {
+        RigModel fixture;
+        ASSERT_TRUE (RigModel::loadFromFile (yup::File (TUBARIG_FIXTURES_DIR).getChildFile (file), fixture).wasOk());
+        int multimode = 0;
+        for (const auto& n : RigDescription::fromModel (fixture).nodes)
+            multimode += n.type == "Multimode Filter" ? 1 : 0;
+        EXPECT_EQ (multimode, 1) << file;
+    }
 }
 
 TEST (Presets, RefusesWhatItCannotRead)

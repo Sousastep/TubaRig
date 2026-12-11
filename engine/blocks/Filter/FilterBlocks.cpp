@@ -47,8 +47,7 @@ double modeOutput (int mode, double x, const SvfState::Out& o, double r) noexcep
 BlockInfo SvfFilterBlock::info() const
 {
     BlockInfo b;
-    b.type = "Filter";
-    b.variant = "SVF";
+    b.type = "Multimode Filter";
     b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("cutoff") };
     b.outputs = { { "out", PortSpec::autoChannels } };
     const auto lin = SmoothMode::linear, mul = SmoothMode::multiplicative;

@@ -17,7 +17,7 @@ namespace tubarig
     series, MF-101S inspired. Linear, so it runs at the base rate with no latency.
 
     - Cutoff 6 Hz .. 9.7 kHz, moved in octaves by env_amount x tuba envelope + mod_depth x mod
-      (as Filter SVF). The source's raw 0..1 knob, pow (1.93, 10 (x - 1)) x 9694 + 6, is a
+      (as Multimode Filter). The source's raw 0..1 knob, pow (1.93, 10 (x - 1)) x 9694 + 6, is a
       9.5-octave exponential sweep: the log-tapered Hz param gives the same feel.
     - Resonance 0..100 % -> Q = 0.7071 x (6 / 0.7071)^(res^2.2), fitted so its resonant peak
       over the passband follows the other Filter variants (the source went to Q 20.5).

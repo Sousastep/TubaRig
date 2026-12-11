@@ -24,6 +24,9 @@ namespace tubarig
     - Per pad: `padN_level_db` (smoothed), `padN_pan` (latched per hit; a mono sample pans
       equal-power with unity in the centre, a stereo one as a balance) and `padN_tune` (±12
       semitones, latched per hit; cubic-interpolated playback at file rate × 2^(tune/12) / rate).
+    - `padN_mode` Retrigger (default; Overlap on the clap): a new hit of the pad fades out the
+      pad's sounding hits over 3 ms from the new hit's own sample (a choke); Overlap lets them
+      ring on together.
     - 8 voices sound at once; a ninth hit fades the oldest out over 2 ms (12 voice slots, so
       fading voices never cut the new one).
     - Outlets: `out` (stereo) and `kick` (mod): the kick's level, 0..1, from its sample's own
@@ -37,8 +40,9 @@ class DrumSamplerBlock final : public EffectNode
 {
 public:
     static constexpr int numPads = 4;
-    static constexpr int paramsPerPad = 5;
-    enum PadParam { gate, levelDb, pan, tune, roll };
+    static constexpr int paramsPerPad = 6;
+    enum PadParam { gate, levelDb, pan, tune, roll, mode };
+    enum VoiceMode { retrigger, overlap };
     static constexpr int paramIndex (int pad, PadParam p) noexcept { return pad * paramsPerPad + static_cast<int> (p); }
 
     /** Beats per roll step for each `padN_roll` choice (0 = Off). */
@@ -50,7 +54,7 @@ public:
     static constexpr double lead = 2.0;
 
     static constexpr int maxVoices = 8, voiceSlots = 12;
-    static constexpr double stealSeconds = 0.002;
+    static constexpr double stealSeconds = 0.002, chokeSeconds = 0.003;
 
     BlockInfo info() const override;
     void prepare (double sampleRate, int maxBlockSize) override;
@@ -88,7 +92,9 @@ private:
         double start = 0.0;  // fractional start, in samples from this block's sample 0 (negative once started)
         double inc = 1.0;    // sample frames per output sample
         float gainL = 1.0f, gainR = 1.0f;
-        float fade = 1.0f;   // releasing: falls to 0 over stealSeconds
+        float fade = 1.0f;   // releasing: falls to 0 by fadeStep a sample (from releaseStart)
+        float fadeStep = 0.0f;
+        double releaseStart = 0.0;  // releasing: the fade's first sample, from this block's sample 0
         std::int64_t age = 0;
     };
 
@@ -99,7 +105,7 @@ private:
     std::array<Pad, numPads> pads;
     std::array<Voice, voiceSlots> voices {};
     std::int64_t triggers = 0;
-    float fadeStep = 1.0f;
+    float stealStep = 1.0f, chokeStep = 1.0f;
     std::vector<float> padL, padR, kickScratch;  // one pad's voices, before its level
 
     tempo::BeatTracker tracker;

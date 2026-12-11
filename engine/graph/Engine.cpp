@@ -204,6 +204,23 @@ std::map<std::string, std::vector<Signal>> Engine::getBindingValues() const
     return values;
 }
 
+std::map<std::string, std::vector<std::uint32_t>> Engine::getBindingEdges() const
+{
+    std::map<std::string, std::vector<std::uint32_t>> edges;
+    const std::lock_guard<std::mutex> guard (compileLock);
+    const auto* snapshot = current.load (std::memory_order_acquire);
+    if (snapshot == nullptr || snapshot->bindings == nullptr)
+        return edges;
+    const auto& p = *snapshot->bindings;
+    for (std::size_t i = 0; i < p.steps.size(); ++i)
+    {
+        auto& e = edges[p.ids[i]];
+        for (int k = 0; k < p.monitorCount[i]; ++k)
+            e.push_back (p.monitorEdges[static_cast<std::size_t> (p.monitorFirst[i] + k)].load (std::memory_order_relaxed));
+    }
+    return edges;
+}
+
 std::vector<Engine::BoundParam> Engine::getBoundParams() const
 {
     std::vector<BoundParam> bound;

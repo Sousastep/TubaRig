@@ -532,7 +532,13 @@ TEST (BindingEdits, RefusalsLabelsAndStyles)
         EXPECT_STRNE (info->description, "") << e.type;
         BlockConfig config;
         EXPECT_EQ (e.create()->configure ({}, config).empty(), std::string (e.type) != "GraphAction") << e.type;  // GraphAction needs a node
+        // ...and sits in a named palette section (none are left ungrouped)
+        const std::string group = info->group;
+        EXPECT_TRUE (group == "Gamepad" || group == "Shape" || group == "Logic" || group == "Rig" || group == "Tempo" || group == "Utility")
+            << e.type << ": '" << group << "'";
     }
+    EXPECT_STREQ (bedits::infoForType ("Rumble")->group, "Gamepad");
+    EXPECT_STREQ (bedits::infoForType ("Target")->group, "Rig");
 }
 
 TEST (Bindings, LiveValuesForNumberBoxes)
@@ -560,6 +566,22 @@ TEST (Bindings, LiveValuesForNumberBoxes)
     EXPECT_TRUE (values.at ("a")[0].on());   // held
     EXPECT_FALSE (values.at ("a")[1].on());  // press was a tick ago
     EXPECT_FLOAT_EQ (values.at ("fb")[0].x, 0.75f);  // a sink shows its input
+
+    // Edge counts: the press fired once (a one-tick Trigger the UI would miss), held went on once;
+    // a release and a second press count again, so the editor can hold each pulse lit
+    auto edges = rig.engine.getBindingEdges();
+    ASSERT_EQ (edges.at ("a").size(), 3u);
+    EXPECT_EQ (edges.at ("a")[0], 1u);  // held
+    EXPECT_EQ (edges.at ("a")[1], 1u);  // press
+    EXPECT_EQ (edges.at ("a")[2], 0u);  // release
+    rig.press (GamepadButton::south, false);
+    rig.run (0.01);
+    rig.press (GamepadButton::south, true);
+    rig.run (0.01);
+    edges = rig.engine.getBindingEdges();
+    EXPECT_EQ (edges.at ("a")[0], 2u);
+    EXPECT_EQ (edges.at ("a")[1], 2u);
+    EXPECT_EQ (edges.at ("a")[2], 1u);
 }
 
 TEST (BindingEdits, InsertOnWireAndExtract)
