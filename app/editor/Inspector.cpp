@@ -15,7 +15,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &fill = theme::colors.fill, &dim = theme::colors.dim,
+const yup::Color &ink = theme::colors.ink, &surface = theme::colors.surface, &invertedInk = theme::colors.invertedInk, &fill = theme::colors.fill, &dim = theme::colors.dim,
                  &blue = theme::colors.blue;
 constexpr float rowHeight = 20.0f, headerHeight = 44.0f, labelWidth = 92.0f;
 
@@ -290,7 +290,7 @@ int Inspector::rowAt (yup::Point<float> p) const
 
 void Inspector::paint (yup::Graphics& g)
 {
-    g.setFillColor (paper);
+    g.setFillColor (surface);
     g.fillAll();
     g.setStrokeColor (ink);
     g.setStrokeWidth (1.0f);
@@ -323,7 +323,10 @@ void Inspector::paint (yup::Graphics& g)
         const float v = isBound ? live->second : valueOf (spec);
 
         g.setFillColor (isBound ? blue : ink);
-        g.fillFittedText (yup::String (spec.name), font, { 10.0f, r.getY(), labelWidth - 12.0f, r.getHeight() }, yup::Justification::centerLeft);
+        const float labelX = isBound && theme::differentiateWithoutColor() ? 16.0f : 10.0f;
+        if (isBound && theme::differentiateWithoutColor())
+            g.fillEllipse (8.0f, r.getCenterY() - 2.5f, 5.0f, 5.0f);
+        g.fillFittedText (yup::String (spec.name), font, { labelX, r.getY(), labelWidth - labelX - 2.0f, r.getHeight() }, yup::Justification::centerLeft);
 
         // The bar keeps its height, centred in a row a wrapped name made taller
         auto bar = yup::Rectangle<float> (labelWidth, r.getCenterY() - (rowHeight - 6.0f) * 0.5f, getWidth() - labelWidth - 10.0f, rowHeight - 6.0f);
@@ -346,7 +349,16 @@ void Inspector::paint (yup::Graphics& g)
         {
             if (v >= 0.5f)
             {
-                g.setStrokeColor (ink);
+                if (theme::isHighContrast())
+                {
+                    g.setFillColor (ink);
+                    g.fillRect (bar);
+                    g.setStrokeColor (invertedInk);
+                }
+                else
+                {
+                    g.setStrokeColor (ink);
+                }
                 g.strokeLine (bar.getX() + 2.0f, bar.getY() + 2.0f, bar.getRight() - 2.0f, bar.getBottom() - 2.0f);
                 g.strokeLine (bar.getRight() - 2.0f, bar.getY() + 2.0f, bar.getX() + 2.0f, bar.getBottom() - 2.0f);
             }
@@ -420,7 +432,7 @@ void Inspector::setHover (int row, bool header)
 void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
 {
     const float top = listBottom();
-    g.setFillColor (paper);  // over any row that scrolled into it
+    g.setFillColor (surface);  // over any row that scrolled into it
     g.fillRect (yup::Rectangle<float> (1.0f, top, getWidth() - 1.0f, getHeight() - top));
     g.setStrokeColor (ink);
     g.setStrokeWidth (1.0f);

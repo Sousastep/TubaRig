@@ -14,8 +14,8 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &dim = theme::colors.grey, &faint = theme::colors.faint;
-const yup::Color green (0xff3aa845), yellow (0xffe0c020), orange (0xffeb8a1e), red (0xffd02020);
+const yup::Color &ink = theme::colors.ink, &surface = theme::colors.surface, &dim = theme::colors.grey, &faint = theme::colors.faint,
+                 &green = theme::colors.green, &yellow = theme::colors.meterYellow, &orange = theme::colors.meterOrange, &red = theme::colors.red;
 constexpr float floorDb = -60.0f;
 
 float toDb (float v) noexcept { return v > 1.0e-6f ? 20.0f * std::log10 (v) : -120.0f; }
@@ -81,7 +81,7 @@ void GainStrip::paint (yup::Graphics& g)
         pathRevision = session.getRevision();
     }
 
-    g.setFillColor (paper);
+    g.setFillColor (surface);
     g.fillAll();
     g.setStrokeColor (ink);
     g.setStrokeWidth (1.0f);
@@ -165,6 +165,13 @@ void GainStrip::paint (yup::Graphics& g)
         {
             g.setFillColor (red);
             g.fillRect (x, top - 7.0f, barW, 5.0f);
+            if (theme::differentiateWithoutColor())
+            {
+                g.setStrokeColor (ink);
+                g.strokeRect (x - 0.5f, top - 7.5f, barW + 1.0f, 6.0f);
+                g.setFillColor (ink);
+                g.fillFittedText ("!", font.withHeight (9.0f), { x - 2.0f, top - 17.0f, barW + 4.0f, 10.0f }, yup::Justification::center);
+            }
         }
 
         {

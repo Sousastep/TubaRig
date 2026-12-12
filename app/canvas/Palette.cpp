@@ -10,7 +10,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper;
+const yup::Color &ink = theme::colors.ink, &paper = theme::colors.surface;
 constexpr float rowHeight = 20.0f, rowGap = 5.0f, top = 30.0f;
 } // namespace
 

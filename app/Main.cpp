@@ -192,14 +192,17 @@ public:
 
         themeButton.onClick = [this]
         {
-            tubarig::theme::setDark (! tubarig::theme::isDark());
-            updateThemeButton();
-            if (auto* top = getTopLevelComponent())
-                top->repaint();
-            repaint();
+            tubarig::theme::cycleMode();
+            refreshAppearance();
         };
         updateThemeButton();
         addAndMakeVisible (themeButton);
+
+        tubarig::theme::startSystemObserver ([this, alive = SafePointer<yup::Component> (this)]
+        {
+            if (alive != nullptr)
+                refreshAppearance();
+        });
 
         addAndMakeVisible (gamepadView);
         addAndMakeVisible (gainStrip);
@@ -323,7 +326,7 @@ public:
     void paint (yup::Graphics& g) override
     {
         const auto& colors = tubarig::theme::colors;
-        g.setFillColor (colors.paper);
+        g.setFillColor (colors.surface);
         g.fillAll();
 
         const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
@@ -344,8 +347,37 @@ public:
         }
     }
 
+    void paintOverChildren (yup::Graphics& g) override
+    {
+        // WORKAROUND(YUP_UPSTREAM): YUP's stock TextButton/ThemePalette has no native
+        // high-contrast outline/pill mode yet. Draw crisp soothe3-style 1-px white borders
+        // over visible toolbar buttons in High Contrast mode (and an accent bar on active
+        // toggles); remove once YUP adds native high-contrast widget theming upstream.
+        if (! tubarig::theme::isHighContrast())
+            return;
+        const auto& colors = tubarig::theme::colors;
+        g.setStrokeColor (colors.ink);
+        g.setStrokeWidth (1.0f);
+        const yup::Component* buttons[] = { &powerButton, &settingsButton, &loadButton, &saveButton, &viewButton, &learnButton, &themeButton, &overflowButton };
+        for (const auto* b : buttons)
+            if (b->isVisible())
+                g.strokeRoundedRect (b->getBounds().reduced (0.5f), 4.0f);
+
+        if (audio.getEngine().isPowered() && powerButton.isVisible())
+        {
+            g.setFillColor (colors.green);
+            g.fillRect (powerButton.getBounds().reduced (6.0f, 0.0f).removeFromBottom (3.0f));
+        }
+        if (bindingEditor.isLearning() && learnButton.isVisible())
+        {
+            g.setFillColor (colors.blue);
+            g.fillRect (learnButton.getBounds().reduced (6.0f, 0.0f).removeFromBottom (3.0f));
+        }
+    }
+
     ~MainComponent() override
     {
+        tubarig::theme::stopSystemObserver();
         zooms[rigCanvasPane] = rigEditor.getCanvas().getZoom();
         zooms[bindingCanvasPane] = bindingEditor.getCanvas().getZoom();
         saveZooms();
@@ -553,7 +585,7 @@ private:
 
     void showOverflowMenu()
     {
-        constexpr int statusId = 1, themeId = 2, audioId = 3, transportFirst = 100;
+        constexpr int statusId = 1, themeLightId = 2, themeDarkId = 3, themeHcId = 4, followContrastId = 5, audioId = 6, transportFirst = 100;
         overflowMenu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (overflowButton.getBounds()));
         if (hiddenItems & hideStatus)
         {
@@ -564,16 +596,51 @@ private:
         if (hiddenItems & hideAudio)
             overflowMenu->addItem ("Audio settings...", audioId);
         if (hiddenItems & hideTheme)
-            overflowMenu->addItem (tubarig::theme::isDark() ? "Theme: dark (switch to light)" : "Theme: light (switch to dark)", themeId);
+        {
+            const auto m = tubarig::theme::mode();
+            auto themeSub = yup::PopupMenu::create();
+            themeSub->addItem ("Light", themeLightId, true, m == tubarig::theme::Mode::light);
+            themeSub->addItem ("Dark", themeDarkId, true, m == tubarig::theme::Mode::dark);
+            themeSub->addItem ("High Contrast", themeHcId, true, m == tubarig::theme::Mode::highContrast);
+            themeSub->addSeparator();
+            themeSub->addItem ("Follow system Increase Contrast", followContrastId, true, tubarig::theme::followSystemContrast());
+            overflowMenu->addSubMenu ("Theme", themeSub);
+        }
         overflowMenu->show ([this] (int chosen)
         {
-            if (chosen == themeId)
-                themeButton.onClick();
+            if (chosen == themeLightId)
+            {
+                tubarig::theme::setMode (tubarig::theme::Mode::light);
+                refreshAppearance();
+            }
+            else if (chosen == themeDarkId)
+            {
+                tubarig::theme::setMode (tubarig::theme::Mode::dark);
+                refreshAppearance();
+            }
+            else if (chosen == themeHcId)
+            {
+                tubarig::theme::setMode (tubarig::theme::Mode::highContrast);
+                refreshAppearance();
+            }
+            else if (chosen == followContrastId)
+            {
+                tubarig::theme::setFollowSystemContrast (! tubarig::theme::followSystemContrast());
+                refreshAppearance();
+            }
             else if (chosen == audioId)
                 showAudioSettings();
             else if (chosen >= transportFirst)
                 transportBar.handleMenuItem (chosen, transportFirst);
         });
+    }
+
+    void refreshAppearance()
+    {
+        updateThemeButton();
+        if (auto* top = getTopLevelComponent())
+            top->repaint();
+        repaint();
     }
 
     void setLearning (bool learn)
@@ -582,7 +649,15 @@ private:
         updateViewButtons();
     }
 
-    void updateThemeButton() { themeButton.setButtonText (tubarig::theme::isDark() ? "Theme: dark" : "Theme: light"); }
+    void updateThemeButton()
+    {
+        switch (tubarig::theme::mode())
+        {
+            case tubarig::theme::Mode::light: themeButton.setButtonText ("Theme: light"); break;
+            case tubarig::theme::Mode::dark: themeButton.setButtonText ("Theme: dark"); break;
+            case tubarig::theme::Mode::highContrast: themeButton.setButtonText ("Theme: HC"); break;
+        }
+    }
 
     void updateViewButtons()
     {

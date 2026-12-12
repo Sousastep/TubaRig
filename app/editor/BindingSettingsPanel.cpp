@@ -15,7 +15,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &dim = theme::colors.dim, &red = theme::colors.red;
+const yup::Color &ink = theme::colors.ink, &paper = theme::colors.surface, &dim = theme::colors.dim, &red = theme::colors.red;
 constexpr float rowHeight = 20.0f, headerHeight = 62.0f, keyWidth = 80.0f;
 
 std::vector<std::string> split (const char* choices)

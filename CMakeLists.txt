@@ -141,7 +141,16 @@ if (TUBARIG_BUILD_APP)
             yup::yup_audio_gui)
     file (GLOB_RECURSE app_sources CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_LIST_DIR}/app/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/app/*.h")
+    if (APPLE)
+        file (GLOB_RECURSE app_objc_sources CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_LIST_DIR}/app/*.mm")
+        list (APPEND app_sources ${app_objc_sources})
+    endif()
     tubarig_add_sources (TubaRig ${app_sources})
+    if (APPLE AND app_objc_sources)
+        set_source_files_properties (${app_objc_sources} TARGET_DIRECTORY TubaRig
+            PROPERTIES COMPILE_OPTIONS "${strict_warnings};-fobjc-arc")
+    endif()
     # Factory presets load from the source tree until packaging (young-tubist release)
     target_compile_definitions (TubaRig PRIVATE TUBARIG_FACTORY_DIR="${CMAKE_CURRENT_LIST_DIR}/presets/factory"
         # The canvas is drawn in JetBrains Mono (box widths assume its 0.6 em advance); YUP now

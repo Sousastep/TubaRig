@@ -9,7 +9,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &grey = theme::colors.light, &red = theme::colors.red;
+const yup::Color &ink = theme::colors.ink, &paper = theme::colors.surface, &grey = theme::colors.light, &red = theme::colors.red;
 } // namespace
 
 GamepadView::GamepadView (const ControllerState& s)

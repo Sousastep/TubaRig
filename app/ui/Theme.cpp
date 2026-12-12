@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Theme.h"
 
+#include "app/a11y/SystemPrefs.h"
 #include "app/audio/AudioEngine.h"
 
 namespace tubarig::theme
@@ -8,58 +9,117 @@ namespace tubarig::theme
 
 namespace
 {
-const Colors lightColors {
-    yup::Color (0xffffffff), yup::Color (0xff000000),
-    yup::Color (0xff808080), yup::Color (0xff909090),
-    yup::Color (0xffb0b0b0),
-    yup::Color (0xffeeeeee), yup::Color (0xffd8d8d8),
-    yup::Color (0xff0000ff), yup::Color (0xffd02020), yup::Color (0xff20a040),
-    yup::Color (0xffe07000),
-};
+Colors fromHex (const PaletteHex& p) noexcept
+{
+    return {
+        yup::Color (p.paper),
+        yup::Color (p.surface),
+        yup::Color (p.ink),
+        yup::Color (p.invertedInk),
+        yup::Color (p.dim),
+        yup::Color (p.grey),
+        yup::Color (p.light),
+        yup::Color (p.faint),
+        yup::Color (p.fill),
+        yup::Color (p.focus),
+        yup::Color (p.blue),
+        yup::Color (p.red),
+        yup::Color (p.green),
+        yup::Color (p.mod),
+        yup::Color (p.meterYellow),
+        yup::Color (p.meterOrange),
+    };
+}
 
-const Colors darkColors {
-    yup::Color (0xff1c1c1e), yup::Color (0xffe6e6e6),
-    yup::Color (0xff8c8c8c), yup::Color (0xff7a7a7a),
-    yup::Color (0xff5a5a5a),
-    yup::Color (0xff2a2a2c), yup::Color (0xff3e3e42),
-    yup::Color (0xff5c9dff), yup::Color (0xffff5c5c), yup::Color (0xff3cc060),
-    yup::Color (0xffffa040),
-};
-
-bool dark = false;
-
-yup::File settingsFile() { return AudioEngine::getSettingsDirectory().getChildFile ("appearance.txt"); }
+AccessibilitySettings settings;
+a11y::SystemPrefs systemPrefs;
+Mode activeMode = Mode::light;
 
 void apply()
 {
-    colors = dark ? darkColors : lightColors;
+    activeMode = effectiveMode (settings, systemPrefs.increaseContrast);
+    colors = fromHex (paletteFor (activeMode));
 
     // YUP's own widgets (toolbar buttons, menus, the audio settings window) from the same colours
     const yup::Color sources[] = { colors.paper, colors.ink, colors.blue };
-    yup::ThemePalette palette (yup::Span<const yup::Color> (sources, 3), dark ? yup::ThemePalette::Mode::dark : yup::ThemePalette::Mode::light);
+    const auto paletteMode = activeMode == Mode::light ? yup::ThemePalette::Mode::light : yup::ThemePalette::Mode::dark;
+    yup::ThemePalette palette (yup::Span<const yup::Color> (sources, 3), paletteMode);
     if (auto theme = yup::ApplicationTheme::getGlobalTheme())
         theme->setPalette (palette);
 }
+
+void save()
+{
+    saveSettingsToDir (AudioEngine::getSettingsDirectory(), settings);
+}
 } // namespace
 
-Colors colors = lightColors;
+Colors colors = fromHex (lightPalette);
 
-bool isDark() noexcept { return dark; }
+Mode mode() noexcept { return activeMode; }
+Mode savedMode() noexcept { return settings.theme; }
+bool isDark() noexcept { return activeMode != Mode::light; }
+bool isHighContrast() noexcept { return activeMode == Mode::highContrast; }
+bool differentiateWithoutColor() noexcept { return isHighContrast() || systemPrefs.differentiateWithoutColor; }
+bool reduceMotion() noexcept { return systemPrefs.reduceMotion; }
+bool followSystemContrast() noexcept { return settings.followSystemContrast; }
+
+void setMode (Mode newMode)
+{
+    settings.theme = newMode;
+    // If the user explicitly chooses light or dark while macOS Increase Contrast is active,
+    // stop overriding their explicit choice until they re-enable "Follow system contrast".
+    if (systemPrefs.increaseContrast && newMode != Mode::highContrast)
+        settings.followSystemContrast = false;
+    apply();
+    save();
+}
+
+void cycleMode()
+{
+    switch (activeMode)
+    {
+        case Mode::light: setMode (Mode::dark); break;
+        case Mode::dark: setMode (Mode::highContrast); break;
+        case Mode::highContrast: setMode (Mode::light); break;
+    }
+}
+
+void setFollowSystemContrast (bool follow)
+{
+    settings.followSystemContrast = follow;
+    apply();
+    save();
+}
 
 void setDark (bool shouldBeDark)
 {
-    dark = shouldBeDark;
-    apply();
-
-    const auto file = settingsFile();
-    file.getParentDirectory().createDirectory();
-    file.replaceWithText (dark ? "dark" : "light");
+    setMode (shouldBeDark ? Mode::dark : Mode::light);
 }
 
 void loadSaved()
 {
-    dark = settingsFile().loadFileAsString().trim() == "dark";
+    settings = loadSettingsFromDir (AudioEngine::getSettingsDirectory());
+    systemPrefs = a11y::getSystemPrefs();
     apply();
+}
+
+void startSystemObserver (std::function<void()> onChanged)
+{
+    a11y::startObservingSystemPrefs ([cb = std::move (onChanged)] (a11y::SystemPrefs next)
+    {
+        if (next == systemPrefs)
+            return;
+        systemPrefs = next;
+        apply();
+        if (cb)
+            cb();
+    });
+}
+
+void stopSystemObserver()
+{
+    a11y::stopObservingSystemPrefs();
 }
 
 } // namespace tubarig::theme

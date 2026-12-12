@@ -65,3 +65,30 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: `yup_standalone_app` on macOS fills `platforms/mac/ApplicationInfo.plist.in` with only `MICROPHONE_USAGE`; any other key (here `NSLocalNetworkUsageDescription`, for Ableton Link's local network prompt) needs `CUSTOM_PLIST`, which replaces the whole template, so the app must copy YUP's plist and keep it in step by hand.
 - Our workaround: `app/Info.plist` (YUP's generated plist plus `NSLocalNetworkUsageDescription`) passed as `CUSTOM_PLIST`.
 - Suggested message: Could `yup_standalone_app` take extra plist entries (e.g. `PLIST_ENTRIES key value ...`, or a `LOCAL_NETWORK_USAGE` like `MICROPHONE_USAGE`) merged into YUP's template, instead of only a full `CUSTOM_PLIST`?
+
+## No platform accessibility layer (NSAccessibility / UIA) in yup_gui
+- Kind: feature request
+- Status: new
+- Upstream? yes
+- YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
+- What happens / what we need: `yup_gui` renders all components onto a single SDL3-backed native view and has no accessibility handler or platform bridge (`NSAccessibility` on macOS, UI Automation on Windows). VoiceOver and Accessibility Inspector see an opaque, empty window with no child elements, roles, labels, values, or actions — including stock widgets like `TextButton`, `PopupMenu`, and `AudioDeviceManagerWindow`.
+- Our workaround: planned (`PLAN_ACCESSIBILITY.md` 9b–9c): a TubaRig-local semantic tree (`app/a11y/A11yTree`) bridged to AppKit via a transparent overlay `NSView` (`hitTest:` returning `nil`) attached to `NSWindow.contentView` via `Component::getNativeHandle()`.
+- Suggested message: Are there plans to add an accessibility layer to `yup_gui` (like JUCE's `AccessibilityHandler` bridging to `NSAccessibility` on macOS and UIA on Windows)? Right now VoiceOver sees an empty canvas for all YUP windows and stock widgets; we're building a local `NSAccessibility` overlay bridge on `NSWindow.contentView` for our app in the meantime.
+
+## Button / TextButton does not handle Space or Enter in keyDown()
+- Kind: feature request
+- Status: new
+- Upstream? yes
+- YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
+- What happens / what we need: `yup::Button` and `yup::TextButton` in `yup_gui_widgets` do not override `keyDown()`, so a focused button cannot be activated with Space or Enter (unlike `Slider`, `ListBox`, and `TabBar`, which do override `keyDown()`).
+- Our workaround: planned (`PLAN_ACCESSIBILITY.md` 9d): intercept Space/Enter on focused `yup::Button`s in our optional `KeyNavigator` `DesktopInputFilter`.
+- Suggested message: `yup::Button` / `yup::TextButton` don't override `keyDown()`, so focused buttons can't be triggered with Space or Enter when navigating by keyboard. Could `Button::keyDown` trigger a click on Space/Return?
+
+## PopupMenu has no keyboard navigation
+- Kind: feature request
+- Status: new
+- Upstream? yes
+- YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
+- What happens / what we need: `yup::PopupMenu` does not override `keyDown()`, so open popup menus are mouse-only — Up/Down cannot highlight items, Enter/Space cannot select, Left/Right cannot open/close submenus, and Escape cannot dismiss them.
+- Our workaround: planned (`PLAN_ACCESSIBILITY.md` 9d): add keyboard navigation via a local patch in `patches/yup/`.
+- Suggested message: `yup::PopupMenu` doesn't handle keyboard navigation (Up/Down to move selection, Enter/Space to pick, Escape to dismiss, Left/Right for submenus). Would you accept a PR adding keyboard navigation to `PopupMenu`?

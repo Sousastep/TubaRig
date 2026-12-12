@@ -37,9 +37,9 @@ public:
     {
         const auto& colors = theme::colors;
         auto r = getLocalBounds();
-        g.setFillColor (colors.faint);
+        g.setFillColor (theme::isHighContrast() ? colors.paper : colors.faint);
         g.fillRoundedRect (r, 3.0f);
-        g.setStrokeColor (dragging ? colors.blue : colors.grey);
+        g.setStrokeColor (dragging ? colors.blue : (theme::isHighContrast() ? colors.ink : colors.grey));
         g.setStrokeWidth (1.0f);
         g.strokeRoundedRect (r.reduced (0.5f), 3.0f);
         g.setFillColor (colors.ink);
@@ -284,6 +284,19 @@ void TransportBar::paint (yup::Graphics& g)
 
 void TransportBar::paintOverChildren (yup::Graphics& g)
 {
+    // WORKAROUND(YUP_UPSTREAM): YUP's stock TextButton/ThemePalette has no native
+    // high-contrast outline/pill mode yet. Draw crisp soothe3-style 1-px white borders
+    // over visible transport buttons in High Contrast mode; remove once YUP adds native
+    // high-contrast widget theming upstream.
+    if (theme::isHighContrast())
+    {
+        g.setStrokeColor (theme::colors.ink);
+        g.setStrokeWidth (1.0f);
+        for (const auto* b : { &playButton, &tapButton, &signatureButton, &linkButton })
+            if (b->isVisible())
+                g.strokeRoundedRect (b->getBounds().reduced (0.5f), 4.0f);
+    }
+
     // Link on: a blue bar under the button's label
     if (shown.linkEnabled && linkButton.isVisible())
     {

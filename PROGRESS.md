@@ -3579,3 +3579,21 @@ window: toolbar items move into `>>`.
 - A new Rig block with a second audio port or a mod outlet should get a line in
   `descriptions/Ports.cpp`; new binding blocks need their texts in `BindingDescriptions.cpp`
   (the tests fail until they have them).
+
+## 9a. High-contrast theme (soothe3) and system display prefs — 2026-12-12
+
+**Built.**
+- `app/ui/ThemeData.h` (pure C++ + `yup_core`, shared by app and headless tests): `Mode` (`light`, `dark`, `highContrast`), `PaletteHex` with the `soothe3`-matched High Contrast palette (`#070c12` canvas, `#0b131d` panels, `#ffffff` ink/borders, `#070c12` inverted pill ink, `#b8c4d0` dim, `#7d8994` grey, `#1fa4ff` blue, `#ff3b5c` red, `#18c964` green, `#c06eff` violet mod, `#ffd60a`/`#ff9500` meter zones), WCAG 2.1 `relativeLuminance` / `contrastRatio`, and `accessibility.json` persistence (migrating legacy `appearance.txt` on first load).
+- `app/a11y/SystemPrefs.h`, `app/a11y/SystemPrefs_mac.mm`, `app/a11y/SystemPrefs_stub.cpp`, plus `app/*.mm` ARC glob in `CMakeLists.txt`: reads and observes macOS `NSWorkspace` (`Increase Contrast`, `Differentiate Without Color`, `Reduce Motion`, `isVoiceOverEnabled`) live on the main thread.
+- `app/ui/Theme.h` / `app/ui/Theme.cpp`: expanded `theme::Colors` (`surface`, `invertedInk`, `focus`, `meterYellow`, `meterOrange`); `Mode::highContrast`; `cycleMode()` (`Light -> Dark -> High Contrast`); `followSystemContrast` (auto-switches to High Contrast when macOS Increase Contrast is on); live system observer.
+- UI updates: removed hardcoded meter zone colors in `app/ui/GainStrip.cpp` (now bound to `theme::colors`); panel backgrounds (`Palette`, `Inspector`, `BindingSettingsPanel`, `GamepadView`, `GainStrip`, toolbar) use `theme::colors.surface` for subtle depth against `paper`; `Differentiate Without Color` cues (rounded modulation ports and dashed modulation cords in `Canvas`, `! ` prefix and double border on error boxes, bound-param dot in `Inspector`, `!` and border on latched clip boxes in `GainStrip`, inverted white toggle checkboxes in High Contrast); toolbar `Theme` button cycles `Theme: light` / `Theme: dark` / `Theme: HC` (with full submenu + `Follow system Increase Contrast` in the `>>` overflow menu).
+- Temporary `WORKAROUND(YUP_UPSTREAM)` in `MainComponent::paintOverChildren` and `TransportBar::paintOverChildren`: crisp 1-px `#ffffff` borders on toolbar/transport buttons and active-toggle indicator bars in High Contrast mode until YUP adds native high-contrast widget theming upstream.
+- Logged YUP accessibility & keyboard gaps in `YUP_UPSTREAM.md`; `PLAN_ACCESSIBILITY.md` 9b–9e deferred until upstream YUP support lands.
+
+**Gates.** `just build` clean (0 warnings, signed `'TubaRig Local Dev'`), `just test` PASS (+3 `Accessibility.*` tests: WCAG AAA/AA contrast ratios, `effectiveMode` with system Increase Contrast, `accessibility.json` round-trip & `appearance.txt` migration), `just rtsan` PASS, `just canvas-fps 5 --no-audio` PASS (60.0 fps, 1.07 ms mean paint).
+
+**Try.** `just run-no-audio` (or `just run`): click `Theme: light` -> `Theme: dark` -> `Theme: HC` to see the `soothe3`-matched High Contrast mode (deep navy canvas, crisp white borders, vivid blue/red/green/violet accents, rounded mod ports + dashed mod cords). Toggle macOS System Settings -> Accessibility -> Display -> Increase Contrast or Differentiate without color while TubaRig is open to see live updates.
+
+**Gotchas for next session.**
+- `9b`–`9e` in `PLAN_ACCESSIBILITY.md` are intentionally paused waiting on `YUP_UPSTREAM.md` (`NSAccessibility`, `Button::keyDown`, `PopupMenu::keyDown`); when those land, revisit and remove the `WORKAROUND(YUP_UPSTREAM)` button-border overlays in `app/Main.cpp` and `app/ui/TransportBar.cpp`.
+- Adding `.mm` files to `app/` requires a second Xcode build (`just build`) the first time so CMake's `CONFIGURE_DEPENDS` glob updates the Xcode project.

@@ -16,14 +16,15 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &paper = theme::colors.paper, &ink = theme::colors.ink, &blue = theme::colors.blue, &grey = theme::colors.grey, &red = theme::colors.red, &green = theme::colors.green, &modColor = theme::colors.mod, &dim = theme::colors.dim;
+const yup::Color &paper = theme::colors.paper, &surface = theme::colors.surface, &ink = theme::colors.ink, &blue = theme::colors.blue, &grey = theme::colors.grey, &red = theme::colors.red, &green = theme::colors.green, &modColor = theme::colors.mod, &dim = theme::colors.dim;
 
 /** Dotted, dashed or doubled straight line (Pd-style control cords). */
 void strokeStyled (yup::Graphics& g, yup::Point<float> a, yup::Point<float> b, CordStyle style, float zoom)
 {
     const auto d = b - a;
     const float len = std::sqrt (d.getX() * d.getX() + d.getY() * d.getY());
-    if (len < 1.0f || style == CordStyle::audio || style == CordStyle::control || style == CordStyle::mod)
+    const bool dashMod = style == CordStyle::mod && theme::differentiateWithoutColor();
+    if (len < 1.0f || style == CordStyle::audio || style == CordStyle::control || (style == CordStyle::mod && ! dashMod))
     {
         g.strokeLine (a, b);
         return;
@@ -412,24 +413,32 @@ void Canvas::paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) co
 {
     const auto r = boxScreenBounds (box);
     const auto colour = selected ? blue : (box.error ? red : ink);
+    const bool hc = theme::isHighContrast();
+    const bool nonColor = theme::differentiateWithoutColor();
 
-    g.setFillColor (paper);
+    g.setFillColor (hc && selected ? surface : paper);
     g.fillRect (r);
     g.setStrokeColor (colour);
-    g.setStrokeWidth (1.0f);
+    g.setStrokeWidth (hc && (selected || box.error) ? 1.5f : 1.0f);
     g.strokeRect (r.reduced (0.5f));
+    if (box.error && nonColor)
+    {
+        g.setStrokeWidth (1.0f);
+        g.strokeRect (r.reduced (2.5f));
+    }
 
     g.setFillColor (colour);
     const auto f = font.withHeight (fontHeight * zoom);
     auto text = r.reduced (5.0f * zoom, 0.0f);
+    const yup::String displayLabel = (box.error && nonColor) ? ("! " + box.label) : box.label;
     if (box.variant.isEmpty())
     {
-        g.fillFittedText (box.label, f, text, yup::Justification::centerLeft);
+        g.fillFittedText (displayLabel, f, text, yup::Justification::centerLeft);
     }
     else
     {
-        const float labelW = static_cast<float> (box.label.length() + 1) * fontHeight * 0.6f * zoom;
-        g.fillFittedText (box.label, f, text.removeFromLeft (labelW), yup::Justification::centerLeft);
+        const float labelW = static_cast<float> (displayLabel.length() + 1) * fontHeight * 0.6f * zoom;
+        g.fillFittedText (displayLabel, f, text.removeFromLeft (labelW), yup::Justification::centerLeft);
         // The variant reads like a Pd message argument; underlined when it opens a menu
         g.fillFittedText (box.variant, f, text, yup::Justification::centerLeft);
         if (box.hasVariants)
@@ -440,18 +449,33 @@ void Canvas::paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) co
     }
 
     // Inlets and outlets: filled tabs on the edges; modulation ports in the mod colour
+    // (and drawn as rounded pills/ellipses when Differentiate Without Color / High Contrast is on)
     const auto isMod = [] (const std::vector<bool>& v, int p) { return p < static_cast<int> (v.size()) && v[static_cast<std::size_t> (p)]; };
     for (int p = 0; p < box.numInputs; ++p)
     {
         const auto c = canvasToScreen (inletPos (box, p));
-        g.setFillColor (isMod (box.modInputs, p) ? modColor : ink);
-        g.fillRect (c.getX() - portWidth * 0.5f * zoom, c.getY(), portWidth * zoom, portHeight * zoom);
+        const bool mod = isMod (box.modInputs, p);
+        g.setFillColor (mod ? modColor : ink);
+        if (mod && nonColor)
+        {
+            const float d = std::max (5.0f, portHeight * 2.0f) * zoom;
+            g.fillEllipse (c.getX() - d * 0.5f, c.getY() - d * 0.35f, d, d);
+        }
+        else
+            g.fillRect (c.getX() - portWidth * 0.5f * zoom, c.getY(), portWidth * zoom, portHeight * zoom);
     }
     for (int p = 0; p < box.numOutputs; ++p)
     {
         const auto c = canvasToScreen (outletPos (box, p));
-        g.setFillColor (isMod (box.modOutputs, p) ? modColor : ink);
-        g.fillRect (c.getX() - portWidth * 0.5f * zoom, c.getY() - portHeight * zoom, portWidth * zoom, portHeight * zoom);
+        const bool mod = isMod (box.modOutputs, p);
+        g.setFillColor (mod ? modColor : ink);
+        if (mod && nonColor)
+        {
+            const float d = std::max (5.0f, portHeight * 2.0f) * zoom;
+            g.fillEllipse (c.getX() - d * 0.5f, c.getY() - d * 0.65f, d, d);
+        }
+        else
+            g.fillRect (c.getX() - portWidth * 0.5f * zoom, c.getY() - portHeight * zoom, portWidth * zoom, portHeight * zoom);
     }
 }
 
