@@ -37,15 +37,15 @@ BlockInfo RissetDropBlock::info() const
     // (20 ms); Ramp, Loop, Voices and Return are read at a drop or a release
     b.params = {
         { "drop", "Drop", 0.0f, 1.0f, 0.0f, Taper::toggle, "", SmoothMode::none, 20.0f, "drop" },
-        { "rate", "Rate", -4.0f, 4.0f, 1.0f, Taper::linear, "oct/bar", SmoothMode::none, 20.0f, "risset_rate" },
+        { "rate", "Rate", -4.0f, 4.0f, 0.1f, Taper::linear, "oct/bar", SmoothMode::none, 20.0f, "risset_rate" },
         { "ramp_beats", "Ramp", 0.25f, 32.0f, 4.0f, Taper::logarithmic, "beats", SmoothMode::none, 20.0f, "ramp" },
-        choiceParam ("loop", "Loop", 6.0f, 4.0f, "loop_length", "1/4 beat|1/2 beat|1 beat|2 beats|1 bar|2 bars|4 bars"),
-        { "voices", "Voices", 3.0f, 8.0f, 5.0f, Taper::integer, "", SmoothMode::none, 20.0f, "voices" },
-        { "focus", "Focus", 0.0f, 100.0f, 35.0f, Taper::linear, "%", SmoothMode::none, 20.0f, "focus" },
+        choiceParam ("loop", "Loop", 6.0f, 5.0f, "loop_length", "1/4 beat|1/2 beat|1 beat|2 beats|1 bar|2 bars|4 bars"),
+        { "voices", "Voices", 3.0f, 8.0f, 4.0f, Taper::integer, "", SmoothMode::none, 20.0f, "voices" },
+        { "focus", "Focus", 0.0f, 100.0f, 16.0f, Taper::linear, "%", SmoothMode::none, 20.0f, "focus" },
         choiceParam ("return_mode", "Return", 1.0f, 0.0f, "return_mode", "On grid|Free"),
         choiceParam ("mode", "Mode", 1.0f, 0.0f, "pitch_mode", "Varispeed|Pitch lock"),
-        choiceParam ("capture", "Capture", 1.0f, 0.0f, "capture", "Freeze|Live"),
-        choiceParam ("dry_mode", "Dry mode", 1.0f, 0.0f, "dry_mode", "Thru|Gated"),
+        choiceParam ("capture", "Capture", 1.0f, 1.0f, "capture", "Freeze|Live"),
+        choiceParam ("dry_mode", "Dry mode", 1.0f, 1.0f, "dry_mode", "Thru|Gated"),
     };
     b.tailPolicy = TailPolicy::ringOut;
     b.latencyMeasurable = false;

@@ -3860,3 +3860,9 @@ Target `rissetdrop.drop` (absolute).
   on beats 1–3. Worth a look in the RissetDrop repo (widen the window, or allow a slower sweep).
 - Each instance holds ~32 MB of history at 48 kHz (~64 MB at 96 kHz), allocated in prepare().
 - Drop is read once per block (as every binding-driven param).
+
+**Follow-up (2026-12-13): new RissetDrop defaults**, at the human's choice: Rate 0.1 oct/bar
+(was +1), Ramp 4 beats (unchanged), Loop 2 bars (was 1 bar), Voices 4 (was 5), Focus 16 %
+(was 35 %), Capture Live (was Freeze), Dry mode Gated (was Thru). So a fresh RissetDrop
+replaces the live sound during a drop and keeps re-capturing it. Tests that relied on the old
+defaults now set them explicitly. `just build`, `just test`, `just rtsan` pass.

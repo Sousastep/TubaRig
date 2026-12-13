@@ -126,15 +126,15 @@ TEST (RissetDrop, CatalogPortsAndParams)
 
     const auto def = [&] (const char* id) { return r.get().getParamSpecs()[static_cast<std::size_t> (r.get().findParam (id))].def; };
     EXPECT_EQ (def ("drop"), 0.0f);
-    EXPECT_EQ (def ("rate"), 1.0f);
+    EXPECT_EQ (def ("rate"), 0.1f);
     EXPECT_EQ (def ("ramp_beats"), 4.0f);
-    EXPECT_EQ (def ("loop"), 4.0f);  // 1 bar
-    EXPECT_EQ (def ("voices"), 5.0f);
-    EXPECT_EQ (def ("focus"), 35.0f);
+    EXPECT_EQ (def ("loop"), 5.0f);  // 2 bars
+    EXPECT_EQ (def ("voices"), 4.0f);
+    EXPECT_EQ (def ("focus"), 16.0f);
     EXPECT_EQ (def ("return_mode"), 0.0f);  // On grid
     EXPECT_EQ (def ("mode"), 0.0f);         // Varispeed
-    EXPECT_EQ (def ("capture"), 0.0f);      // Freeze
-    EXPECT_EQ (def ("dry_mode"), 0.0f);     // Thru
+    EXPECT_EQ (def ("capture"), 1.0f);      // Live
+    EXPECT_EQ (def ("dry_mode"), 1.0f);     // Gated
     EXPECT_LT (r.get().findParam ("mix"), 0);
 
     // Loop lengths: beats, then bars of the metre
@@ -153,7 +153,7 @@ TEST (RissetDrop, DryIsUnityAndWetDropsAndLandsAtAnyRateAndBlockSize)
         for (const int blockSize : { 1, 7, 333, 2048 })
         {
             SCOPED_TRACE (std::to_string (sr) + " Hz, block " + std::to_string (blockSize));
-            NodeRunner r ("RissetDrop", "", { { "ramp_beats", 1.0f }, { "loop", 3.0f }, { "rate", 2.0f } }, sr, blockSize, 2);
+            NodeRunner r ("RissetDrop", "", { { "ramp_beats", 1.0f }, { "loop", 3.0f }, { "rate", 2.0f }, { "dry_mode", 0.0f } }, sr, blockSize, 2);
             const auto in = riff (9.0, sr);
             const auto at = [&] (double s) { return static_cast<std::size_t> (s * sr); };
             Take take;
@@ -234,7 +234,7 @@ TEST (RissetDrop, VoicesAreAnOctaveApartAndPitchLockKeepsThePitch)
     const auto at = [&] (double s) { return static_cast<std::size_t> (s * sr); };
     const auto run = [&] (float mode)
     {
-        NodeRunner r ("RissetDrop", "", { { "rate", 0.0f }, { "focus", 0.0f }, { "ramp_beats", 0.25f }, { "mode", mode } }, sr, 64, 2);
+        NodeRunner r ("RissetDrop", "", { { "rate", 0.0f }, { "focus", 0.0f }, { "ramp_beats", 0.25f }, { "voices", 5.0f }, { "mode", mode } }, sr, 64, 2);
         r.runWet (sine (200.0, 2.5, sr));
         r.set ("drop", 1.0f);
         const auto wet = r.runWet (sine (200.0, 2.0, sr));
@@ -308,7 +308,7 @@ TEST (RissetDrop, LiveCaptureRefreshesTheLoop)
 TEST (RissetDrop, MonoInputGivesIdenticalWetSides)
 {
     const double sr = 48000.0;
-    NodeRunner r ("RissetDrop", "", { { "ramp_beats", 1.0f } }, sr, 333, 2);
+    NodeRunner r ("RissetDrop", "", { { "ramp_beats", 1.0f }, { "loop", 4.0f } }, sr, 333, 2);
     r.runWet (riff (2.0, sr));
     r.set ("drop", 1.0f);
     const auto wet = r.runWet (riff (2.0, sr));
@@ -322,7 +322,7 @@ TEST (RissetDrop, MonoInputGivesIdenticalWetSides)
 TEST (RissetDrop, BypassReleasesThenFallsSilent)
 {
     const double sr = 48000.0;
-    NodeRunner r ("RissetDrop", "", { { "ramp_beats", 1.0f } }, sr, 64, 2);
+    NodeRunner r ("RissetDrop", "", { { "ramp_beats", 1.0f }, { "loop", 4.0f }, { "rate", 1.0f }, { "capture", 0.0f }, { "dry_mode", 0.0f } }, sr, 64, 2);
     r.runWet (riff (2.0, sr));
     r.set ("drop", 1.0f);
     r.runWet (riff (2.0, sr));
@@ -348,7 +348,7 @@ TEST (RissetDrop, BypassReleasesThenFallsSilent)
 TEST (RissetDrop, ResetForgetsTheHistory)
 {
     const double sr = 48000.0;
-    NodeRunner r ("RissetDrop", "", { { "ramp_beats", 0.25f } }, sr, 64, 2);
+    NodeRunner r ("RissetDrop", "", { { "ramp_beats", 0.25f }, { "loop", 4.0f } }, sr, 64, 2);
     r.runWet (sine (150.0, 3.0, sr));
     r.set ("drop", 1.0f);
     EXPECT_GT (rms (r.runWet (sine (150.0, 0.5, sr)), 0, static_cast<std::size_t> (0.5 * sr)), 0.01);
