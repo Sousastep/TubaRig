@@ -241,6 +241,34 @@ void addPerformance (std::vector<Block>& b)
                      { "looper_length", "How many bars the loop is. Auto: the nearest whole bar to when you press again." },
                      { "overdub_fb", "How loud the old layers stay on each overdub pass, in %. 100 % keeps them all." },
                      { "loop_level_db", "How loud the loop plays back, in dB." } } });
+
+    // RissetDrop
+    b.push_back ({ "RissetDrop", "",
+                   "The rhythmic Shepard tone: turn Drop on and the last loop you played seems to speed up (or slow down) "
+                   "forever; turn it off and it eases back and lands on the beat. Wire both outlets onward.",
+                   "Port of the human's RissetDrop plugin (MIT; after Risset, and Stowell, ICMC 2011).",
+                   { { "drop", "On: grabs the last Loop and starts accelerating it. Off: eases back and lands on the beat. "
+                               "Best bound to a button." },
+                     { "rate", "How fast it accelerates, in octaves of tempo per bar. Negative slows down; 0 holds a steady "
+                               "blend of tempos." },
+                     { "ramp_beats", "How long the acceleration takes to fade in, and the shortest time the way back takes, "
+                                     "in beats." },
+                     { "loop", "How much of what you just played is looped, on the beat grid: 1/4 beat to 4 bars." },
+                     { "voices", "How many copies of the loop play, each an octave of tempo apart (3 to 8). Takes effect at "
+                                 "the next drop." },
+                     { "focus", "How many voices you hear at once, in %: low is a wide wash of tempos, high a tight, clear "
+                                "pulse." },
+                     { "return_mode", "On grid: the way back lands in time with the beat. Free: it takes exactly Ramp, "
+                                      "wherever that lands." },
+                     { "mode", "Varispeed: the pitch follows the speed, like tape. Pitch lock: only the tempo changes "
+                               "(grains)." },
+                     { "capture", "Freeze: loops what you played before the drop. Live: the loop keeps updating with what "
+                                  "you play, once per loop." },
+                     { "dry_mode", "Thru: the dry outlet always plays your sound. Gated: it fades out while the drop plays "
+                                   "(the original plugin's sound)." },
+                     { "trim_out", "How loud the drop is (the wet outlet), in dB. The dry outlet isn't affected." },
+                     { "bypass", "Off: releases the drop (it still lands on the beat), then the wet goes quiet; the dry "
+                                 "outlet plays your sound." } } });
 }
 
 } // namespace tubarig::descriptions

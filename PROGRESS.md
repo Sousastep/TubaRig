@@ -3794,3 +3794,69 @@ starts a little before the beat with its attack right at the cut.
 - A dry/wet block with only its dry outlet wired plays no effect. The editor wires both on
   insert; hand-made cords and old one-cord rigs (migrated) are the cases to watch.
 - The meters (canvas, Gain Strip) of dry/wet blocks show the wet outlet.
+
+## Batch 4: RissetDrop — 2026-12-13
+
+A port of the human's RissetDrop plugin (github.com/jbaylies/RissetDrop, MIT): the Risset
+eternal accelerando, the rhythmic Shepard tone. Cloned to `/tmp`, ported, the clone removed.
+
+**Built** (`engine/blocks/Performance/`, Performance section, right after Looper).
+- `RissetEngine` / `RissetHistory`: the plugin's `source/dsp` engine and mipmapped history
+  buffer, kept as close to the source as possible (MIT headers kept). Changes:
+  - namespace `tubarig::risset`; no UI telemetry (TripleBuffer) and no Mix: `process()` returns
+    the voices and the dry -> wet fade separately;
+  - `reset()` doesn't zero the 2 x 21 s history on the audio thread: `HistoryBuffer::restart()`
+    makes reads before it silent, per mipmap level past its filters' reach;
+  - `remainingSeconds()` for the tail estimate.
+  - Checked against the original compiled from the clone: **bit-identical output** over 25 s
+    of a riff with drops, a re-engage, ±rate, Varispeed and Pitch lock, Freeze and Live capture,
+    48 and 96 kHz, 256- and 117-sample blocks. The source's own harness passed 28/28.
+- **RissetDrop** block (`RissetDropBlock`, ring-out, zero latency):
+  - Two outlets (Batch 3): port 0 `dry`, the input untouched (**Dry mode** Thru, default) or
+    faded out under the drop (Gated: dry + wet = the plugin at Mix 100 %); port 1 `wet`, stereo,
+    only the voices (exactly 0 while idle). Out trim and the meter act on the wet only.
+  - Params: Drop, Rate (−4..+4 oct/bar, default +1), Ramp (0.25–32 beats, 4), Loop (1/4 beat …
+    4 bars, default 1 bar), Voices (3–8, 5), Focus (35 %), Return (On grid | Free), Mode
+    (Varispeed | Pitch lock), Capture (Freeze | Live), Dry mode (Thru | Gated). The engine smooths
+    Rate (two 40 ms one-poles), Focus and Mode (20 ms); the rest is read at a drop or release.
+  - Tempo, metre and position from the engine's clock (`tempo::BeatTracker`, so the grid runs on
+    at the tempo while the transport is stopped); the plugin's Host/Manual tempo params are gone.
+  - Loop's bar choices are bars of the current metre (the plugin's "1 bar" was always 4 beats).
+  - Bypass releases the drop (the return still plans its landing), then the ring-out bypass stops
+    the block once the wet is silent. Tail estimate: 0.05 s idle; the remaining return + landing;
+    while dropping, ramp + max (3 loops, 3 s) (capped at 12 s, so a deleted ghost plays about one
+    return's length, then fades).
+  - Dropped on a cord, the editor wires both outlets onward (the existing `dryWet` path).
+- Descriptions and port tooltips (`TimePerformance.cpp`, `Ports.cpp`).
+- Fixture `risset_drop.tubarig.json` (Live + Gated, and an 8-voice Pitch lock / Free / −1 oct/bar
+  one in parallel) with `bindings/risset_bars.tubabind.json` (drop toggles every bar), rendered
+  by `just rtsan` at 137 BPM.
+
+**Gates.** `just build` (twice; 0 warnings in our sources), `just test` (+12 `RissetDrop.*` and
+conformance: catalog/registry place/ports/defaults/loop lengths; dry = input exactly and wet
+exactly 0 idle, sounding, then exactly 0 after landing at 44.1/48/96 kHz × blocks 1/7/333/2048;
+Gated engage seamless (dry + wet = input within 2e-3 on a loop-periodic tone) and an on-grid
+landing within 1e-3 samples; the ladder an octave apart in Varispeed (100/400 Hz from a 200 Hz
+tone), gone in Pitch lock; Rate in oct/bar at 90 and 140 BPM, both signs; Return Free = Ramp; Live
+refreshes once per loop, Freeze never; mono in gives L = R; bypass releases then silence; reset
+forgets the history; tail estimate covers the return; insert on cord wires both outlets),
+`just rtsan` clean (fixture rendered), `just swap-test` PASS (swap and edit at 32/64/128),
+`just canvas-fps 5 --no-audio` 60.0 fps (paint 1.12 ms). Not heard yet; not seen in the app.
+
+**Try.** `just run`, drop a **RissetDrop** (Performance) on the cord after Input: two cords
+leave it. Play a riff in time with the toolbar tempo, turn **Drop** on: the last bar keeps
+accelerating forever; turn it off on (or a little before) a downbeat: it eases back and lands in
+time. Dry mode Gated replaces your live sound during the drop. Rate −1 for an endless slowdown;
+Pitch lock keeps the pitch; Capture Live lets new playing come through. Bind it: Button →
+Target `rissetdrop.drop` (absolute).
+
+**Gotchas for next session.**
+- **Upstream finding (the original does the same, so not changed here):** with Return On grid,
+  the return often *doesn't* land on the grid at fast rates. Each landing target's allowed return
+  length is only 1.5–2 × |Δ| / speed (the speed cap below, the monotonic limit above), so the
+  landing error sweeps a small part of the loop and a zero crossing exists only for some bar
+  phases of the drop. E.g. Rate 2 oct/bar, Ramp 2 beats, Loop 1 bar, held 7.8 s at 120 BPM:
+  aligned only when the drop starts on beat 4 of a bar (the harness's `voices_*` timing), not
+  on beats 1–3. Worth a look in the RissetDrop repo (widen the window, or allow a slower sweep).
+- Each instance holds ~32 MB of history at 48 kHz (~64 MB at 96 kHz), allocated in prepare().
+- Drop is read once per block (as every binding-driven param).

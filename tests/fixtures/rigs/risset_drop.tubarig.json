@@ -1,0 +1,182 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "RissetDrop"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "rissetdrop",
+          "type": "RissetDrop",
+          "x": 0,
+          "y": 40
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "loop",
+              "value": 4
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "rate",
+              "value": 1.5
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "ramp_beats",
+              "value": 2
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "capture",
+              "value": 1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "dry_mode",
+              "value": 1
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "rissetdrop2",
+          "type": "RissetDrop",
+          "x": 200,
+          "y": 40
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "loop",
+              "value": 3
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "rate",
+              "value": -1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "ramp_beats",
+              "value": 1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "voices",
+              "value": 8
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mode",
+              "value": 1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "return_mode",
+              "value": 1
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "trim_out",
+              "value": -6
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 80
+        },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "rissetdrop",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "rissetdrop2",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "rissetdrop",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "rissetdrop",
+          "fromPort": 1,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "rissetdrop2",
+          "fromPort": 1,
+          "to": "out",
+          "toPort": 0
+        }
+      }
+    ]
+  }
+}

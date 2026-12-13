@@ -65,6 +65,11 @@ const std::vector<Block>& portEntries()
         { "Looper", "", "", "",
           { { "out:dry", "Dry (left): your live sound, untouched. Wire it AND the loop outlet onward." },
             { "out:loop", "Wet (right): only the loop playing back. Wire it AND the dry outlet onward." } } },
+        { "RissetDrop", "", "", "",
+          { { "out:dry", "Dry (left): your sound, untouched (Dry mode Thru), or faded out while the drop plays (Gated). "
+                         "Wire it AND the wet outlet onward." },
+            { "out:wet", "Wet (right): only the accelerating loop (silent until you drop). Wire it AND the dry outlet "
+                         "onward." } } },
         { "Drum Sampler", "", "", "",
           { { "out:out", "The drums, in stereo." },
             { "out:kick", "The kick drum's level (orange, 0 to 1): wire it into a Gain's mod inlet to duck the tuba on each "

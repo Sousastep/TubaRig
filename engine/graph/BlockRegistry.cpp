@@ -28,6 +28,7 @@
 #include "engine/blocks/Performance/DrumSamplerBlock.h"
 #include "engine/blocks/Performance/MetronomeBlock.h"
 #include "engine/blocks/Performance/OverdubLooperBlock.h"
+#include "engine/blocks/Performance/RissetDropBlock.h"
 #include "engine/blocks/Overdrive/OverdriveVariants.h"
 #include "engine/blocks/Pitch/PitchBlocks.h"
 #include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
@@ -172,6 +173,7 @@ BlockRegistry::BlockRegistry()
         { "Drum Sampler", "", &make<DrumSamplerBlock>, performance },
         { "Looper", "Dual-head", &make<LooperBlock>, performance },
         { "Looper", "Overdub", &make<OverdubLooperBlock>, performance },
+        { "RissetDrop", "", &make<RissetDropBlock>, performance },
     };
 }
 

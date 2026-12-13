@@ -1,0 +1,86 @@
+{
+ "schemaVersion": 1,
+ "kind": "bindings",
+ "bindings": {
+  "type": "Bindings",
+  "properties": {
+   "name": "Drop every other bar"
+  },
+  "children": [
+   {
+    "type": "Block",
+    "properties": {
+     "id": "clock",
+     "type": "Clock",
+     "x": 0,
+     "y": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "toggle",
+     "type": "Toggle",
+     "x": 0,
+     "y": 60
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "drop",
+     "type": "Target",
+     "x": 0,
+     "y": 120,
+     "node": "rissetdrop",
+     "param": "drop"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "drop2",
+     "type": "Target",
+     "x": 0,
+     "y": 120,
+     "node": "rissetdrop2",
+     "param": "drop"
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "clock",
+     "fromPort": 3,
+     "to": "toggle",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "toggle",
+     "fromPort": 0,
+     "to": "drop",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "toggle",
+     "fromPort": 0,
+     "to": "drop2",
+     "toPort": 0
+    },
+    "children": []
+   }
+  ]
+ }
+}
