@@ -44,6 +44,10 @@ void apply()
     const yup::Color sources[] = { colors.paper, colors.ink, colors.blue };
     const auto paletteMode = activeMode == Mode::light ? yup::ThemePalette::Mode::light : yup::ThemePalette::Mode::dark;
     yup::ThemePalette palette (yup::Span<const yup::Color> (sources, 3), paletteMode);
+    // High Contrast: crisp ink (white) outlines on YUP's stock buttons, which draw their border
+    // from the palette's outline role (otherwise derived as a dim mix of text and background)
+    if (activeMode == Mode::highContrast)
+        palette.setColor (yup::ThemePalette::Role::outline, colors.ink);
     if (auto theme = yup::ApplicationTheme::getGlobalTheme())
         theme->setPalette (palette);
 }

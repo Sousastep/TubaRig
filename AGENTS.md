@@ -19,7 +19,7 @@ gotchas for the next session) and its work is committed.
 7. **Never assume a JUCE API exists in YUP.** Open the header or `third_party/yup/docs/` first. YUP is JUCE 7-based with American spelling (`Color`), `.to<float>()` conversions, a different `Graphics`, fonts from `ApplicationTheme`, and no `juce_dsp` (no compressor, limiter, gate, chorus, phaser or ladder classes).
 8. `yup/AGENTS.md` governs only the vendored tree. In TubaRig, agents build and test with TubaRig's `justfile`/CMake.
 9. Never edit `third_party/yup` directly. Use `patches/yup/`. Copy YUP code you want to evolve into TubaRig's tree.
-10. Never bump the YUP submodule as part of another task. Upgrades are their own task: bump in a branch, re-apply patches, run all tests.
+10. Never bump the YUP submodule as part of another task. Upgrades are their own task and their own commit: bump (directly on `main` is fine; no separate branch needed), re-apply or drop patches, audit the workarounds in `YUP_UPSTREAM.md`, run all tests.
 11. **Log every YUP bug, missing feature and patch in `YUP_UPSTREAM.md`** (PLAN.md §9.1). Don't contact the YUP developer yourself.
 12. **Don't read `archive/` unless the human asks.** It holds superseded plans, the original prompt and the planning-interview answers, all already folded into the plan.
 13. **Verify with `just` targets** (PLAN.md §7.1), not ad-hoc commands, and don't call a sub-step done until its gates pass.

@@ -126,9 +126,10 @@ if (TUBARIG_BUILD_APP)
         TARGET_VERSION ${tubarig_version}
         TARGET_IDE_GROUP "TubaRig"
         TARGET_APP_NAMESPACE "quest.sousastep"
-        # YUP's plist template plus NSLocalNetworkUsageDescription (Ableton Link's local
-        # network prompt); MICROPHONE_USAGE is set in it, since a custom plist replaces YUP's
-        CUSTOM_PLIST "${CMAKE_CURRENT_LIST_DIR}/app/Info.plist"
+        MICROPHONE_USAGE "TubaRig processes your microphone in real time."
+        # Ableton Link's local network prompt, added to YUP's plist template
+        PLIST_ENTRIES
+            NSLocalNetworkUsageDescription "TubaRig uses Ableton Link to share tempo and beat with other music apps on your network."
         MODULES
             ${engine_modules}
             yup::yup_events

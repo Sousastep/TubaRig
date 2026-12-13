@@ -3597,3 +3597,45 @@ window: toolbar items move into `>>`.
 **Gotchas for next session.**
 - `9b`–`9e` in `PLAN_ACCESSIBILITY.md` are intentionally paused waiting on `YUP_UPSTREAM.md` (`NSAccessibility`, `Button::keyDown`, `PopupMenu::keyDown`); when those land, revisit and remove the `WORKAROUND(YUP_UPSTREAM)` button-border overlays in `app/Main.cpp` and `app/ui/TransportBar.cpp`.
 - Adding `.mm` files to `app/` requires a second Xcode build (`just build`) the first time so CMake's `CONFIGURE_DEPENDS` glob updates the Xcode project.
+
+## YUP bump to d138723b — 2026-12-13
+
+An upgrade task of its own (AGENTS rule 10, now: its own commit, directly on `main` is fine).
+YUP `825dbebe` → `d138723b` (15 commits: plist entries, Button/PopupMenu keyboard, wheel dispatch,
+YDSP/FFT speedups, cmajor, Linux fixes). `patches/yup/` is still empty.
+
+**Built.**
+- **Wheel under the pointer is native:** YUP now sends the wheel to the pressed component during
+  a drag, else the one under the pointer (bubbling to parents). `app/ui/WheelUnderPointer.h` and
+  its input filter in `MainWindow` are deleted.
+- **Plist entries are native:** `app/Info.plist` (`CUSTOM_PLIST`) is deleted; `CMakeLists.txt`
+  passes `MICROPHONE_USAGE` and `PLIST_ENTRIES NSLocalNetworkUsageDescription …`. The built
+  `Info.plist` has the same three keys and values as before (microphone, local network, category).
+- **High-contrast button borders are native:** the `WORKAROUND(YUP_UPSTREAM)` overlays in
+  `app/Main.cpp` and `app/ui/TransportBar.cpp` are gone. YUP's theme already strokes every
+  `TextButton` with the palette's `outline` role, so `theme::apply()` sets it to the ink (white)
+  in High Contrast. TubaRig's accent bars (Power, Learn, Link) stay.
+- YUP's new `Button::keyDown` (Space/Enter) and the improved `PopupMenu` keyboard navigation mean
+  9d needs no button handler and no PopupMenu patch (`PLAN_ACCESSIBILITY.md` updated).
+  NSAccessibility is still missing upstream.
+- `YUP_UPSTREAM.md`: wheel, plist, Button and PopupMenu entries are `fixed upstream (d138723b)`.
+  There's a new note on the native high-contrast outline. The accessibility layer and the 60 Hz
+  pump stay open (`dev/granular_message_pump` exists upstream, but not in main).
+- Fixed in passing: a `-Wmissing-field-initializers` warning on `CatalogEntry` that only the
+  RTSan clang reported (from QA pass B).
+
+**Gates.** `just configure`, `just build` (0 warnings), `just test` pass, `just rtsan` clean
+(0 warnings), `just canvas-fps 5 --no-audio` 60.0 fps (paint 1.08 ms mean). Not checked in the
+app: wheel scrolling over the canvas, palette and inspector without a click; High Contrast button
+outlines.
+
+**Try.** `just run`, don't click anything: two-finger scroll over the canvas, the palette and
+the inspector (each scrolls). Theme: HC: toolbar and transport buttons have white 1-px outlines,
+as before. Link's local network prompt still appears on first use.
+
+**Gotchas for next session.**
+- During a mouse drag, the wheel now goes to the pressed component (YUP), not the one under the
+  pointer as with our old filter.
+- A focused `TextButton` now clicks on Space/Enter: a key handler that wants Space (e.g. a future
+  transport shortcut) must not leave a toolbar button focused.
+- More Info.plist keys: add `key value` pairs to `PLIST_ENTRIES`; don't bring back `CUSTOM_PLIST`.

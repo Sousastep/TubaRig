@@ -22,7 +22,6 @@
 #include "app/ui/GamepadView.h"
 #include "app/ui/PaneZoom.h"
 #include "app/ui/TextDraw.h"
-#include "app/ui/WheelUnderPointer.h"
 #include "app/ui/Theme.h"
 #include "app/ui/TransportBar.h"
 
@@ -349,20 +348,11 @@ public:
 
     void paintOverChildren (yup::Graphics& g) override
     {
-        // WORKAROUND(YUP_UPSTREAM): YUP's stock TextButton/ThemePalette has no native
-        // high-contrast outline/pill mode yet. Draw crisp soothe3-style 1-px white borders
-        // over visible toolbar buttons in High Contrast mode (and an accent bar on active
-        // toggles); remove once YUP adds native high-contrast widget theming upstream.
+        // High Contrast: an accent bar under active toggles (their outlines come from the
+        // theme palette's outline role, set in theme::apply)
         if (! tubarig::theme::isHighContrast())
             return;
         const auto& colors = tubarig::theme::colors;
-        g.setStrokeColor (colors.ink);
-        g.setStrokeWidth (1.0f);
-        const yup::Component* buttons[] = { &powerButton, &settingsButton, &loadButton, &saveButton, &viewButton, &learnButton, &themeButton, &overflowButton };
-        for (const auto* b : buttons)
-            if (b->isVisible())
-                g.strokeRoundedRect (b->getBounds().reduced (0.5f), 4.0f);
-
         if (audio.getEngine().isPowered() && powerButton.isVisible())
         {
             g.setFillColor (colors.green);
@@ -880,14 +870,12 @@ public:
     {
         setTitle ("TubaRig");
         addAndMakeVisible (content);
-        yup::Desktop::getInstance()->addInputFilter (&wheel);
         yup::Desktop::getInstance()->addInputFilter (&panes);
     }
 
     ~MainWindow() override
     {
         yup::Desktop::getInstance()->removeInputFilter (&panes);
-        yup::Desktop::getInstance()->removeInputFilter (&wheel);
     }
 
     MainComponent& getContent() noexcept { return content; }
@@ -900,7 +888,6 @@ public:
     }
 
 private:
-    tubarig::WheelUnderPointer wheel;
     MainComponent content;
     PaneInputFilter panes;
 };

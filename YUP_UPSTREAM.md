@@ -14,7 +14,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## macOS main loop pumps SDL at most ~60 Hz
 - Kind: bug
-- Status: wontfix for now. The YUP dev says pumping more often on the message thread would compete with rendering, timers and input, so polling on an app thread is the lighter path. YUP's docs now describe exactly our approach (`SDL_HINT_AUTO_UPDATE_JOYSTICKS` = 0, `SDL_UpdateGamepads` on the thread that started the subsystem). The dev may add a configurable message-thread pump interval on a branch that needs testing on every platform; nothing to adopt yet.
+- Status: wontfix for now. The YUP dev says pumping more often on the message thread would compete with rendering, timers and input, so polling on an app thread is the lighter path. YUP's docs now describe exactly our approach (`SDL_HINT_AUTO_UPDATE_JOYSTICKS` = 0, `SDL_UpdateGamepads` on the thread that started the subsystem). The dev may add a configurable message-thread pump interval on a branch that needs testing on every platform (`dev/granular_message_pump` upstream, not in main as of d138723b); nothing to adopt yet.
 - Upstream? unsure (only matters to apps that read input SDL updates in the pump, like gamepads)
 - YUP commit: 660b93a6435f6d88e09ae696f6e1f285dca9dd98
 - What happens / what we need: `MessageManager::runDispatchLoop()` on macOS calls `runNSApplication (1000/60 ms)` before each `loopCallback()` (marked `// TODO`), and the SDL loop callback then sleeps 1 ms. SDL_PumpEvents therefore runs ≤ 60 Hz; we measured gamepad updates bunched at ~40 Hz with gaps up to 72 ms. Anything SDL timestamps at pump time inherits that jitter.
@@ -50,25 +50,25 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## Mouse wheel goes to the focused component, not the one under the pointer
 - Kind: bug
-- Status: open (worked around)
+- Status: fixed upstream (YUP d138723b: `handleMouseWheel` now sends the wheel to the pressed component during a drag, else the component under the pointer, bubbling to parents in `Component::internalMouseWheel`)
 - Upstream? yes
 - YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
 - What happens / what we need: `SDLComponentNative::handleMouseWheel` sends the wheel to `lastComponentClicked`, else `lastComponentFocused`, else the component under the mouse. So a component that has keyboard focus takes every wheel event in the window: our canvas scrolled only after being clicked, and the palette beside it never scrolled while the canvas had focus. Desktop apps (and JUCE) send the wheel to the component under the pointer.
-- Our workaround: `app/ui/WheelUnderPointer.h`, a `DesktopInputFilter` that finds the component under the pointer, offers the wheel to it and its parents (as `internalMouseWheel` does) and consumes the event.
+- Our workaround: was `app/ui/WheelUnderPointer.h`, a `DesktopInputFilter` that sent the wheel to the component under the pointer; deleted in the d138723b bump.
 - Suggested message: Wheel events go to the last clicked or the focused component before the one under the pointer, so a focused view takes the wheel even when the pointer is over a different scrollable panel. Would you dispatch the wheel to the component under the pointer (bubbling to parents), as JUCE does? We use a DesktopInputFilter for now.
 
 ## No way to add an Info.plist key without replacing the whole plist
 - Kind: missing feature
-- Status: open (worked around)
+- Status: fixed upstream (YUP d138723b, #311: `yup_standalone_app (... PLIST_ENTRIES key value ...)`, merged into YUP's template with `plutil -replace`)
 - Upstream? yes (small)
 - YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
 - What happens / what we need: `yup_standalone_app` on macOS fills `platforms/mac/ApplicationInfo.plist.in` with only `MICROPHONE_USAGE`; any other key (here `NSLocalNetworkUsageDescription`, for Ableton Link's local network prompt) needs `CUSTOM_PLIST`, which replaces the whole template, so the app must copy YUP's plist and keep it in step by hand.
-- Our workaround: `app/Info.plist` (YUP's generated plist plus `NSLocalNetworkUsageDescription`) passed as `CUSTOM_PLIST`.
+- Our workaround: was `app/Info.plist` passed as `CUSTOM_PLIST`; deleted in the d138723b bump. `CMakeLists.txt` now passes `MICROPHONE_USAGE` and `PLIST_ENTRIES NSLocalNetworkUsageDescription "..."` (the built plist has the same keys and values as before).
 - Suggested message: Could `yup_standalone_app` take extra plist entries (e.g. `PLIST_ENTRIES key value ...`, or a `LOCAL_NETWORK_USAGE` like `MICROPHONE_USAGE`) merged into YUP's template, instead of only a full `CUSTOM_PLIST`?
 
 ## No platform accessibility layer (NSAccessibility / UIA) in yup_gui
 - Kind: feature request
-- Status: new
+- Status: open (still none in YUP d138723b; `ComponentNative::getNativeHandle()` is now documented as the NSWindow on macOS, which the planned overlay needs)
 - Upstream? yes
 - YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
 - What happens / what we need: `yup_gui` renders all components onto a single SDL3-backed native view and has no accessibility handler or platform bridge (`NSAccessibility` on macOS, UI Automation on Windows). VoiceOver and Accessibility Inspector see an opaque, empty window with no child elements, roles, labels, values, or actions — including stock widgets like `TextButton`, `PopupMenu`, and `AudioDeviceManagerWindow`.
@@ -77,18 +77,27 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## Button / TextButton does not handle Space or Enter in keyDown()
 - Kind: feature request
-- Status: new
+- Status: fixed upstream (YUP d138723b: `Button::keyDown` clicks on Space, Enter and keypad Enter while enabled and focused; ignored with Ctrl/Cmd/Alt)
 - Upstream? yes
 - YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
 - What happens / what we need: `yup::Button` and `yup::TextButton` in `yup_gui_widgets` do not override `keyDown()`, so a focused button cannot be activated with Space or Enter (unlike `Slider`, `ListBox`, and `TabBar`, which do override `keyDown()`).
-- Our workaround: planned (`PLAN_ACCESSIBILITY.md` 9d): intercept Space/Enter on focused `yup::Button`s in our optional `KeyNavigator` `DesktopInputFilter`.
+- Our workaround: none needed (was only planned for 9d); 9d's `KeyNavigator` only has to move focus.
 - Suggested message: `yup::Button` / `yup::TextButton` don't override `keyDown()`, so focused buttons can't be triggered with Space or Enter when navigating by keyboard. Could `Button::keyDown` trigger a click on Space/Return?
 
 ## PopupMenu has no keyboard navigation
 - Kind: feature request
-- Status: new
+- Status: fixed upstream (YUP d138723b: a shown menu takes Up/Down, Enter/Space/keypad Enter, Left/Right for submenus and Escape; documented in `yup_PopupMenu.h`. Note: 825dbebe already had a `keyDown` with arrows and Enter, so this entry overstated the gap; d138723b added Space, fixed wrap-around scrolling and Left from a mouse-opened submenu.)
 - Upstream? yes
 - YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
 - What happens / what we need: `yup::PopupMenu` does not override `keyDown()`, so open popup menus are mouse-only — Up/Down cannot highlight items, Enter/Space cannot select, Left/Right cannot open/close submenus, and Escape cannot dismiss them.
-- Our workaround: planned (`PLAN_ACCESSIBILITY.md` 9d): add keyboard navigation via a local patch in `patches/yup/`.
+- Our workaround: none needed (the planned `patches/yup/` patch is dropped).
 - Suggested message: `yup::PopupMenu` doesn't handle keyboard navigation (Up/Down to move selection, Enter/Space to pick, Escape to dismiss, Left/Right for submenus). Would you accept a PR adding keyboard navigation to `PopupMenu`?
+
+## High-contrast outlines on stock buttons
+- Kind: note (no upstream request)
+- Status: supported natively (already in YUP 825dbebe; adopted in the d138723b bump)
+- Upstream? no
+- YUP commit: d138723b07ba66edc5152fb3712aa33b97a53dec
+- What happens / what we need: 9a drew 1-px white borders over the toolbar and transport `TextButton`s in High Contrast (`WORKAROUND(YUP_UPSTREAM)` overlays in `app/Main.cpp` and `app/ui/TransportBar.cpp`), assuming YUP had no outline mode. YUP's theme already strokes every `TextButton` with the palette's `outline` role (1 px, corner radius 4; `TextButton::Style::outlineColorId` per button).
+- Our workaround: removed. `theme::apply()` sets `ThemePalette::Role::outline` to the ink (white) in High Contrast. The overlays that remain draw TubaRig's own accent bars (Power, Learn, Link), not workarounds.
+- Suggested message: none needed.

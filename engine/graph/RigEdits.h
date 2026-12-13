@@ -22,8 +22,8 @@ struct CatalogEntry
     std::vector<ParamSpec> params;  // block-specific first, then trim_in, trim_out, bypass
     std::vector<FileSlot> files;    // samples the block loads
     std::string description {}, sources {};  // the inspector's hover help (every description filled in)
-    std::vector<std::string> inputNames, outputNames;  // one per port
-    std::vector<std::string> inputHelp, outputHelp;    // one per port: the canvas tooltip text
+    std::vector<std::string> inputNames {}, outputNames {};  // one per port
+    std::vector<std::string> inputHelp {}, outputHelp {};    // one per port: the canvas tooltip text
 };
 
 const std::vector<CatalogEntry>& blockCatalog();
