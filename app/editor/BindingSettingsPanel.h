@@ -29,12 +29,15 @@ public:
     std::function<void()> onCommitted;
 
     void paint (yup::Graphics& g) override;
+    void resized() override;
     void mouseDown (const yup::MouseEvent& e) override;
     void mouseMove (const yup::MouseEvent& e) override;
     void mouseExit (const yup::MouseEvent& e) override;
 
 private:
     yup::Rectangle<float> valueBounds (int row) const;
+    float headerHeight() const;  // the id, the type and the wrapped description; the settings start here
+    float descriptionLines (const BindingBlockInfo& info) const;
     yup::String valueOf (const SettingSpec& spec) const;
     void choose (const SettingSpec& spec, yup::Rectangle<float> area);
     void set (const SettingSpec& spec, const yup::var& value);
@@ -64,6 +67,8 @@ private:
     yup::PopupMenu::Ptr menu;
     yup::InPlaceTextEditor textEditor;
     yup::Component editAnchor;
+    int editRow = -1;
+    float laidOutWidth = 0.0f;  // the setting the text editor is open on
 };
 
 } // namespace tubarig

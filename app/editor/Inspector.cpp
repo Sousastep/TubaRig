@@ -36,12 +36,45 @@ yup::String format (const ParamSpec& s, float v)
     const int decimals = s.taper == Taper::integer || a >= 100.0f ? 0 : (a >= 10.0f ? 1 : 2);
     return yup::String (v, decimals) + (*s.unit != 0 ? " " + yup::String (s.unit) : yup::String());
 }
+
+/** The value as the type-in editor opens with it: the choice's name, or the number without its unit. */
+yup::String editText (const ParamSpec& s, float v)
+{
+    if (const auto name = choiceName (s, v); ! name.empty())
+        return yup::String (name.data(), name.size());
+    if (s.taper == Taper::integer)
+        return yup::String (static_cast<int> (std::lround (v)));
+    return yup::String (v, 4).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+}
 } // namespace
 
 Inspector::Inspector (RigSession& s, Engine& e)
     : session (s)
     , engine (e)
 {
+    addChildComponent (editAnchor);
+    editAnchor.setWantsMouseEvents (false, false);  // only places the editor: clicks reach the rows
+    valueEditor.onCommit = [this] (const yup::String& typed)
+    {
+        const auto* sp = specs();
+        if (sp == nullptr)
+            return;
+        for (const auto& spec : *sp)
+            if (editParam == spec.id)
+            {
+                if (isBound (spec))
+                    return;  // a binding took it while the editor was open
+                if (const auto v = parseParamValue (spec, typed.toStdString()))
+                {
+                    write (spec, *v, true);
+                    session.getModelForEdit().getUndoManager().beginNewTransaction();
+                    session.commit();
+                    if (onCommitted)
+                        onCommitted();
+                }
+                return;
+            }
+    };
 }
 
 void Inspector::show (const std::string& blockId)
@@ -49,6 +82,7 @@ void Inspector::show (const std::string& blockId)
     if (blockId != id)
     {
         id = blockId;
+        valueEditor.close();
         scroll = 0.0f;
         dragRow = -1;
         hoverRow = -1;
@@ -457,8 +491,10 @@ void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
     {
         const auto& spec = (*s)[static_cast<std::size_t> (hoverRow)];
         title = spec.name;
-        if (spec.taper != Taper::toggle && spec.choices == nullptr && ! isOutputPair (spec))
+        if (spec.taper != Taper::toggle && spec.choices == nullptr && ! isOutputPair (spec) && ! isBound (spec))
             detail = format (spec, spec.min) + " to " + format (spec, spec.max) + ", default " + format (spec, spec.def);
+        if (isBound (spec))
+            detail = "Driven by a binding (edit the binding to change it)";
         body = yup::String (spec.description);
     }
     else if (f != nullptr && hoverRow >= numParams && hoverRow - numParams < static_cast<int> (f->size()))
@@ -529,7 +565,20 @@ void Inspector::mouseDown (const yup::MouseEvent& e)
         return;
     }
     const auto& spec = (*s)[static_cast<std::size_t> (dragRow)];
-    if (onParamClicked && onParamClicked (id, spec.id))
+    if (e.isRightButtonDown() || e.getModifiers().isControlDown())
+    {
+        const int row = dragRow;
+        dragRow = -1;
+        if (! isBound (spec))
+            openValueEditor (row);
+        return;
+    }
+    if (onParamClicked && onParamClicked (id, spec.id))  // Learn: drops a Target, doesn't edit (also on a bound param)
+    {
+        dragRow = -1;
+        return;
+    }
+    if (isBound (spec))  // the binding owns it
     {
         dragRow = -1;
         return;
@@ -561,6 +610,8 @@ void Inspector::mouseDrag (const yup::MouseEvent& e)
     if (dragRow < 0 || s == nullptr)
         return;
     const auto& spec = (*s)[static_cast<std::size_t> (dragRow)];
+    if (isBound (spec))
+        return;  // became bound mid-drag: mouse-up commits what was done
     const float width = std::max (40.0f, getWidth() - labelWidth - 10.0f);
     const float scale = e.getModifiers().isShiftDown() ? 0.1f : 1.0f;
     const float v = fromNorm (spec, dragStartNorm + (e.getPosition().getX() - dragStartX) / width * scale);
@@ -591,7 +642,7 @@ void Inspector::mouseDoubleClick (const yup::MouseEvent& e)
     if (s == nullptr || row < 0 || row >= static_cast<int> (s->size()))
         return;
     const auto& spec = (*s)[static_cast<std::size_t> (row)];
-    if (spec.taper == Taper::toggle || isOutputPair (spec) || valueOf (spec) == spec.def)
+    if (spec.taper == Taper::toggle || isOutputPair (spec) || isBound (spec) || valueOf (spec) == spec.def)
         return;
     write (spec, spec.def, true);
     session.commit();
@@ -599,8 +650,24 @@ void Inspector::mouseDoubleClick (const yup::MouseEvent& e)
         onCommitted();
 }
 
+void Inspector::openValueEditor (int row)
+{
+    const auto* s = specs();
+    if (s == nullptr || row < 0 || row >= static_cast<int> (s->size()))
+        return;
+    const auto& spec = (*s)[static_cast<std::size_t> (row)];
+    if (spec.taper == Taper::toggle || isOutputPair (spec) || isBound (spec))
+        return;  // a click or a menu does these
+    const auto r = rowBounds (row);
+    editAnchor.setBounds ({ labelWidth, r.getCenterY() - (rowHeight - 2.0f) * 0.5f, getWidth() - labelWidth - 10.0f, rowHeight - 2.0f });
+    editAnchor.setVisible (true);
+    editParam = spec.id;
+    valueEditor.open (editAnchor, editText (spec, valueOf (spec)), this);
+}
+
 bool Inspector::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel)
 {
+    valueEditor.close();  // its row scrolls away
     const auto* s = specs();
     const float content = s != nullptr ? rowTops().back() : 0.0f;
     scroll = std::clamp (scroll - wheel.getDeltaY() * 20.0f, 0.0f, std::max (0.0f, content - (listBottom() - headerHeight)));

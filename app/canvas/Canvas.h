@@ -90,6 +90,10 @@ public:
     /** Scrolls so the boxes' bounding box is centred (at the current zoom). */
     void centreOnBoxes();
 
+    /** Pans just enough (at the current zoom) that these boxes show with a margin; nothing if
+        they already do or the canvas has no size. Learn calls it for the blocks it drops. */
+    void reveal (const std::set<std::string>& ids);
+
     /** Zooms by a factor about a point (screen, this component's coordinates), as cmd+scroll
         does; kept within 0.25..4. */
     void zoomBy (float factor, yup::Point<float> about);

@@ -24,14 +24,18 @@
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 #include "app/ui/TransportBar.h"
+#include "app/ui/WindowBounds.h"
 
 #include <yup_audio_gui/yup_audio_gui.h>
 #include <yup_gui_widgets/yup_gui_widgets.h>
 #include <yup_gui_dialogs/yup_gui_dialogs.h>
 
+#include <SDL3/SDL.h>
+
 #include <algorithm>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace tubarig
@@ -861,6 +865,7 @@ private:
 
 //==============================================================================
 class MainWindow final : public yup::DocumentWindow
+                       , private yup::Timer
 {
 public:
     MainWindow (AudioEngine& audio, GamepadInput& gamepad, RigSession& rig)
@@ -880,16 +885,114 @@ public:
 
     MainComponent& getContent() noexcept { return content; }
 
-    void resized() override { content.setBounds (getLocalBounds()); }
+    void resized() override
+    {
+        content.setBounds (getLocalBounds());
+        noteBounds();
+    }
+
+    void moved() override { noteBounds(); }
 
     void userTriedToCloseWindow() override
     {
         yup::YUPApplication::getInstance()->systemRequestedQuit();
     }
 
+    //==============================================================================
+    // Window size and place across restarts (window-bounds.json in Application Support)
+
+    /** The screens' work areas, the primary first. */
+    static std::vector<windowbounds::Bounds> workAreas()
+    {
+        std::vector<windowbounds::Bounds> areas;
+        for (const auto* screen : yup::Desktop::getInstance()->getScreens())
+            if (screen != nullptr)
+            {
+                const auto& a = screen->workArea;
+                const windowbounds::Bounds b { a.getX(), a.getY(), a.getWidth(), a.getHeight() };
+                areas.insert (screen->isPrimary ? areas.begin() : areas.end(), b);
+            }
+        return areas;
+    }
+
+    /** Puts the window where it was last time (fitted to today's screens), else centred. Call
+        once it is visible, so the title bar's size is known. */
+    void restoreBounds()
+    {
+        if (const auto saved = windowbounds::load (AudioEngine::getSettingsDirectory()))
+            if (const auto fitted = windowbounds::fitToScreens (*saved, workAreas()))
+                setBounds (yup::Rectangle<float> (static_cast<float> (fitted->x), static_cast<float> (fitted->y),
+                                                  static_cast<float> (fitted->w), static_cast<float> (fitted->h)));
+        persistBounds = true;
+        noteBounds();
+    }
+
+    /** Writes the last size and place now (on quit). */
+    void saveBounds()
+    {
+        stopTimer();
+        if (persistBounds && lastBounds)
+            windowbounds::save (AudioEngine::getSettingsDirectory(), *lastBounds);
+    }
+
 private:
+    /** The SDL window under this one (YUP doesn't expose it). */
+    SDL_Window* sdlWindow() const
+    {
+#if YUP_MAC
+        SDL_Window* found = nullptr;
+        int count = 0;
+        if (SDL_Window** windows = SDL_GetWindows (&count))
+        {
+            for (int i = 0; i < count && found == nullptr; ++i)
+                if (SDL_GetPointerProperty (SDL_GetWindowProperties (windows[i]), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr) == getNativeHandle())
+                    found = windows[i];
+            SDL_free (windows);
+        }
+        return found;
+#else
+        return nullptr;
+#endif
+    }
+
+    /** The outer frame, title bar included, as setBounds() takes it. Read from SDL: YUP's
+        getBounds() is the frame after setBounds() but the client area after the user moves or
+        resizes the window (YUP_UPSTREAM.md), so saving it would creep by the title bar. */
+    std::optional<windowbounds::Bounds> frameBounds() const
+    {
+        if (isFullScreen())
+            return std::nullopt;  // keep the windowed size and place
+        if (auto* w = sdlWindow())
+        {
+            if ((SDL_GetWindowFlags (w) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN)) != 0)
+                return std::nullopt;
+            int x = 0, y = 0, cw = 0, ch = 0, top = 0, left = 0, bottom = 0, right = 0;
+            SDL_GetWindowPosition (w, &x, &y);
+            SDL_GetWindowSize (w, &cw, &ch);
+            SDL_GetWindowBordersSize (w, &top, &left, &bottom, &right);
+            return windowbounds::Bounds { x - left, y - top, cw + left + right, ch + top + bottom };
+        }
+        const auto b = getBounds();
+        return windowbounds::Bounds { yup::roundToInt (b.getX()), yup::roundToInt (b.getY()), yup::roundToInt (b.getWidth()), yup::roundToInt (b.getHeight()) };
+    }
+
+    void noteBounds()
+    {
+        if (! persistBounds)
+            return;
+        if (const auto b = frameBounds(); b && ! b->isEmpty())
+        {
+            lastBounds = b;
+            startTimer (1000);  // saved a second after the last move or resize (and on quit)
+        }
+    }
+
+    void timerCallback() override { saveBounds(); }
+
     MainComponent content;
     PaneInputFilter panes;
+    bool persistBounds = false;  // off until restored, and in the benchmark modes
+    std::optional<windowbounds::Bounds> lastBounds;
 };
 
 //==============================================================================
@@ -1228,8 +1331,11 @@ public:
         }
 
         window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *rig);
-        window->centreWithSize ({ 1280, 760 });
+        window->centreWithSize ({ tubarig::windowbounds::defaultWidth, tubarig::windowbounds::defaultHeight });
         window->setVisible (true);
+        // The benchmark modes keep the default size and never touch the user's saved bounds
+        if (! args.contains ("--canvas-fps") && ! args.contains ("--gamepad-rate"))
+            window->restoreBounds();
 
         window->getContent().showView (argValue ("--view"));
 
@@ -1260,6 +1366,8 @@ public:
         if (rig != nullptr)
             rig->saveOnQuit();  // auto-save on quit, into the backup ring
 
+        if (window != nullptr)
+            window->saveBounds();
         window.reset();
         audio.reset();
         rig.reset();

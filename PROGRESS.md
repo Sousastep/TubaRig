@@ -3639,3 +3639,59 @@ as before. Link's local network prompt still appears on first use.
 - A focused `TextButton` now clicks on Space/Enter: a key handler that wants Space (e.g. a future
   transport shortcut) must not leave a toolbar button focused.
 - More Info.plist keys: add `key value` pairs to `PLIST_ENTRIES`; don't bring back `CUSTOM_PLIST`.
+
+## UX batch 2: type-in values, bound params locked, window bounds — 2026-12-13
+
+Seven notes from the human.
+
+**Built.**
+- **Right-click a number to type it** (Inspector; ctrl-click too): an `InPlaceTextEditor` over
+  the row's bar, opened with the value (no unit; a choice param's name). Return commits as one
+  undo step and recompiles; Escape cancels. `parseParamValue()` (`engine/core/Params.h`) takes a
+  number with anything after it ignored (`-6 dB`, `250Hz`), a choice name (case-insensitive) or
+  on/off for toggles; clamped to the range, integers rounded; anything else does nothing.
+  Toggles and the Output pair menu don't open it (a click does them).
+- **Bound params are locked:** a parameter a binding Target drives can't be dragged, clicked,
+  double-clicked or typed into (a binding that takes it mid-drag stops the drag, and an open
+  editor's commit is dropped). Hover help still shows, with "Driven by a binding" as its detail
+  line. Learn can still drop a Target on it (that doesn't change the value).
+- **Binding settings panel header:** the description wraps (up to 6 lines) and the settings
+  start below it (`headerHeight()` follows the text and the panel's width), so id, type,
+  description, settings, ports and the help box never overlap. Setting keys, values, port rows
+  and the "not in the rig" line are clipped to one line. The text editor remembers the row it
+  opened on (it used to work it back out from the fixed header height); a click in the help
+  panel no longer opens a setting under it.
+- **Window size and place persist:** `window-bounds.json` in Application Support (outer frame,
+  screen points), written a second after the last move or resize and on quit; restored at
+  startup after the window shows. `windowbounds::fitToScreens()` (`app/ui/WindowBounds.h`)
+  keeps it on the screen it overlaps most, moved fully onto that screen's work area and sized
+  between 640 x 400 and the screen; a window on an unplugged display is centred on the primary.
+  Not saved while full screen or minimised. `--canvas-fps` and `--gamepad-rate` keep the default
+  centred 1280 x 760 and never write the file. The frame comes from SDL, not `getBounds()`
+  (YUP mixes frame and client area: YUP_UPSTREAM.md).
+- **Gain Strip:** the dB stage deltas are gone; the meters reach down into their space.
+- **Learn reveals what it drops:** in Split view (or whenever the Bindings canvas shows), a
+  learnt block outside the visible part pans the canvas just enough to show it with a 30 px
+  margin (`Canvas::reveal`, `arrange::revealShift`), at any zoom. Manual panning is untouched.
+- The Rig palette's title is **effects** (was "blocks").
+
+**Gates.** `just build` (twice, 0 warnings in our sources), `just test` (+4: `WindowBounds.*`
+JSON round trip and rejects, fitting to one or two screens, off-screen, too big/small;
+`ParamTyping.*`; `CanvasReveal.*`), `just rtsan` clean, `just canvas-fps 5 --no-audio` 60.0 fps
+(paint 1.08 ms) and no bounds file written. Checked live: three launches keep the same bounds
+(no drift); a seeded 200,150 1100 x 700 restores and resaves exactly; a seeded off-screen
+5000 x 200 lands on the primary at full width x 400. Not checked in the app (automation can't
+click or move YUP windows here): the type-in editor, the locked bound rows, the wrapped binding
+header, the Learn pan, the Gain Strip without deltas.
+
+**Try.** `just run`. Right-click Delay's Feedback, type 80, Return (cmd+Z undoes it). With the
+Dub Delay Solo bindings, try dragging the blue Feedback row: nothing moves; hover still explains
+it. Select a binding block with a long description in a narrow panel: it wraps above the
+settings. Split view + Learn: push a stick while the bindings canvas is scrolled away: it pans to
+the new Stick. Move and resize the window, quit, relaunch: it comes back there.
+
+**Gotchas for next session.**
+- `frameBounds()` reads the SDL window on macOS only (it matches the Cocoa window pointer);
+  elsewhere it falls back to `getBounds()`, which can drift by the title bar.
+- The window is placed after it shows, so a restored window may flash centred for a frame.
+- A wrapped binding description longer than 6 lines is clipped (the help panel shows it whole).

@@ -89,4 +89,22 @@ inline std::vector<Pos> distribute (const std::vector<Box>& boxes, bool horizont
     return p;
 }
 
+/** How far to pan a view (screen units) so that `area` (screen units, the same space as the
+    view) shows with `margin` around it: zero per axis if it already does, else the smallest
+    shift that brings it in. An area larger than the view (less the margins) puts its left / top
+    edge at the margin. Learn uses it to show the block it dropped. */
+inline Pos revealShift (const Box& area, const Box& view, float margin)
+{
+    const auto axis = [margin] (float pos, float size, float viewPos, float viewSize)
+    {
+        const float lo = viewPos + margin, hi = viewPos + viewSize - margin;
+        if (size > hi - lo || pos < lo)
+            return lo - pos;
+        if (pos + size > hi)
+            return hi - (pos + size);
+        return 0.0f;
+    };
+    return { axis (area.x, area.w, view.x, view.w), axis (area.y, area.h, view.y, view.h) };
+}
+
 } // namespace tubarig::arrange

@@ -459,6 +459,8 @@ std::string BindingEditor::add (const std::string& type, yup::Point<float> at, s
     model.getUndoManager().beginNewTransaction();
     commit();
     canvas.setSelection ({ id });
+    if (learning && canvas.isShowing())
+        canvas.reveal ({ id });  // Learn (e.g. in Split view) may drop it outside the visible part
     return id;
 }
 

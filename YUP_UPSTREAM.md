@@ -101,3 +101,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: 9a drew 1-px white borders over the toolbar and transport `TextButton`s in High Contrast (`WORKAROUND(YUP_UPSTREAM)` overlays in `app/Main.cpp` and `app/ui/TransportBar.cpp`), assuming YUP had no outline mode. YUP's theme already strokes every `TextButton` with the palette's `outline` role (1 px, corner radius 4; `TextButton::Style::outlineColorId` per button).
 - Our workaround: removed. `theme::apply()` sets `ThemePalette::Role::outline` to the ink (white) in High Contrast. The overlays that remain draw TubaRig's own accent bars (Power, Learn, Link), not workarounds.
 - Suggested message: none needed.
+
+## DocumentWindow bounds switch between frame and client area
+- Kind: bug
+- Status: open
+- Upstream? yes
+- YUP commit: d138723b
+- What happens / what we need: on a decorated top-level window, `setBounds()` takes the outer frame (`SDLComponentNative::setBounds` subtracts `SDL_GetWindowBordersSize` before sizing and placing the SDL window) and `getBounds()` returns that frame afterwards; but once the user moves or resizes the window, `handleMoved`/`handleResized` store SDL's client-area position and size. So `getBounds()` means two things, and an app that saves `getBounds()` and restores it with `setBounds()` creeps by the title bar each restart. There's also no API for the frame margins, or for the `SDL_Window` behind a component.
+- Our workaround: `MainWindow::frameBounds()` (`app/Main.cpp`) finds the `SDL_Window` whose Cocoa window pointer is `getNativeHandle()` and builds the frame from `SDL_GetWindowPosition`/`SDL_GetWindowSize` + `SDL_GetWindowBordersSize` (macOS only; elsewhere it falls back to `getBounds()`). Used to save `window-bounds.json`.
+- Suggested message: `DocumentWindow::getBounds()` is the outer frame after `setBounds()` but the client area after the user moves/resizes the window (handleMoved/handleResized store SDL's client rect), so save/restore of window bounds drifts by the title bar. Could both be the same space (ideally the frame, as `setBounds` takes), or could there be `getFrameBounds()`/`setFrameBounds()`?

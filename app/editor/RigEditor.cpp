@@ -53,7 +53,7 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     , engine (e)
     , meters (m)
     , inspector (s, e)
-    , palette (canvas, "blocks", paletteSections())
+    , palette (canvas, "effects", paletteSections())
 {
     palette.onDrop = [this] (const Palette::Item& item, yup::Point<float> p) { dropFromPalette (item.type, item.variant, p); };
     palette.onHover = [this] (const Palette::Item* item)

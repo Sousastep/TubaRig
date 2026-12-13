@@ -5,6 +5,7 @@
 #include "Canvas.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
+#include "engine/graph/Arrange.h"
 
 #include <algorithm>
 #include <cmath>
@@ -321,6 +322,26 @@ void Canvas::centreOnBoxes()
         bounds = bounds.unionWith (boxBounds (b));
     offset = getLocalBounds().getCenter() - bounds.getCenter() * zoom;
     repaint();
+}
+
+void Canvas::reveal (const std::set<std::string>& ids)
+{
+    if (getWidth() <= 0.0f || getHeight() <= 0.0f)
+        return;
+    std::optional<yup::Rectangle<float>> area;
+    for (const auto& b : boxes)
+        if (ids.count (b.id) != 0)
+            area = area ? area->unionWith (boxScreenBounds (b)) : boxScreenBounds (b);
+    if (! area)
+        return;
+    const auto shift = arrange::revealShift ({ area->getX(), area->getY(), area->getWidth(), area->getHeight() },
+                                             { 0.0f, 0.0f, getWidth(), getHeight() }, 30.0f);
+    if (shift.x != 0.0f || shift.y != 0.0f)
+    {
+        offset = offset + yup::Point<float> (shift.x, shift.y);
+        setTooltipPort (std::nullopt, {});
+        repaint();
+    }
 }
 
 void Canvas::zoomBy (float factor, yup::Point<float> about)

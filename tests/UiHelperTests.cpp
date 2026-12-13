@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Headless checks of the UI's pure helpers: the saved window bounds, the inspector's typed
+// values and the canvas's reveal-on-Learn pan.
+#include "app/ui/WindowBounds.h"
+#include "engine/core/Params.h"
+#include "engine/graph/Arrange.h"
+
+#include <gtest/gtest.h>
+
+namespace tubarig
+{
+
+using windowbounds::Bounds;
+
+TEST (WindowBounds, JsonRoundTripAndRejects)
+{
+    const Bounds b { -1200, 40, 1440, 900 };
+    const auto back = windowbounds::fromJson (windowbounds::toJson (b));
+    ASSERT_TRUE (back.has_value());
+    EXPECT_EQ (*back, b);
+
+    EXPECT_FALSE (windowbounds::fromJson ("").has_value());
+    EXPECT_FALSE (windowbounds::fromJson ("[1, 2, 3, 4]").has_value());
+    EXPECT_FALSE (windowbounds::fromJson (R"({"x": 0, "y": 0, "width": 800})").has_value());
+    EXPECT_FALSE (windowbounds::fromJson (R"({"x": 0, "y": 0, "width": "wide", "height": 600})").has_value());
+    EXPECT_FALSE (windowbounds::fromJson (R"({"x": 0, "y": 0, "width": 0, "height": 600})").has_value());
+
+    const auto dir = yup::File::createTempFile ("tubarig-bounds");
+    dir.createDirectory();
+    EXPECT_FALSE (windowbounds::load (dir).has_value());
+    windowbounds::save (dir, b);
+    ASSERT_TRUE (windowbounds::load (dir).has_value());
+    EXPECT_EQ (*windowbounds::load (dir), b);
+    dir.deleteRecursively();
+}
+
+TEST (WindowBounds, FitsTheScreensThereAre)
+{
+    const Bounds primary { 0, 25, 1920, 1055 }, left { -1440, 0, 1440, 900 };
+
+    // On screen: unchanged, on either display
+    EXPECT_EQ (*windowbounds::fitToScreens ({ 100, 100, 1280, 760 }, { primary, left }), (Bounds { 100, 100, 1280, 760 }));
+    EXPECT_EQ (*windowbounds::fitToScreens ({ -1300, 50, 1000, 700 }, { primary, left }), (Bounds { -1300, 50, 1000, 700 }));
+
+    // Partly off the edge (or under the menu bar): moved fully onto the screen it overlaps most
+    EXPECT_EQ (*windowbounds::fitToScreens ({ 1500, 0, 1280, 760 }, { primary }), (Bounds { 640, 25, 1280, 760 }));
+    EXPECT_EQ (*windowbounds::fitToScreens ({ -200, 900, 800, 600 }, { primary, left }), (Bounds { 0, 480, 800, 600 }));
+
+    // Its display unplugged: centred on the primary
+    EXPECT_EQ (*windowbounds::fitToScreens ({ -1300, 50, 1000, 700 }, { primary }), (Bounds { 460, 202, 1000, 700 }));
+    EXPECT_EQ (*windowbounds::fitToScreens ({ 9000, -500, 5000, 200 }, { primary }), (Bounds { 0, 352, 1920, windowbounds::minHeight }));
+
+    // Too big: the screen's size; too small: the minimum
+    EXPECT_EQ (*windowbounds::fitToScreens ({ 0, 0, 4000, 3000 }, { primary }), primary);
+    EXPECT_EQ (*windowbounds::fitToScreens ({ 300, 300, 100, 50 }, { primary }),
+               (Bounds { 300, 300, windowbounds::minWidth, windowbounds::minHeight }));
+
+    // A screen smaller than the minimum: the screen
+    const Bounds tiny { 0, 0, 500, 300 };
+    EXPECT_EQ (*windowbounds::fitToScreens ({ 0, 0, 1280, 760 }, { tiny }), tiny);
+
+    // Nothing to fit
+    EXPECT_FALSE (windowbounds::fitToScreens ({ 0, 0, 0, 760 }, { primary }).has_value());
+    EXPECT_FALSE (windowbounds::fitToScreens ({ 0, 0, 1280, 760 }, {}).has_value());
+}
+
+TEST (ParamTyping, NumbersUnitsChoicesAndClamping)
+{
+    const ParamSpec gain { "gain_db", "Gain", -60.0f, 24.0f, 0.0f, Taper::decibels, "dB" };
+    EXPECT_FLOAT_EQ (*parseParamValue (gain, "-6"), -6.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (gain, "  -6.5 dB "), -6.5f);
+    EXPECT_FLOAT_EQ (*parseParamValue (gain, "100"), 24.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (gain, "-1e9"), -60.0f);
+    EXPECT_FALSE (parseParamValue (gain, "").has_value());
+    EXPECT_FALSE (parseParamValue (gain, "loud").has_value());
+    EXPECT_FALSE (parseParamValue (gain, "nan").has_value());
+    EXPECT_FALSE (parseParamValue (gain, "inf").has_value());
+
+    const ParamSpec freq { "cutoff", "Cutoff", 20.0f, 20000.0f, 1000.0f, Taper::logarithmic, "Hz" };
+    EXPECT_FLOAT_EQ (*parseParamValue (freq, "250Hz"), 250.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (freq, "5"), 20.0f);
+
+    const ParamSpec stages { "stages", "Stages", 1.0f, 3.0f, 1.0f, Taper::integer };
+    EXPECT_FLOAT_EQ (*parseParamValue (stages, "2.4"), 2.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (stages, "2.6"), 3.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (stages, "9"), 3.0f);
+
+    ParamSpec shape { "shape", "Shape", 0.0f, 5.0f, 0.0f, Taper::integer };
+    shape.choices = "Sine|Tri|Saw Down|Saw Up|Square|S&H";
+    EXPECT_FLOAT_EQ (*parseParamValue (shape, "square"), 4.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (shape, "Saw Down"), 2.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (shape, "S&H"), 5.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (shape, "1"), 1.0f);
+    EXPECT_FALSE (parseParamValue (shape, "Ramp").has_value());
+
+    const ParamSpec bypass { "bypass", "Bypass", 0.0f, 1.0f, 0.0f, Taper::toggle };
+    EXPECT_FLOAT_EQ (*parseParamValue (bypass, "on"), 1.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (bypass, "OFF"), 0.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (bypass, "0.7"), 1.0f);
+}
+
+TEST (CanvasReveal, PansJustEnough)
+{
+    const arrange::Box view { 0.0f, 0.0f, 800.0f, 600.0f };
+    const auto shift = [&] (arrange::Box b) { return arrange::revealShift (b, view, 30.0f); };
+
+    EXPECT_EQ (shift ({ 100.0f, 100.0f, 160.0f, 20.0f }), (arrange::Pos { 0.0f, 0.0f }));      // already visible
+    EXPECT_EQ (shift ({ 900.0f, 100.0f, 160.0f, 20.0f }), (arrange::Pos { -290.0f, 0.0f }));   // off the right
+    EXPECT_EQ (shift ({ -500.0f, 700.0f, 160.0f, 20.0f }), (arrange::Pos { 530.0f, -150.0f })); // off left and bottom
+    EXPECT_EQ (shift ({ 10.0f, 590.0f, 160.0f, 20.0f }), (arrange::Pos { 20.0f, -40.0f }));    // within the margin
+    EXPECT_EQ (shift ({ 100.0f, 100.0f, 2000.0f, 20.0f }), (arrange::Pos { -70.0f, 0.0f }));   // wider than the view: left edge at the margin
+}
+
+} // namespace tubarig

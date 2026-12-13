@@ -14,7 +14,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &surface = theme::colors.surface, &dim = theme::colors.grey, &faint = theme::colors.faint,
+const yup::Color &ink = theme::colors.ink, &surface = theme::colors.surface, &faint = theme::colors.faint,
                  &green = theme::colors.green, &yellow = theme::colors.meterYellow, &orange = theme::colors.meterOrange, &red = theme::colors.red;
 constexpr float floorDb = -60.0f;
 
@@ -115,8 +115,8 @@ void GainStrip::paint (yup::Graphics& g)
         longest = std::max (longest, widths.back());
     }
     const float labelArea = std::min (maxLabelArea, longest * diag + lineH * diag) + 4.0f;
-    const float top = 34.0f, deltaH = 14.0f;
-    const float bottom = getHeight() - labelArea - deltaH - 4.0f;
+    const float top = 34.0f;
+    const float bottom = getHeight() - labelArea - 6.0f;
     float left = 10.0f, slot = 48.0f;
     for (int pass = 0; pass < 3; ++pass)  // the pad depends on the slot width, and back
     {
@@ -126,12 +126,10 @@ void GainStrip::paint (yup::Graphics& g)
             need = std::max (need, std::min (widths[i], (labelArea - 4.0f) / diag) * diag + lineH * 0.5f + 2.0f - slot * (static_cast<float> (i) + 0.5f));
         left = std::min (need, getWidth() * 0.5f);
     }
-    const float labelY = bottom + deltaH + 6.0f;
+    const float labelY = bottom + 6.0f;
     const float barW = std::min (12.0f, slot * 0.5f);
     const auto yOf = [&] (float db) { return bottom - (bottom - top) * std::clamp ((db - floorDb) / -floorDb, 0.0f, 1.0f); };
 
-    float prevDb = 0.0f;
-    bool hasPrev = false;
     for (std::size_t i = 0; i < shown.size(); ++i)
     {
         const auto& [id, m] = shown[i];
@@ -181,19 +179,6 @@ void GainStrip::paint (yup::Graphics& g)
             const float w = std::min (widths[i], (labelArea - 4.0f) / diag) + 2.0f;
             text::fillLine (g, yup::String (id), font, { cx - w, labelY - lineH * 0.5f, w, lineH }, yup::Justification::centerRight);
         }
-
-        if (m->modulator)
-            continue;  // not a gain stage: no delta to or from it
-
-        // Stage gain: this block's level minus the previous one's
-        if (hasPrev && rmsDb > -80.0f && prevDb > -80.0f)
-        {
-            const float d = rmsDb - prevDb;
-            g.setFillColor (std::abs (d) < 0.5f ? dim : ink);
-            g.fillFittedText ((d >= 0.0f ? "+" : "") + yup::String (d, 1), font, { cx - slot, bottom + 3.0f, slot, deltaH }, yup::Justification::center);
-        }
-        prevDb = rmsDb;
-        hasPrev = true;
     }
 }
 

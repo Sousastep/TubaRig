@@ -3,7 +3,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace tubarig
@@ -44,6 +48,59 @@ inline std::string_view choiceName (const ParamSpec& s, float v) noexcept
         all.remove_prefix (bar + 1);
     }
     return all.substr (0, all.find ('|'));
+}
+
+/** A value typed by the user (the inspector's right-click editor): a number (a trailing unit
+    or other text after it is ignored: "-6 dB", "250ms"), or for a param with `choices` one of
+    its names (case-insensitive). Clamped to the range; integer and toggle params are rounded.
+    Nothing if the text is neither. */
+inline std::optional<float> parseParamValue (const ParamSpec& s, std::string_view text)
+{
+    while (! text.empty() && std::isspace (static_cast<unsigned char> (text.front())))
+        text.remove_prefix (1);
+    while (! text.empty() && std::isspace (static_cast<unsigned char> (text.back())))
+        text.remove_suffix (1);
+    if (text.empty())
+        return std::nullopt;
+
+    const auto lower = [] (std::string_view v)
+    {
+        std::string r (v);
+        for (auto& c : r)
+            c = static_cast<char> (std::tolower (static_cast<unsigned char> (c)));
+        return r;
+    };
+    if (s.choices != nullptr)
+    {
+        const auto wanted = lower (text);
+        std::string_view all (s.choices);
+        for (int k = 0;; ++k)
+        {
+            const auto bar = all.find ('|');
+            if (lower (all.substr (0, bar)) == wanted)
+                return std::clamp (s.min + static_cast<float> (k), s.min, s.max);
+            if (bar == std::string_view::npos)
+                break;
+            all.remove_prefix (bar + 1);
+        }
+    }
+    if (s.taper == Taper::toggle)
+    {
+        if (const auto t = lower (text); t == "on" || t == "off")
+            return t == "on" ? s.max : s.min;
+    }
+
+    const std::string str (text);
+    char* end = nullptr;
+    const float v = std::strtof (str.c_str(), &end);
+    if (end == str.c_str() || ! std::isfinite (v))
+        return std::nullopt;
+    float r = std::clamp (v, std::min (s.min, s.max), std::max (s.min, s.max));
+    if (s.taper == Taper::integer)
+        r = std::clamp (std::round (r), s.min, s.max);
+    else if (s.taper == Taper::toggle)
+        r = r >= 0.5f * (s.min + s.max) ? s.max : s.min;
+    return r;
 }
 
 /** A parameter's live target value. Written by the UI or bindings, read by the audio thread. */

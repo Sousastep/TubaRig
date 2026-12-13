@@ -16,11 +16,13 @@ namespace tubarig
 
 /** The inspector (PLAN.md §5): every parameter of the selected block, as Pd-style
     horizontal sliders. Drag a row left/right (shift: fine), double-click for the default,
-    click a toggle. A drag is one undo step: it writes the live node at once for immediate
+    click a toggle, right-click (or ctrl-click) a number to type a value (Return commits,
+    clamped to the range; a choice param also takes its names). A drag is one undo step: it writes the live node at once for immediate
     sound, and the model, then commits (recompile, which reuses the node) on mouse-up.
 
     A parameter a binding Target drives is outlined in blue and shows the live node's value,
-    so it moves while the Target controls it.
+    so it moves while the Target controls it. The pointer can't change it (no drag, click,
+    double-click or typing; the binding would overwrite it at once); its hover help still shows.
 
     An Output block's `first_channel` is a stereo-pair menu (1-2, 3-4, ... of the device, with
     its channel names; 1-2 to 15-16 without a device) instead of a slider.
@@ -85,6 +87,8 @@ private:
     void chooseOutputPair (const ParamSpec& spec, yup::Rectangle<float> area);
     float listBottom() const;  // the rows end here; the help panel is below
     void setHover (int row, bool header);
+    bool isBound (const ParamSpec& spec) const { return bound.count (spec.id) != 0; }
+    void openValueEditor (int row);
     void paintHelp (yup::Graphics& g, const yup::Font& font);
 
     RigSession& session;
@@ -102,6 +106,10 @@ private:
     bool dragged = false;
     yup::PopupMenu::Ptr menu;
     yup::FileChooser::Ptr chooser;
+
+    yup::InPlaceTextEditor valueEditor;  // right-click: type a value
+    yup::Component editAnchor;
+    std::string editParam;
 
     mutable const std::vector<ParamSpec>* laidOut = nullptr;
     mutable std::vector<float> tops;
