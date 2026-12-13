@@ -190,7 +190,7 @@ TEST (Bindings, MenuSelectLogicAndCombine)
     b.set ("menu", "names", "dry,half,full");
     b.set ("either", "op", "or");
     b.set ("mix", "node", "delay");
-    b.set ("mix", "param", "mix");
+    b.set ("mix", "param", "delay_send");
     b.set ("mix", "mode", "normalized");
     for (const char* t : { "t1", "t2" })
     {
@@ -219,7 +219,7 @@ TEST (Bindings, MenuSelectLogicAndCombine)
 
     rig.press (GamepadButton::leftShoulder, true);
     rig.run (0.01);
-    EXPECT_FLOAT_EQ (rig.param ("delay", "mix"), 0.0f);  // menu 0: in0 unwired = 0
+    EXPECT_FLOAT_EQ (rig.param ("delay", "delay_send"), -60.0f);  // menu 0: in0 unwired = 0
     EXPECT_FLOAT_EQ (rig.param ("gain", "trim_out"), 1.0f);  // either 1 + both 0
 
     const auto step = [&]
@@ -230,16 +230,16 @@ TEST (Bindings, MenuSelectLogicAndCombine)
         rig.run (0.01);
     };
     step();  // menu 1: both (lb only) = 0
-    EXPECT_FLOAT_EQ (rig.param ("delay", "mix"), 0.0f);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "delay_send"), -60.0f);
     EXPECT_FLOAT_EQ (rig.param ("delay", "lp_hz"), 500.0f);  // D-pad released: 0 -> its minimum
-    step();  // menu 2: either = 1 -> mix 100 %
-    EXPECT_FLOAT_EQ (rig.param ("delay", "mix"), 100.0f);
+    step();  // menu 2: either = 1 -> send 0 dB
+    EXPECT_FLOAT_EQ (rig.param ("delay", "delay_send"), 0.0f);
     step();  // wraps to 0
-    EXPECT_FLOAT_EQ (rig.param ("delay", "mix"), 0.0f);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "delay_send"), -60.0f);
     step();  // 1, then hold both shoulders
     rig.press (GamepadButton::rightShoulder, true);
     rig.run (0.01);
-    EXPECT_FLOAT_EQ (rig.param ("delay", "mix"), 100.0f);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "delay_send"), 0.0f);
     EXPECT_FLOAT_EQ (rig.param ("gain", "trim_out"), 2.0f);
 }
 
@@ -302,7 +302,7 @@ TEST (Bindings, StateSurvivesRecompile)
 
     // Edit the bindings and the rig: the latch holds (and re-asserts over the model's 0)
     b.addBlock ("other", "Smooth");
-    edits::setParam (rig.model, "delay", "mix", 50.0f);
+    edits::setParam (rig.model, "delay", "feedback", 50.0f);
     ASSERT_EQ (rig.apply (b), "");
     rig.run (0.01);
     EXPECT_FLOAT_EQ (rig.param ("delay", "bypass"), 1.0f);

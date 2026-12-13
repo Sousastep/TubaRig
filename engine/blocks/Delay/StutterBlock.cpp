@@ -55,7 +55,8 @@ BlockInfo StutterBlock::info() const
     b.type = "Stutter";
     b.variant = "";
     b.inputs = { { "in", PortSpec::autoChannels } };
-    b.outputs = { { "stutter", 2 }, { "dry", 2 } };
+    b.outputs = { { "dry", 2 }, { "stutter", 2 } };
+    b.dryWetOutputs = true;
     ParamSpec dry { "dry_mode", "Dry mode", 0.0f, 1.0f, 0.0f, Taper::integer, "", SmoothMode::none, 20.0f, "dry_mode" };
     dry.choices = "Gated|Thru";
     b.params = {
@@ -195,10 +196,11 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
     const ChannelBuffer* in = audio.numInputs > 0 ? audio.inputs[0] : nullptr;
     const float* inL = in != nullptr ? in->channel (0) : nullptr;
     const float* inR = in != nullptr ? in->channel (std::min (1, in->getNumChannels() - 1)) : nullptr;
-    float* wetL = audio.outputs[0]->channel (0);
-    float* wetR = audio.outputs[0]->channel (1);
-    float* dryL = audio.numOutputs > 1 ? audio.outputs[1]->channel (0) : nullptr;
-    float* dryR = audio.numOutputs > 1 ? audio.outputs[1]->channel (1) : nullptr;
+    auto* wetPort = audio.outputs[audio.numOutputs > 1 ? 1 : 0];
+    float* wetL = wetPort->channel (0);
+    float* wetR = wetPort->channel (1);
+    float* dryL = audio.numOutputs > 1 ? audio.outputs[0]->channel (0) : nullptr;
+    float* dryR = audio.numOutputs > 1 ? audio.outputs[0]->channel (1) : nullptr;
 
     // Block-rate controls. Bypass releases it (a ring-out bypass then hears the grain finish)
     const bool on = getParam (active) >= 0.5f && getParam (numBlockParams() + bypass) < 0.5f;
@@ -238,6 +240,8 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
     for (int i = 0; i < n; ++i)
     {
         const double b = beats.beatAt (static_cast<double> (i));
+        // Offset: the grain clock runs up to 5 % of a bar ahead of the beat while the half-note
+        // capture stays on it, so every repeat (cut and material alike) plays that much earlier
         const double offBeats = 0.05 * static_cast<double> (offsetSmooth.next()) * 0.01 * bpb;
         if (! started)
         {
@@ -245,7 +249,7 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
             activeBeats = subdivisionBeats (activeSubdiv, bpb);
             reversed = reqReverse;
             prevBeat = b;
-            prevPhiHalf = tempo::frac ((b + offBeats) * 0.5);
+            prevPhiHalf = tempo::frac (b * 0.5);
             writeIdx = static_cast<std::int64_t> (std::floor (prevPhiHalf * halfLen)) - 1;
             phiStutter = prevPhiRef = tempo::frac ((b + offBeats) / activeBeats);
             started = true;
@@ -255,7 +259,7 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
 
         // The half-note write clock: restarts one sample after each half-note line (scatter:
         // 10.67 ms later), where it also latches the freeze
-        const double phiHalf = tempo::frac ((b + offBeats) * 0.5);
+        const double phiHalf = tempo::frac (b * 0.5);
         deltaRing[static_cast<std::size_t> (deltaPos & deltaMask)] = static_cast<float> (phiHalf - prevPhiHalf);
         prevPhiHalf = phiHalf;
         const auto tap = [&] (std::int64_t d) { return static_cast<double> (deltaRing[static_cast<std::size_t> ((deltaPos - d) & deltaMask)]); };

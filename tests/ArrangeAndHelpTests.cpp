@@ -193,5 +193,12 @@ TEST (Catalog, EveryPortHasATooltip)
     EXPECT_NE (gain->inputHelp[1].find ("tremolo"), std::string::npos);
     const auto* stutter = findCatalogEntry ("Stutter", "");
     ASSERT_NE (stutter, nullptr);
-    EXPECT_NE (stutter->outputHelp[1].find ("Gated"), std::string::npos);
+    EXPECT_NE (stutter->outputHelp[0].find ("Gated"), std::string::npos);  // the dry outlet (port 0)
+    // Every dry/wet block says which outlet is the dry (left) and which the wet (right)
+    for (const auto& e : blockCatalog())
+        if (e.dryWet)
+        {
+            EXPECT_NE (e.outputHelp[0].find ("Dry (left)"), std::string::npos) << e.type << " " << e.variant;
+            EXPECT_NE (e.outputHelp[1].find ("Wet (right)"), std::string::npos) << e.type << " " << e.variant;
+        }
 }

@@ -193,12 +193,18 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
     if (audio.numOutputs == 0)
         return;
 
-    auto* out = audio.outputs[0];
-    const int outChannels = out->getNumChannels();
-
     if (! run)
         for (int p = 0; p < audio.numOutputs; ++p)
             audio.outputs[p]->clear (n);
+
+    // A dry/wet block (BlockInfo::dryWetOutputs): port 0 is its dry, port 1 its wet. Trim,
+    // the ring-out tail and the meter follow the wet; the dry outlet is what bypass restores
+    const bool dryWet = cachedInfo.dryWetOutputs && audio.numOutputs > 1;
+    auto* out = audio.outputs[0];
+    auto* wetOut = audio.outputs[dryWet ? 1 : 0];
+    const int outChannels = out->getNumChannels();
+    const int wetChannels = wetOut->getNumChannels();
+    const auto dryAt = [&] (int ch, int i) { return in != nullptr ? dryBuffer.channel (std::min (ch, inChannels - 1))[i] : 0.0f; };
 
     double tailEnergy = 0.0;
     for (int i = 0; i < n; ++i)
@@ -206,31 +212,40 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
         const float g = trimOutGain.next();
         const float b = bypassActive ? bg[i] : 0.0f;
 
-        for (int ch = 0; ch < outChannels; ++ch)
+        for (int ch = 0; ch < wetChannels; ++ch)
         {
-            float wet = out->channel (ch)[i] * g;
+            float wet = wetOut->channel (ch)[i] * g;
             if (bypassActive)
             {
-                const float dry = in != nullptr ? dryBuffer.channel (std::min (ch, inChannels - 1))[i] : 0.0f;
                 if (ringOut)
                 {
                     tailEnergy += static_cast<double> (wet) * static_cast<double> (wet);
                     if (fullyBypassed && bypassSilent >= silenceHold)  // quiet: fade the last of the tail
                         wet *= std::max (0.0f, 1.0f - static_cast<float> (bypassSilent - silenceHold + i) / static_cast<float> (quietFade));
-                    wet += dry * b;
+                    if (! dryWet)
+                        wet += dryAt (ch, i) * b;
                 }
                 else
                 {
-                    wet += (dry - wet) * b;
+                    wet = dryWet ? wet * (1.0f - b) : wet + (dryAt (ch, i) - wet) * b;
                 }
             }
-            out->channel (ch)[i] = wet;
+            wetOut->channel (ch)[i] = wet;
         }
+
+        // The dry outlet: a ring-out block already hears its input fading, so the aligned dry
+        // is added; otherwise it crossfades to it
+        if (dryWet && bypassActive)
+            for (int ch = 0; ch < outChannels; ++ch)
+            {
+                float& d = out->channel (ch)[i];
+                d = ringOut ? d + dryAt (ch, i) * b : d + (dryAt (ch, i) - d) * b;
+            }
     }
 
     // Further audio outputs (a crossover's upper bands) have no dry: bypassed, they fade out
     if (bypassActive && run)
-        for (int p = 1; p < audio.numOutputs; ++p)
+        for (int p = dryWet ? 2 : 1; p < audio.numOutputs; ++p)
         {
             if (static_cast<std::size_t> (p) >= cachedInfo.outputs.size() || cachedInfo.outputs[static_cast<std::size_t> (p)].kind != PortKind::audio)
                 continue;
@@ -245,7 +260,7 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
 
     if (ringOut && fullyBypassed && run)
     {
-        const bool quiet = tailEnergy / static_cast<double> (n * outChannels) < 1.0e-8;
+        const bool quiet = tailEnergy / static_cast<double> (n * wetChannels) < 1.0e-8;
         bypassSilent = quiet || bypassSilent >= silenceHold ? bypassSilent + n : 0;  // once fading, finish
     }
 
@@ -257,7 +272,7 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
                 x[i] = std::clamp (x[i], 0.0f, 1.0f);
         }
 
-    outMeter.add (out->channels(), outChannels, n);
+    outMeter.add (wetOut->channels(), wetChannels, n);
 }
 
 } // namespace tubarig

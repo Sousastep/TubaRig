@@ -48,13 +48,23 @@ const std::vector<Block>& portEntries()
         { "Noise Gate", "", "", "",
           { { "out:isGating", "1 while the gate is shut, 0 while it is open (orange): wire it in for a \"when I stop "
                               "playing\" move." } } },
+        { "Delay", "", "", "",
+          { { "out:dry", "Dry (left): your sound, untouched (Delay send doesn't change it). Wire it AND the wet outlet onward." },
+            { "out:wet", "Wet (right): only the echoes, at Out trim. Wire it AND the dry outlet onward." } } },
+        { "Granular", "", "", "",
+          { { "out:dry", "Dry (left): your sound, untouched (Delay send doesn't change it). Wire it AND the wet outlet onward." },
+            { "out:wet", "Wet (right): only the grain cloud, at Out trim. Wire it AND the dry outlet onward." } } },
+        { "Octaver", "", "", "",
+          { { "out:dry", "Dry (left): your sound at Dry thru (-60 dB = off). Wire it AND the wet outlet onward." },
+            { "out:wet", "Wet (right): only the octave sound, none of your dry. Wire it AND the dry outlet onward." } } },
         { "Stutter", "", "", "",
-          { { "out:stutter", "Only the repeats (silent while not stuttering). Wire it AND the dry outlet onward, or you lose "
-                             "your sound." },
-            { "out:dry", "Your sound: turned off while the repeats play (Dry mode Gated), or always on (Thru)." } } },
+          { { "out:dry", "Dry (left): your sound, turned off while the repeats play (Dry mode Gated), or always on (Thru). "
+                         "Wire it AND the stutter outlet onward." },
+            { "out:stutter", "Wet (right): only the repeats (silent while not stuttering). Wire it AND the dry outlet onward, "
+                             "or you lose them." } } },
         { "Looper", "", "", "",
-          { { "out:loop", "Only the loop playing back. Wire it AND the dry outlet onward." },
-            { "out:dry", "Your live sound, untouched." } } },
+          { { "out:dry", "Dry (left): your live sound, untouched. Wire it AND the loop outlet onward." },
+            { "out:loop", "Wet (right): only the loop playing back. Wire it AND the dry outlet onward." } } },
         { "Drum Sampler", "", "", "",
           { { "out:out", "The drums, in stereo." },
             { "out:kick", "The kick drum's level (orange, 0 to 1): wire it into a Gain's mod inlet to duck the tuba on each "

@@ -29,18 +29,33 @@ struct HilbertPair
 };
 
 //==============================================================================
+/** What every Octaver shares: two outlets, not summed: port 0 `dry` (the input scaled by
+    `dry_db`, "Dry thru": -60 dB = off .. 0 dB, role `dry`, so variant swaps keep it) and port
+    1 `wet` (stereo, only the octave voice: no dry in it). */
+class OctaverBlock : public StereoFxBlock
+{
+protected:
+    const char* familyName() const override { return "Octaver"; }
+    bool dryWetOutputs() const override { return true; }
+    /** The index of the variant's dry_db param. */
+    virtual int dryParam() const = 0;
+    void dryTick (double xl, double xr, double& dl, double& dr) noexcept override;
+
+    static ParamSpec dryThruParam();
+};
+
 /** Octaver Sub: written for TubaRig. A sine-to-square oscillator on the tracked pitch at
     −1 and −2 octaves (and the 12th above, f0 x 3, as SousaFX plays over a solo), all three
     from one phase so they stay locked, under a tone lowpass, at the level of the input's own
-    envelope (5 / 60 ms), faded in and out with isPlaying (20 ms), added to the dry. Pitch
-    glides (glide_ms, one-pole on the log). */
-class SubOctaver final : public StereoFxBlock
+    envelope (5 / 60 ms), faded in and out with isPlaying (20 ms). Pitch glides (glide_ms,
+    one-pole on the log). */
+class SubOctaver final : public OctaverBlock
 {
 public:
     enum Param { sub1Db, sub2Db, twelfthDb, shape, toneHz, glideMs, dryDb };
 
 protected:
-    const char* familyName() const override { return "Octaver"; }
+    int dryParam() const override { return dryDb; }
     const char* variantName() const override { return "Sub"; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;
@@ -59,22 +74,27 @@ private:
     f0 / C:M ratio, each Bessel sideband weighted lower (sub) / upper (screech) and odd /
     even; with every weight at 1 it is plain PM. The index opens with the input's envelope
     (the source's own follower), a bar morph swings low/high Morphs-per-bar times per bar of
-    the engine tempo (8d; the source's bar phasor). J0..J10 by Miller's recurrence every 32 samples. Blend's
-    dry is the Hilbert real branch, so it doesn't comb (so it isn't the plain input: the
-    param is "blend", not "mix"). */
-class SidebandGrowl final : public StereoFxBlock
+    the engine tempo (8d; the source's bar phasor). J0..J10 by Miller's recurrence every 32
+    samples. The source's Blend (dry/wet) is gone: the wet outlet is the modulated horn only
+    (its J0 carrier is part of the modulation: at Index 0 it is the allpassed horn, as in the
+    source at Blend 100 %; no dry is mixed in), and the dry outlet is the Hilbert real branch (the horn through the same allpass as the wet,
+    one sample late) scaled by Dry thru, so summing the two never phases (the reason the
+    source blended with that branch, not the plain input). */
+class SidebandGrowl final : public OctaverBlock
 {
 public:
-    enum Param { cmRatio, index, lowHigh, oddEven, barMorph, morphDiv, blend, outGainDb };
+    enum Param { cmRatio, index, lowHigh, oddEven, barMorph, morphDiv, dryDb, outGainDb };
 
 protected:
-    const char* familyName() const override { return "Octaver"; }
+    int dryParam() const override { return dryDb; }
     const char* variantName() const override { return "Sideband growl"; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;
     void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept override;
+    void dryTick (double xl, double xr, double& dl, double& dr) noexcept override;
 
 private:
+    double lastReL = 0.0, lastReR = 0.0;  // this sample's Hilbert real branch (the dry)
     void bessel (double x) noexcept;
     double splitPm (double re, double im, double th, double wU, double wL, double wO, double wE) const noexcept;
 
@@ -88,14 +108,15 @@ private:
 /** Octaver Octave-up fuzz (octave_fwr_fuzz [4]; Enderby & Stables, DAFx-17): a lowpass at
     track_ratio x f0 (or fixed_hz before the first note) isolates the fundamental, a half- to
     full-wave rectifier folds it up an octave, then a tanh fuzz with antiderivative
-    anti-aliasing (Parker et al., DAFx-16). */
-class OctaveFuzz final : public StereoFxBlock
+    anti-aliasing (Parker et al., DAFx-16). The source's Mix is gone: the wet outlet is the
+    fuzz only (at Output), the dry outlet the input at Dry thru. */
+class OctaveFuzz final : public OctaverBlock
 {
 public:
-    enum Param { octavePct, trackRatio, fixedHz, fuzzDb, mix, outputDb };
+    enum Param { octavePct, trackRatio, fixedHz, fuzzDb, dryDb, outputDb };
 
 protected:
-    const char* familyName() const override { return "Octaver"; }
+    int dryParam() const override { return dryDb; }
     const char* variantName() const override { return "Octave-up fuzz"; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;

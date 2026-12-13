@@ -24,6 +24,7 @@ struct CatalogEntry
     std::string description {}, sources {};  // the inspector's hover help (every description filled in)
     std::vector<std::string> inputNames {}, outputNames {};  // one per port
     std::vector<std::string> inputHelp {}, outputHelp {};    // one per port: the canvas tooltip text
+    bool dryWet = false;  // outlet 0 the dry, outlet 1 the wet (BlockInfo::dryWetOutputs)
 };
 
 const std::vector<CatalogEntry>& blockCatalog();
@@ -51,8 +52,9 @@ std::string addBlock (RigModel& model, const std::string& type, const std::strin
 void deleteBlocks (RigModel& model, const std::vector<std::string>& ids);
 
 /** Inserts an unconnected block into the cord at index cordIndex (among the Cord children):
-    from -> block -> to. False if the block has cords already, lacks ports, its inlet 0 or
-    outlet 0 is of another kind than the cord (audio vs modulation), or no such cord. */
+    from -> block -> to. A dry/wet block (CatalogEntry::dryWet) sends both outlets to `to`.
+    False if the block has cords already, lacks ports, its inlet 0 or outlet 0 is of another
+    kind than the cord (audio vs modulation), or no such cord. */
 bool insertOnCord (RigModel& model, const std::string& id, int cordIndex);
 
 /** Whether insertOnCord() would succeed for a block, or for a new block of a type (palette
@@ -62,7 +64,7 @@ bool canInsertTypeOnCord (const RigModel& model, const std::string& type, int co
 
 /** Shift-drag out of a cord (as in Max): removes the block's cords and wires what fed its
     first inlet straight to what its first outlet fed (where the port kinds match). Only when the block has cords and all
-    of them are on inlet 0 / outlet 0. False (no change) otherwise. */
+    of them are on inlet 0 / outlet 0 (or outlet 1, the wet, of a dry/wet block). False (no change) otherwise. */
 bool canExtract (const RigModel& model, const std::string& id);
 bool extractBlock (RigModel& model, const std::string& id);
 

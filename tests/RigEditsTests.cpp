@@ -41,7 +41,7 @@ TEST (RigEdits, EditorOperations)
     // Palette drop on a cord: add + insert
     const auto d = edits::addBlock (m, "Delay", {}, 0, 100);
     EXPECT_TRUE (edits::insertOnCord (m, d, cordIndex (m, "input", "output")));
-    EXPECT_EQ (cordList (m), "input>delay delay>output ");
+    EXPECT_EQ (cordList (m), "input>delay delay>output delay>output ");  // its dry and its wet
     EXPECT_FALSE (edits::insertOnCord (m, d, 0));  // already wired
 
     const auto r = edits::addBlock (m, "Reverb", {}, 0, 150);

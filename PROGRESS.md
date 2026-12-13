@@ -3695,3 +3695,102 @@ the new Stick. Move and resize the window, quit, relaunch: it comes back there.
   elsewhere it falls back to `getBounds()`, which can drift by the title bar.
 - The window is placed after it shows, so a restored window may flash centred for a frame.
 - A wrapped binding description longer than 6 lines is clipped (the help panel shows it whole).
+
+## Batch 3: dry/wet outlets, Delay send, Dry thru, Stutter offset — 2026-12-13
+
+**Built.**
+- **One outlet layout for every block with a dry and a wet:** port 0 `dry` (left), port 1 the
+  wet (right), not summed. `BlockInfo::dryWetOutputs` tells `EffectNode` about it: trim_out
+  acts on the wet outlet only (the dry is untouched) and only the wet is metered. Bypassed, the dry
+  outlet passes the latency-aligned input; the wet fades out (crossfade policies) or keeps
+  ringing on what it holds, then stops (ring-out).
+  - **Stutter** and **Looper** (Dual-head, Overdub): outlets swapped (`dry`, then `stutter` / `loop`).
+  - **Delay** (Digital, BBD, Reverse, Freq-shift spiral, Dub) and **Granular** (Grain cloud):
+    `dry` (the input, untouched) and `wet` (the repeats only). Digital's wet follows its input's
+    width; the others are stereo.
+  - **Octaver** (Sub, Sideband growl, Octave-up fuzz): `dry` and `wet` (the octave voice only).
+    `StereoFxBlock` gained the layout (`dryWetOutputs()`, a per-sample `dryTick()`); the
+    Octavers share an `OctaverBlock` base.
+- **Delay send** (`delay_send`, -60 dB = off .. 0 dB, default 0, role `delay_send`) on all five
+  Delay variants and Granular, replacing `mix`. It scales only what enters the delay, as a
+  linear-gain ramp (20 ms). Turning it down lets the repeats already in the loop ring on.
+  `dbToGainOrOff()` / `offLevelDb` in `Params.h` hold the "-60 dB means off" convention.
+- **Dry thru** (`dry_db`, -60 dB = off .. 0 dB, default 0, role `dry`) on all three Octavers.
+  It scales the dry outlet only. Fuzz's `mix` and Sideband growl's `blend` are gone.
+  - Sideband growl's dry outlet is its Hilbert real branch (the horn through the same allpass
+    as the wet, one sample late), so the two outlets summed never phase. Its wet is the
+    phase-modulated horn: at Index 0 that is the allpassed horn, as at the source's Blend 100 %.
+  - Sub's old Dry (-60..+6 dB) is now this param (-60..0 dB).
+- **Stutter offset plays the slices earlier:** the grain clock runs up to 5 % of a bar ahead
+  of the beat while the half-note capture stays on it.
+  - Measured first: before, the offset moved both clocks, so only the cuts moved earlier. The
+    material stayed on the grid, so each attack came later after its cut (the "later" the
+    human heard).
+  - Now the cut and the material move together: at 100 % in 4/4 a click recorded at beat 0.5
+    repeats at k + 0.3, the window closes at k - 0.2, and the attack stays at the start of
+    each repeat.
+- **Editor:** dropping a dry/wet block on a cord wires both outlets to the cord's target
+  (`edits::insertOnCord`; `CatalogEntry::dryWet`). Shift-drag extract accepts the wet cord too.
+- **Rig schema v5** (`rig_v4_to_v5.cpp`):
+  - Stutter / Looper cords swap `fromPort` 0 <-> 1.
+  - Each Delay / Granular / Octaver cord from port 0 gets its port-1 twin to the same inlet
+    (never twice; none when the old wet was silent).
+  - The old knobs become levels, so dry + wet plays as before:
+    - Delay / Granular `mix` (default 35 / 50 % when unset) becomes the wet's level in
+      trim_out; below -24 dB, the rest goes into Delay send.
+    - Fuzz `mix` and Growl `blend` become Dry thru and the wet's Output level.
+    - Old trims move into Dry thru (the dry outlet has no trim now).
+  - Exact for the Octavers, and for Delay / Granular mixes up to 50 % without trim_out. Above
+    50 % the dry used to dip; it now stays at unity.
+- **Hover help and tooltips:** every dry/wet outlet says "Dry (left)" / "Wet (right)" and to
+  wire both. Delay send, Dry thru, the wet-only Out trim and the bypass behaviour are described
+  per family. Offset now reads "earlier".
+- **Factory presets:** Dub Delay Solo, Dub + Looper Jam and Synced Wobble bound a stick or
+  trigger to `delay.mix`. Those Targets now drive `delay_send` (-12..0 dB, Scale blocks
+  updated), and their notes say so. Their embedded rigs migrate on load.
+- `just swap-test` wires both outlets of dry/wet blocks (`addWetCords`, like the editor) and its
+  full-chain Delay keeps its old echo level (trim_out -4.4 dB for the old mix 30 %).
+  `just drift-test` reads the Delay's wet outlet.
+- Tests: `NodeRunner::runWet()` (the wet outlet, `dry` / `dryRight` beside it).
+
+**Gates.**
+- `just build` (twice, for the new files): 0 warnings.
+- `just test` passes. New tests:
+  - `DryWet.*` (7): ports and params of every dry/wet block. Delay send on all five Delays and
+    Granular: the dry is bit-identical to the input at 0 / -60 dB and while it moves; the wet is
+    silent at -60 (BBD under 1e-5, its hiss); Digital's wet scales exactly at -6 dB, with no dry
+    in it. Turning the send down lets the repeats ring. Trim acts on the wet only. Bypass puts the
+    input on the dry and silences the wet. A ring-out bypass keeps the tail on the wet, then stops.
+    Octaver Dry thru: -60 = exact silence, -6 dB exact (Growl at its allpassed level within
+    0.1 dB), and the wet is identical at every Dry thru. Variant swaps keep Delay send and Dry thru.
+    Insert-on-cord wires both outlets, and extract still works.
+  - `Presets.DryWetOutletsMigrate`: the swaps, wet twins (none duplicated, none for a silent
+    wet, a missing fromPort read as 0), every mix / blend / trim conversion, the v5 round trip,
+    and the stutter / echoes fixtures.
+  - `Stutter.OffsetPlaysTheSlicesEarlier` (offset 0 / 50 / 100 %: clicks at k + 0.5 - shift
+    within 0.25 sample, cuts at k - shift) and `Stutter.BypassedDryIsTheInputWetIsSilent`.
+  - Updated: Echo, Stutter, Looper, Overdub, TimeFx, PitchFx, TempoSync, Bindings, RigEdits and
+    Perform tests read the outlets the new way. The tooltip test checks every dry/wet outlet
+    says Dry (left) / Wet (right).
+- `just rtsan` clean (0 warnings; fixtures and factory presets rendered and ticked).
+- `just swap-test` PASS (swap and edit at 32/64/128; ring-out deletes match no-swap,
+  "delete held Stutter" +11.6 dB as before).
+- `just canvas-fps 5 --no-audio` 60.0 fps (paint 1.13 ms).
+- `just drift-test` PASS (Delay Digital, Stutter and Looper unchanged).
+- Not heard yet, and not seen in the app: the two-cord inserts and the new outlet order on the canvas.
+
+**Try.** `just run`, drop a **Delay** on a cord: two cords leave it (dry left, wet right). Turn
+**Delay send** down while playing: your sound stays, the echoes already going ring out, no new
+ones start. **Octaver**: Dry thru -60 = only the octave voice; wire only the wet outlet to an
+Output for a separate synth feed. **Stutter**: Offset 100 % with Active on: each repeat now
+starts a little before the beat with its attack right at the cut.
+
+**Gotchas for next session.**
+- A bindings file (yours, not a factory one) with a Target on a Delay's / Granular's `mix`, or
+  on Octave-up fuzz `mix` / Sideband growl `blend`, now shows red (unresolved). Retarget it
+  (e.g. `delay_send`). Bindings have no migration for it.
+- Out trim on a dry/wet block is the wet's level only: the dry outlet of a Delay can't be
+  turned down on the block (use a Gain or Mixer after it); the Octaver has Dry thru.
+- A dry/wet block with only its dry outlet wired plays no effect. The editor wires both on
+  insert; hand-made cords and old one-cord rigs (migrated) are the cases to watch.
+- The meters (canvas, Gain Strip) of dry/wet blocks show the wet outlet.

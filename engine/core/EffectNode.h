@@ -69,6 +69,12 @@ struct BlockInfo
         phase, a pitch or frequency shifter, an octaver): its delay can't be measured by
         correlating with the input, so the conformance latency check skips it. */
     bool latencyMeasurable = true;
+    /** Two audio outlets, port 0 `dry` (left) and port 1 the wet (right), not summed (Delay,
+        Granular, Octaver, Stutter, Looper). EffectNode then applies trim_out to the wet outlet
+        only (port 0 is untouched by it, and only port 1 is metered); bypassed, the dry outlet
+        passes the latency-aligned input and the wet one fades out (crossfade policies) or keeps
+        ringing on what it already holds (ring-out). */
+    bool dryWetOutputs = false;
     /** The inspector's hover help: what the block does, and where its algorithm comes from.
         Usually left empty here and written in engine/graph/descriptions/ instead (the catalog
         fills them from there); a block may set them itself. */

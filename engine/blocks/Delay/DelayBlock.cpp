@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "DelayBlock.h"
+#include "EchoBlocks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,7 +22,8 @@ BlockInfo DelayBlock::info() const
     b.type = "Delay";
     b.variant = "Digital";
     b.inputs = { { "in", PortSpec::autoChannels } };
-    b.outputs = { { "out", PortSpec::autoChannels } };
+    b.outputs = { { "dry", PortSpec::autoChannels }, { "wet", PortSpec::autoChannels } };
+    b.dryWetOutputs = true;
     b.params = {
         { "time_ms", "Time", static_cast<float> (minTimeMs), maxTimeMs, 375.0f, Taper::logarithmic, "ms", mul, 80.0f, "time" },
         { "feedback", "Feedback", 0.0f, 120.0f, 40.0f, Taper::linear, "%", lin, 20.0f, "feedback" },
@@ -29,7 +31,7 @@ BlockInfo DelayBlock::info() const
         { "lp_hz", "Feedback LP", 500.0f, 16000.0f, 5000.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
         { "limit_db", "Feedback limit", -24.0f, 0.0f, -3.0f, Taper::linear, "dB", lin, 20.0f, "" },
         { "freeze", "Freeze", 0.0f, 1.0f, 0.0f, Taper::toggle, "", lin, 20.0f, "freeze" },
-        { "mix", "Mix", 0.0f, 100.0f, 35.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        delaySendParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
     };
@@ -51,10 +53,10 @@ void DelayBlock::prepare (double sampleRate, int)
     lp.snap();
     feedbackGain.prepare (sr, 20.0f);
     freezeAmount.prepare (sr, 20.0f);
-    mixAmount.prepare (sr, 20.0f);
+    sendGain.prepare (sr, 20.0f);
     feedbackGain.reset (getParam (feedback) * 0.01f);
     freezeAmount.reset (getParam (freeze) >= 0.5f ? 1.0f : 0.0f);
-    mixAmount.reset (getParam (mix) * 0.01f);
+    sendGain.reset (dbToGainOrOff (getParam (delaySend)));
     limiterRelease = static_cast<float> (std::exp (-1.0 / (0.1 * sr)));  // 100 ms
     reset();
 }
@@ -86,8 +88,14 @@ double DelayBlock::effectiveMs (const TempoContext& t) const noexcept
 void DelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcept
 {
     const auto& in = *audio.inputs[0];
-    auto& out = *audio.outputs[0];
+    auto& dryOut = *audio.outputs[0];
+    auto& out = *audio.outputs[audio.numOutputs > 1 ? 1 : 0];  // the wet
     const int channels = out.getNumChannels();
+
+    // The dry outlet is the input, untouched (delay_send acts only on what enters the delay)
+    if (audio.numOutputs > 1)
+        for (int ch = 0; ch < dryOut.getNumChannels(); ++ch)
+            std::copy_n (in.channel (std::min (ch, in.getNumChannels() - 1)), n, dryOut.channel (ch));
 
     tempoMemo.store (*control.tempo);
     const double timeTarget = effectiveMs (*control.tempo) * 0.001 * sr;
@@ -100,7 +108,7 @@ void DelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexc
     lp.setTarget (getParam (lpHz), 0.7071f, 0.0f);
     feedbackGain.setTarget (getParam (feedback) * 0.01f);
     freezeAmount.setTarget (getParam (freeze) >= 0.5f ? 1.0f : 0.0f);
-    mixAmount.setTarget (getParam (mix) * 0.01f);
+    sendGain.setTarget (dbToGainOrOff (getParam (delaySend)));
     const float ceiling = dbToGain (getParam (limitDb));
 
     for (int pos = 0; pos < n; pos += sub)
@@ -110,14 +118,14 @@ void DelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexc
         lp.advance (len);
 
         double times[sub];
-        float fb[sub], frz[sub], mx[sub];
+        float fb[sub], frz[sub], snd[sub];
         for (int i = 0; i < len; ++i)
         {
             timeSamples += (timeTarget - timeSamples) * timeK;
             times[i] = timeSamples;
             fb[i] = feedbackGain.next();
             frz[i] = freezeAmount.next();
-            mx[i] = mixAmount.next();
+            snd[i] = sendGain.next();
         }
 
         // Read the delayed signal; everything read was written at least sub + 3 samples ago
@@ -146,14 +154,13 @@ void DelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexc
             const float fbGain = fb[i] + (1.0f - fb[i]) * frz[i];
             limiterEnv = std::max (peak * fbGain, limiterEnv * limiterRelease);
             const float loopGain = fbGain * (limiterEnv > ceiling ? ceiling / limiterEnv : 1.0f);
-            const float inputGain = 1.0f - frz[i];
-            const float dryG = dryGainFor (mx[i]), wetG = wetGainFor (mx[i]);
+            const float inputGain = (1.0f - frz[i]) * snd[i];
 
             for (int ch = 0; ch < channels; ++ch)
             {
-                const float x = in.channel (ch)[pos + i];
+                const float x = in.channel (std::min (ch, in.getNumChannels() - 1))[pos + i];
                 line.write (ch, i, x * inputGain + loop[ch][i] * loopGain);
-                out.channel (ch)[pos + i] = x * dryG + wet[ch][i] * wetG;
+                out.channel (ch)[pos + i] = wet[ch][i];
             }
         }
         line.advance (len);

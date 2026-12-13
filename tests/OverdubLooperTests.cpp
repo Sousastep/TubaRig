@@ -67,8 +67,8 @@ struct LoopRun
             AudioPorts audio;
             audio.inputs[0] = &in;
             audio.numInputs = 1;
-            audio.outputs[0] = &loop;
-            audio.outputs[1] = &dry;
+            audio.outputs[0] = &dry;  // port 0 the dry, port 1 the loop
+            audio.outputs[1] = &loop;
             audio.numOutputs = 2;
             ControlPorts control;
             ctx = clock.advance (n);

@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
+
 using namespace tubarig;
 
 namespace
@@ -74,8 +76,12 @@ TEST (Presets, OldFilesLoadAndMigrate)
         RigModel m;
         ASSERT_TRUE (RigModel::loadFromFile (f, m).wasOk());
         // Content untouched, except DJ Filter Sweep's sign flip (v3; checked in DjFilterSweepMigrates)
-        // and Filter SVF's new type (v4; checked in FilterSvfBecomesMultimode)
-        if (! f.loadFileAsString().contains ("\"DJ Filter\"") && ! f.loadFileAsString().contains ("\"SVF\""))
+        // and Filter SVF's new type (v4; checked in FilterSvfBecomesMultimode), and the dry/wet
+        // outlets (v5; checked in DryWetOutletsMigrate)
+        const auto text = f.loadFileAsString();
+        const bool dryWet = text.contains ("\"Delay\"") || text.contains ("\"Granular\"") || text.contains ("\"Octaver\"")
+                         || text.contains ("\"Stutter\"") || text.contains ("\"Looper\"");
+        if (! text.contains ("\"DJ Filter\"") && ! text.contains ("\"SVF\"") && ! dryWet)
             EXPECT_TRUE (m.getTree().isEquivalentTo (yup::DataTree::fromJson (raw.getProperty ("rig", {}))));
 
         const auto saved = m.toJsonString();
@@ -193,6 +199,125 @@ TEST (Presets, FilterSvfBecomesMultimode)
             multimode += n.type == "Multimode Filter" ? 1 : 0;
         EXPECT_EQ (multimode, 1) << file;
     }
+}
+
+// v5: every block with a dry and a wet has outlet 0 = dry, outlet 1 = wet. Stutter and Looper
+// cords swap ports; each Delay / Granular / Octaver cord gets its wet twin (not twice); mix
+// knobs become levels so the sum plays as before; a silent wet gets no wet cord
+TEST (Presets, DryWetOutletsMigrate)
+{
+    const char* v4 = R"({ "schemaVersion": 4, "kind": "rig", "rig": { "type": "Rig", "properties": {}, "children": [
+        { "type": "Node", "properties": { "id": "in", "type": "Input" }, "children": [] },
+        { "type": "Node", "properties": { "id": "st", "type": "Stutter" }, "children": [] },
+        { "type": "Node", "properties": { "id": "lp", "type": "Looper", "variant": "Overdub" }, "children": [] },
+        { "type": "Node", "properties": { "id": "dl", "type": "Delay", "variant": "Digital" }, "children": [
+            { "type": "Param", "properties": { "id": "mix", "value": 25.0 } },
+            { "type": "Param", "properties": { "id": "feedback", "value": 50.0 } } ] },
+        { "type": "Node", "properties": { "id": "dub", "type": "Delay", "variant": "Dub" }, "children": [] },
+        { "type": "Node", "properties": { "id": "gc", "type": "Granular", "variant": "Grain cloud" }, "children": [
+            { "type": "Param", "properties": { "id": "mix", "value": 3.0 } },
+            { "type": "Param", "properties": { "id": "trim_out", "value": -10.0 } } ] },
+        { "type": "Node", "properties": { "id": "off", "type": "Delay", "variant": "BBD" }, "children": [
+            { "type": "Param", "properties": { "id": "mix", "value": 0.0 } } ] },
+        { "type": "Node", "properties": { "id": "sub", "type": "Octaver", "variant": "Sub" }, "children": [
+            { "type": "Param", "properties": { "id": "dry_db", "value": 4.0 } },
+            { "type": "Param", "properties": { "id": "trim_out", "value": -6.0 } } ] },
+        { "type": "Node", "properties": { "id": "fz", "type": "Octaver", "variant": "Octave-up fuzz" }, "children": [
+            { "type": "Param", "properties": { "id": "mix", "value": 75.0 } } ] },
+        { "type": "Node", "properties": { "id": "gr", "type": "Octaver", "variant": "Sideband growl" }, "children": [] },
+        { "type": "Node", "properties": { "id": "out", "type": "Output" }, "children": [] },
+        { "type": "Cord", "properties": { "from": "in", "fromPort": 0, "to": "st", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "st", "fromPort": 0, "to": "dl", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "st", "fromPort": 1, "to": "out", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "dl", "fromPort": 0, "to": "dub", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "dl", "fromPort": 1, "to": "dub", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "dub", "to": "gc", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "gc", "fromPort": 0, "to": "off", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "off", "fromPort": 0, "to": "sub", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "sub", "fromPort": 0, "to": "fz", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "fz", "fromPort": 0, "to": "gr", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "gr", "fromPort": 0, "to": "lp", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "lp", "fromPort": 0, "to": "out", "toPort": 0 } },
+        { "type": "Cord", "properties": { "from": "lp", "fromPort": 1, "to": "out", "toPort": 0 } } ] } })";
+    RigModel m;
+    ASSERT_TRUE (RigModel::fromJsonString (v4, m).wasOk());
+    const auto d = RigDescription::fromModel (m);
+
+    const auto has = [&] (const char* from, int fromPort, const char* to)
+    {
+        int n = 0;
+        for (const auto& c : d.cords)
+            n += c.from == from && c.fromPort == fromPort && c.to == to && c.toPort == 0 ? 1 : 0;
+        return n;
+    };
+    // Stutter and Looper: the ports swap
+    EXPECT_EQ (has ("st", 1, "dl"), 1);
+    EXPECT_EQ (has ("st", 0, "out"), 1);
+    EXPECT_EQ (has ("st", 0, "dl") + has ("st", 1, "out"), 0);
+    EXPECT_EQ (has ("lp", 0, "out"), 1);
+    EXPECT_EQ (has ("lp", 1, "out"), 1);
+    // Delay / Granular / Octaver: dry and wet to the same inlet, once each (dl had its wet already;
+    // dub's cord had no fromPort, which means 0)
+    for (const auto& [from, to] : { std::pair { "dl", "dub" }, std::pair { "dub", "gc" }, std::pair { "gc", "off" }, std::pair { "sub", "fz" },
+                                    std::pair { "fz", "gr" }, std::pair { "gr", "lp" } })
+    {
+        EXPECT_EQ (has (from, 0, to), 1) << from;
+        EXPECT_EQ (has (from, 1, to), 1) << from;
+    }
+    EXPECT_EQ (has ("off", 0, "sub"), 1);
+    EXPECT_EQ (has ("off", 1, "sub"), 0);  // mix 0: its wet was silent
+    EXPECT_EQ (d.cords.size(), 18u);
+
+    const auto param = [&] (const char* node, const char* id) -> std::optional<float>
+    {
+        for (const auto& n : d.nodes)
+            if (n.id == node)
+                for (const auto& [pid, value] : n.params)
+                    if (pid == id)
+                        return value;
+        return std::nullopt;
+    };
+    // mix -> the wet's level: 25 % = wet x 0.5 (-6.02 dB); the default 35 % (Dub) = x 0.7
+    EXPECT_FALSE (param ("dl", "mix").has_value());
+    EXPECT_NEAR (*param ("dl", "trim_out"), -6.0206f, 1.0e-3f);
+    EXPECT_FLOAT_EQ (*param ("dl", "feedback"), 50.0f);
+    EXPECT_FALSE (param ("dl", "delay_send").has_value());
+    EXPECT_NEAR (*param ("dub", "trim_out"), -3.0980f, 1.0e-3f);
+    // Granular at 3 % (x 0.06, -24.4 dB) with a -10 dB trim: trim stops at -24, the rest is the send
+    EXPECT_FLOAT_EQ (*param ("gc", "trim_out"), -24.0f);
+    EXPECT_NEAR (*param ("gc", "delay_send"), -10.437f, 1.0e-3f);
+    EXPECT_FALSE (param ("off", "mix").has_value());
+    // Sub: the old trim moves into Dry thru (now at most 0 dB); the wet keeps it
+    EXPECT_FLOAT_EQ (*param ("sub", "dry_db"), -2.0f);
+    EXPECT_FLOAT_EQ (*param ("sub", "trim_out"), -6.0f);
+    // Fuzz at 75 %: dry 0.25 (-12.04 dB), the fuzz 0.75 (-2.5 dB) on its Output
+    EXPECT_FALSE (param ("fz", "mix").has_value());
+    EXPECT_NEAR (*param ("fz", "dry_db"), -12.041f, 1.0e-3f);
+    EXPECT_NEAR (*param ("fz", "output_db"), -2.4988f, 1.0e-3f);
+    // Growl at its default Blend 80 %: dry 0.2 (-13.98 dB), the growl 0.8 (-1.94 dB)
+    EXPECT_FALSE (param ("gr", "blend").has_value());
+    EXPECT_NEAR (*param ("gr", "dry_db"), -13.979f, 1.0e-3f);
+    EXPECT_NEAR (*param ("gr", "out_gain_db"), -1.9382f, 1.0e-3f);
+
+    // Saved as v5, it loads unchanged (no second migration)
+    const auto saved = m.toJsonString();
+    RigModel again;
+    ASSERT_TRUE (RigModel::fromJsonString (saved, again).wasOk());
+    EXPECT_EQ (again.toJsonString(), saved);
+    EXPECT_EQ (RigDescription::fromModel (again).cords.size(), 18u);
+
+    // The fixtures (v1): the stutter rig's cords swap, the echoes rig gets its wet cords
+    RigModel stutter, echoes;
+    ASSERT_TRUE (RigModel::loadFromFile (yup::File (TUBARIG_FIXTURES_DIR).getChildFile ("rigs/stutter.tubarig.json"), stutter).wasOk());
+    ASSERT_TRUE (RigModel::loadFromFile (yup::File (TUBARIG_FIXTURES_DIR).getChildFile ("rigs/echoes.tubarig.json"), echoes).wasOk());
+    int stutterToDelay = -1, wetCords = 0;
+    for (const auto& c : RigDescription::fromModel (stutter).cords)
+        if (c.from == "stutter" && c.to == "delay")
+            stutterToDelay = c.fromPort;
+    for (const auto& c : RigDescription::fromModel (echoes).cords)
+        wetCords += c.fromPort == 1 ? 1 : 0;
+    EXPECT_EQ (stutterToDelay, 1);  // the stutter outlet fed the delay: now port 1
+    EXPECT_EQ (wetCords, 5);        // its five echoes in series
 }
 
 TEST (Presets, RefusesWhatItCannotRead)

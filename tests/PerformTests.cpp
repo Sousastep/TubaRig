@@ -259,7 +259,7 @@ TEST (Presets, SyncedFactoryPerformances)
         Performance p;
         loadFactory (engine, "Synced Wobble", p);
         EXPECT_EQ (p.tempo.bpm, 140.0);
-        for (auto [n, q] : { std::pair { "lfo", "subdiv" }, { "filter", "mod_depth" }, { "delay", "mix" }, { "stutter", "active" } })
+        for (auto [n, q] : { std::pair { "lfo", "subdiv" }, { "filter", "mod_depth" }, { "delay", "delay_send" }, { "stutter", "active" } })
             EXPECT_TRUE (bound (engine, n, q)) << n << "." << q;
 
         auto* lfo = findNode<EffectNode> (engine, "lfo");
@@ -295,7 +295,7 @@ TEST (Presets, SyncedFactoryPerformances)
         Performance p;
         loadFactory (engine, "Dub + Looper Jam", p);
         EXPECT_EQ (p.tempo.bpm, 90.0);
-        for (auto [n, q] : { std::pair { "looper", "button" }, { "stutter", "active" }, { "delay", "feedback" }, { "delay", "mix" },
+        for (auto [n, q] : { std::pair { "looper", "button" }, { "stutter", "active" }, { "delay", "feedback" }, { "delay", "delay_send" },
                              { "drums", "pad1" }, { "drums", "pad2" }, { "drums", "pad3" }, { "drums", "pad4" } })
             EXPECT_TRUE (bound (engine, n, q)) << n << "." << q;
 

@@ -88,20 +88,20 @@ TEST (Delay, BbdDarkerWhenLonger)
 {
     const auto levelWith = [] (float timeMs)
     {
-        NodeRunner r ("Delay", "BBD", { { "time_ms", timeMs }, { "feedback", 0.0f }, { "mix", 100.0f }, { "clock_mod", 0.0f } }, sr, 64, 2);
-        return db (levelAt (r.run (sine (3000.0, 2.0, 0.1)), 3000.0, at (1.0), at (2.0)));
+        NodeRunner r ("Delay", "BBD", { { "time_ms", timeMs }, { "feedback", 0.0f }, { "clock_mod", 0.0f } }, sr, 64, 2);
+        return db (levelAt (r.runWet (sine (3000.0, 2.0, 0.1)), 3000.0, at (1.0), at (2.0)));
     };
     EXPECT_LT (levelWith (600.0f), levelWith (100.0f) - 12.0);
 
-    NodeRunner r ("Delay", "BBD", { { "feedback", 0.0f }, { "mix", 100.0f }, { "clock_mod", 0.0f } }, sr, 64, 2);
-    EXPECT_NEAR (firstArrival (r.run (burst ({ 200.0 }, 0.05, 1.0)), 0), 0.3, 0.01);
+    NodeRunner r ("Delay", "BBD", { { "feedback", 0.0f }, { "clock_mod", 0.0f } }, sr, 64, 2);
+    EXPECT_NEAR (firstArrival (r.runWet (burst ({ 200.0 }, 0.05, 1.0)), 0), 0.3, 0.01);
 }
 
 // BBD at 110 % feedback self-oscillates, held by the input node's clipping
 TEST (Delay, BbdSelfOscillationIsBounded)
 {
-    NodeRunner r ("Delay", "BBD", { { "feedback", 110.0f }, { "mix", 100.0f } }, sr, 64, 2);
-    const auto y = r.run (burst ({ 200.0 }, 0.1, 6.0));
+    NodeRunner r ("Delay", "BBD", { { "feedback", 110.0f } }, sr, 64, 2);
+    const auto y = r.runWet (burst ({ 200.0 }, 0.1, 6.0));
     EXPECT_LT (*std::max_element (y.begin(), y.end()), 2.0f);
     EXPECT_GT (rmsDb (y, at (5.5), at (6.0)), -40.0);
 }
@@ -115,8 +115,8 @@ TEST (Delay, ReverseSwellsIn)
         const double t = static_cast<double> (i) / sr;
         in[i] = static_cast<float> (0.25 * std::min (1.0, t / 0.002) * std::exp (-t / 0.06) * std::sin (2.0 * pi * 440.0 * t));
     }
-    NodeRunner r ("Delay", "Reverse", { { "feedback", 0.0f }, { "mix", 100.0f }, { "swell", 0.0f } }, sr, 64, 2);
-    const auto y = r.run (in);
+    NodeRunner r ("Delay", "Reverse", { { "feedback", 0.0f }, { "swell", 0.0f } }, sr, 64, 2);
+    const auto y = r.runWet (in);
     std::vector<double> e;
     for (std::size_t i = 0; i + 240 <= y.size(); i += 240)
         e.push_back (rmsDb (y, i, i + 240));
@@ -132,8 +132,8 @@ TEST (Delay, ReverseSwellsIn)
 // Freq-shift spiral: the first repeat is unshifted, each later one Shift Hz further
 TEST (Delay, SpiralShiftsEachRepeat)
 {
-    NodeRunner r ("Delay", "Freq-shift spiral", { { "shift_hz", 50.0f }, { "pingpong", 0.0f }, { "mix", 100.0f }, { "feedback", 70.0f } }, sr, 64, 2);
-    const auto y = r.run (burst ({ 440.0 }, 0.2, 1.2));
+    NodeRunner r ("Delay", "Freq-shift spiral", { { "shift_hz", 50.0f }, { "pingpong", 0.0f }, { "feedback", 70.0f } }, sr, 64, 2);
+    const auto y = r.runWet (burst ({ 440.0 }, 0.2, 1.2));
     const auto first = [&] (double f) { return db (levelAt (y, f, at (0.425), at (0.525))); };
     const auto second = [&] (double f) { return db (levelAt (y, f, at (0.80), at (0.90))); };
     EXPECT_GT (first (440.0), first (490.0) + 10.0);
@@ -143,8 +143,8 @@ TEST (Delay, SpiralShiftsEachRepeat)
 // Dub: repeats at the time, each one darker than the last (the tone lowpass in the loop)
 TEST (Delay, DubRepeatsDarken)
 {
-    NodeRunner r ("Delay", "Dub", { { "pingpong", 0.0f }, { "smear", 0.0f }, { "mix", 100.0f }, { "feedback", 90.0f } }, sr, 64, 2);
-    const auto y = r.run (burst ({ 300.0, 3000.0 }, 0.2, 1.4));
+    NodeRunner r ("Delay", "Dub", { { "pingpong", 0.0f }, { "smear", 0.0f }, { "feedback", 90.0f } }, sr, 64, 2);
+    const auto y = r.runWet (burst ({ 300.0, 3000.0 }, 0.2, 1.4));
     EXPECT_NEAR (firstArrival (y, 0), 0.5, 0.01);
     const auto tilt = [&] (double from) { return db (levelAt (y, 3000.0, at (from), at (from + 0.15))) - db (levelAt (y, 300.0, at (from), at (from + 0.15))); };
     EXPECT_LT (tilt (1.025), tilt (0.525) - 3.0);
@@ -153,11 +153,11 @@ TEST (Delay, DubRepeatsDarken)
 // Grain cloud: Pitch transposes every grain; a long cloud at maximum feedback stays bounded
 TEST (Granular, GrainCloudPitchAndStability)
 {
-    NodeRunner up ("Granular", "Grain cloud", { { "pitch_st", 12.0f }, { "detune_cents", 0.0f }, { "reverse", 0.0f }, { "feedback", 0.0f }, { "mix", 100.0f } }, sr, 64, 2);
-    const auto y = up.run (sine (440.0, 2.0, 0.25));
+    NodeRunner up ("Granular", "Grain cloud", { { "pitch_st", 12.0f }, { "detune_cents", 0.0f }, { "reverse", 0.0f }, { "feedback", 0.0f } }, sr, 64, 2);
+    const auto y = up.runWet (sine (440.0, 2.0, 0.25));
     EXPECT_GT (db (levelAt (y, 880.0, at (1.0), at (2.0))), db (levelAt (y, 440.0, at (1.0), at (2.0))) + 20.0);
 
-    NodeRunner loud ("Granular", "Grain cloud", { { "feedback", 95.0f }, { "time_ms", 10.0f }, { "detune_cents", 0.0f }, { "mix", 100.0f } }, sr, 64, 2);
-    const auto z = loud.run (sine (220.0, 6.0, 0.25));
+    NodeRunner loud ("Granular", "Grain cloud", { { "feedback", 95.0f }, { "time_ms", 10.0f }, { "detune_cents", 0.0f } }, sr, 64, 2);
+    const auto z = loud.runWet (sine (220.0, 6.0, 0.25));
     EXPECT_LT (*std::max_element (z.begin(), z.end()), 2.0f);
 }

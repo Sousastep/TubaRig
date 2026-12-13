@@ -63,43 +63,45 @@ double rt60 (const std::vector<float>& l, const std::vector<float>& r, double sr
 TEST (Delay, EchoesAtTheSetTimeAndDecays)
 {
     const double sr = 48000.0;
-    NodeRunner d ("Delay", "Digital", { { "time_ms", 250.0f }, { "feedback", 50.0f }, { "mix", 50.0f }, { "hp_hz", 20.0f }, { "lp_hz", 16000.0f } }, sr, 64);
+    NodeRunner d ("Delay", "Digital", { { "time_ms", 250.0f }, { "feedback", 50.0f }, { "hp_hz", 20.0f }, { "lp_hz", 16000.0f } }, sr, 64);
 
     // A 10 ms Hann-windowed 500 Hz burst: inside the loop filters' passband
     std::vector<float> in (48000, 0.0f);
     for (int i = 0; i < 480; ++i)
         in[static_cast<std::size_t> (i)] = static_cast<float> (0.25 * (1.0 - std::cos (2.0 * 3.141592653589793 * i / 480.0))
                                                               * std::sin (2.0 * 3.141592653589793 * 500.0 * i / sr));
-    const auto out = d.run (in);
+    const auto out = d.runWet (in);  // the echoes; d.dry is the input
 
-    // Energy centroid and level of each echo
-    auto echo = [&] (std::size_t from, std::size_t to, double& centroid) {
+    // Energy centroid and level of each echo (the direct sound on the dry outlet)
+    auto echoIn = [&] (const std::vector<float>& v, std::size_t from, std::size_t to, double& centroid) {
         double e = 0.0, m = 0.0;
         for (std::size_t i = from; i < to; ++i)
         {
-            const double p = static_cast<double> (out[i]) * static_cast<double> (out[i]);
+            const double p = static_cast<double> (v[i]) * static_cast<double> (v[i]);
             e += p;
             m += p * static_cast<double> (i);
         }
         centroid = m / e;
         return std::sqrt (e);
     };
+    const auto echo = [&] (std::size_t from, std::size_t to, double& centroid) { return echoIn (out, from, to, centroid); };
     double c0 = 0, c1 = 0, c2 = 0;
-    const double direct = echo (0, 2000, c0);
+    const double direct = echoIn (d.dry, 0, 2000, c0);
+    EXPECT_LT (rmsOf (out, 0, 2000), 1.0e-9);  // no dry on the wet outlet
     const double first = echo (11000, 14000, c1);
     const double second = echo (23000, 26000, c2);
     EXPECT_NEAR (c1 - c0, 12000.0, 1.0);
     EXPECT_NEAR (c2 - c0, 24000.0, 2.0);
-    EXPECT_NEAR (first / direct, 1.0, 0.02);   // unity wet and unity dry at 50 % mix
+    EXPECT_NEAR (first / direct, 1.0, 0.02);   // unity wet (send 0 dB), unity dry
     EXPECT_NEAR (second / first, 0.5, 0.03);   // feedback 50 %
 }
 
 TEST (Delay, OverUnityFeedbackIsLimited)
 {
-    NodeRunner d ("Delay", "Digital", { { "time_ms", 40.0f }, { "feedback", 120.0f }, { "limit_db", -6.0f }, { "mix", 50.0f } }, 48000.0, 64);
+    NodeRunner d ("Delay", "Digital", { { "time_ms", 40.0f }, { "feedback", 120.0f }, { "limit_db", -6.0f } }, 48000.0, 64);
     auto in = noise (4800, 0.5f, 3);
     in.resize (48000 * 4, 0.0f);
-    const auto out = d.run (in);
+    const auto out = d.runWet (in);
     float peak = 0.0f;
     for (std::size_t i = 24000; i < out.size(); ++i)  // after the input and its first echoes
     {
@@ -113,21 +115,16 @@ TEST (Delay, OverUnityFeedbackIsLimited)
 TEST (Delay, FreezeHoldsAndReleases)
 {
     const double sr = 48000.0;
-    NodeRunner d ("Delay", "Digital", { { "time_ms", 300.0f }, { "feedback", 30.0f }, { "mix", 50.0f } }, sr, 64);
-    d.run (noise (24000, 0.3f, 4));  // fill the line
+    NodeRunner d ("Delay", "Digital", { { "time_ms", 300.0f }, { "feedback", 30.0f } }, sr, 64);
+    d.runWet (noise (24000, 0.3f, 4));  // fill the line
     d.set ("freeze", 1.0f);
-    const auto held = d.run (noise (96000, 0.3f, 5));  // new input must not get in
-    // Wet only: subtract the dry input (unity at 50 % mix)
-    const auto dry = noise (96000, 0.3f, 5);
-    std::vector<float> wet (held.size());
-    for (std::size_t i = 0; i < wet.size(); ++i)
-        wet[i] = held[i] - dry[i];
+    const auto wet = d.runWet (noise (96000, 0.3f, 5));  // new input must not get in
     const double early = rmsOf (wet, 24000, 48000), late = rmsOf (wet, 72000, 96000);
     EXPECT_GT (early, 0.05);
     EXPECT_NEAR (db (late), db (early), 1.0);  // held, not decaying
 
     d.set ("freeze", 0.0f);
-    const auto released = d.run (std::vector<float> (96000, 0.0f));
+    const auto released = d.runWet (std::vector<float> (96000, 0.0f));
     EXPECT_LT (db (rmsOf (released, 72000, 96000)), db (early) - 30.0);  // feedback 30 % decays fast
 }
 
@@ -188,7 +185,7 @@ TEST (TimeFx, SurviveRatesAndOddBlockSizes)
                 if (name == "Delay")
                     params = { { "time_ms", 1.0f }, { "feedback", 120.0f } };  // shortest time, over-unity
                 NodeRunner fx (name.c_str(), variant.c_str(), params, sr, block, 2);
-                const auto out = fx.run (loud);
+                const auto out = fx.get().getInfo().dryWetOutputs ? fx.runWet (loud) : fx.run (loud);
                 for (std::size_t i = 0; i < out.size(); ++i)
                     ASSERT_TRUE (std::isfinite (out[i]) && std::abs (out[i]) < 8.0f && std::isfinite (fx.right[i]))
                         << type << " " << sr << " " << block;

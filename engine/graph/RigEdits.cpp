@@ -57,6 +57,7 @@ const std::vector<CatalogEntry>& blockCatalog()
             for (std::size_t i = 0; i < info.outputs.size(); ++i)
                 entry.outputHelp.push_back (descriptions::portText (e.type, e.variant, false, static_cast<int> (i), info.outputs[i].name,
                                                                     info.outputs[i].kind == PortKind::mod));
+            entry.dryWet = info.dryWetOutputs && info.outputs.size() > 1;
             c.push_back (std::move (entry));
         }
         return c;
@@ -271,11 +272,14 @@ bool canInsertOnCord (const RigModel& model, const std::string& id, int cordInde
 
 bool canExtract (const RigModel& model, const std::string& id)
 {
+    // A dry/wet block may have its wet outlet (1) wired too: both close onto what they fed
+    const auto* entry = entryFor (model, id);
+    const int lastOut = entry != nullptr && entry->dryWet ? 1 : 0;
     bool any = false;
     for (const auto& c : cords (model))
     {
         const auto r = cordOf (c);
-        if ((r.from == id && r.fromPort != 0) || (r.to == id && r.toPort != 0))
+        if ((r.from == id && r.fromPort > lastOut) || (r.to == id && r.toPort != 0))
             return false;
         any = any || r.from == id || r.to == id;
     }
@@ -327,6 +331,9 @@ bool insertOnCord (RigModel& model, const std::string& id, int cordIndex)
     }
     addCord (model, cord.from, cord.fromPort, id, 0);
     addCord (model, id, 0, cord.to, cord.toPort);
+    // A dry/wet block (Delay, Octaver, Stutter...) sends both its dry and its wet onward
+    if (const auto* entry = entryFor (model, id); entry != nullptr && entry->dryWet && sameKind (model, id, 1, cord.to, cord.toPort))
+        addCord (model, id, 1, cord.to, cord.toPort);
     return true;
 }
 

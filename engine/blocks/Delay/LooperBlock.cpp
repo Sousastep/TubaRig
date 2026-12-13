@@ -86,7 +86,8 @@ BlockInfo LooperBlock::info() const
     b.type = "Looper";
     b.variant = "Dual-head";
     b.inputs = { { "in", PortSpec::autoChannels } };
-    b.outputs = { { "loop", 2 }, { "dry", 2 } };
+    b.outputs = { { "dry", 2 }, { "loop", 2 } };
+    b.dryWetOutputs = true;
     b.params = {
         { "button", "Button", 0.0f, 1.0f, 0.0f, Taper::toggle, "", SmoothMode::none, 20.0f, "button" },
         { "looper_length", "Length", static_cast<float> (minBars), static_cast<float> (maxBars), 8.0f, Taper::integer, "bars",
@@ -245,10 +246,11 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
     const ChannelBuffer* in = audio.numInputs > 0 ? audio.inputs[0] : nullptr;
     const float* inL = in != nullptr ? in->channel (0) : nullptr;
     const float* inR = in != nullptr ? in->channel (std::min (1, in->getNumChannels() - 1)) : nullptr;
-    float* loopL = audio.outputs[0]->channel (0);
-    float* loopR = audio.outputs[0]->channel (1);
-    float* dryL = audio.numOutputs > 1 ? audio.outputs[1]->channel (0) : nullptr;
-    float* dryR = audio.numOutputs > 1 ? audio.outputs[1]->channel (1) : nullptr;
+    auto* loopPort = audio.outputs[audio.numOutputs > 1 ? 1 : 0];
+    float* loopL = loopPort->channel (0);
+    float* loopR = loopPort->channel (1);
+    float* dryL = audio.numOutputs > 1 ? audio.outputs[0]->channel (0) : nullptr;
+    float* dryR = audio.numOutputs > 1 ? audio.outputs[0]->channel (1) : nullptr;
 
     if (state == LooperState::stopped)
         activeBars = pendingBars();

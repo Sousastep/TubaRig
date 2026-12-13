@@ -14,7 +14,11 @@ BlockInfo StereoFxBlock::info() const
     b.inputs = { { "in", PortSpec::autoChannels } };
     if (modInletName() != nullptr)
         b.inputs.push_back (PortSpec::modulation (modInletName()));
-    b.outputs = { { "out", 2 } };
+    if (dryWetOutputs())
+        b.outputs = { { "dry", PortSpec::autoChannels }, { "wet", 2 } };
+    else
+        b.outputs = { { "out", 2 } };
+    b.dryWetOutputs = dryWetOutputs();
     b.params = paramSpecs();
     b.tailPolicy = tailPolicy();
     b.latencyMeasurable = latencyMeasurable();
@@ -46,7 +50,10 @@ void StereoFxBlock::reset() noexcept
 void StereoFxBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcept
 {
     const auto& in = *audio.inputs[0];
-    auto& out = *audio.outputs[0];
+    const bool dryWet = dryWetOutputs() && audio.numOutputs > 1;
+    auto& out = *audio.outputs[dryWet ? 1 : 0];
+    float* dl = dryWet ? audio.outputs[0]->channel (0) : nullptr;
+    float* dr = dryWet && audio.outputs[0]->getNumChannels() > 1 ? audio.outputs[0]->channel (1) : nullptr;
     const int inCh = in.getNumChannels();
     const float* l = in.channel (0);
     const float* r = in.channel (std::min (1, inCh - 1));
@@ -76,6 +83,14 @@ void StereoFxBlock::process (AudioPorts& audio, ControlPorts& control, int n) no
         tick (static_cast<double> (l[i]), static_cast<double> (r[i]), m, yl, yr);
         ol[i] = static_cast<float> (yl);
         orr[i] = static_cast<float> (yr);
+        if (dryWet)
+        {
+            double xdl = 0.0, xdr = 0.0;
+            dryTick (static_cast<double> (l[i]), static_cast<double> (r[i]), xdl, xdr);
+            dl[i] = static_cast<float> (xdl);
+            if (dr != nullptr)
+                dr[i] = static_cast<float> (xdr);
+        }
     }
 }
 

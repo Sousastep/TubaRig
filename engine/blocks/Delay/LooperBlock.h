@@ -63,8 +63,8 @@ private:
       The node stops running once its output has been quiet for 100 ms (EffectNode's ring-out
       bypass), so un-bypassing a looper that is still stopping clears it (20 ms fade).
 
-    Two stereo outputs, not summed: port 0 `loop` (the heads, 100 % wet) and port 1 `dry`
-    (the input, untouched). The loop clock is the engine's tempo per sample
+    Two stereo outputs, not summed: port 0 `dry` (the input, untouched) and port 1 `loop`
+    (the heads, 100 % wet). The loop clock is the engine's tempo per sample
     (tempo::BeatTracker), so the loop never drifts from the beat grid's tempo.
 
     Fixes over the RNBO patch (spec §6): the recorded length is a per-sample scalar (no

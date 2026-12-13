@@ -50,8 +50,8 @@ namespace tubarig
     the last layer (undo; redo after an undo) and the layer being written, so a layer never
     touches what undo needs. Undo/redo swap the first two, crossfaded over 10 ms.
 
-    Two stereo outputs, not summed (as Dual-head): port 0 `loop` (the loop, `loop_level_db`) and
-    port 1 `dry` (the input). Bypass (ring-out) stops the loop (kept). */
+    Two stereo outputs, not summed (as Dual-head): port 0 `dry` (the input) and port 1 `loop`
+    (the loop, `loop_level_db`). Bypass (ring-out) stops the loop (kept). */
 class OverdubLooperBlock final : public EffectNode, public LooperSource
 {
 public:

@@ -43,6 +43,7 @@ public:
         std::vector<float> out (input.size());
         right.assign (input.size(), 0.0f);
         extra.assign (extraBufs.size(), std::vector<float> (input.size()));
+        extraRight.assign (extraBufs.size(), std::vector<float> (input.size()));
         ControlPorts control;
         control.analysis = &analysis;
         for (std::size_t pos = 0; pos < input.size(); pos += static_cast<std::size_t> (maxBlockSize))
@@ -67,11 +68,25 @@ public:
             control.tempo = &lastTempo;
             node->processNode (audio, control, n);
             for (std::size_t p = 0; p < extraBufs.size(); ++p)
+            {
                 std::copy_n (extraBufs[p].channel (0), n, extra[p].data() + pos);
+                std::copy_n (extraBufs[p].channel (1), n, extraRight[p].data() + pos);
+            }
             std::copy_n (outBuf.channel (0), n, out.data() + pos);
             std::copy_n (outBuf.channel (1), n, right.data() + pos);
         }
         return out;
+    }
+
+    /** A dry/wet block (BlockInfo::dryWetOutputs): runs it and returns channel 0 of its wet
+        outlet (port 1); `right` is the wet's channel 1, `dry` / `dryRight` the dry outlet (port 0). */
+    std::vector<float> runWet (const std::vector<float>& input)
+    {
+        EXPECT_TRUE (node->getInfo().dryWetOutputs);
+        dry = run (input);
+        dryRight = right;
+        right = extraRight.at (0);
+        return extra.at (0);
     }
 
     EffectNode& get() { return *node; }
@@ -79,6 +94,8 @@ public:
 
     std::vector<float> right;  // output channel 1 of the last run (= channel 0 if mono)
     std::vector<std::vector<float>> extra;  // channel 0 of output ports 1, 2, ... of the last run
+    std::vector<std::vector<float>> extraRight;  // channel 1 of them (= channel 0 if mono)
+    std::vector<float> dry, dryRight;  // runWet(): the dry outlet (port 0)
     const std::vector<float>& modOut() const { return extra.at (0); }  // output port 1
     std::vector<float> mod;    // if set (as long as the input): fed to input port 1 (a mod inlet)
     AnalysisContext analysis;  // every block sees this

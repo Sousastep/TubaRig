@@ -77,7 +77,8 @@ std::vector<float> run (const char* type, const char* variant, const Params& p, 
     r.analysis = tubaAt (pitch);
     if (mod != nullptr)
         r.mod = *mod;
-    auto out = r.run (in);
+    // A dry/wet block (Octaver): its wet outlet
+    auto out = r.get().getInfo().dryWetOutputs ? r.runWet (in) : r.run (in);
     if (right != nullptr)
         *right = r.right;
     return out;
@@ -88,7 +89,7 @@ std::vector<float> run (const char* type, const char* variant, const Params& p, 
 TEST (Octaver, SubTracksAndFollows)
 {
     const auto in = sine (55.0, 1.0);
-    const Params subOnly { { "dry_db", -60.0f }, { "tone_hz", 4000.0f } };
+    const Params subOnly { { "tone_hz", 4000.0f } };
     const auto out = run ("Octaver", "Sub", subOnly, in, 55.0);
     EXPECT_NEAR (db (levelAt (out, 27.5)), db (0.25), 1.5);
     EXPECT_LT (db (levelAt (out, 55.0)), db (0.25) - 30.0);
@@ -104,18 +105,18 @@ TEST (Octaver, SubTracksAndFollows)
     NodeRunner idle ("Octaver", "Sub", subOnly, sr, 64, 2);
     idle.analysis = tubaAt (55.0);
     idle.analysis.isPlaying = false;
-    const auto quiet = idle.run (in);
+    const auto quiet = idle.runWet (in);
     EXPECT_LT (db (levelAt (quiet, 27.5)), -100.0);
 }
 
-// Sideband growl: index 0 is the (allpassed) dry; upper odd sidebands at f0 + n f0/2, no lower ones
+// Sideband growl: at index 0 the wet is the (allpassed) horn; upper odd sidebands at f0 + n f0/2, no lower ones
 TEST (Octaver, SidebandGrowlSplitsSidebands)
 {
     const auto in = sine (110.0, 1.0);
-    const Params none { { "index", 0.0f }, { "blend", 100.0f } };
+    const Params none { { "index", 0.0f } };
     EXPECT_NEAR (db (levelAt (run ("Octaver", "Sideband growl", none, in, 110.0), 110.0)), db (0.25), 0.3);
 
-    const Params growl { { "index", 3.0f }, { "blend", 100.0f } };  // upper, odd (defaults), C:M 2 -> fm 55 Hz
+    const Params growl { { "index", 3.0f } };  // upper, odd (defaults), C:M 2 -> fm 55 Hz
     const auto out = run ("Octaver", "Sideband growl", growl, in, 110.0);
     EXPECT_GT (db (levelAt (out, 165.0)), db (0.25) - 15.0);         // 110 + 55
     EXPECT_LT (db (levelAt (out, 55.0)), db (levelAt (out, 165.0)) - 30.0);  // 110 - 55: lower, cut

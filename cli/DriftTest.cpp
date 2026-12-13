@@ -219,8 +219,7 @@ SyncedResult runEchoes (int kind, double sr, int block, double bpm)
     else
     {
         set ("sync", 1.0f);
-        set ("feedback", 0.0f);
-        set ("mix", 100.0f);
+        set ("feedback", 0.0f);  // the wet outlet carries the echoes only
     }
     node->prepareNode (sr, block);
     tubarig::TempoClock clock;
@@ -237,13 +236,9 @@ SyncedResult runEchoes (int kind, double sr, int block, double bpm)
     tubarig::AudioPorts audio;
     audio.inputs[0] = &in;
     audio.numInputs = 1;
-    audio.outputs[0] = &out;
-    audio.numOutputs = 1;
-    if (stutter || looper)
-    {
-        audio.outputs[1] = &dryOut;  // the Stutter's or Looper's `dry` outlet
-        audio.numOutputs = 2;
-    }
+    audio.outputs[0] = &dryOut;  // every one has a `dry` outlet (port 0) and its wet (port 1)
+    audio.outputs[1] = &out;
+    audio.numOutputs = 2;
 
     const auto total = static_cast<long long> (minutes * 60.0 * sr);
     const long double samplesPerBeat = 60.0L * static_cast<long double> (sr) / static_cast<long double> (bpm);

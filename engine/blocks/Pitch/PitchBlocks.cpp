@@ -46,6 +46,18 @@ void HilbertPair::process (double x, double& re, double& im) noexcept
 }
 
 //==============================================================================
+ParamSpec OctaverBlock::dryThruParam()
+{
+    return { "dry_db", "Dry thru", offLevelDb, 0.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "dry" };
+}
+
+void OctaverBlock::dryTick (double xl, double xr, double& dl, double& dr) noexcept
+{
+    const double g = levelGain (static_cast<double> (next (dryParam())));
+    dl = xl * g;
+    dr = xr * g;
+}
+
 //==============================================================================
 std::vector<ParamSpec> SubOctaver::paramSpecs() const
 {
@@ -56,7 +68,7 @@ std::vector<ParamSpec> SubOctaver::paramSpecs() const
         { "shape", "Sine / square", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "shape" },
         { "tone_hz", "Tone", 60.0f, 4000.0f, 500.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
         { "glide_ms", "Glide", 0.0f, 200.0f, 15.0f, Taper::linear, "ms", lin, 20.0f, "glide" },
-        { "dry_db", "Dry", -60.0f, 6.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "dry" },
+        dryThruParam(),
     };
 }
 
@@ -96,9 +108,8 @@ void SubOctaver::tick (double xl, double xr, double, double& yl, double& yr) noe
     gate = playing ? std::min (1.0, gate + gateStep) : std::max (0.0, gate - gateStep);
     const double sub = tone.tick (synth, toneC).lp * env * gate;
     next (glideMs);
-    const double d = levelGain (static_cast<double> (next (dryDb)));
-    yl = d * xl + sub;
-    yr = d * xr + sub;
+    yl = sub;
+    yr = sub;
 }
 
 //==============================================================================
@@ -111,7 +122,7 @@ std::vector<ParamSpec> SidebandGrowl::paramSpecs() const
         { "odd_even", "Odd / even", -100.0f, 100.0f, -100.0f, Taper::linear, "%", lin, 20.0f, "odd_even" },
         { "bar_morph", "Bar morph", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "bar_morph" },
         { "morph_div", "Morphs per bar", 1.0f, 16.0f, 2.0f, Taper::integer, "", lin, 20.0f, "morph_div" },
-        { "blend", "Blend", 0.0f, 100.0f, 80.0f, Taper::linear, "%", lin, 20.0f, "blend" },
+        dryThruParam(),
         { "out_gain_db", "Output", -24.0f, 12.0f, 0.0f, Taper::linear, "dB", lin, 20.0f, "output" },
     };
     return p;
@@ -126,6 +137,7 @@ void SidebandGrowl::resetCore() noexcept
     f0Smooth = 55.0;
     envInt = modPh = oeSm = 0.0;
     lhSm = -0.6;
+    lastReL = lastReR = 0.0;
     ctlCount = 0;
     dcA = 1.0 - std::exp (-twoPi * 10.0 / sr);
 }
@@ -235,10 +247,19 @@ void SidebandGrowl::tick (double xl, double xr, double, double& yl, double& yr) 
     dcL[1] += dcA * (spR - dcL[1]);
     const double wetL = (spL - dcL[0]) * makeup, wetR = (spR - dcL[1]) * makeup;
 
-    const double b = static_cast<double> (next (blend)) * 0.01;
     const double gain = fromDb (static_cast<double> (next (outGainDb)));
-    yl = (reL + b * (wetL - reL)) * gain;
-    yr = (reR + b * (wetR - reR)) * gain;
+    lastReL = reL;
+    lastReR = reR;
+    yl = wetL * gain;
+    yr = wetR * gain;
+}
+
+void SidebandGrowl::dryTick (double, double, double& dl, double& dr) noexcept
+{
+    // The Hilbert real branch: the dry the sidebands are coherent with
+    const double g = levelGain (static_cast<double> (next (dryDb)));
+    dl = lastReL * g;
+    dr = lastReR * g;
 }
 
 //==============================================================================
@@ -249,7 +270,7 @@ std::vector<ParamSpec> OctaveFuzz::paramSpecs() const
         { "track_ratio", "Track ratio", 1.0f, 4.0f, 1.5f, Taper::linear, "x", lin, 20.0f, "track_ratio" },
         { "fixed_hz", "Fixed (no pitch)", 40.0f, 400.0f, 120.0f, Taper::logarithmic, "Hz", mul, 20.0f, "fixed_hz" },
         { "fuzz_db", "Fuzz", 0.0f, 40.0f, 18.0f, Taper::linear, "dB", lin, 20.0f, "drive" },
-        { "mix", "Mix", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        dryThruParam(),
         { "output_db", "Output", -36.0f, 12.0f, 0.0f, Taper::linear, "dB", lin, 20.0f, "output" },
     };
 }
@@ -315,10 +336,9 @@ void OctaveFuzz::tick (double xl, double xr, double, double& yl, double& yr) noe
     const double o = std::clamp (static_cast<double> (next (octavePct)), 0.0, 100.0) * 0.01;
     const double gain = fromDb (std::clamp (static_cast<double> (next (fuzzDb)), 0.0, 40.0));
     const double wetL = channel (0, xl, g, o, gain), wetR = channel (1, xr, g, o, gain);
-    const double w = static_cast<double> (next (mix)) * 0.01;
     const double out = fromDb (static_cast<double> (next (outputDb)));
-    yl = (xl + w * (wetL - xl)) * out;
-    yr = (xr + w * (wetR - xr)) * out;
+    yl = wetL * out;
+    yr = wetR * out;
 }
 
 //==============================================================================

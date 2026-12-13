@@ -41,12 +41,15 @@ using Slide = rnbo::Slide;
     - `staircase` (with positive accel, or its peak if `staircase_latch`): each grain starts a
       step further into the buffer, cycling over 8 steps (straight), 6 (triplet), 4 (dotted)
       or 5 (quintuplet).
+    - `offset` (0..100 %) plays every slice up to 5 % of a bar earlier: the grain clock runs
+      ahead of the beat while the half-note capture stays on it, so the cut and the material
+      move together (the attack stays at the start of each repeat).
     - Each grain has a de-click window (`window_ms`); the wet goes through a band-pass
       (`bandpass`: 48 Hz highpass, 12 kHz-setting lowpass), an equal-power autopanner over two grains
       (`autopan`) and the wet level (`wet_db`, up to +3 dB).
 
-    Two stereo outputs, not summed: port 0 `stutter` (the wet) and port 1 `dry` (the input,
-    gated off while the stutter sounds (`dry_mode` Gated) or untouched (Thru)). The phases
+    Two stereo outputs, not summed: port 0 `dry` (the input, gated off while the stutter
+    sounds (`dry_mode` Gated) or untouched (Thru)) and port 1 `stutter` (the wet). The phases
     come from the engine's tempo per sample (tempo::BeatTracker), never accumulated, so the
     grains stay on the grid indefinitely.
 

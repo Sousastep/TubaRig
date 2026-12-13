@@ -90,7 +90,7 @@ int outs (const char* variant) { return std::string_view (variant) == "Digital" 
 /** Samples per beat at this tempo. */
 double spb (double bpm) { return 60.0 * sr / bpm; }
 
-/** A Stutter run: its `stutter` outlet (L, R) and channel 0 of its `dry` outlet. */
+/** A Stutter run: its `stutter` outlet (port 1: L, R) and channel 0 of its `dry` outlet (port 0). */
 struct StutterOut
 {
     std::vector<float> left, right, dry;
@@ -117,10 +117,10 @@ StutterOut runScript (NodeRunner& r, const std::vector<float>& input, double bea
         if (to <= from)
             return;
         const std::vector<float> chunk (input.begin() + static_cast<long> (from), input.begin() + static_cast<long> (to));
-        const auto l = r.run (chunk);
+        const auto l = r.runWet (chunk);
         out.left.insert (out.left.end(), l.begin(), l.end());
         out.right.insert (out.right.end(), r.right.begin(), r.right.end());
-        out.dry.insert (out.dry.end(), r.extra.at (0).begin(), r.extra.at (0).end());
+        out.dry.insert (out.dry.end(), r.dry.begin(), r.dry.end());
         from = to;
     };
     for (const auto& e : events)
@@ -176,9 +176,9 @@ TEST (SyncedDelay, SyncedEqualsFreeAtTheSameTime)
     std::fill (input.begin() + static_cast<long> (at (0.3)), input.end(), 0.0f);
     for (const char* v : delayVariants)
     {
-        NodeRunner free ("Delay", v, { { timeId (v), 250.0f }, { "mix", 100.0f } }, sr, 64, outs (v));
-        NodeRunner synced ("Delay", v, { { "sync", 1.0f }, { "subdiv", static_cast<float> (sub8) }, { "mix", 100.0f } }, sr, 64, outs (v));
-        const auto a = free.run (input), b = synced.run (input);
+        NodeRunner free ("Delay", v, { { timeId (v), 250.0f } }, sr, 64, outs (v));
+        NodeRunner synced ("Delay", v, { { "sync", 1.0f }, { "subdiv", static_cast<float> (sub8) } }, sr, 64, outs (v));
+        const auto a = free.runWet (input), b = synced.runWet (input);
         ASSERT_EQ (a, b) << v;
         ASSERT_EQ (free.right, synced.right) << v;
         EXPECT_GT (maxAbs (a, at (0.3), at (1.5)), 0.01f) << v << ": no echo";
@@ -197,7 +197,7 @@ TEST (SyncedDelay, EchoesOnTheSubdivision)
     for (const char* v : { "Digital", "Dub", "Freq-shift spiral" })
         for (const auto c : { Case { 137.0, sub4 }, Case { 137.0, sub8 }, Case { 60.0, bar1 } })
         {
-            Params p { { "sync", 1.0f }, { "subdiv", static_cast<float> (c.subdiv) }, { "feedback", 0.0f }, { "mix", 100.0f } };
+            Params p { { "sync", 1.0f }, { "subdiv", static_cast<float> (c.subdiv) }, { "feedback", 0.0f } };
             if (std::string_view (v) == "Dub")  // its loop filters sit on the first repeat too: open them
             {
                 p.push_back ({ "tone_hz", 12000.0f });
@@ -209,7 +209,7 @@ TEST (SyncedDelay, EchoesOnTheSubdivision)
             std::vector<float> input (static_cast<std::size_t> (delay) + 4000);
             const std::size_t click = 1000;
             input[click] = 1.0f;
-            const auto y = r.run (input);
+            const auto y = r.runWet (input);
             // Dub's open filters still lag a fraction of a sample: compare its peak
             const double got = std::string_view (v) == "Dub" ? peakNear (y, static_cast<double> (click) + delay)
                                                               : centroid (y, static_cast<double> (click) + delay);
@@ -222,12 +222,12 @@ TEST (SyncedDelay, BbdSyncedAndClamped)
 {
     for (const auto [subdiv, expected] : { std::pair { sub8, subdivisionSeconds (sub8, 137.0) }, std::pair { sub2, 0.6 } })
     {
-        NodeRunner r ("Delay", "BBD", { { "sync", 1.0f }, { "subdiv", static_cast<float> (subdiv) }, { "feedback", 0.0f }, { "mix", 100.0f }, { "clock_mod", 0.0f } },
+        NodeRunner r ("Delay", "BBD", { { "sync", 1.0f }, { "subdiv", static_cast<float> (subdiv) }, { "feedback", 0.0f }, { "clock_mod", 0.0f } },
                       sr, 64, 2);
         r.tempoClock.setBpm (137.0);
         std::vector<float> input = sine (200.0, at (1.5), 0.25);
         std::fill (input.begin() + static_cast<long> (at (0.05)), input.end(), 0.0f);
-        const auto y = r.run (input);
+        const auto y = r.runWet (input);
         float peak = 0.0f;
         for (const float x : y)
             peak = std::max (peak, std::abs (x));
@@ -241,13 +241,13 @@ TEST (SyncedDelay, BbdSyncedAndClamped)
 // A tempo change glides the time (repitch) and settles on the new subdivision
 TEST (SyncedDelay, FollowsTempoChanges)
 {
-    NodeRunner r ("Delay", "Digital", { { "sync", 1.0f }, { "subdiv", static_cast<float> (sub4) }, { "feedback", 0.0f }, { "mix", 100.0f } }, sr, 64);
-    r.run (std::vector<float> (at (1.0)));
+    NodeRunner r ("Delay", "Digital", { { "sync", 1.0f }, { "subdiv", static_cast<float> (sub4) }, { "feedback", 0.0f } }, sr, 64);
+    r.runWet (std::vector<float> (at (1.0)));
     r.tempoClock.setBpm (100.0);
-    r.run (std::vector<float> (at (2.0)));  // the ~80 ms glide settles
+    r.runWet (std::vector<float> (at (2.0)));  // the ~80 ms glide settles
     std::vector<float> input (at (1.0));
     input[500] = 1.0f;
-    const auto y = r.run (input);
+    const auto y = r.runWet (input);
     EXPECT_NEAR (centroid (y, 500.0 + 0.6 * sr) - 500.0, 0.6 * sr, 1.0);
 }
 
@@ -260,7 +260,7 @@ TEST (SyncedDelay, TailEstimateUsesTheSyncedPeriod)
         {
             NodeRunner r ("Delay", v, { { "sync", 1.0f }, { "subdiv", static_cast<float> (sub8) }, { "feedback", 10.0f } }, sr, 64, outs (v));
             r.tempoClock.setBpm (bpm);
-            r.run (std::vector<float> (4800));
+            r.runWet (std::vector<float> (4800));
             return static_cast<double> (r.get().tailEstimateSeconds());
         };
         const double slow = tailAt (60.0), fast = tailAt (120.0);
@@ -276,12 +276,12 @@ TEST (SyncedDelay, SurvivesRatesBlocksAndLongSubdivisions)
         for (const double rate : { 44100.0, 48000.0, 96000.0 })
             for (const int block : { 1, 7, 333, 2048 })
             {
-                NodeRunner r ("Delay", v, { { "sync", 1.0f }, { "subdiv", 0.0f }, { "feedback", 90.0f }, { "mix", 50.0f } }, rate, block, outs (v));
+                NodeRunner r ("Delay", v, { { "sync", 1.0f }, { "subdiv", 0.0f }, { "feedback", 90.0f } }, rate, block, outs (v));
                 r.tempoClock.setBpm (60.0);  // 4 bar = 16 s, clamped to 4 s (BBD 600 ms)
                 std::vector<float> input (static_cast<std::size_t> (rate * 0.6));
                 for (std::size_t i = 0; i < input.size(); ++i)
                     input[i] = static_cast<float> (0.3 * std::sin (static_cast<double> (i) * 0.05));
-                const auto y = r.run (input);
+                const auto y = r.runWet (input);
                 for (const float x : y)
                     ASSERT_TRUE (std::isfinite (x) && std::abs (x) < 8.0f) << v << " " << rate << " " << block;
             }
@@ -296,8 +296,9 @@ TEST (Stutter, PortsParamsAndIdle)
     NodeRunner probe ("Stutter", "", {}, sr, 64, 2);
     const auto& info = probe.get().getInfo();
     ASSERT_EQ (info.outputs.size(), 2u);
-    EXPECT_STREQ (info.outputs[0].name, "stutter");
-    EXPECT_STREQ (info.outputs[1].name, "dry");
+    EXPECT_STREQ (info.outputs[0].name, "dry");      // left
+    EXPECT_STREQ (info.outputs[1].name, "stutter");  // right
+    EXPECT_TRUE (info.dryWetOutputs);
     EXPECT_EQ (info.outputs[0].channels, 2);
     EXPECT_EQ (info.outputs[1].channels, 2);
     EXPECT_EQ (info.tailPolicy, TailPolicy::ringOut);
@@ -695,4 +696,50 @@ TEST (Stutter, ClickFree)
     EXPECT_LT (sharpest (left), 3.0 * sharpest (input));
     EXPECT_LT (sharpest (right), 3.0 * sharpest (input));
     EXPECT_GT (rms (out.left, static_cast<std::size_t> (2.0 * beat), static_cast<std::size_t> (6.0 * beat)), 0.05);
+}
+
+// Offset plays every slice earlier in the bar, by up to 5 % of a bar (0.2 beats in 4/4): the
+// repeated material (a click recorded at beat 0.5) and the cuts (the grain window closing on
+// a held level) both move that much earlier, so the attack stays at the start of each repeat
+TEST (Stutter, OffsetPlaysTheSlicesEarlier)
+{
+    const double bpm = 137.0, beat = spb (bpm);
+    for (const float off : { 0.0f, 50.0f, 100.0f })
+    {
+        const double shift = 0.05 * static_cast<double> (off) * 0.01 * 4.0;  // beats earlier
+        NodeRunner r ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) }, { "offset", off } }), sr, 64, 2);
+        r.tempoClock.setBpm (bpm);
+        std::vector<float> input (static_cast<std::size_t> (10.0 * beat));
+        const double click = std::ceil (0.5 * beat);
+        input[static_cast<std::size_t> (click)] = 1.0f;
+        const auto out = runScript (r, input, beat, { { 0.7, "active", 1.0f } });
+        for (int k = 2; k <= 8; ++k)
+        {
+            const double expected = click + (k - shift) * beat;
+            EXPECT_NEAR (centroid (out.left, expected), expected, 0.25) << "offset " << off << ", grain " << k;
+            EXPECT_NEAR (sumNear (out.left, expected), 1.0, 0.01) << "offset " << off << ", grain " << k;
+        }
+
+        // A held level: the window is shut on each (earlier) cut and open half a beat later
+        NodeRunner h ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) }, { "offset", off } }), sr, 64, 2);
+        h.tempoClock.setBpm (bpm);
+        const auto held = runScript (h, std::vector<float> (static_cast<std::size_t> (10.0 * beat), 0.25f), beat, { { 0.7, "active", 1.0f } });
+        for (int k = 3; k <= 8; ++k)
+        {
+            const auto cut = static_cast<std::size_t> (std::lround ((k - shift) * beat));
+            EXPECT_LT (maxAbs (held.left, cut - 2, cut + 2), 0.01f) << "offset " << off << ", cut " << k;
+            EXPECT_NEAR (held.left[static_cast<std::size_t> ((k - shift + 0.5) * beat)], 0.25f, 0.005f) << "offset " << off << ", cut " << k;
+        }
+    }
+}
+
+// Bypassed, the dry outlet (port 0) is the input and the stutter outlet (port 1) is silent
+TEST (Stutter, BypassedDryIsTheInputWetIsSilent)
+{
+    NodeRunner r ("Stutter", "", { { "bypass", 1.0f }, { "active", 1.0f } }, sr, 64, 2);
+    const auto input = sine (110.0, at (2.0), 0.3);
+    const auto wet = r.runWet (input);
+    EXPECT_EQ (maxAbs (wet, 0, wet.size()), 0.0f);
+    for (std::size_t i = 0; i < input.size(); ++i)
+        ASSERT_NEAR (r.dry[i], input[i], 1.0e-6f) << i;
 }

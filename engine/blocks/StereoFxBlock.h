@@ -18,7 +18,10 @@ namespace tubarig
     clock's position; running on at the tempo while the transport is stopped, BeatTracker),
     `sampleIndex` is the tick's sample within the block.
     Most aren't a filtered copy of their input, so by default their latency isn't measurable
-    by correlation (BlockInfo::latencyMeasurable). */
+    by correlation (BlockInfo::latencyMeasurable).
+    Dry/wet blocks (dryWetOutputs(): Delay variants, Granular, Octaver) have two outlets, not
+    summed: port 0 `dry` (as wide as the input; dryTick() per sample, the input by default)
+    and port 1 `wet` (stereo; tick()'s output). */
 class StereoFxBlock : public EffectNode
 {
 public:
@@ -38,6 +41,13 @@ protected:
     virtual void resetCore() noexcept = 0;
     virtual void beginBlock() noexcept {}
     virtual void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept = 0;
+    virtual bool dryWetOutputs() const { return false; }
+    /** A dry/wet block's dry outlet for this sample, called after tick(). */
+    virtual void dryTick (double xl, double xr, double& dl, double& dr) noexcept
+    {
+        dl = xl;
+        dr = xr;
+    }
 
     /** Every block param, smoothed (20 ms linear; rule 2): call next (i) once per sample for
         each param the tick uses. */

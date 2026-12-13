@@ -14,14 +14,16 @@ void addTimeAndSpace (std::vector<Block>& b)
                      { "feedback", "How much of each echo comes back again, in %: more = more repeats." },
                      { "lowcut_hz", "Thins the echoes below this frequency, in Hz, so they don't muddy the low end." },
                      { "tone_hz", "Darkens the echoes above this frequency, in Hz." },
-                     { "mix", "How loud the echoes are. Up to 50 % your sound stays at full level; at 50 % the echoes are "
-                              "equally loud." },
+                     { "delay_send", "How much of your sound goes into the delay, in dB (-60 = none). Turn it down and the "
+                                     "echoes already going keep ringing. Your dry sound isn't affected." },
+                     { "trim_out", "How loud the echoes are (the wet outlet), in dB. The dry outlet isn't affected." },
+                     { "bypass", "Off: the dry outlet plays your sound; the echoes already going ring out." },
                      { "sync", "Free: Time is in milliseconds. Sync: the echo time locks to the toolbar tempo, using "
                                "Subdivision." },
                      { "subdiv", "The echo time when Sync is on: 1/4 = one beat, 1/8. = a dotted eighth." } } });
     b.push_back ({ "Delay", "Digital",
                    "A clean echo. Feedback can go past 100 % for runaway echoes (a limiter keeps them safe), and Freeze holds "
-                   "the echoes forever.",
+                   "the echoes forever. Two outlets: wire the dry and the wet onward.",
                    "Written for TubaRig.",
                    { { "hp_hz", "Thins each repeat below this frequency, in Hz." },
                      { "lp_hz", "Darkens each repeat above this frequency, in Hz." },
@@ -52,7 +54,8 @@ void addTimeAndSpace (std::vector<Block>& b)
                    { { "smear", "How much each repeat is smeared (diffused), in %." },
                      { "pingpong", "How much the echoes bounce between left and right, in %." } } });
     b.push_back ({ "Granular", "Grain cloud",
-                   "Chops the last moments into tiny grains and scatters them: shimmering clouds, backwards bits, octaves.",
+                   "Chops the last moments into tiny grains and scatters them: shimmering clouds, backwards bits, octaves. "
+                   "Two outlets: wire the dry and the wet onward.",
                    "sousa_fx_generator dly_grain_cloud (rated 5, the human's own).",
                    { { "time_ms", "How far back the grains are taken from, in milliseconds." },
                      { "grain_ms", "How long each grain is, in milliseconds." },
@@ -62,10 +65,13 @@ void addTimeAndSpace (std::vector<Block>& b)
                      { "reverse", "The chance that a grain plays backwards, in %." },
                      { "feedback", "Feeds the cloud back into itself, in %." },
                      { "lowcut_hz", "Thins the grains below this frequency, in Hz." },
-                     { "mix", "How loud the cloud is against your sound." } } });
+                     { "delay_send", "How much of your sound goes into the cloud, in dB (-60 = none). Turn it down and the "
+                                     "cloud already going keeps sounding. Your dry sound isn't affected." },
+                     { "trim_out", "How loud the cloud is (the wet outlet), in dB. The dry outlet isn't affected." },
+                     { "bypass", "Off: the dry outlet plays your sound; the cloud already going rings out." } } });
     b.push_back ({ "Stutter", "",
                    "Repeats a slice of what you just played in time with the beat, like a DJ stutter. Two outlets: wire both "
-                   "the stutter and the dry into the Output.",
+                   "the dry (left) and the stutter (right) into the Output.",
                    "Port of the human's SousaFX jb.stutter (RNBO); written for TubaRig from its spec.",
                    { { "active", "On: the stutter starts at the next slice; off: it stops there. Best bound to a button." },
                      { "subdiv", "How long each repeat is, at the toolbar tempo: 1/8, 1/16, ..." },
@@ -78,7 +84,8 @@ void addTimeAndSpace (std::vector<Block>& b)
                      { "window_ms", "The fade at each end of a repeat, in milliseconds. Shorter is choppier." },
                      { "bandpass", "Thins out very low and very high frequencies in the repeats." },
                      { "scatter", "Re-slices what you're playing now instead of freezing the slice." },
-                     { "offset", "Moves the slices a little later in the bar, in %." },
+                     { "offset", "Moves the slices a little earlier in the bar, in % (100 % = 5 % of a bar earlier)." },
+                     { "trim_out", "How loud the repeats are (the stutter outlet), in dB. The dry outlet isn't affected." },
                      { "accel_dip", "Turns the repeats down while they're short and fast, in %." },
                      { "staircase_latch", "Keeps stepping through the slice after Accel returns to 0 %." },
                      { "staircase", "With Accel up: each repeat starts a step further into the slice, in %." } } });
@@ -216,6 +223,7 @@ void addPerformance (std::vector<Block>& b)
                    "", "",
                    { { "button", "The looper's one button: bind it to a gamepad button (press = on, release = off)." },
                      { "trim_in", "Turns the sound going into the looper down or up, in dB." },
+                     { "trim_out", "How loud the loop is (the loop outlet), in dB. The dry outlet isn't affected." },
                      { "bypass", "Off: stops the loop (it finishes or fades); you keep hearing the dry outlet." } } });
     b.push_back ({ "Looper", "Dual-head",
                    "A one-button phrase looper: press to record, and after the set number of bars it plays back, keeping the "

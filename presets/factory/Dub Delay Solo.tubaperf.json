@@ -3,7 +3,7 @@
   "kind": "performance",
   "performance": {
     "name": "Dub Delay Solo",
-    "notes": "Dark tape-style echoes. Left stick up: feedback 55-112 % (past 100 it builds and the limiter holds it). Right stick up: brighter repeats. RT: more echo. Hold LB: freeze. Tap A: delay on/off (echoes ring out).",
+    "notes": "Dark tape-style echoes. Left stick up: feedback 55-112 % (past 100 it builds and the limiter holds it). Right stick up: brighter repeats. RT: more echo (Delay send -12 to 0 dB). Hold LB: freeze. Tap A: delay on/off (echoes ring out).",
     "rig": {
       "schemaVersion": 2,
       "kind": "rig",
@@ -373,8 +373,8 @@
               "type": "Scale",
               "x": 480,
               "y": 120,
-              "out_min": 35,
-              "out_max": 75
+              "out_min": -12.0,
+              "out_max": 0.0
             },
             "children": []
           },
@@ -386,7 +386,7 @@
               "x": 480,
               "y": 180,
               "node": "delay",
-              "param": "mix",
+              "param": "delay_send",
               "node_type": "Delay"
             },
             "children": []

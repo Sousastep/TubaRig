@@ -13,11 +13,13 @@
 namespace tubarig
 {
 
-/** What the 7m echoes share: StereoFxBlock's per-sample path (every param smoothed), stereo
-    out, ring-out tails. The sources are 100 % wet; the dry joins here through Digital's mix
-    law (dry at unity up to 50 %, wet at unity from 50 %), so mix 0 is the exact input. The
-    sources' output gains are the common trim_out. Modulated / filtered loops: latency isn't
-    measurable by correlation.
+/** What the 7m echoes share: StereoFxBlock's per-sample path (every param smoothed), ring-out
+    tails, and two outlets: port 0 `dry` (the input, untouched) and port 1 `wet` (stereo, the
+    sources' 100 % wet repeats). `delay_send` (-60 dB = off .. 0 dB, a linear-gain ramp) scales
+    only what enters the delay, so the dry outlet never changes with it and turning it down
+    lets the repeats already in the loop ring on. The sources' output gains are the common
+    trim_out (the wet outlet's level). Modulated / filtered loops: latency isn't measurable by
+    correlation.
     Tempo sync (8e): a variant with `sync` + `subdiv` params (role-tagged, so variant swaps
     keep them) takes its echo time from the subdivision at the engine tempo while synced; the
     time still glides like its knob (repitch). */
@@ -35,10 +37,18 @@ protected:
 
     const char* familyName() const override { return "Delay"; }
     TailPolicy tailPolicy() const override { return TailPolicy::ringOut; }
-    virtual int mixParam() const = 0;
-    /** The wet (repeats only) for this sample. Call next () once for each param but mix. */
+    bool dryWetOutputs() const override { return true; }
+    /** The index of the variant's `delay_send` param. */
+    virtual int sendParam() const = 0;
+    /** The wet (repeats only) for this sample from the sent input. Call next () once for each
+        param but delay_send. */
     virtual void wet (double xl, double xr, double& wl, double& wr) noexcept = 0;
     void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept override;
+
+public:
+    void reset() noexcept override;
+
+protected:
 
     /** Repeats to -80 dB at loop gain g, each `period` seconds, plus `extra` (12 s cap). */
     static float echoTail (double period, double g, double extra = 0.0);
@@ -51,7 +61,12 @@ protected:
 private:
     tempo::TempoMemo tempoMemo;
     double syncedMsNow = -1.0;  // this block's synced time, or -1 (free)
+    LinearSmoother sendGain;    // delay_send as a gain, ramped linearly (20 ms)
 };
+
+/** The delay_send param every Delay variant and Granular share (role `delay_send`, so a variant
+    swap keeps it): -60 dB (off) .. 0 dB. */
+ParamSpec delaySendParam();
 
 /** Delay BBD (dly_bbd_echo [5]; Raffel & Smith DAFx-10, Gabrielli et al. DAFx-25): a
     4096-stage bucket brigade (2048 transfers per pass) clocked at 2048 / time, so long
@@ -63,13 +78,13 @@ private:
 class BbdDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, driveDb, clockModHz, clockMod, hissDb, lowcutHz, mix, sync, subdiv };
+    enum Param { timeMs, feedback, driveDb, clockModHz, clockMod, hissDb, lowcutHz, delaySend, sync, subdiv };
 
 protected:
     const char* variantName() const override { return "BBD"; }
     int syncParamIndex() const override { return sync; }
     std::vector<ParamSpec> paramSpecs() const override;
-    int mixParam() const override { return mix; }
+    int sendParam() const override { return delaySend; }
     float tailEstimateSeconds() const override;
     void resetCore() noexcept override;
     void wet (double xl, double xr, double& wl, double& wr) noexcept override;
@@ -95,13 +110,13 @@ private:
 class ReverseDelay final : public EchoBlock
 {
 public:
-    enum Param { sliceMs, feedback, swell, spread, toneHz, lowcutHz, mix, sync, subdiv };
+    enum Param { sliceMs, feedback, swell, spread, toneHz, lowcutHz, delaySend, sync, subdiv };
 
 protected:
     const char* variantName() const override { return "Reverse"; }
     int syncParamIndex() const override { return sync; }
     std::vector<ParamSpec> paramSpecs() const override;
-    int mixParam() const override { return mix; }
+    int sendParam() const override { return delaySend; }
     float tailEstimateSeconds() const override;
     void prepareCore() override;
     void resetCore() noexcept override;
@@ -121,13 +136,13 @@ private:
 class SpiralDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, shiftHz, pingpong, toneHz, lowcutHz, mix, sync, subdiv };
+    enum Param { timeMs, feedback, shiftHz, pingpong, toneHz, lowcutHz, delaySend, sync, subdiv };
 
 protected:
     const char* variantName() const override { return "Freq-shift spiral"; }
     int syncParamIndex() const override { return sync; }
     std::vector<ParamSpec> paramSpecs() const override;
-    int mixParam() const override { return mix; }
+    int sendParam() const override { return delaySend; }
     float tailEstimateSeconds() const override;
     void prepareCore() override;
     void resetCore() noexcept override;
@@ -153,13 +168,13 @@ private:
 class DubDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, toneHz, lowcutHz, smear, pingpong, mix, sync, subdiv };
+    enum Param { timeMs, feedback, toneHz, lowcutHz, smear, pingpong, delaySend, sync, subdiv };
 
 protected:
     const char* variantName() const override { return "Dub"; }
     int syncParamIndex() const override { return sync; }
     std::vector<ParamSpec> paramSpecs() const override;
-    int mixParam() const override { return mix; }
+    int sendParam() const override { return delaySend; }
     float tailEstimateSeconds() const override;
     void prepareCore() override;
     void resetCore() noexcept override;
@@ -180,13 +195,13 @@ private:
 class GrainCloud final : public EchoBlock
 {
 public:
-    enum Param { timeMs, grainMs, densityHz, pitchSt, detuneCents, reversePct, feedback, lowcutHz, mix };
+    enum Param { timeMs, grainMs, densityHz, pitchSt, detuneCents, reversePct, feedback, lowcutHz, delaySend };
 
 protected:
     const char* familyName() const override { return "Granular"; }
     const char* variantName() const override { return "Grain cloud"; }
     std::vector<ParamSpec> paramSpecs() const override;
-    int mixParam() const override { return mix; }
+    int sendParam() const override { return delaySend; }
     float tailEstimateSeconds() const override;
     void prepareCore() override;
     void resetCore() noexcept override;

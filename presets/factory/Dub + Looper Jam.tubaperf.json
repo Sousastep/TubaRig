@@ -3,7 +3,7 @@
   "kind": "performance",
   "performance": {
     "name": "Dub + Looper Jam",
-    "notes": "Gain -> EQ -> Stutter -> synced Dub Delay (dotted 1/4) -> Plate -> Looper (Overdub), with the Drum Sampler beside it (drums are not looped). 90 BPM. A: the looper's one button (tap: record / close / overdub / play; double tap: stop; hold 1 s: undo, or clear when stopped). Recording waits for the next bar while the transport plays. D-pad down: kick, up: snare, left: clap, right: tom (rolls 1/16 while held). Hold LB: stutter. Left stick up: dub feedback (45-92 %). RT: more echo (30-70 %). Tap B: plate on/off. Start: tap tempo. View: play/stop.",
+    "notes": "Gain -> EQ -> Stutter -> synced Dub Delay (dotted 1/4) -> Plate -> Looper (Overdub), with the Drum Sampler beside it (drums are not looped). 90 BPM. A: the looper's one button (tap: record / close / overdub / play; double tap: stop; hold 1 s: undo, or clear when stopped). Recording waits for the next bar while the transport plays. D-pad down: kick, up: snare, left: clap, right: tom (rolls 1/16 while held). Hold LB: stutter. Left stick up: dub feedback (45-92 %). RT: more echo (Delay send -12 to 0 dB). Tap B: plate on/off. Start: tap tempo. View: play/stop.",
     "tempo": {
       "bpm": 90.0,
       "beatsPerBar": 4,
@@ -435,8 +435,8 @@
               "type": "Scale",
               "x": 240,
               "y": 120,
-              "out_min": 30.0,
-              "out_max": 70.0
+              "out_min": -12.0,
+              "out_max": 0.0
             },
             "children": []
           },
@@ -448,7 +448,7 @@
               "x": 240,
               "y": 180,
               "node": "delay",
-              "param": "mix",
+              "param": "delay_send",
               "node_type": "Delay"
             },
             "children": []

@@ -84,10 +84,10 @@ Run runLooper (NodeRunner& r, const std::vector<float>& input, std::vector<Event
         if (to <= from)
             return;
         const std::vector<float> chunk (input.begin() + static_cast<long> (from), input.begin() + static_cast<long> (to));
-        const auto l = r.run (chunk);
+        const auto l = r.runWet (chunk);  // the loop outlet (port 1); r.dry the dry (port 0)
         out.loop.insert (out.loop.end(), l.begin(), l.end());
         out.loopR.insert (out.loopR.end(), r.right.begin(), r.right.end());
-        out.dry.insert (out.dry.end(), r.extra.at (0).begin(), r.extra.at (0).end());
+        out.dry.insert (out.dry.end(), r.dry.begin(), r.dry.end());
         from = to;
     };
     for (const auto& e : events)
@@ -162,8 +162,9 @@ TEST (Looper, PortsParamsAndRegistry)
     EXPECT_EQ (info.tailPolicy, TailPolicy::ringOut);
     EXPECT_FALSE (info.latencyMeasurable);
     ASSERT_EQ (info.outputs.size(), 2u);
-    EXPECT_STREQ (info.outputs[0].name, "loop");
-    EXPECT_STREQ (info.outputs[1].name, "dry");
+    EXPECT_STREQ (info.outputs[0].name, "dry");   // left
+    EXPECT_STREQ (info.outputs[1].name, "loop");  // right
+    EXPECT_TRUE (info.dryWetOutputs);
     EXPECT_EQ (info.outputs[0].channels, 2);
     EXPECT_EQ (node->getNumParams(), 2 + EffectNode::numCommonParams);
     const auto& len = node->getParamSpecs()[1];

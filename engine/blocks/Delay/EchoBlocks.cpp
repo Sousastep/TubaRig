@@ -53,18 +53,27 @@ double cubic (double a, double w, double x, double y, double z)
 } // namespace
 
 //==============================================================================
+ParamSpec delaySendParam()
+{
+    return { "delay_send", "Delay send", offLevelDb, 0.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "delay_send" };
+}
+
 void EchoBlock::tick (double xl, double xr, double, double& yl, double& yr) noexcept
 {
-    double wl = 0.0, wr = 0.0;
-    wet (xl, xr, wl, wr);
-    const float m = static_cast<float> (next (mixParam())) * 0.01f;
-    const double dry = static_cast<double> (dryGainFor (m)), w = static_cast<double> (wetGainFor (m));
-    yl = xl * dry + wl * w;
-    yr = xr * dry + wr * w;
+    const auto g = static_cast<double> (sendGain.next());
+    wet (xl * g, xr * g, yl, yr);
+}
+
+void EchoBlock::reset() noexcept
+{
+    StereoFxBlock::reset();
+    sendGain.prepare (sr, 20.0f);
+    sendGain.reset (dbToGainOrOff (getParam (sendParam())));
 }
 
 void EchoBlock::beginBlock() noexcept
 {
+    sendGain.setTarget (dbToGainOrOff (getParam (sendParam())));
     const auto& t = beats.tempo();
     tempoMemo.store (t);
     const int s = syncParamIndex();
@@ -103,7 +112,7 @@ std::vector<ParamSpec> BbdDelay::paramSpecs() const
         { "clock_mod", "Clock mod", 0.0f, 100.0f, 20.0f, Taper::linear, "%", lin, 20.0f, "" },
         { "hiss_db", "Hiss", -90.0f, -40.0f, -70.0f, Taper::linear, "dB", lin, 20.0f, "" },
         { "lowcut_hz", "Low cut", 20.0f, 600.0f, 80.0f, Taper::logarithmic, "Hz", mul, 20.0f, "hp" },
-        { "mix", "Mix", 0.0f, 100.0f, 35.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        delaySendParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
     };
@@ -207,7 +216,7 @@ std::vector<ParamSpec> ReverseDelay::paramSpecs() const
         { "spread", "Spread", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "width" },
         { "tone_hz", "Tone", 500.0f, 16000.0f, 4000.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
         { "lowcut_hz", "Low cut", 20.0f, 600.0f, 100.0f, Taper::logarithmic, "Hz", mul, 20.0f, "hp" },
-        { "mix", "Mix", 0.0f, 100.0f, 35.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        delaySendParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
     };
@@ -324,7 +333,7 @@ std::vector<ParamSpec> SpiralDelay::paramSpecs() const
         { "pingpong", "Ping-pong", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "pingpong" },
         { "tone_hz", "Tone", 500.0f, 16000.0f, 6000.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
         { "lowcut_hz", "Low cut", 20.0f, 600.0f, 80.0f, Taper::logarithmic, "Hz", mul, 20.0f, "hp" },
-        { "mix", "Mix", 0.0f, 100.0f, 35.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        delaySendParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
     };
@@ -406,7 +415,7 @@ std::vector<ParamSpec> DubDelay::paramSpecs() const
         { "lowcut_hz", "Low cut", 20.0f, 400.0f, 120.0f, Taper::logarithmic, "Hz", mul, 20.0f, "hp" },
         { "smear", "Smear", 0.0f, 100.0f, 25.0f, Taper::linear, "%", lin, 20.0f, "" },
         { "pingpong", "Ping-pong", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "pingpong" },
-        { "mix", "Mix", 0.0f, 100.0f, 35.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        delaySendParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
     };
@@ -511,7 +520,7 @@ std::vector<ParamSpec> GrainCloud::paramSpecs() const
         { "reverse", "Reverse", 0.0f, 100.0f, 30.0f, Taper::linear, "%", lin, 20.0f, "" },
         { "feedback", "Feedback", 0.0f, 95.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "feedback" },
         { "lowcut_hz", "Low cut", 20.0f, 600.0f, 100.0f, Taper::logarithmic, "Hz", mul, 20.0f, "hp" },
-        { "mix", "Mix", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "mix" },
+        delaySendParam(),
     };
 }
 

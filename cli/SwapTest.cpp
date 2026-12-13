@@ -94,6 +94,18 @@ RigDescription::Node node (std::string id, std::string type, std::string variant
     return { std::move (id), std::move (type), std::move (variant), std::move (params) };
 }
 
+/** Each cord from a dry/wet block's dry outlet (0) gets its wet twin (outlet 1), as the
+    editor wires them (edits::insertOnCord). */
+void addWetCords (RigDescription& rig)
+{
+    const auto cordsNow = rig.cords;
+    for (const auto& c : cordsNow)
+        for (const auto& n : rig.nodes)
+            if (n.id == c.from && c.fromPort == 0)
+                if (const auto* e = tubarig::findCatalogEntry (n.type, n.variant); e != nullptr && e->dryWet)
+                    rig.cords.push_back ({ c.from, c.to, 1, c.toPort });
+}
+
 RigDescription makeRig (const Chain& c)
 {
     RigDescription rig;
@@ -102,7 +114,7 @@ RigDescription makeRig (const Chain& c)
     const auto drive = node ("drive", "Overdrive", c.tape ? "Tape" : "Simper",
                              { { "drive_db", 3.0f }, { "tight_hz", 300.0f }, { "mix", 50.0f }, { "bypass", c.bypassDrive ? 1.0f : 0.0f } });
     const auto delay = node ("delay", "Delay", "Digital",
-                             { { "time_ms", 375.0f }, { "feedback", 45.0f }, { "hp_hz", 150.0f }, { "lp_hz", 3500.0f }, { "mix", 30.0f } });
+                             { { "time_ms", 375.0f }, { "feedback", 45.0f }, { "hp_hz", 150.0f }, { "lp_hz", 3500.0f }, { "trim_out", -4.437f } });
     const auto reverb = node ("reverb", "Reverb", c.freeverb ? "Freeverb" : "Plate",
                               { { "decay_s", 2.5f }, { "mix", 25.0f }, { "bypass", c.bypassReverb ? 1.0f : 0.0f } });
 
@@ -130,6 +142,7 @@ RigDescription makeRig (const Chain& c)
             rig.cords.push_back ({ series.back().id, fx, 0, 0 });
             rig.cords.push_back ({ fx, "out", 0, 0 });
         }
+        addWetCords (rig);
         return rig;
     }
 
@@ -143,6 +156,7 @@ RigDescription makeRig (const Chain& c)
     rig.nodes = series;
     for (std::size_t i = 0; i + 1 < series.size(); ++i)
         rig.cords.push_back ({ series[i].id, series[i + 1].id, 0, 0 });
+    addWetCords (rig);
     return rig;
 }
 
@@ -375,6 +389,7 @@ RigDescription simpleRig (const std::vector<Fx>& fx)
     rig.nodes.push_back (node ("out", "Output", "", {}));
     for (std::size_t i = 0; i + 1 < rig.nodes.size(); ++i)
         rig.cords.push_back ({ rig.nodes[i].id, rig.nodes[i + 1].id, 0, 0 });
+    addWetCords (rig);
     return rig;
 }
 } // namespace
@@ -456,7 +471,7 @@ int runSwapTest (int block)
     const int window = static_cast<int> (0.2 * sampleRate);
 
     const Params plate { { "decay_s", 2.5f }, { "mix", 50.0f } };
-    const Params echo { { "time_ms", 150.0f }, { "feedback", 60.0f }, { "mix", 50.0f } };
+    const Params echo { { "time_ms", 150.0f }, { "feedback", 60.0f } };
     const Fx reverb { "Reverb", "Plate", plate }, delay { "Delay", "Digital", echo };
     const RingCase cases[] = {
         { "delete Reverb", simpleRig ({ reverb }), simpleRig ({}) },

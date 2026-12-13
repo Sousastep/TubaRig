@@ -29,7 +29,8 @@ BlockInfo OverdubLooperBlock::info() const
     b.type = "Looper";
     b.variant = "Overdub";
     b.inputs = { { "in", PortSpec::autoChannels } };
-    b.outputs = { { "loop", 2 }, { "dry", 2 } };
+    b.outputs = { { "dry", 2 }, { "loop", 2 } };
+    b.dryWetOutputs = true;
     b.params = {
         { "button", "Button", 0.0f, 1.0f, 0.0f, Taper::toggle, "", SmoothMode::none, 0.0f, "button" },
         { "quantize", "Quantize", 0.0f, 2.0f, 2.0f, Taper::integer, "", SmoothMode::none, 0.0f, "quantize" },
@@ -545,11 +546,13 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
     const ChannelBuffer* in = audio.numInputs > 0 ? audio.inputs[0] : nullptr;
     const float* inL = in != nullptr && in->getNumChannels() > 0 ? in->channel (0) : nullptr;
     const float* inR = in != nullptr && in->getNumChannels() > 1 ? in->channel (1) : inL;
-    float* outL = audio.numOutputs > 0 ? audio.outputs[0]->channel (0) : nullptr;
-    float* outR = audio.numOutputs > 0 && audio.outputs[0]->getNumChannels() > 1 ? audio.outputs[0]->channel (1) : nullptr;
+    // Port 0 the dry, port 1 the loop (a lone port is the loop)
+    auto* loopPort = audio.numOutputs > 0 ? audio.outputs[audio.numOutputs > 1 ? 1 : 0] : nullptr;
+    float* outL = loopPort != nullptr ? loopPort->channel (0) : nullptr;
+    float* outR = loopPort != nullptr && loopPort->getNumChannels() > 1 ? loopPort->channel (1) : nullptr;
     if (audio.numOutputs > 1)
     {
-        auto& dry = *audio.outputs[1];
+        auto& dry = *audio.outputs[0];
         for (int ch = 0; ch < dry.getNumChannels(); ++ch)
         {
             const float* src = ch == 0 ? inL : inR;

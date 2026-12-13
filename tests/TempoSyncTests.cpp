@@ -44,7 +44,7 @@ std::vector<float> renderAt (const char* type, const char* variant, std::vector<
     r.analysis.envelope = 0.3f;
     r.tempoClock.setBpm (bpm);
     r.tempoClock.setBeatsPerBar (beatsPerBar);
-    auto out = r.run (input);
+    auto out = r.get().getInfo().dryWetOutputs ? r.runWet (input) : r.run (input);  // the effect (a dry/wet block's wet)
     out.insert (out.end(), r.right.begin(), r.right.end());
     return out;
 }

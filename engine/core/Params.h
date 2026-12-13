@@ -135,6 +135,11 @@ inline float fromNormalized (const ParamSpec& s, float t) noexcept
 }
 
 inline float dbToGain (float db) noexcept { return db <= -100.0f ? 0.0f : std::pow (10.0f, db * 0.05f); }
+/** A level in dB whose minimum, -60 dB, means off (exact silence): Delay send, Octaver Dry
+    thru, Mixer levels. */
+constexpr float offLevelDb = -60.0f;
+inline float dbToGainOrOff (float db) noexcept { return db <= offLevelDb + 0.05f ? 0.0f : std::pow (10.0f, db * 0.05f); }
+
 inline float gainToDb (float gain) noexcept { return gain <= 1.0e-5f ? -100.0f : 20.0f * std::log10 (gain); }
 
 /** Linear ramp to a target over a fixed time. Real-time safe. */
