@@ -3916,10 +3916,10 @@ wires only, one undo step; `Presets.DoubledVariantNamesMigrate`), `just rtsan` c
 warnings), `just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps 5 --no-audio`
 59.6 fps PASS (paint 1.22 ms). CPU, Debug build, `--no-audio` (static, like power off), measured
 with `top`: **~3 %** of a core idle, against ~35 % for the same app repainting the whole window
-every frame (`--canvas-fps`, its 20-box rig: the old behaviour). Seen in the app: Learn sits
-left of Theme. Not checked in the app: tooltips while dragging and their placement, multi-cable
-highlighting and drops, the view and scroll restored after a relaunch, `just run-release`, CPU
-with power on and audio running.
+every frame (`--canvas-fps`, its 20-box rig: the old behaviour). Checked by the human in the
+app: tooltips while dragging and their placement, multi-cable drops (parallel and series), the
+view and scroll restored after a relaunch, Learn left of Theme. Playing live: `just run-release`
+under 40 % of one core, `just run` (Debug) 75-110 %.
 
 **Try.** `just run`. Drag a cable from an outlet and rest on an inlet: its tooltip shows, clear
 of the pointer. Build two parallel paths into one Output and drag a Reverb across both cables:
