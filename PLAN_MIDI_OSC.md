@@ -57,3 +57,9 @@ Teensy) from the bindings.
 Gates for each: `just test` (block behaviour, device resolution, counts across blocks of any
 size), `just rtsan` (the blocks ticked through `Engine::process`), `just swap-test`,
 `just canvas-fps`; the human checks with the SoftStep2 (10a, 10b) and their LED program (10c).
+
+## 4. Deferred (the human's call, 2026-12-13)
+
+- **OscSend with several values per message** (e.g. r, g, b): one value per OscSend is fine for
+  now; build it only when someone asks.
+- **OSC input**: waits until a user asks for it.
