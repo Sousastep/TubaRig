@@ -25,6 +25,9 @@ struct CatalogEntry
     std::vector<std::string> inputNames {}, outputNames {};  // one per port
     std::vector<std::string> inputHelp {}, outputHelp {};    // one per port: the canvas tooltip text
     bool dryWet = false;  // outlet 0 the dry, outlet 1 the wet (BlockInfo::dryWetOutputs)
+    /** Empty when the block has bypass; else the toggle a GraphAction bypass sets instead,
+        inverted (BlockInfo::hasBypass, bypassParam: Metronome's `active`). */
+    std::string bypassParam {};
 };
 
 const std::vector<CatalogEntry>& blockCatalog();

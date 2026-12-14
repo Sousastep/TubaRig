@@ -168,8 +168,7 @@ void addPerformance (std::vector<Block>& b)
                      { "subdiv_click", "Adds softer ticks between the beats: eighths, triplets or sixteenths." },
                      { "accent_db", "How much louder beat 1 is, in dB." },
                      { "tone_hz", "The pitch of the click, in Hz." },
-                     { "sub_db", "How loud the subdivision ticks are against the beat click, in dB. 0 dB = as loud." },
-                     { "bypass", "Off: the click goes silent." } } });
+                     { "sub_db", "How loud the subdivision ticks are against the beat click, in dB. 0 dB = as loud." } } });
 
     std::vector<Param> drums;
     static const char* const ids[4][6] = {

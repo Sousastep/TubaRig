@@ -34,6 +34,12 @@ namespace tubarig
        depended on the LFO's rate.)
     4. Phase (0..360°, 20 ms glide) + 180° Flip (a 1 ms smoothstep3 glide of half a cycle).
 
+    Retrigger (Off | Every | Once) restarts the grid itself on a line of Retrig grid (1/4, 1/2
+    or Bar: tempo::RetriggerGrid): the grid is then counted from that line, so a dotted
+    Subdivision with Every repeats the same pattern each grid span. On the grid, the phase
+    jumps there (de-clicked); re-locking, it snaps; accelerating, the phase restarts and runs
+    on. A transport jump puts the grid back on beat 0 (Every: on the line at or before it).
+
     Swing (0..100 %): a drum-machine swing of time itself. Each Swing subdiv span (1 bar, 1/2,
     1/4 (default), 1/8) is split long-short: its middle moves from 50 % to 50 + 25 x swing %
     of the span (66.7 % = triplet swing, 100 % = 3:1), the first half stretched and the second
@@ -53,7 +59,7 @@ namespace tubarig
 class JbLfoBlock final : public EffectNode
 {
 public:
-    enum Param { subdiv, accel, relock, morph, triSquare, pow, phase, phase180, swing, swingSubdiv, smooth };
+    enum Param { subdiv, accel, relock, morph, triSquare, pow, phase, phase180, retrigger, retrigGrid, swing, swingSubdiv, smooth };
 
     BlockInfo info() const override;
     void prepare (double sampleRate, int maxBlockSize) override;
@@ -87,6 +93,8 @@ private:
     bool started = false, unlocked = false;
     std::uint64_t lastGen = 0;
     double phi = 0.0, prevWarped = 0.0, u = 0.0, lastError = 0.0;
+    double anchor = 0.0;  // the warped beat the grid is counted from (a retrigger moves it)
+    tempo::RetriggerGrid retrigLines;
     long holdTimer = 0, holdSamples = 9600;
     int lastSubdiv = -1, lastSwingSubdiv = -1;
     bool lastFlip = false;

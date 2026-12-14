@@ -75,6 +75,12 @@ struct BlockInfo
         passes the latency-aligned input and the wet one fades out (crossfade policies) or keeps
         ringing on what it already holds (ring-out). */
     bool dryWetOutputs = false;
+    /** False for a block whose own on/off param does the job (Metronome's Active): the node
+        keeps the common bypass param (saved rigs and indices unchanged) but ignores it, and the
+        catalog, so the inspector and Target menus, leave it out. A GraphAction bypass sets
+        `bypassParam` instead (inverted: bypass on = it off). */
+    bool hasBypass = true;
+    const char* bypassParam = "";
     /** The inspector's hover help: what the block does, and where its algorithm comes from.
         Usually left empty here and written in engine/graph/descriptions/ instead (the catalog
         fills them from there); a block may set them itself. */

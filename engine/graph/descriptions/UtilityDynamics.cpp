@@ -90,7 +90,9 @@ void addModulators (std::vector<Block>& b)
                    { { "smooth", "Smooths the wave's output. 25 %: only its jumps get a tiny 2.5 ms fade so they don't click; "
                                  "0 %: raw, jumps and all; up to 100 %: everything is rounded off (up to 40 ms)." },
                      { "subdiv", "The length of one wave cycle on the tempo: 1/4 = one beat, 1 bar = a whole bar." },
-                     { "phase", "Where in its cycle the wave sits, in degrees (180 = half a cycle later)." } } });
+                     { "phase", "Where in its cycle the wave sits, in degrees (180 = half a cycle later)." },
+                     { "retrig_grid", "Where Retrigger restarts the wave: every quarter note, every half note or every bar "
+                                      "line, counted from each bar line." } } });
     b.push_back ({ "LFO", "Classic",
                    "A slow wave that moves other blocks: wire its orange outlet into an orange inlet (a filter's cutoff, a "
                    "Gain) for wobble, tremolo or sweeps. Can lock to the tempo.",
@@ -100,8 +102,9 @@ void addModulators (std::vector<Block>& b)
                      { "skew", "Leans the wave: at 50 % it is even; other values make the square's on-part longer or shorter "
                                "and the sine lopsided." },
                      { "phase", "Where in its cycle the wave starts, in degrees (180 = half a cycle later)." },
-                     { "retrigger", "Restarts the wave: on each tongued note (Onset), when you start playing, on every bar or "
-                                    "every beat. Off: it runs freely." },
+                     { "retrigger", "Restarts the wave. Every: on each Retrig grid line (a dotted rate then repeats each span). "
+                                    "Once: on the next line after you pick Once (Off, then Once, to repeat). Onset: each "
+                                    "tongued note. Play start: when you start." },
                      { "subdiv", "The length of one wave cycle when Sync is on: 1/4 = one beat, 1 bar = a whole bar." },
                      modTrimOut, modBypass } });
     b.push_back ({ "LFO", "JB",
@@ -117,6 +120,9 @@ void addModulators (std::vector<Block>& b)
                      { "pow", "Bends the wave: + makes it stay low and peak briefly, - stays high. On a square it sets how "
                               "long it is on (16 % to 94 %)." },
                      { "phase_180", "Shifts the wave by half a cycle, with a quick glide so it doesn't click." },
+                     { "retrigger", "Restarts the wave's grid. Every: on each Retrig grid line (a dotted Subdivision then "
+                                    "repeats each span). Once: on the next line after you pick Once (Off, then Once, to "
+                                    "repeat). Off: it follows beat 1." },
                      { "swing", "Swings the wave like swung notes: each Swing subdiv span is split long-short. 67 % is a triplet "
                                 "swing, 100 % a hard 3:1." },
                      { "swing_subdiv", "The span that gets swung: 1/4 swings the two halves of each beat (swung 8ths)." },

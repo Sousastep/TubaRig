@@ -25,7 +25,8 @@ namespace tubarig
     Clicks start at the exact (fractional) sample time of their grid line, derived from
     `beatAtBlockStart + i * beatsPerSample` (never accumulated), so they never drift from the
     clock. They sound only while the transport plays; `active` off stops new clicks (the
-    ringing one finishes). `level_db` is smoothed; trim_out and bypass work as on any block. */
+    ringing one finishes). `level_db` is smoothed; trim_out works as on any block. No bypass:
+    Active does it. */
 class MetronomeBlock final : public EffectNode
 {
 public:

@@ -44,6 +44,15 @@ const std::vector<CatalogEntry>& blockCatalog()
                                                     [] (const ParamSpec& p) { return std::strcmp (p.id, "trim_in") == 0; }),
                                     entry.params.end());
 
+            // A block whose own toggle replaces bypass (Metronome's Active) doesn't show it
+            if (! info.hasBypass)
+            {
+                entry.params.erase (std::remove_if (entry.params.begin(), entry.params.end(),
+                                                    [] (const ParamSpec& p) { return std::strcmp (p.id, "bypass") == 0; }),
+                                    entry.params.end());
+                entry.bypassParam = info.bypassParam;
+            }
+
             // Hover help: the block's own text, else engine/graph/descriptions/
             entry.description = *info.description != 0 ? info.description : descriptions::blockDescription (e.type, e.variant);
             entry.sources = *info.sources != 0 ? info.sources : descriptions::blockSources (e.type, e.variant);

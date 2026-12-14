@@ -34,6 +34,8 @@ BlockInfo MetronomeBlock::info() const
     b.params[subdivClick].choices = "Off|1/8|1/8T|1/16";
     b.tailPolicy = TailPolicy::instant;
     b.latencyMeasurable = false;
+    b.hasBypass = false;  // Active does it
+    b.bypassParam = "active";
     return b;
 }
 

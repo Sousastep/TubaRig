@@ -90,7 +90,7 @@ void EffectNode::prepareNode (double newSampleRate, int maxBlockSize)
     bypassMix.prepare (sampleRate, ringOut ? 20.0f : 30.0f);
     trimInGain.reset (dbToGain (getParam (base + trimIn)));
     trimOutGain.reset (dbToGain (getParam (base + trimOut)));
-    bypassMix.reset (getParam (base + bypass) >= 0.5f ? 1.0f : 0.0f);
+    bypassMix.reset (cachedInfo.hasBypass && getParam (base + bypass) >= 0.5f ? 1.0f : 0.0f);
 
     dryBuffer.allocate (maxPortChannels, maxBlockSize);
     bypassGains.assign (static_cast<std::size_t> (std::max (1, maxBlockSize)), 0.0f);
@@ -114,7 +114,7 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
     const int base = numBlockParams();
     trimInGain.setTarget (dbToGain (getParam (base + trimIn)));
     trimOutGain.setTarget (dbToGain (getParam (base + trimOut)));
-    bypassMix.setTarget (getParam (base + bypass) >= 0.5f ? 1.0f : 0.0f);
+    bypassMix.setTarget (cachedInfo.hasBypass && getParam (base + bypass) >= 0.5f ? 1.0f : 0.0f);
 
     // Input trim, applied in place to the (engine-owned, per-node) input mix buffer. Trims,
     // meters and the bypass dry use port 0, and only an audio port 0 counts as the input;

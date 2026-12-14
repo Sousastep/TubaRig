@@ -41,11 +41,14 @@ BlockInfo JbLfoBlock::info() const
         { "pow", "Pow", -100.0f, 100.0f, 0.0f, Taper::linear, "%", none, 20.0f, "pow" },
         { "phase", "Phase", 0.0f, 360.0f, 0.0f, Taper::linear, "deg", none, 20.0f, "phase" },
         { "phase_180", "180 Flip", 0.0f, 1.0f, 0.0f, Taper::toggle, "", none, 20.0f, "phase_180" },
+        { "retrigger", "Retrigger", 0.0f, 2.0f, 0.0f, Taper::integer, "", none, 20.0f, "retrigger" },
+        tempo::retrigGridParam(),
         { "swing", "Swing", 0.0f, 100.0f, 0.0f, Taper::linear, "%", none, 20.0f, "swing" },
         { "swing_subdiv", "Swing subdiv", 0.0f, 3.0f, 2.0f, Taper::integer, "", none, 20.0f, "swing_subdiv" },
         { "smooth", "Smooth", 0.0f, 100.0f, 25.0f, Taper::linear, "%", none, 20.0f, "smooth" },
     };
     b.params[swingSubdiv].choices = "1 bar|1/2|1/4|1/8";
+    b.params[retrigger].choices = "Off|Every|Once";
     b.tailPolicy = TailPolicy::crossfade;
     return b;
 }
@@ -69,7 +72,8 @@ void JbLfoBlock::reset() noexcept
     beats.reset();
     started = unlocked = false;
     lastGen = 0;
-    phi = prevWarped = u = lastError = 0.0;
+    phi = prevWarped = u = lastError = anchor = 0.0;
+    retrigLines.reset (std::clamp (static_cast<int> (getParam (retrigger)), 0, 2));
     holdTimer = holdSamples;
     lastSubdiv = lastSwingSubdiv = -1;
     lastFlip = getParam (phase180) >= 0.5f;
@@ -195,12 +199,31 @@ void JbLfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexc
     const double midTarget = 0.5 + 0.25 * std::clamp (static_cast<double> (getParam (swing)) * 0.01, 0.0, 1.0);
     phaseSmooth.setTarget (getParam (phase) / 360.0f);
 
+    // Retrigger: the grid restarts on a line (a start or transport jump puts it back on beat 0)
+    if (! started || t.generation != lastGen)
+        anchor = 0.0;
+    double lineBeat = 0.0;
+    const int lineAt = retrigLines.find (beats, std::clamp (static_cast<int> (getParam (retrigger)), 0, 2),
+                                         std::clamp (static_cast<int> (getParam (retrigGrid)), 0, 2), n, lineBeat);
+
     float* o = audio.outputs[0]->channel (0);
     for (int i = 0; i < n; ++i)
     {
         const double b = beats.beatAt (static_cast<double> (i));
-        const double warped = swingWarp (b, span, swingSlide.process (midTarget));
-        const double phiRef = tempo::frac (warped / subdivBeats);
+        const double mid = swingSlide.process (midTarget);
+        const double warped = swingWarp (b, span, mid);
+        const bool retrig = i == lineAt;
+        if (retrig)
+            anchor = swingWarp (lineBeat, span, mid);
+        const double phiRef = tempo::frac ((warped - anchor) / subdivBeats);
+        if (retrig && started && t.generation == lastGen)
+        {
+            output.trigger();
+            if (noAccel)
+                unlocked = false;  // on the grid, or re-locking: straight onto the new grid
+            else
+                phi = phiRef;  // accelerating: the cycle restarts and runs on
+        }
 
         bool first = false;
         if (! started || t.generation != lastGen)

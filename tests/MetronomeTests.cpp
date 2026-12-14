@@ -4,6 +4,7 @@
 
 #include "engine/blocks/Performance/MetronomeBlock.h"
 #include "engine/graph/Engine.h"
+#include "engine/graph/RigEdits.h"
 
 #include <gtest/gtest.h>
 
@@ -217,7 +218,7 @@ TEST (Metronome, SubdivisionsLandAtExactFractions)
             }
 }
 
-TEST (Metronome, SilentWhenStoppedInactiveOrBypassed)
+TEST (Metronome, SilentWhenStoppedOrInactive)
 {
     constexpr double sr = 48000.0;
     const std::vector<float> silence (static_cast<std::size_t> (1.5 * sr));
@@ -241,8 +242,26 @@ TEST (Metronome, SilentWhenStoppedInactiveOrBypassed)
     EXPECT_GT (maxAbs (offOut, 0, static_cast<std::size_t> (0.02 * sr)), 0.0f);
     EXPECT_EQ (maxAbs (offOut, static_cast<std::size_t> (0.1 * sr), silence.size()), 0.0f);
 
+}
+
+// Active does what bypass did: the catalog leaves bypass out (inspector, Target menus), the
+// node ignores a stray bypass value (a hand-written file), and a GraphAction bypass is
+// pointed at Active
+TEST (Metronome, NoBypassActiveDoesIt)
+{
+    const auto* entry = findCatalogEntry ("Metronome", "");
+    ASSERT_NE (entry, nullptr);
+    for (const auto& p : entry->params)
+        EXPECT_STRNE (p.id, "bypass");
+    EXPECT_EQ (entry->bypassParam, "active");
+    const auto* gain = findCatalogEntry ("Gain", "");
+    ASSERT_NE (gain, nullptr);
+    EXPECT_TRUE (gain->bypassParam.empty());
+
+    constexpr double sr = 48000.0;
     NodeRunner bypassed ("Metronome", "", { { "bypass", 1.0f } }, sr, 64);
-    EXPECT_EQ (maxAbs (bypassed.run (silence), 0, silence.size()), 0.0f);
+    const auto out = bypassed.run (std::vector<float> (static_cast<std::size_t> (1.5 * sr)));
+    EXPECT_GT (maxAbs (out, 0, out.size()), 0.05f);
 }
 
 TEST (Metronome, DeletedMetronomeFades)

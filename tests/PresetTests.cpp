@@ -78,14 +78,16 @@ TEST (Presets, OldFilesLoadAndMigrate)
         ASSERT_TRUE (RigModel::loadFromFile (f, m).wasOk());
         // Content untouched, except DJ Filter Sweep's sign flip (v3; checked in DjFilterSweepMigrates)
         // and Filter SVF's new type (v4; checked in FilterSvfBecomesMultimode), and the dry/wet
-        // outlets (v5; checked in DryWetOutletsMigrate), and the doubled variant names (v6;
-        // checked in DoubledVariantNamesMigrate)
+        // outlets (v5; checked in DryWetOutletsMigrate), the doubled variant names (v6;
+        // checked in DoubledVariantNamesMigrate) and LFO Classic's Retrigger (v7; checked in
+        // LfoRetriggerAndMetronomeBypassMigrate)
         const auto text = f.loadFileAsString();
         const bool dryWet = text.contains ("\"Delay\"") || text.contains ("\"Granular\"") || text.contains ("\"Octaver\"")
                          || text.contains ("\"Stutter\"") || text.contains ("\"Looper\"");
         const bool doubled = text.contains ("\"Noise Gate\"") || text.contains ("\"Env Follower\"") || text.contains ("\"Pitch Shifter\"")
                           || text.contains ("\"Bitcrusher\"");
-        if (! text.contains ("\"DJ Filter\"") && ! text.contains ("\"SVF\"") && ! dryWet && ! doubled)
+        const bool retrigger = text.contains ("\"retrigger\"");
+        if (! text.contains ("\"DJ Filter\"") && ! text.contains ("\"SVF\"") && ! dryWet && ! doubled && ! retrigger)
             EXPECT_TRUE (m.getTree().isEquivalentTo (yup::DataTree::fromJson (raw.getProperty ("rig", {}))));
 
         const auto saved = m.toJsonString();
@@ -345,6 +347,54 @@ TEST (Presets, DoubledVariantNamesMigrate)
     EXPECT_EQ (variants["i"], "Interval");
     EXPECT_EQ (variants["b"], "Pitch-hold");
 
+}
+
+// v7: LFO Classic's Retrigger Off|Onset|Play start|Bar|Beat became Off|Every|Once|Onset|Play
+// start with a Retrig grid; Metronome lost bypass (Active does it).
+TEST (Presets, LfoRetriggerAndMetronomeBypassMigrate)
+{
+    const auto lfo = [] (const char* id, const char* variant, int retrigger)
+    {
+        return yup::String ("{ \"type\": \"Node\", \"properties\": { \"id\": \"") + id + "\", \"type\": \"LFO\", \"variant\": \"" + variant
+             + "\" }, \"children\": [ { \"type\": \"Param\", \"properties\": { \"id\": \"retrigger\", \"value\": "
+             + yup::String (retrigger) + " } } ] }";
+    };
+    const yup::String v6 = yup::String (R"({ "schemaVersion": 6, "kind": "rig", "rig": { "type": "Rig", "properties": {}, "children": [ )")
+                         + lfo ("off", "Classic", 0) + ", " + lfo ("onset", "Classic", 1) + ", " + lfo ("play", "", 2) + ", "
+                         + lfo ("bar", "Classic", 3) + ", " + lfo ("beat", "Classic", 4) + ", " + lfo ("jb", "JB", 1) + ", "
+                         + R"({ "type": "Node", "properties": { "id": "none", "type": "LFO", "variant": "Classic" }, "children": [] },
+        { "type": "Node", "properties": { "id": "m1", "type": "Metronome" }, "children": [
+            { "type": "Param", "properties": { "id": "bypass", "value": 1 } } ] },
+        { "type": "Node", "properties": { "id": "m2", "type": "Metronome" }, "children": [
+            { "type": "Param", "properties": { "id": "bypass", "value": 0 } } ] } ] } })";
+    RigModel m;
+    ASSERT_TRUE (RigModel::fromJsonString (v6, m).wasOk());
+    const auto param = [&] (const char* node, const char* id) -> yup::var
+    {
+        for (int i = 0; i < m.getTree().getNumChildren(); ++i)
+        {
+            const auto n = m.getTree().getChild (i);
+            if (n.getProperty ("id").toString() != node)
+                continue;
+            for (int j = 0; j < n.getNumChildren(); ++j)
+                if (n.getChild (j).getProperty ("id").toString() == id)
+                    return n.getChild (j).getProperty ("value");
+        }
+        return {};
+    };
+    EXPECT_EQ (static_cast<int> (param ("off", "retrigger")), 0);
+    EXPECT_EQ (static_cast<int> (param ("onset", "retrigger")), 3);
+    EXPECT_EQ (static_cast<int> (param ("play", "retrigger")), 4);
+    EXPECT_EQ (static_cast<int> (param ("bar", "retrigger")), 1);
+    EXPECT_EQ (static_cast<int> (param ("bar", "retrig_grid")), 2);
+    EXPECT_EQ (static_cast<int> (param ("beat", "retrigger")), 1);
+    EXPECT_EQ (static_cast<int> (param ("beat", "retrig_grid")), 0);
+    EXPECT_TRUE (param ("onset", "retrig_grid").isVoid());
+    EXPECT_EQ (static_cast<int> (param ("jb", "retrigger")), 1);  // JB had no retrigger: untouched
+    EXPECT_TRUE (param ("none", "retrigger").isVoid());
+    EXPECT_EQ (static_cast<int> (param ("m1", "active")), 0);
+    EXPECT_EQ (static_cast<int> (param ("m1", "bypass")), 0);
+    EXPECT_TRUE (param ("m2", "active").isVoid());
 }
 
 TEST (Presets, RefusesWhatItCannotRead)

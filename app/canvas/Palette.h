@@ -39,7 +39,8 @@ public:
     /** Of the cords a new block of this item touches, the ones it can be inserted into (blue). */
     std::function<std::vector<int> (const Item& item, const std::vector<int>& touched)> canDropOnCords;
 
-    /** The item under the pointer changed (nullptr: none), for the editors' hover help. */
+    /** The item under the pointer changed, for the editors' hover help: the last item stays while
+        the pointer is anywhere inside the palette (gaps, headers); nullptr once it leaves. */
     std::function<void (const Item* item)> onHover;
 
     /** Wide enough for the longest label, header and the title on one line. */
@@ -62,6 +63,7 @@ private:
 
     std::vector<Row> layoutRows() const;
     const Item* itemAt (yup::Point<float> p) const;
+    void hoverAt (yup::Point<float> p);  // the item at p; elsewhere inside keeps the last one
     void setHovered (const Item* item);
 
     Canvas& canvas;

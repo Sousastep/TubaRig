@@ -66,7 +66,7 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-13
 
 **Presets and files**
 - A new migration: `rig_vN_to_vN+1.cpp`, list it in `RigMigrations.cpp`, bump
-  `RigModel::schemaVersion` (now 6), keep an old-version fixture (the fixtures stay v1 on
+  `RigModel::schemaVersion` (now 7), keep an old-version fixture (the fixtures stay v1 on
   purpose; the factory files v1/v2). Bindings have no migrations: a renamed param leaves user
   Targets red.
 - JSON numbers come back as ints when whole, so a loaded DataTree isn't `isEquivalentTo` the one
@@ -1315,3 +1315,57 @@ bindings stopped compiling and every live value on the canvas went blank. The se
 no block's setting may be named id, type, x or y, and setting arg_type through the editor keeps the
 block an OscSend. Checked by the human: MIDI works, and after the fix all four arg_types (float,
 int, bool, none) reach Max.
+
+## Batch 6: palette hover without flashes, LFO phase retrigger, Metronome without bypass — 2026-12-14
+
+Three notes from the human, with their answers (Retrigger Off|Every|Once; Classic keeps Onset and
+Play start; the palette help stays until the pointer leaves the palette).
+
+**Built.**
+- **Palette hover help never flashes the hint:** `Palette::hoverAt()`: inside the palette the
+  gaps between items, the section headers and the space below keep the last item's help up;
+  only leaving the palette clears it. Both palettes (Rig and Bindings), the look unchanged.
+- **LFO phase retrigger** (both variants, same ids and roles so a swap keeps them):
+  - `retrigger` Off | **Every** | **Once** (Classic: then Onset | Play start, as before) and
+    `retrig_grid` 1/4 | 1/2 | **Bar** (default), lines counted from each bar line (1/2 in 3/4:
+    beats 1 and 3). `tempo::RetriggerGrid` (`engine/dsp/TempoSync.h`) finds the line's sample
+    and exact beat from the block's BeatTracker, so it runs on while stopped.
+  - Every: on each line, so a dotted Subdivision repeats the same pattern every span. Once: the
+    first line after the param *becomes* Once (Off then Once to re-arm, e.g. a button x 2 into a
+    Target); loaded or swapped in as Once, it isn't armed. A transport jump restarts an Every at
+    the line at or before the new position.
+  - Classic: a synced restart starts the phaser from the line's exact beat; free, the cycle
+    starts from the part of a sample since the line. JB: the grid itself is counted from the line
+    (`anchor`); on the grid it jumps there (de-clicked), re-locking it snaps, accelerating the
+    cycle restarts and runs on. A transport jump puts the grid back on beat 0.
+- **Metronome has no Bypass:** `BlockInfo::hasBypass = false`, `bypassParam = "active"`. The
+  node keeps the param (indices unchanged) but EffectNode ignores it; the catalog leaves it out
+  (inspector, Target menus) and `CatalogEntry::bypassParam` says what a GraphAction bypass sets
+  instead (`RigSession::applyGraphAction`: bypass on = Active off).
+- **Rig schema v7** (`rig_v6_to_v7.cpp`): LFO Classic's old Retrigger Onset/Play start move to
+  3/4; Bar becomes Every + Bar grid, Beat Every + 1/4 grid (a beat is a quarter note); a bypassed
+  Metronome becomes Active off. Wobble Bass and the fixtures migrate on load.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+7 `LfoRetrigger.*`: grid lines in 3/4
+and 4/4; Classic Every with 1/8. on 1/4, 1/2 and Bar grids at blocks 1/64/333 (values before and
+after each line, span-periodic, Off isn't); free-running restart on the line; Once (both
+variants) fires on the next line only, re-arms through Off, not armed when loaded; JB Every
+follows the restarted grid within 1e-4 at blocks 1/64/333, no step at the line; JB re-lock snapped
+by a line; both variants share the params. + `Metronome.NoBypassActiveDoesIt`,
+`Presets.LfoRetriggerAndMetronomeBypassMigrate`; Classic Bar/Beat tests moved to Every;
+conformance switches a no-bypass source off with its own toggle). `just rtsan` clean (0 warnings),
+`just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps 5 --no-audio` 60.0 fps (paint
+1.09 ms). Not checked in the app: the palette hover sweep, the new inspector rows. Not heard yet.
+
+**Try.** `just run`. Sweep the pointer down the effects palette: the help panel goes from block
+to block with no "select one block" flash. LFO JB, Subdivision 1/8., into a filter: Retrigger
+Every, Retrig grid 1/2: the dotted wobble now restarts every half note, the same each time.
+Bind a button: Button (held) → Scale (0..1 to 0..2) → Target `lfo.retrigger` (absolute): each press restarts
+it on the next line of the grid. The Metronome's inspector has no Bypass row; Active does it.
+
+**Gotchas for next session.**
+- A bindings file Target on LFO Classic's `retrigger` meant the old choices (1 Onset ... 4 Beat);
+  now 1 = Every, 2 = Once (bindings have no migration). A Target on `metronome.bypass` goes red.
+- The saw's wraps on dotted rates can fall exactly on a sample (e.g. 1/8. at 120 BPM / 48 kHz);
+  rounding then moves a wrap by a sample from span to span (tests allow it).
+- A block that should lose bypass: `hasBypass = false` and its own toggle in `bypassParam`.

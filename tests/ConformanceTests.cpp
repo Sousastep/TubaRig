@@ -381,10 +381,14 @@ TEST_P (Conformance, ModInletSweepIsClickFree)
 TEST_P (Conformance, MixZeroAndBypassAreLatencyAlignedDry)
 {
     // A modulator bypassed fades to 0 (an unconnected mod inlet's value), and so does a source
-    // (no input: no dry)
+    // (no input: no dry). A block without bypass (Metronome) is switched off by its own toggle.
     if (Runner probe (GetParam(), 48000.0, 64, 1); probe.modOut() || probe.get().getInfo().inputs.empty())
     {
-        probe.set ("bypass", 1.0f);
+        const auto info = probe.get().getInfo();
+        if (info.hasBypass)
+            probe.set ("bypass", 1.0f);
+        else
+            probe.set (info.bypassParam, 0.0f);
         probe.get().prepareNode (48000.0, 64);
         for (const auto& ch : probe.run (noise (1, 4800, 0.5f, 5)))
             for (const float v : ch)

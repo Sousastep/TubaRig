@@ -147,7 +147,7 @@ void Palette::mouseUp (const yup::MouseEvent& e)
         onDrop (*dragging, p);
     canvas.setDropPreview (std::nullopt, p);
     dragging = nullptr;
-    setHovered (itemAt (e.getPosition()));
+    hoverAt (e.getPosition());
 }
 
 bool Palette::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel)
@@ -159,19 +159,29 @@ bool Palette::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& w
     scroll = std::clamp (before - wheel.getDeltaY() * 20.0f, 0.0f, std::max (0.0f, content - (getHeight() - top)));
     repaint();
     if (dragging == nullptr)
-        setHovered (itemAt (e.getPosition()));  // the item now under the pointer
+        hoverAt (e.getPosition());  // the item now under the pointer
     return true;
 }
 
 void Palette::mouseMove (const yup::MouseEvent& e)
 {
-    setHovered (itemAt (e.getPosition()));
+    hoverAt (e.getPosition());
 }
 
 void Palette::mouseExit (const yup::MouseEvent&)
 {
     if (dragging == nullptr)  // keep the help up while an item is dragged out onto the canvas
         setHovered (nullptr);
+}
+
+void Palette::hoverAt (yup::Point<float> p)
+{
+    // Inside the palette, the gaps between items, the headers and the space below keep the last
+    // item's help up, so sweeping across the items never flashes the "select one block" hint
+    if (! getLocalBounds().contains (p))
+        setHovered (nullptr);
+    else if (const auto* item = itemAt (p))
+        setHovered (item);
 }
 
 void Palette::setHovered (const Item* item)

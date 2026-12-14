@@ -172,14 +172,14 @@ TEST (Modulators, LfoRateSquareAndHold)
 TEST (Modulators, LfoRetrigger)
 {
     // Saw Up at 1 Hz: an onset in block 150 (sample 9600 + 10) restarts the cycle there
-    ModRunner r ("LFO", { { "shape", 3.0f }, { "rate_hz", 1.0f }, { "retrigger", 1.0f } });
+    ModRunner r ("LFO", { { "shape", 3.0f }, { "rate_hz", 1.0f }, { "retrigger", 3.0f } });
     const auto out = r.run (16000, [] (int k) { AnalysisContext a; a.onset = k == 150 ? 10 : -1; return a; });
     EXPECT_NEAR (out[9600], 0.2f, 0.01f);
     EXPECT_LT (out[9610 + 480], 0.02f);  // 10 ms later: back near the start
     EXPECT_NEAR (out[9610 + 4800], 0.1f, 0.01f);
 
     // Play start: restarts when isPlaying turns on, not while it stays on
-    ModRunner p ("LFO", { { "shape", 3.0f }, { "rate_hz", 1.0f }, { "retrigger", 2.0f } });
+    ModRunner p ("LFO", { { "shape", 3.0f }, { "rate_hz", 1.0f }, { "retrigger", 4.0f } });
     const auto played = p.run (24000, [] (int k) { AnalysisContext a; a.isPlaying = k >= 200; return a; });
     EXPECT_LT (played[12800 + 480], 0.02f);
     EXPECT_NEAR (played[12800 + 9600], 0.2f, 0.01f);

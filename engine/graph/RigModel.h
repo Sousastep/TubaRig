@@ -29,7 +29,7 @@ public:
         v4: Filter SVF is its own type, Multimode Filter (rig_v3_to_v4.cpp).
         v5: dry outlet 0, wet outlet 1 on Stutter, Looper, Delay, Granular, Octaver; their mix
         knobs go (rig_v4_to_v5.cpp). */
-    static constexpr int schemaVersion = 6;
+    static constexpr int schemaVersion = 7;
     static const presets::Kind& presetKind();
 
     RigModel();

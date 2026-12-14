@@ -198,8 +198,9 @@ TEST (TempoSync, LfoSyncModesOnLiveSubdivChange)
 
 TEST (TempoSync, LfoBarAndBeatRetrigger)
 {
-    // Free 0.3 Hz saw, retrigger Beat at 120 BPM: back to 0 on every beat (smoothed)
-    NodeRunner r ("LFO", "Classic", { { "shape", 3.0f }, { "rate_hz", 0.3f }, { "retrigger", 4.0f } }, 48000.0, 64, 2);
+    // Free 0.3 Hz saw, retrigger Every on a 1/4 grid at 120 BPM: back to 0 on every beat (smoothed)
+    NodeRunner r ("LFO", "Classic", { { "shape", 3.0f }, { "rate_hz", 0.3f }, { "retrigger", 1.0f }, { "retrig_grid", 0.0f } }, 48000.0,
+                  64, 2);
     const auto out = r.run (std::vector<float> (48000 * 3));
     for (int beat = 1; beat < 6; ++beat)
     {
@@ -208,9 +209,10 @@ TEST (TempoSync, LfoBarAndBeatRetrigger)
         EXPECT_NEAR (out[s - 1], 0.3f * 0.5f, 0.01f) << beat;  // half a second of 0.3 Hz before it
     }
 
-    // Bar, synced 1/4. (1.5 beats, 36000 samples; 2 2/3 per bar): the bar line restarts the
-    // cycle, so bar 2 starts at 0 instead of two thirds through
-    NodeRunner b ("LFO", "Classic", { { "shape", 3.0f }, { "sync", 1.0f }, { "subdiv", 9.0f }, { "retrigger", 3.0f } }, 48000.0, 64, 2);
+    // Every on a Bar grid, synced 1/4. (1.5 beats, 36000 samples; 2 2/3 per bar): the bar line
+    // restarts the cycle, so bar 2 starts at 0 instead of two thirds through
+    NodeRunner b ("LFO", "Classic", { { "shape", 3.0f }, { "sync", 1.0f }, { "subdiv", 9.0f }, { "retrigger", 1.0f }, { "retrig_grid", 2.0f } },
+                  48000.0, 64, 2);
     const auto bars = b.run (std::vector<float> (48000 * 5));
     EXPECT_NEAR (bars[96000 - 1], 2.0f / 3.0f, 0.01f);
     EXPECT_LT (bars[96000 + 480], 0.03f);

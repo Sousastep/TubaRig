@@ -30,13 +30,14 @@ BlockInfo LfoBlock::info() const
         { "skew", "Skew", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "skew" },
         { "phase", "Phase", 0.0f, 360.0f, 0.0f, Taper::linear, "deg", lin, 20.0f, "phase" },
         { "retrigger", "Retrigger", 0.0f, 4.0f, 0.0f, Taper::integer, "", lin, 20.0f, "retrigger" },
+        tempo::retrigGridParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
         tempo::syncModeParam(),
         { "smooth", "Smooth", 0.0f, 100.0f, 25.0f, Taper::linear, "%", SmoothMode::none, 20.0f, "smooth" },
     };
     b.params[shape].choices = "Sine|Tri|Saw Down|Saw Up|Square|S&H";
-    b.params[retrigger].choices = "Off|Onset|Play start|Bar|Beat";
+    b.params[retrigger].choices = "Off|Every|Once|Onset|Play start";
     b.tailPolicy = TailPolicy::crossfade;
     return b;
 }
@@ -63,6 +64,7 @@ void LfoBlock::reset() noexcept
     lastWhole = 0.0;
     beats.reset();
     phaser.reset();
+    retrigLines.reset (gridMode (static_cast<int> (getParam (retrigger))));
     rng = 0x9e3779b9u;
     output.setSmooth (static_cast<double> (getParam (smooth)));
     output.reset (std::clamp (static_cast<double> (wave (static_cast<int> (getParam (shape)), phaseSmooth.getCurrent(), skewSmooth.getCurrent(), held)),
@@ -119,15 +121,14 @@ void LfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcep
 
     const auto& t = *control.tempo;
     beats.begin (t, sr, n);
-    int restartAt = -1;
+    double lineBeat = 0.0;
+    const int lineAt = retrigLines.find (beats, gridMode (retrig), std::clamp (static_cast<int> (getParam (retrigGrid)), 0, 2), n, lineBeat);
+    int restartAt = lineAt;
     if (retrig == retriggerOnset)
         restartAt = a.onset;
     else if (retrig == retriggerPlay && a.isPlaying && ! wasPlaying)
         restartAt = 0;
-    else if (retrig == retriggerBar)
-        restartAt = t.barSample;
-    else if (retrig == retriggerBeat)
-        restartAt = t.beatSample;
+    const bool onLine = restartAt >= 0 && restartAt == lineAt;
     wasPlaying = a.isPlaying;
 
     // Synced: in phase with the grid from beat 0 when sync turns on (or the first block)
@@ -151,7 +152,7 @@ void LfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcep
             phaser.advance (i);
             if (i == restartAt)
             {
-                phaser.restart (beat);
+                phaser.restart (onLine ? lineBeat : beat);
                 lastWhole = 0.0;
                 held = nextRandom();
                 output.trigger();
@@ -169,7 +170,9 @@ void LfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcep
         }
         else if (i == restartAt)
         {
-            cycle = pos = 0.0;
+            // On a grid line, the part of a sample since the line
+            const double bps = beats.beatsPerSample();
+            cycle = pos = onLine && bps > 0.0 ? std::clamp ((beats.beatAt (static_cast<double> (i)) - lineBeat) / bps, 0.0, 1.0) * rate / sr : 0.0;
             held = nextRandom();
             output.trigger();
         }

@@ -12,6 +12,7 @@ const std::vector<Migration>& rigMigrations()
         { 3, "Filter SVF becomes its own type, Multimode Filter (JB LPF is the default Filter)", rigV3ToV4 },
         { 4, "dry outlet 0, wet outlet 1: Stutter and Looper swap; Delay, Granular and Octaver split (mix goes)", rigV4ToV5 },
         { 5, "drop variant names that repeat their type (Noise Gate, Env Follower; Pitch Shifter Two-tap, Bitcrusher Pitch-hold)", rigV5ToV6 },
+        { 6, "LFO Classic Retrigger: Every/Once on a Retrig grid (Bar, Beat move there); Metronome bypass becomes Active off", rigV6ToV7 },
     };
     return all;
 }
