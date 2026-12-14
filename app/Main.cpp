@@ -854,6 +854,23 @@ private:
             gamepadView.repaint();
         if (midi.pollUi() > 0 && midiMonitor.isShowing())
             midiMonitor.repaint();
+        if (rig.getBindingRevision() != midiOwnersRevision)
+        {
+            // Notes a deleted MIDI Note Out block left sounding stop
+            midiOwnersRevision = rig.getBindingRevision();
+            std::vector<std::uint32_t> owners;
+            const auto& tree = rig.getBindings().getTree();
+            for (int i = 0; i < tree.getNumChildren(); ++i)
+                if (tree.getChild (i).getType() == bids::Block)
+                    owners.push_back (midiOwner (tree.getChild (i).getProperty (bids::id).toString().toStdString()));
+            midi.setLiveOwners (std::move (owners));
+        }
+        if (const bool powered = audio.getEngine().isPowered(); powered != wasPowered)
+        {
+            wasPowered = powered;
+            if (! powered)
+                midi.releaseAllNotes();  // the bindings stop: nothing would end the notes
+        }
         transportBar.update();
         if (statusText() != laidOutStatus)
         {
@@ -942,6 +959,8 @@ private:
     bool redrawing = true, forceRedraw = false;
     int gainStripRevision = -1;
     int outputsRevision = -1;
+    int midiOwnersRevision = -1;
+    bool wasPowered = true;
 };
 
 //==============================================================================

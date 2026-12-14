@@ -9,8 +9,11 @@
 #include <array>
 #include <deque>
 #include <functional>
+#include <atomic>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 namespace tubarig
@@ -25,6 +28,12 @@ namespace tubarig
     (AudioEngine), one the UI drains (pollUi(): the monitor and Learn). A device that goes away
     (or is switched off) sends a "released" marker (size 0) down the audio queue, so its held
     notes let go.
+
+    Outputs (10b): MIDI output blocks push MidiOutRequests into getOutQueue() on the audio thread;
+    a sender thread sends them (MidiOutput::sendMessageNow) and logs them for the monitor. It
+    keeps the notes it has started, by block (MidiOutRequest::owner), so notes a deleted block
+    (setLiveOwners) or a switched-off output left sounding are released. The virtual output
+    "TubaRig" (on by default) is a MIDI source other apps on this Mac can listen to.
 
     The Engine gets the open devices as an IoDirectory whenever they change, so binding blocks
     naming a device resolve (or go red) at once. Hot-plug follows MidiDeviceListConnection. */
@@ -66,16 +75,45 @@ public:
     /** The audio thread's queues, one per input slot (drained by AudioEngine). */
     std::array<MidiInQueue, maxMidiInputs>& getAudioQueues() noexcept { return audioQueues; }
 
+    /** Main thread: the binding blocks that exist now (midiOwner of their ids); notes any other
+        block started are released. */
+    void setLiveOwners (std::vector<std::uint32_t> owners);
+    /** Main thread: releases every note the outputs are holding (power off). */
+    void releaseAllNotes();
+
+    static constexpr const char* virtualIdentifier = "tubarig-virtual";
+    static constexpr const char* virtualName = "TubaRig";
+
     static yup::File getSettingsFile();
 
 private:
     struct OpenInput;
+    struct OpenOutput
+    {
+        int slot = -1;
+        yup::MidiDeviceInfo info;
+        std::unique_ptr<yup::MidiOutput> device;
+    };
+    struct HeldNote
+    {
+        std::uint32_t owner;
+        std::uint8_t slot, channel, note;
+    };
+    struct OutLog
+    {
+        std::uint8_t slot = 0;
+        MidiInEvent e;
+    };
+
+    void runSender();
+    void sendLocked (const MidiOutRequest& r);                      // outLock held
+    void releaseLocked (const std::function<bool (const HeldNote&)>& which);  // outLock held
+    bool outputEnabled (const yup::String& identifier) const;
     void refresh();  // open what is enabled and connected, close the rest; publish
     void publish();
     void load();
     void save() const;
     void addLine (const yup::String& device, const yup::String& line);
-    int slotFor (const yup::String& identifier);
 
     Engine& engine;
     std::array<MidiInQueue, maxMidiInputs> audioQueues;
@@ -85,7 +123,18 @@ private:
     {
         yup::String identifier, name;
     };
-    std::vector<Saved> enabledInputs;
+    std::vector<Saved> enabledInputs, enabledOutputs;
+    bool virtualEnabled = true;
+    std::map<yup::String, int> outputSlots;
+    std::vector<std::unique_ptr<OpenOutput>> openOutputs;  // changed on the main thread under outLock
+
+    MidiOutQueue outQueue;  // audio thread -> sender
+    SpscQueue<OutLog, 1024> outLog;  // pushed under outLock (sender or main), popped by the UI
+    std::mutex outLock;
+    std::array<yup::MidiOutput*, maxMidiOutputs> outBySlot {};  // under outLock
+    std::vector<HeldNote> held;                                 // under outLock
+    std::atomic<bool> stopSender { false };
+    std::thread sender;
     std::map<yup::String, int> inputSlots;  // identifier -> slot, kept for the session
     std::vector<std::unique_ptr<OpenInput>> openInputs;
     std::vector<MonitorDevice> monitor;

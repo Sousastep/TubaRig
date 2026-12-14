@@ -4001,3 +4001,45 @@ device and channel; wire it to a Target.
 - A message reaches the bindings on the next device block (≤ 1.3 ms at 64 samples).
 - MIDI input slots are kept for the session; more than 16 different inputs switched on in one
   session reuse closed slots.
+
+## 10b. MIDI out: CC Out, Note Out, Program Out, the virtual port — 2026-12-13
+
+**Built.**
+- Binding blocks (MIDI section): **MidiCCOut** (in `value` 0..1 → 0..127; sends once when it
+  starts, so the gear matches, then on each 7-bit change; nothing while unwired),
+  **MidiNoteOut** (in `gate`, `velocity`, `note`; note-on while the gate is on and the note is
+  playable, note-off when it goes off, a new note while on = off then on; unwired inlets use the
+  `note` and `velocity` settings; `note_in` hz reads the note inlet as a frequency, rounded to the
+  nearest note, so EngineInput `pitch_hz` plays a synth from the tuba; 0 Hz stops the note),
+  **MidiProgramOut** (on each rising edge of `trigger`: the `program` inlet as an index, or the
+  setting 1..128). Each has `device` (new `SettingSpec::Kind::midiOut`, default **TubaRig**) and
+  `channel` (ch1..ch16; no omni). An output that isn't on makes the block red, as for inputs.
+- `MidiOutRequest` / `MidiOutQueue` (audio thread → sender), `TickContext::sendMidi`,
+  `Engine::setMidiOutQueue`, `BindingEnvironment::midiOut`; requests carry the block's `owner`.
+- `MidiDevices` gains outputs: switched on in MIDI... (an Outputs section) and saved in
+  `midi-devices.json`; a sender thread (1 ms) drains the queue and sends with
+  `MidiOutput::sendMessageNow`, logging each message for the monitor ("out  ch1 CC 74 = 64", in
+  blue; an input and output of the same name share one monitor entry). It keeps the notes it
+  started: a deleted Note Out block's notes stop (the main window posts the live block ids on every
+  bindings change), as do an output's when it is switched off, and all of them at power off.
+- **Virtual output "TubaRig"** (`MidiOutput::createNewDevice`), on by default, listed first under
+  Outputs: other apps on this Mac see it as a MIDI source. TubaRig never lists it as one of its
+  own inputs (no feedback loop).
+
+**Gates.** `just test` (+5: output blocks registered, described, labelled `TubaRig ch1 1`, no
+omni, an unknown output red; CC Out once at start, then only on 7-bit changes, with its slot,
+status, owner; Note Out as MIDI thru from a MidiNote (on, legato off+on, off), settings when
+unwired; hz → nearest note (440 → 69, 55 → 33, 43.65 → 29) and 0 Hz stops; Program Out once per
+press, 2 bytes; all three through `Engine::process`, each once on the virtual port), `just rtsan`
+clean (the engine test with the output blocks), `just canvas-fps` PASS. Not checked with hardware
+or another app: the human checks the virtual port (e.g. in Live) and an output device.
+
+**Try.** `just run`, MIDI...: **TubaRig** is ticked under Outputs. In Live, set a MIDI track's input
+to TubaRig. View: bindings: Button a → **MidiNoteOut** (note 48): pressing A plays C2 in Live; the
+monitor shows `out  ch1 Note On C2 vel 100`. For the tuba as a synth: **EngineInput** (signal
+`is_playing`) → Note Out gate and EngineInput (`pitch_hz`) → its note inlet, `note_in` hz.
+
+**Gotchas for next session.**
+- Note Out follows the tracked pitch note by note; a glide becomes a run of notes (no pitch bend out).
+- Power off releases sounding notes, but a Note Out whose gate stays on doesn't resend at power on.
+- Unplugging an output with notes sounding can't send their offs (the device is gone).

@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <memory>
@@ -30,6 +31,7 @@ struct Harness
     Harness()
     {
         io.midiIn = { { "id-a", "SoftStep", 0 }, { "id-b", "SoftStep", 1 }, { "id-k", "Keys", 3 } };
+        io.midiOut = { { "tubarig-virtual", "TubaRig", 0 }, { "id-synth", "Synth", 4 } };
     }
 
     void add (const std::string& id, const std::string& type, Settings settings = {})
@@ -46,11 +48,22 @@ struct Harness
         return r;
     }
 
+    void wire (const std::string& from, int fromPort, const std::string& to, int toPort) { d.wires.push_back ({ from, to, fromPort, toPort }); }
+
+    std::vector<MidiOutRequest> sent()
+    {
+        std::vector<MidiOutRequest> v;
+        for (MidiOutRequest r; outQueue.pop (r);)
+            v.push_back (r);
+        return v;
+    }
+
     void tick()
     {
         BindingEnvironment env;
         env.samples = 64;
         env.midi = midi.get();
+        env.midiOut = &outQueue;
         program->tick (pad, 64.0f / 48000.0f, nullptr, env);
     }
 
@@ -63,6 +76,7 @@ struct Harness
     std::unique_ptr<BindingProgram> program;
     ControllerState pad;
     std::unique_ptr<MidiInputState> midi = std::make_unique<MidiInputState>();
+    MidiOutQueue outQueue;
 };
 } // namespace
 
@@ -311,17 +325,26 @@ TEST (MidiBindings, ThroughTheEngineAndDevicesArrivingLater)
     b.blocks.push_back ({ "t", "Target", {} });
     b.blocks.back().settings.values = { { "node", gain }, { "param", "gain_db" }, { "mode", "normalized" } };
     b.wires.push_back ({ "cc", "t", 0, 0 });
+    b.blocks.push_back ({ "ccout", "MidiCCOut", {} });
+    b.blocks.push_back ({ "nout", "MidiNoteOut", {} });
+    b.blocks.push_back ({ "pout", "MidiProgramOut", {} });
+    b.wires.push_back ({ "cc", "ccout", 0, 0 });
+    b.wires.push_back ({ "cc", "nout", 0, 0 });
+    b.wires.push_back ({ "cc", "pout", 0, 0 });
 
     Engine engine;
+    MidiOutQueue sent;
+    engine.setMidiOutQueue (&sent);
     engine.prepare (48000.0, 64);
     ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (rig)), "");
     engine.setBindings (b);
     const auto settle = [] { std::this_thread::sleep_for (std::chrono::milliseconds (60)); };
     settle();
-    EXPECT_EQ (engine.getUnresolvedTargets(), std::vector<std::string> { "cc" });
+    EXPECT_EQ (engine.getUnresolvedTargets().size(), 4u);  // cc and the three outputs: no devices yet
 
     IoDirectory io;
     io.midiIn = { { "uid-1", "SoftStep", 2 } };
+    io.midiOut = { { "tubarig-virtual", "TubaRig", 1 } };
     engine.setIoDirectory (io);
     settle();
     EXPECT_TRUE (engine.getUnresolvedTargets().empty());
@@ -337,4 +360,193 @@ TEST (MidiBindings, ThroughTheEngineAndDevicesArrivingLater)
     const auto values = engine.getBindingValues();
     ASSERT_TRUE (values.count ("cc"));
     EXPECT_FLOAT_EQ (values.at ("cc")[0].x, 1.0f);
+
+    // CC 127 out, a note on and a program change, each once, on the virtual port
+    std::vector<int> statuses;
+    for (MidiOutRequest r; sent.pop (r);)
+    {
+        EXPECT_EQ (r.slot, 1);
+        statuses.push_back (r.status);
+    }
+    ASSERT_EQ (statuses.size(), 3u);
+    EXPECT_EQ (std::count (statuses.begin(), statuses.end(), 0xb0), 1);
+    EXPECT_EQ (std::count (statuses.begin(), statuses.end(), 0x90), 1);
+    EXPECT_EQ (std::count (statuses.begin(), statuses.end(), 0xc0), 1);
+    engine.setMidiOutQueue (nullptr);
+}
+
+//==============================================================================
+TEST (MidiBindings, OutputBlocksRegisteredDescribedAndResolved)
+{
+    for (const char* type : { "MidiCCOut", "MidiNoteOut", "MidiProgramOut" })
+    {
+        const auto* info = bedits::infoForType (type);
+        ASSERT_NE (info, nullptr) << type;
+        EXPECT_STREQ (info->group, "MIDI");
+        EXPECT_EQ (info->settings[0].kind, SettingSpec::Kind::midiOut);
+    }
+    BindingModel m;
+    m.addBlock ("o", "MidiCCOut");
+    EXPECT_EQ (bedits::summary (m.findBlock ("o")), "TubaRig ch1 1");
+
+    Harness h;
+    h.add ("v", "MidiCCOut");                                     // the virtual port, by default
+    h.add ("s", "MidiCCOut", { { "device", "Synth" } });
+    h.add ("x", "MidiCCOut", { { "device", "Gone" } });
+    h.add ("omni", "MidiCCOut", { { "channel", "omni" } });      // outputs have no omni
+    EXPECT_NE (BindingCompiler::compile (h.d, h.state, h.plan, &h.io).error, "");
+    h.d.blocks.pop_back();
+    EXPECT_EQ (h.compile().unresolved, std::vector<std::string> { "x" });
+}
+
+TEST (MidiBindings, CCOutSendsOnceAtStartThenOnEachChange)
+{
+    Harness h;
+    h.add ("t", "AnalogTrigger", { { "side", "right" } });
+    h.add ("o", "MidiCCOut", { { "device", "Synth" }, { "channel", "ch3" }, { "cc", "74" } });
+    h.add ("unwired", "MidiCCOut");
+    h.wire ("t", 0, "o", 0);
+    h.compile();
+    h.tick();
+    auto s = h.sent();
+    ASSERT_EQ (s.size(), 1u);
+    EXPECT_EQ (s[0].slot, 4);
+    EXPECT_EQ (s[0].status, 0xb2);
+    EXPECT_EQ (s[0].data1, 74);
+    EXPECT_EQ (s[0].data2, 0);
+    EXPECT_EQ (s[0].size, 3);
+    EXPECT_EQ (s[0].owner, midiOwner ("o"));
+    h.tick();
+    EXPECT_TRUE (h.sent().empty());
+    h.pad.axes[static_cast<std::size_t> (GamepadAxis::rightTrigger)] = 0.5f;
+    h.tick();
+    s = h.sent();
+    ASSERT_EQ (s.size(), 1u);
+    EXPECT_EQ (s[0].data2, 64);
+    h.pad.axes[static_cast<std::size_t> (GamepadAxis::rightTrigger)] = 0.501f;  // the same 7-bit value
+    h.tick();
+    EXPECT_TRUE (h.sent().empty());
+    h.pad.axes[static_cast<std::size_t> (GamepadAxis::rightTrigger)] = 1.0f;
+    h.tick();
+    s = h.sent();
+    ASSERT_EQ (s.size(), 1u);
+    EXPECT_EQ (s[0].data2, 127);
+}
+
+TEST (MidiBindings, NoteOutPlaysWhileTheGateIsOnAndFollowsTheNote)
+{
+    // MIDI thru: any note in -> Note Out to the synth
+    Harness h;
+    h.add ("in", "MidiNote", { { "device", "Keys" } });
+    h.add ("o", "MidiNoteOut", { { "device", "Synth" }, { "channel", "ch2" } });
+    h.wire ("in", 0, "o", 0);
+    h.wire ("in", 1, "o", 1);
+    h.wire ("in", 2, "o", 2);
+    h.compile();
+    h.tick();
+    EXPECT_TRUE (h.sent().empty());
+
+    h.midi->apply (3, on (1, 60, 127));
+    h.tick();
+    auto s = h.sent();
+    ASSERT_EQ (s.size(), 1u);
+    EXPECT_EQ (s[0].status, 0x91);
+    EXPECT_EQ (s[0].data1, 60);
+    EXPECT_EQ (s[0].data2, 127);
+    h.tick();
+    EXPECT_TRUE (h.sent().empty());
+
+    // Legato to another note: off then on
+    h.midi->apply (3, on (1, 64, 64));
+    h.tick();
+    s = h.sent();
+    ASSERT_EQ (s.size(), 2u);
+    EXPECT_EQ (s[0].status, 0x81);
+    EXPECT_EQ (s[0].data1, 60);
+    EXPECT_EQ (s[1].status, 0x91);
+    EXPECT_EQ (s[1].data1, 64);
+    EXPECT_EQ (s[1].data2, 64);
+
+    h.midi->apply (3, off (1, 60));
+    h.midi->apply (3, off (1, 64));
+    h.tick();
+    s = h.sent();
+    ASSERT_EQ (s.size(), 1u);
+    EXPECT_EQ (s[0].status, 0x81);
+    EXPECT_EQ (s[0].data1, 64);
+
+    // Unwired note and velocity: the settings
+    Harness g;
+    g.add ("b", "Button");
+    g.add ("o", "MidiNoteOut", { { "note", "48" }, { "velocity", "90" } });
+    g.wire ("b", 0, "o", 0);
+    g.compile();
+    g.pad.buttons = 1u;
+    g.tick();
+    s = g.sent();
+    ASSERT_EQ (s.size(), 1u);
+    EXPECT_EQ (s[0].slot, 0);
+    EXPECT_EQ (s[0].status, 0x90);
+    EXPECT_EQ (s[0].data1, 48);
+    EXPECT_EQ (s[0].data2, 90);
+    g.pad.buttons = 0u;
+    g.tick();
+    s = g.sent();
+    ASSERT_EQ (s.size(), 1u);
+    EXPECT_EQ (s[0].status, 0x80);
+}
+
+TEST (MidiBindings, NoteOutInHzPlaysTheNearestNote)
+{
+    // A constant frequency into the note inlet: EngineInput's pitch_hz in the app
+    for (const auto& [hz, note] : std::vector<std::pair<float, int>> { { 440.0f, 69 }, { 55.0f, 33 }, { 43.65f, 29 } })
+    {
+        Harness g;
+        g.add ("b", "Button");
+        g.add ("o", "MidiNoteOut", { { "note_in", "hz" } });
+        g.wire ("b", 0, "o", 0);
+        g.compile();
+        const auto ctl = BindingRegistry::create ("MidiNoteOut");
+        BlockConfig c;
+        ASSERT_EQ (ctl->configure (g.d.blocks[1].settings, c), "");
+        c.device = 0;
+        c.connected = 1u | 4u;
+        Signal gate { 1.0f, 0.0f }, vel {}, freq { hz, 0.0f };
+        const Signal* in[] = { &gate, &vel, &freq };
+        MidiOutQueue q;
+        const TickContext ctx { g.pad, 0.001f, nullptr, nullptr, noTempo, noAnalysis, nullptr, 0.0, 64, nullptr, nullptr, &q };
+        ctl->tick (c, in, nullptr, ctx);
+        MidiOutRequest r;
+        ASSERT_TRUE (q.pop (r));
+        EXPECT_EQ (r.data1, note) << hz;
+        // No pitch (0 Hz): the note stops
+        freq.x = 0.0f;
+        ctl->tick (c, in, nullptr, ctx);
+        ASSERT_TRUE (q.pop (r));
+        EXPECT_EQ (r.status & 0xf0, 0x80);
+    }
+}
+
+TEST (MidiBindings, ProgramOutSendsOnEachPress)
+{
+    Harness h;
+    h.add ("b", "Button");
+    h.add ("o", "MidiProgramOut", { { "device", "Synth" }, { "program", "5" } });
+    h.wire ("b", 0, "o", 0);
+    h.compile();
+    h.tick();
+    EXPECT_TRUE (h.sent().empty());
+    for (int press = 0; press < 2; ++press)
+    {
+        h.pad.buttons = 1u;
+        h.tick();
+        h.tick();
+        auto s = h.sent();
+        ASSERT_EQ (s.size(), 1u);
+        EXPECT_EQ (s[0].status, 0xc0);
+        EXPECT_EQ (s[0].data1, 4);  // program 5
+        EXPECT_EQ (s[0].size, 2);
+        h.pad.buttons = 0u;
+        h.tick();
+    }
 }

@@ -261,6 +261,28 @@ const std::vector<Block>& all()
             { "source", "channel: one pressure for the whole channel. poly: per note." },
             { "note", "poly: which note, 0 to 127, or -1 for the last note played." },
             { "out:value", "The pressure, 0 to 1." } } },
+        { "MidiCCOut", "Sends a MIDI controller (CC) to other gear whenever its value changes.",
+          { { "device", "Which MIDI output it sends to (switch outputs on with MIDI... in the toolbar). TubaRig is TubaRig's own virtual port, which other apps on this Mac can listen to. Red while the output isn't on." },
+            { "channel", "Which MIDI channel it sends on, ch1 to ch16." },
+            { "cc", "The controller number, 0 to 127." },
+            { "in:value", "The value to send, 0 (sent as 0) to 1 (127)." } } },
+        { "MidiNoteOut", "Plays a MIDI note on other gear while its gate is on. With note_in hz and EngineInput's pitch_hz, "
+                         "the tuba plays a synth.",
+          { { "device", "Which MIDI output it sends to (switch outputs on with MIDI... in the toolbar). TubaRig is TubaRig's own virtual port, which other apps on this Mac can listen to. Red while the output isn't on." },
+            { "channel", "Which MIDI channel it sends on, ch1 to ch16." },
+            { "note", "The note when the note inlet isn't wired, 0 to 127 (60 = C3)." },
+            { "velocity", "The velocity when the velocity inlet isn't wired, 1 to 127." },
+            { "note_in", "number: the note inlet is a note number. hz: it is a frequency (e.g. EngineInput pitch_hz), "
+                          "rounded to the nearest note." },
+            { "in:gate", "The note sounds while this is on." },
+            { "in:velocity", "How hard to play it, 0 to 1." },
+            { "in:note", "Which note (a number, or Hz with note_in hz). A new note while the gate is on replays." } } },
+        { "MidiProgramOut", "Sends a MIDI program change to other gear (e.g. to switch its preset).",
+          { { "device", "Which MIDI output it sends to (switch outputs on with MIDI... in the toolbar). TubaRig is TubaRig's own virtual port, which other apps on this Mac can listen to. Red while the output isn't on." },
+            { "channel", "Which MIDI channel it sends on, ch1 to ch16." },
+            { "program", "The program when the program inlet isn't wired, 1 to 128." },
+            { "in:trigger", "Sends when this goes on." },
+            { "in:program", "Which program, as an index: 0 is program 1." } } },
     };
     return t;
 }

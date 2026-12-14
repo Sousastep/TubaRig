@@ -4,6 +4,7 @@
 #include "app/audio/AudioEngine.h"
 
 #include <algorithm>
+#include <chrono>
 
 namespace tubarig
 {
@@ -41,6 +42,42 @@ struct MidiDevices::OpenInput final : public yup::MidiInputCallback
     std::unique_ptr<yup::MidiInput> device;
 };
 
+namespace
+{
+/** A slot for an identifier: the one it had this session, else a free one, else one whose
+    device is closed now (taken from its old identifier). -1 = all in use. */
+int assignSlot (std::map<yup::String, int>& slots, const yup::String& identifier, int maxSlots, const std::function<bool (int)>& inUse)
+{
+    if (const auto it = slots.find (identifier); it != slots.end())
+        return it->second;
+    for (int s = 0; s < maxSlots; ++s)
+        if (std::none_of (slots.begin(), slots.end(), [s] (const auto& kv) { return kv.second == s; }))
+        {
+            slots[identifier] = s;
+            return s;
+        }
+    for (auto it = slots.begin(); it != slots.end(); ++it)
+    {
+        const int slot = it->second;
+        if (inUse (slot))
+            continue;
+        slots.erase (it);
+        slots[identifier] = slot;
+        return slot;
+    }
+    return -1;
+}
+
+std::vector<yup::var> savedList (const yup::var& parsed, const char* key)
+{
+    std::vector<yup::var> v;
+    if (const auto* list = parsed.getProperty (key, {}).getArray())
+        for (const auto& item : *list)
+            v.push_back (item);
+    return v;
+}
+} // namespace
+
 //==============================================================================
 MidiDevices::MidiDevices (Engine& e)
     : engine (e)
@@ -48,11 +85,23 @@ MidiDevices::MidiDevices (Engine& e)
     load();
     refresh();
     listConnection = yup::MidiDeviceListConnection::make ([this] { refresh(); });
+    engine.setMidiOutQueue (&outQueue);
+    sender = std::thread ([this] { runSender(); });
 }
 
 MidiDevices::~MidiDevices()
 {
+    engine.setMidiOutQueue (nullptr);
     listConnection.reset();
+    stopSender.store (true);
+    if (sender.joinable())
+        sender.join();
+    {
+        const std::lock_guard<std::mutex> guard (outLock);
+        releaseLocked ([] (const HeldNote&) { return true; });
+        outBySlot.fill (nullptr);
+    }
+    openOutputs.clear();
     for (auto& in : openInputs)
         if (in->device != nullptr)
             in->device->stop();
@@ -70,40 +119,65 @@ void MidiDevices::load()
     if (! file.existsAsFile())
         return;
     const auto parsed = yup::JSON::parse (file.loadFileAsString());
-    if (const auto* list = parsed.getProperty ("inputs", {}).getArray())
-        for (const auto& v : *list)
-            enabledInputs.push_back ({ v.getProperty ("id", {}).toString(), v.getProperty ("name", {}).toString() });
+    for (const auto& v : savedList (parsed, "inputs"))
+        enabledInputs.push_back ({ v.getProperty ("id", {}).toString(), v.getProperty ("name", {}).toString() });
+    for (const auto& v : savedList (parsed, "outputs"))
+        enabledOutputs.push_back ({ v.getProperty ("id", {}).toString(), v.getProperty ("name", {}).toString() });
+    if (parsed.hasProperty ("virtual"))
+        virtualEnabled = static_cast<bool> (parsed.getProperty ("virtual", true));
 }
 
 void MidiDevices::save() const
 {
-    yup::Array<yup::var> inputs;
-    for (const auto& s : enabledInputs)
+    const auto list = [] (const std::vector<Saved>& saved)
     {
-        auto obj = std::make_unique<yup::DynamicObject>();
-        obj->setProperty ("id", s.identifier);
-        obj->setProperty ("name", s.name);
-        inputs.add (yup::var (obj.release()));
-    }
+        yup::Array<yup::var> a;
+        for (const auto& s : saved)
+        {
+            auto obj = std::make_unique<yup::DynamicObject>();
+            obj->setProperty ("id", s.identifier);
+            obj->setProperty ("name", s.name);
+            a.add (yup::var (obj.release()));
+        }
+        return a;
+    };
     auto root = std::make_unique<yup::DynamicObject>();
-    root->setProperty ("inputs", inputs);
+    root->setProperty ("inputs", list (enabledInputs));
+    root->setProperty ("outputs", list (enabledOutputs));
+    root->setProperty ("virtual", virtualEnabled);
     getSettingsFile().getParentDirectory().createDirectory();
     getSettingsFile().replaceWithText (yup::JSON::toString (yup::var (root.release()), false));
 }
 
+bool MidiDevices::outputEnabled (const yup::String& identifier) const
+{
+    if (identifier == virtualIdentifier)
+        return virtualEnabled;
+    return std::any_of (enabledOutputs.begin(), enabledOutputs.end(), [&] (const Saved& s) { return s.identifier == identifier; });
+}
+
+//==============================================================================
 std::vector<MidiDevices::Row> MidiDevices::getRows() const
 {
     std::vector<Row> rows;
-    const auto enabled = [this] (const yup::String& id, const yup::String& name)
-    {
-        return std::any_of (enabledInputs.begin(), enabledInputs.end(), [&] (const Saved& s) { return s.identifier == id || (s.identifier.isEmpty() && s.name == name); });
-    };
     for (const auto& d : yup::MidiInput::getAvailableDevices())
-        rows.push_back ({ d.name, d.identifier, true, enabled (d.identifier, d.name), true });
+    {
+        if (virtualEnabled && d.name == virtualName)
+            continue;  // our own virtual output, seen as a source: never listen to ourselves
+        const bool on = std::any_of (enabledInputs.begin(), enabledInputs.end(), [&] (const Saved& s) { return s.identifier == d.identifier; });
+        rows.push_back ({ d.name, d.identifier, true, on, true });
+    }
     // Switched on but not connected now: shown, so they can be switched off
     for (const auto& s : enabledInputs)
         if (std::none_of (rows.begin(), rows.end(), [&] (const Row& r) { return r.input && r.identifier == s.identifier; }))
             rows.push_back ({ s.name, s.identifier, true, true, false });
+
+    rows.push_back ({ yup::String (virtualName) + " (virtual: other apps on this Mac)", virtualIdentifier, false, virtualEnabled, true });
+    for (const auto& d : yup::MidiOutput::getAvailableDevices())
+        rows.push_back ({ d.name, d.identifier, false, outputEnabled (d.identifier), true });
+    for (const auto& s : enabledOutputs)
+        if (std::none_of (rows.begin(), rows.end(), [&] (const Row& r) { return ! r.input && r.identifier == s.identifier; }))
+            rows.push_back ({ s.name, s.identifier, false, true, false });
     return rows;
 }
 
@@ -113,50 +187,38 @@ std::vector<IoDevice> MidiDevices::getOpen (bool inputs) const
     if (inputs)
         for (const auto& in : openInputs)
             v.push_back ({ in->info.identifier.toStdString(), in->info.name.toStdString(), in->slot });
+    else
+        for (const auto& out : openOutputs)
+            v.push_back ({ out->info.identifier.toStdString(), out->info.name.toStdString(), out->slot });
     return v;
 }
 
 void MidiDevices::setEnabled (bool input, const yup::String& identifier, const yup::String& name, bool enabled)
 {
-    if (! input)
-        return;
-    auto it = std::find_if (enabledInputs.begin(), enabledInputs.end(), [&] (const Saved& s) { return s.identifier == identifier; });
-    if (enabled && it == enabledInputs.end())
-        enabledInputs.push_back ({ identifier, name });
-    else if (! enabled && it != enabledInputs.end())
-        enabledInputs.erase (it);
+    if (! input && identifier == virtualIdentifier)
+        virtualEnabled = enabled;
+    else
+    {
+        auto& list = input ? enabledInputs : enabledOutputs;
+        auto it = std::find_if (list.begin(), list.end(), [&] (const Saved& s) { return s.identifier == identifier; });
+        if (enabled && it == list.end())
+            list.push_back ({ identifier, name });
+        else if (! enabled && it != list.end())
+            list.erase (it);
+    }
     save();
     refresh();
 }
 
-int MidiDevices::slotFor (const yup::String& identifier)
-{
-    if (const auto it = inputSlots.find (identifier); it != inputSlots.end())
-        return it->second;
-    for (int s = 0; s < maxMidiInputs; ++s)
-        if (std::none_of (inputSlots.begin(), inputSlots.end(), [s] (const auto& kv) { return kv.second == s; }))
-        {
-            inputSlots[identifier] = s;
-            return s;
-        }
-    // Every slot used this session: reuse one that is closed now
-    for (auto it = inputSlots.begin(); it != inputSlots.end(); ++it)
-    {
-        const int slot = it->second;
-        if (std::any_of (openInputs.begin(), openInputs.end(), [slot] (const auto& in) { return in->slot == slot; }))
-            continue;
-        inputSlots.erase (it);
-        inputSlots[identifier] = slot;
-        return slot;
-    }
-    return -1;
-}
-
+//==============================================================================
 void MidiDevices::refresh()
 {
+    // Inputs ----------------------------------------------------------------
     const auto available = yup::MidiInput::getAvailableDevices();
-    const auto isEnabled = [this] (const yup::MidiDeviceInfo& d)
+    const auto inputOn = [this] (const yup::MidiDeviceInfo& d)
     {
+        if (virtualEnabled && d.name == virtualName)
+            return false;
         return std::any_of (enabledInputs.begin(), enabledInputs.end(), [&] (const Saved& s) { return s.identifier == d.identifier; });
     };
 
@@ -165,7 +227,7 @@ void MidiDevices::refresh()
     {
         const auto& info = (*it)->info;
         const bool stillThere = std::any_of (available.begin(), available.end(), [&] (const auto& d) { return d.identifier == info.identifier; });
-        if (stillThere && isEnabled (info))
+        if (stillThere && inputOn (info))
         {
             ++it;
             continue;
@@ -173,8 +235,9 @@ void MidiDevices::refresh()
         if ((*it)->device != nullptr)
             (*it)->device->stop();
         (*it)->device.reset();
-        audioQueues[static_cast<std::size_t> ((*it)->slot)].push ({});  // size 0: released
-        for (MidiInEvent e; uiQueues[static_cast<std::size_t> ((*it)->slot)].pop (e);)
+        const auto slot = static_cast<std::size_t> ((*it)->slot);
+        audioQueues[slot].push ({});  // size 0: released
+        for (MidiInEvent e; uiQueues[slot].pop (e);)
         {
         }
         it = openInputs.erase (it);
@@ -183,21 +246,76 @@ void MidiDevices::refresh()
     // Open what is switched on and connected
     for (const auto& d : available)
     {
-        if (! isEnabled (d) || std::any_of (openInputs.begin(), openInputs.end(), [&] (const auto& in) { return in->info.identifier == d.identifier; }))
+        if (! inputOn (d) || std::any_of (openInputs.begin(), openInputs.end(), [&] (const auto& in) { return in->info.identifier == d.identifier; }))
             continue;
-        const int slot = slotFor (d.identifier);
+        const int slot = assignSlot (inputSlots, d.identifier, maxMidiInputs, [this] (int s)
+                                     { return std::any_of (openInputs.begin(), openInputs.end(), [s] (const auto& in) { return in->slot == s; }); });
         if (slot < 0)
             continue;
         auto in = std::make_unique<OpenInput> (*this, slot, d);
         in->device = yup::MidiInput::openDevice (d.identifier, in.get());
         if (in->device == nullptr)
             continue;
-        // Names saved before the device was seen (or renamed) follow the device
-        for (auto& s : enabledInputs)
+        for (auto& s : enabledInputs)  // a saved name follows the device's
             if (s.identifier == d.identifier)
                 s.name = d.name;
         in->device->start();
         openInputs.push_back (std::move (in));
+    }
+
+    // Outputs ---------------------------------------------------------------
+    auto outputs = yup::MidiOutput::getAvailableDevices();
+    std::vector<std::unique_ptr<OpenOutput>> closing;
+    {
+        const std::lock_guard<std::mutex> guard (outLock);
+        for (auto it = openOutputs.begin(); it != openOutputs.end();)
+        {
+            const auto& info = (*it)->info;
+            const bool isVirtual = info.identifier == virtualIdentifier;
+            const bool stillThere = isVirtual || std::any_of (outputs.begin(), outputs.end(), [&] (const auto& d) { return d.identifier == info.identifier; });
+            if (stillThere && outputEnabled (info.identifier))
+            {
+                ++it;
+                continue;
+            }
+            // Switched off: its notes stop (sent while it is still open); gone: just forgotten
+            const auto slot = static_cast<std::uint8_t> ((*it)->slot);
+            if (! stillThere)
+                outBySlot[slot] = nullptr;
+            releaseLocked ([slot] (const HeldNote& h) { return h.slot == slot; });
+            outBySlot[slot] = nullptr;
+            closing.push_back (std::move (*it));
+            it = openOutputs.erase (it);
+        }
+    }
+    closing.clear();  // closed outside the lock
+
+    std::vector<yup::MidiDeviceInfo> wanted;
+    if (virtualEnabled)
+        wanted.push_back ({ virtualName, virtualIdentifier });
+    for (const auto& d : outputs)
+        if (outputEnabled (d.identifier))
+            wanted.push_back (d);
+    for (const auto& d : wanted)
+    {
+        if (std::any_of (openOutputs.begin(), openOutputs.end(), [&] (const auto& o) { return o->info.identifier == d.identifier; }))
+            continue;
+        const int slot = assignSlot (outputSlots, d.identifier, maxMidiOutputs, [this] (int s)
+                                     { return std::any_of (openOutputs.begin(), openOutputs.end(), [s] (const auto& o) { return o->slot == s; }); });
+        if (slot < 0)
+            continue;
+        auto out = std::make_unique<OpenOutput>();
+        out->slot = slot;
+        out->info = d;
+        out->device = d.identifier == virtualIdentifier ? yup::MidiOutput::createNewDevice (virtualName) : yup::MidiOutput::openDevice (d.identifier);
+        if (out->device == nullptr)
+            continue;
+        for (auto& s : enabledOutputs)
+            if (s.identifier == d.identifier)
+                s.name = d.name;
+        const std::lock_guard<std::mutex> guard (outLock);
+        outBySlot[static_cast<std::size_t> (slot)] = out->device.get();
+        openOutputs.push_back (std::move (out));
     }
     publish();
 }
@@ -205,18 +323,24 @@ void MidiDevices::refresh()
 void MidiDevices::publish()
 {
     IoDirectory io;
-    for (const auto& in : openInputs)
-        io.midiIn.push_back ({ in->info.identifier.toStdString(), in->info.name.toStdString(), in->slot });
+    io.midiIn = getOpen (true);
+    io.midiOut = getOpen (false);
     engine.setIoDirectory (std::move (io));
 
-    // The monitor lists the open devices, keeping their lines
-    std::vector<MonitorDevice> next;
+    // The monitor lists the open devices (an input and an output of the same name share one),
+    // keeping their lines
+    std::vector<yup::String> names;
     for (const auto& in : openInputs)
+        names.push_back (in->info.name);
+    for (const auto& out : openOutputs)
+        names.push_back (out->info.name);
+    std::vector<MonitorDevice> next;
+    for (const auto& name : names)
     {
-        if (std::any_of (next.begin(), next.end(), [&] (const auto& m) { return m.name == in->info.name; }))
+        if (std::any_of (next.begin(), next.end(), [&] (const auto& m) { return m.name == name; }))
             continue;
-        const auto old = std::find_if (monitor.begin(), monitor.end(), [&] (const auto& m) { return m.name == in->info.name; });
-        next.push_back (old != monitor.end() ? *old : MonitorDevice { in->info.name, {} });
+        const auto old = std::find_if (monitor.begin(), monitor.end(), [&] (const auto& m) { return m.name == name; });
+        next.push_back (old != monitor.end() ? *old : MonitorDevice { name, {} });
     }
     monitor = std::move (next);
     if (onDevicesChanged)
@@ -249,7 +373,75 @@ int MidiDevices::pollUi()
                 onInput ({ in->info.identifier.toStdString(), in->info.name.toStdString(), in->slot }, e);
         }
     }
+    for (OutLog log; outLog.pop (log);)
+    {
+        ++count;
+        for (const auto& out : openOutputs)
+            if (out->slot == log.slot)
+                addLine (out->info.name, "out  " + yup::String (describeMidi (log.e)));
+    }
     return count;
+}
+
+//==============================================================================
+void MidiDevices::runSender()
+{
+    while (! stopSender.load (std::memory_order_relaxed))
+    {
+        {
+            const std::lock_guard<std::mutex> guard (outLock);
+            for (MidiOutRequest r; outQueue.pop (r);)
+                sendLocked (r);
+        }
+        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    }
+}
+
+void MidiDevices::sendLocked (const MidiOutRequest& r)
+{
+    if (r.slot >= maxMidiOutputs || r.size < 1 || r.size > 3)
+        return;
+    auto* out = outBySlot[r.slot];
+    if (out == nullptr)
+        return;
+    const yup::MidiMessage m = r.size == 1 ? yup::MidiMessage (r.status) : r.size == 2 ? yup::MidiMessage (r.status, r.data1) : yup::MidiMessage (r.status, r.data1, r.data2);
+    out->sendMessageNow (m);
+
+    const auto channel = static_cast<std::uint8_t> (r.status & 0x0f);
+    const int type = r.status & 0xf0;
+    const auto same = [&] (const HeldNote& h) { return h.slot == r.slot && h.channel == channel && h.note == r.data1; };
+    if (type == 0x90 && r.data2 > 0)
+    {
+        if (std::none_of (held.begin(), held.end(), same))
+            held.push_back ({ r.owner, r.slot, channel, r.data1 });
+    }
+    else if (type == 0x80 || type == 0x90)
+        held.erase (std::remove_if (held.begin(), held.end(), same), held.end());
+    outLog.push ({ r.slot, { r.status, r.data1, r.data2, r.size } });
+}
+
+void MidiDevices::releaseLocked (const std::function<bool (const HeldNote&)>& which)
+{
+    std::vector<HeldNote> release;
+    for (const auto& h : held)
+        if (which (h))
+            release.push_back (h);
+    for (const auto& h : release)
+        sendLocked ({ h.slot, 3, static_cast<std::uint8_t> (0x80 | h.channel), h.note, 0, h.owner });
+    held.erase (std::remove_if (held.begin(), held.end(), which), held.end());
+}
+
+void MidiDevices::setLiveOwners (std::vector<std::uint32_t> owners)
+{
+    std::sort (owners.begin(), owners.end());
+    const std::lock_guard<std::mutex> guard (outLock);
+    releaseLocked ([&owners] (const HeldNote& h) { return ! std::binary_search (owners.begin(), owners.end(), h.owner); });
+}
+
+void MidiDevices::releaseAllNotes()
+{
+    const std::lock_guard<std::mutex> guard (outLock);
+    releaseLocked ([] (const HeldNote&) { return true; });
 }
 
 } // namespace tubarig
