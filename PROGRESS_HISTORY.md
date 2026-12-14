@@ -1,0 +1,2875 @@
+# TubaRig progress history
+
+Entries 1a–8j (2026-11-30 to 2026-12-07), moved out of `PROGRESS.md` so they aren't loaded into
+every session. Read on demand (grep for a block, a sub-step or a gotcha). Their gotchas that still
+apply are collected under **Standing gotchas** in `PROGRESS.md`.
+
+## 1a. Scaffold — 2026-11-30
+
+**Built.** CMake project on YUP pinned at `660b93a` (submodule `third_party/yup`, hash in
+`third_party/yup_version.txt`). Configure applies `patches/yup/*.patch` idempotently; patch
+0001 adds `YUP_ENABLE_SDL_JOYSTICK` (SDL now reports joystick drivers hidapi, iokit, mfi).
+Targets: `TubaRig` (empty white window), `tubarig-render` (stub CLI: `--version`),
+`tubarig-tests` (GoogleTest: deadzone maths, fixture check, RTSan smoke test in the rtsan
+build only). Presets `default` (Xcode, `build/`) and `rtsan` (Ninja + Homebrew clang 23,
+`build-rtsan/`, no app). `justfile` has every §7.1 target; `swap-test`, `gamepad-rate` and
+`latency` are stubs that exit 1. Fixtures: `tests/fixtures/tuba_fmaj_scale_2oct.wav` (14 s)
+and `tuba_low_chromatic.wav` (15.5 s, lowest notes), 48 kHz 24-bit mono.
+
+**Try.** `just test`, `just rtsan`, `just run` (opens an empty TubaRig window; nothing to hear yet).
+
+**Gotchas for next session.**
+- First `just configure` takes ~4 minutes (fetches SDL, GoogleTest, etc.).
+- Reading WAVs needs `yup::dr_libs` in the target's MODULES next to `yup_audio_formats`.
+- After adding modules, the first Xcode build can fail on stale settings; rebuild once.
+- `ld: warning: ignoring duplicate libraries: '-lobjc'` comes from YUP's link flags, not our code.
+- RTSan only checks functions marked `[[clang::nonblocking]]` (or under `__rtsan` scoped
+  realtime). Mark the audio callback and `EffectNode::process` paths that way in 2a.
+- `sousa_fx_generator/tuba_recs/` holds only scales (no staccato or loud passage), so the
+  fixtures are scale segments.
+
+## 1b. Audio and gamepad — 2026-11-30
+
+**Built.** `app/audio/AudioEngine`: pass-through, first active input → outputs 1–2, input
+meter, `ScopedNoDenormals`; device chosen in the "Audio settings" window
+(`yup::AudioDeviceManagerWindow`) and saved on every change to
+`~/Library/Application Support/TubaRig/audio-device.xml`. `app/io/GamepadInput`: SDL3 gamepads
+on a **dedicated poll thread** (init, `SDL_UpdateGamepads()` every ~1 ms, hot-plug), pushing
+timestamped `GamepadEvent`s into two SPSC queues (audio thread drains its one into a
+`ControllerState` every block; UI drains the other at 60 Hz). `engine/io/`: `SpscQueue`,
+`ControllerState` (sticks up/right positive, triggers 0..1, 8-way D-pad). `app/ui/GamepadView`:
+sticks with live scaled-radial deadzone circle (slider in the toolbar), raw vs processed dot,
+triggers, buttons, D-pad. `just gamepad-rate` and `just latency` work (app modes
+`--gamepad-rate`, `--latency`).
+
+**Gates.**
+- `just gamepad-rate`: PASS under the revised gate. Xbox Elite 2: 125 Hz over USB (both the
+  GameController and HIDAPI drivers), ~44 Hz over Bluetooth; idle = redrawing, max gap 2.1
+  report periods. Plain Bluetooth and USB both work; USB↔Bluetooth hot-plug works.
+- `just latency` on **RME MADIface Pro (79250639)**: 310 samples = **6.46 ms** at 48 kHz/64
+  (driver reports 157 + 153 exactly; Max measured 311). Over the 6 ms gate; this is the
+  interface's limit, accepted by the human, who keeps 48 kHz/64 as the default. For reference:
+  48k/32 = 5.12 ms, 96k/64 = 4.90 ms, 96k/32 = 4.23 ms.
+
+**Try.** `just run`, pick the MADIface in Audio settings, play: you should hear the dry mic on
+outputs 1–2 and see the meter move. Move sticks: the filled dot stays at the centre inside the
+grey deadzone circle and reaches the edge at full throw.
+
+**Gotchas for next session.**
+- YUP's macOS main loop pumps SDL at ≤ 60 Hz (YUP_UPSTREAM.md), hence the poll thread. Never
+  call SDL gamepad functions from another thread; the poll thread is the only producer of both
+  queues.
+- macOS asks for **Input Monitoring** the first time a gamepad is unplugged/replugged (SDL's
+  HID path); approving it quits the app. Run gamepad tests through the bundle (`open`, as `just
+  gamepad-rate` does) so the app's own permission applies.
+- Elite 2 paddles arrive as A/B/X/Y (controller firmware default profile), not as paddle buttons.
+- `yup::File::userApplicationDataDirectory` is `~/Library` on macOS; add `Application Support`.
+- In zsh, `$args` isn't word-split: use `${=args}` when scripting app flags.
+- A new source file is picked up only on the second Xcode build after adding it (glob re-check).
+
+## 2a. Engine core — 2026-11-30
+
+**Built.**
+- `engine/core/`: `EffectNode` (per PLAN §3) with atomic params that survive recompiles,
+  common `trim_in`/`trim_out`/`bypass` (smoothed linear crossfade to dry) and in/out
+  `MeterSlot`s (peak, RMS, clip latch); `ParamSpec`, `LinearSmoother`, `ChannelBuffer`.
+- `engine/graph/`: `RigModel` (DataTree + schema; `*.tubarig.json` =
+  `{ schemaVersion: 1, rig: <DataTree JSON> }`; Node/Param/Cord children); `RigDescription`
+  (plain copy for the worker thread); `BlockRegistry`; `RigCompiler` (node reuse by id+type,
+  Kahn topological order with cycle detection, auto channel widths, mono↔stereo mixing at the
+  wire, latency compensation with per-cord delays, every buffer preallocated); `RenderPlan`;
+  `Engine` (compile worker, single atomic `EngineSnapshot*`, verify-after-store acquire,
+  `ReleasePool` frees retired snapshots off the audio thread; chunks device blocks to maxBlock).
+- Blocks: Input (device channel, DC block, HPF 20 Hz default; input meter = raw device signal),
+  Output (two device channels from `first_channel`, DC block, optional HPF; input trim = master),
+  Gain.
+- `tubarig-render --rig R --in IN.wav --out OUT.wav [--block N] [--tail S]` prints per-block meters.
+- App: plays the current rig live (last session's `current.tubarig.json` in Application Support,
+  else Input → Gain → Output); "Load rig..." button and `--rig FILE`; per-block meter strip
+  (click clears clip latches).
+
+**Gates.** `just test`: 18 tests (model round trip and rejection, gain accuracy, compile
+errors, node reuse, latency-compensated parallel paths, 44.1/48/96 kHz × blocks 1–2048, 300
+publishes while an audio thread runs, meters). `just rtsan`: clean, including the CLI render of
+the tuba fixture, and two death tests proving RTSan catches an allocation inside a block run
+through `Engine::process`. Heard live by the human: loading `gain_chain.tubarig.json` while
+playing drops 6 dB with no click.
+
+**Try.** `just run`, play, watch the meter strip; Load rig → `tests/fixtures/rigs/gain_chain.tubarig.json`.
+
+**Gotchas for next session.**
+- Click-free rig loads today come only from node reuse (same id and type → same instance,
+  params smoothed). A changed type or new id swaps hard until SwapManager (3a).
+- RTSan: this clang has no public `ScopedSanitizeRealtime`; use `TUBARIG_NONBLOCKING`. Test
+  allocations must survive the optimiser (call `malloc` through a volatile pointer).
+- Rig param values the model doesn't mention reset to defaults on recompile; bindings (Step 5)
+  must re-assert their targets each block.
+- `MeterSlot::take()` has one consumer: the UI strip (or the CLI report), not both.
+- The Output block has no output port, so its `trim_out`/`bypass` do nothing; use its input trim.
+
+## 2b. EQ and Overdrive — 2026-11-30
+
+**Built.**
+- `engine/dsp/RbjBand.h`: one yup_dsp RBJ biquad (TDF-II, double state) per channel with
+  smoothed freq/Q (one-pole on the log) and gain (one-pole, dB), redesigned per 16-sample
+  sub-block only while moving; 0 dB bells/shelves are skipped. `PassFilter`: Butterworth
+  HP/LP, 12 or 24 dB/oct, on/off and slope are 20 ms crossfades.
+- `EQ` block: HP, low shelf, 3 bells, high shelf, LP (21 params).
+- `Overdrive` family, variants `Simper` and `Tape`, sharing: pre-emphasis high shelf
+  (800 Hz, `emphasis_db`) → 4× polyphase-IIR halfband oversampling (yup_dsp) → core → tone
+  LP → down → exact inverse de-emphasis → mid trim bell → mix with latency-aligned dry.
+  Common params `drive_db, emphasis_db, mid_db, mid_hz, tone_hz, mix` (role-tagged); level is
+  `trim_out`. Latency 5 samples at 48 kHz, reported, so parallel paths line up.
+  - Simper: from `sousa_fx_generator` simper_overdrive (rated 5): diode feedback solved by
+    bracketed Newton, op-amp rails, level matching to the −12 dBFS/200 Hz reference.
+    Extras `gain_db, tight_hz, asym`.
+  - Tape: Airwindows ToTape9 (MIT, rated 5), ported from the original C++, per channel.
+    Extras `tilt, shape, flutter_ms, flutter_hz, bias, head_bump, head_hz, clip_db`.
+- `EffectNode` bypass now delays its dry copy by `latencySamples()`, so bypassing a latent
+  block stays time-aligned.
+- Rig fixture `tests/fixtures/rigs/eq_overdrive.tubarig.json` (EQ → Simper → Tape, plus a
+  parallel −12 dB dry path), rendered by `just rtsan`.
+
+**Gates.** `just test`: 24 tests; EQ vs the analytic curve (analog prototypes bilinear-mapped,
+computed independently of yup's designer) within ±0.1 dB for 4 settings × 15 freqs × 44.1/48/96
+kHz; EQ flat by default and HP toggle click-free; Overdrive mix 0 = dry delayed by exactly
+the reported latency; Simper level-matched (±1.5 dB at 0/12/24 dB drive) and distorting;
+Tape THD rises with drive; both survive 44.1/48/96 × blocks 1–2048. `just rtsan`: clean,
+including the new rig render. CPU: 14 s of audio through EQ + both overdrives in 0.5 s
+(RelWithDebInfo), ~4 % of a core. Heard live by the human on the eq_overdrive rig: sounds good.
+
+**Try.** `just run`, Load rig → `tests/fixtures/rigs/eq_overdrive.tubarig.json`: a 700 Hz lift,
+Simper at 70 % mix into Tape with slight flutter, under a quiet clean path. Expect warm grit
+that stays about as loud as the dry tuba, more bark on loud notes.
+
+**Gotchas for next session.**
+- ToTape9's knobs depend on sample rate through `overallscale`; at 4× oversampling it runs at
+  ~4.35 (ClipOnly spacing 4). Its flutter buffer is sized in `prepare()` for 10 ms.
+- The app has no parameter UI yet; tweak params in the rig JSON and reload.
+- Changing a node's variant (Simper ↔ Tape) on the same id builds a new instance, so it swaps
+  hard until SwapManager (3a); param values carry over only through the rig file.
+
+## 2c. Delay and Reverb — 2026-11-30
+
+**Built.**
+- `engine/dsp/DelayLine.h`: power-of-two buffer, Hermite cubic read; shared mix law (dry at
+  unity up to 50 %, wet reaches unity at 50 %).
+- `Delay` (variant `Digital`, tail `ringOut`): `time_ms` 1–2000 (one-pole glide ~80 ms,
+  repitches), `feedback` 0–120 %, HP/LP (RbjBand) and a linked peak limiter in the loop
+  (`limit_db` caps what recirculates, after the feedback gain), `freeze` (input muted,
+  feedback 100 %, filters out of the loop; 20 ms crossfades), `mix`. Processed in 16-sample
+  sub-blocks; min time 1 ms guarantees reads never touch unwritten samples.
+- `Reverb` family (tail `ringOut`, stereo out): shared predelay (slew-limited, click-free) and
+  mix; common `mix, decay_s, predelay_ms, damp_hz, width`.
+  - `Plate`: Dattorro (DAFx-99 Table 1 taps), from `sousa_fx_generator` rev_plate_dattorro
+    rev. 3 (rated 5); true RT60 decay; extras `diffuse, wobble_ms, wobble_hz`.
+  - `Freeverb`: `yup::Reverb`; decay_s mapped to comb feedback (0.6–10 s), damp_hz to damping.
+- Rig fixture `tests/fixtures/rigs/full_chain.tubarig.json` (Gain → EQ → Simper → Delay →
+  Plate), rendered with a 4 s tail by `just rtsan`. Test helper `tests/NodeRunner.h`.
+
+**Gates.** `just test`: 30 tests (echo timing ±1 sample and 50 % repeat ratio; 120 % feedback
+bounded by the limiter and still ringing; freeze holds within 1 dB and decays after release;
+reverb RT60 within 30 % for both variants at 1.5 and 4 s; mix 0 = dry exactly, mix 100
+stereo; all three at 44.1/48/96 × blocks 1–2048). `just rtsan`: clean. Heard live by the
+human on the full chain: sounds good. CPU: 18 s rendered in 0.4 s (~2 % of a core).
+
+**Try.** `just run`, Load rig → `tests/fixtures/rigs/full_chain.tubarig.json`. Swap
+`"variant": "Plate"` for `"Freeverb"` in the file to compare.
+
+**Gotchas for next session.**
+- Freeze keeps the loop limiter active, so frozen material louder than `limit_db` is held at it.
+- Freeverb's decay mapping assumes its mean comb length (31.2 ms); damping only bites above
+  ~7 kHz at 48 kHz (yup::Reverb caps it at 0.4).
+- Variant changes and deletions still swap hard; ring-out arrives with SwapManager (3a).
+  `tailEstimateSeconds()` is implemented for Delay (repeats to −80 dB, 12 s cap) and Reverb (decay_s).
+
+## 3a. Tail policies — 2026-11-30
+
+**Built.**
+- `engine/graph/Swap.h`: `SwapClock`, `SwapEnvelope` (equal-power or unity-sum fades on a
+  raised-cosine time base, so no slope corners), `Ghost` (an outgoing node that keeps
+  running, with its own clock and retire logic).
+- `RigCompiler` now diffs against the previous compile (`RigCompiler::State`, owned by the
+  Engine):
+  - A replaced (variant/type change) or deleted node becomes a **Ghost**, wired by id to
+    whatever has those ids now. `crossfade`: output equal-power out over 30 ms. `ringOut`:
+    what live blocks feed it fades over 20 ms (unity-sum), output stays at unity; retires
+    when RMS < −80 dBFS for 100 ms, or fades over 500 ms from min(tailEstimate × 1.5, 12 s).
+    `instant`: a 5 ms equal-power crossfade (so gains never jump). Ghost→ghost links pass
+    at unity, so deleting a delay and a reverb together rings out as a chain.
+  - New nodes fade in with the outgoing node's policy (else their own); cords that appear
+    or vanish between kept nodes (the gap a delete closes, the cord an insert replaces)
+    fade with the policy of the block next to them.
+  - Unnamed params on a replacement of the same family copy over **by role tag**.
+  - Compensation delays are shared across compiles while the cord and delay stay, so
+    recompiles no longer zero parallel-path delay lines (that was a small click before);
+    a changed delay crossfades old into new.
+- `Engine`: `setRig()` waits (≤ 250 ms) for the live plan's fade-ins before publishing the
+  next one; `setSwapFades(false)` for hard-swap references; `getNumGhosts()`.
+- `tubarig-render --swap-test --block N` (`cli/SwapTest.cpp`): an 11-state script over the
+  full chain (Overdrive Simper↔Tape, Reverb Plate↔Freeverb, delete/insert of Delay, EQ,
+  Reverb, Gain) every 750 ms over both tuba fixtures and a 30 Hz–2 kHz sweep; ring-out cases.
+- Fixture rigs `full_chain_swapped.tubarig.json` (Tape, Freeverb, no Delay) and
+  `dry.tubarig.json` (Input → Gain → Output).
+
+**Gates.** `just swap-test` (built in the optimised RTSan tree, so the swap path is also
+RT-checked) PASS at 32/64/128: 0 frames over the no-swap baseline + 3 dB (worst +1.6 dB);
+the same script with hard swaps trips 20–211 frames (up to +77 dB), proving the detector;
+finite; worst block 9 % of budget. Ring-out: after deleting Reverb / Delay / both, or Plate→
+Freeverb, the next 200 ms are within 2 dB of the no-swap tail (hard swaps: −25 to −50 dB);
+every tail retires by itself. `just test`: 31 tests. `just rtsan`: clean. Heard live by the
+human loading full_chain → full_chain_swapped → dry → full_chain while playing: sounds good.
+
+**Try.** `just run` on `full_chain.tubarig.json`, play and hold a note, then Load rig →
+`full_chain_swapped.tubarig.json` (drive changes character, delay echoes and plate tail
+keep ringing under the new Freeverb), → `dry.tubarig.json` (all effects go; echoes and
+reverb ring out naturally), → back to `full_chain` (effects fade in). No clicks anywhere.
+
+**Gotchas for next session.**
+- Click metric: per-10 ms-frame peak of the 2nd difference vs the max of no-swap renders of
+  the rigs before/after the swap **and the five before** (ghost tails still sound there).
+  Linear fades failed it (a slope corner on a 41 Hz sine reads +30 dB); keep fades smooth.
+- Ghosts never change port widths of live nodes; ports, latency and compensation come from
+  the rig's own cords. A ghost's latency is not compensated (comb for ≤ 30 ms at most).
+- Swaps from an empty rig don't fade (first load plays immediately).
+- Rewiring between kept nodes gets a plain 30 ms crossfade per cord here; the full subgraph
+  crossfade, bypass via the same path and the CPU guard are 3b.
+- If ghost links would form a cycle, the swap falls back to hard (with a warning).
+
+## 3b. Rewiring and bypass — 2026-11-30
+
+**Built.**
+- **Rewiring.** Cords added or removed between kept blocks crossfade (from 3a). A reorder
+  (a → b becomes b → a) would loop old cords into new ones; the compiler now finds the
+  kept blocks on such a loop whose inputs changed and **rebuilds** them as fresh instances
+  (retrying the compile; state untouched until it succeeds). The old instances ghost out on
+  the **old wiring** (ghosts that went out together link to each other, `Ghost::*Link::peer`),
+  the new ones fade in on the new — old subgraph → new subgraph. A ring-out ghost feeding a
+  short crossfade ghost also feeds the replacement, so tails survive. If a ghost's target
+  later disappears it follows it into that block's ghost.
+- **Bypass** (in `EffectNode`) follows the tail policy, with S-curve unity-sum fades against
+  the latency-aligned dry: crossfade/instant → wet→dry over 30 ms, process() stops when fully
+  bypassed and the block is `reset()` before it fades back in; ringOut → input fades out over
+  20 ms while dry fades in and the tail keeps ringing, then (silent 100 ms + 20 ms fade)
+  process() stops.
+- Retiring a tail on silence now fades its last 20 ms (ghosts and ring-out bypass) instead of
+  stepping to zero from −80 dBFS.
+- **CPU guard.** Every node's process time is metered on the audio thread (EMA, ns/sample;
+  `steady_clock`). `Engine` projects load = live blocks + live ghosts + new instances (costed
+  by type/variant, else what they replace); over `setCpuBudget()` (default 70 %) `setRig()`
+  waits for tails to retire (≤ 13 s, newest request wins), `setRigNow()` warns.
+- Swap-test script grows to 21 states: + bypass toggles (Reverb, Overdrive), reorders
+  (Reverb↔Delay, Overdrive↔EQ) and a series → parallel split; each input starts at a
+  different point in the cycle. Fails on any hard fallback. Ring-out cases + "delete Reverb
+  after Delay", each with a click check at the swap. Fixtures `full_chain_reordered` and
+  `full_chain_bypassed` (all four effects bypassed).
+
+**Gates.** `just swap-test` PASS at 32/64/128: 0 frames over baseline + 3 dB (worst
++1.6 dB), 0 hard fallbacks, hard-swap reference 20–323 frames over; worst block ≤ 8 % of
+budget (one 58 % outlier at 128, OS jitter). `just test`: 35 tests (+ ring-out bypass,
+reorder rebuild, CPU guard queueing, bypass toggled by a rig reload). `just rtsan`: clean. Heard live by
+the human: no clicks on any load, and the all-bypassed rig drops the effects.
+
+**Try.** `just run` on `full_chain`, play, then Load rig → `full_chain_reordered` (Overdrive
+before EQ, Reverb before Delay: echoes of a reverb now; the old order's tails ring out),
+→ `full_chain_bypassed` (EQ, drive, delay and reverb all bypassed: the echoes and reverb
+stop taking input and ring out, then it is the dry tuba), → `full_chain`. No clicks.
+
+**Gotchas for next session.**
+- The 1e-4 click floor equals −80 dBFS: anything that "stops" at that level must still fade.
+- Series rebuilds fade each block (sin × sin), so a reordered chain dips ~3 dB for 30 ms.
+- The CPU guard's costs come from Debug builds when running `just run`; numbers are high
+  there. The guard only waits while ghosts exist (waiting can't help otherwise).
+- Bypass is a param, not a recompile: bindings (Step 5) can toggle it directly.
+- Bypassing a ring-out block doesn't silence it at once (its tail rings, by design), and the
+  mini-rig's drive is mild: the first bypass fixture (drive + reverb only) sounded unbypassed
+  to the human. The engine was verified correct; the fixture now bypasses everything.
+
+## 4a. Canvas and Rig editor — 2026-11-30
+
+**Built.**
+- `app/canvas/Canvas`: the shared editor canvas in the Pd look (§5). White page, 1-px black
+  boxes with a JetBrains Mono label (`type variant`), inlets on top and outlets on the bottom
+  edge, straight cords (2 px audio, 1 px control), blue selection. Zoom/pan maths, port and
+  cord hit tests and the wire-drag state machine adapted from YUP's `AudioGraphComponent`
+  (ISC), decoupled from `AudioGraphModel`. One component paints everything (no child per box).
+  Click/shift-click/rubber-band select, drag boxes, drag outlet→inlet (or onto a box) to
+  connect, click a cord to select it, Delete/Backspace, Esc, two-finger scroll pans,
+  cmd+scroll zooms, space or middle-drag pans.
+- `engine/graph/RigEdits`: the editor's operations on `RigModel` (one undo transaction each):
+  `addBlock` (unique ids `delay`, `delay2`…), `deleteBlocks` (closes the gap: every
+  surviving block that fed a deleted chain is wired to every block it fed, unless already
+  wired or looping), `insertOnCord`, `connect` (refuses duplicates, bad ports, loops),
+  `disconnect`, `setVariant`, `moveBlock`; `blockCatalog()` (ports, policy per variant).
+- `app/editor/RigEditor`: palette of block types (drag onto the canvas; onto a cord to insert),
+  drag an unconnected box onto a cord to insert it, click the underlined variant for the
+  variant dropdown (hot-swap), right-click background for an Add menu, thin in/out peak bars
+  beside each box. Every edit → `RigSession::commit()` (recompile + save current.tubarig.json;
+  moves only save). Replaces the meter strip in the main window (gamepad view on the right).
+- **Swap fix found by the edit test:** a block that goes out (ghost) now keeps the old cord's
+  compensation delay on its input (and output) links. Before, replacing a ring-out block fed
+  by two latency-mismatched paths made its input jump by the compensation (5 samples behind
+  Overdrive) at the swap: +9.6 dB on the sweep.
+
+**Gates.** `just swap-test` now also runs `tubarig-render --edit-test` (14 editor operations
+on `full_chain` via `edits::` — variant dropdowns, palette drops onto cords, delete with gap
+closing, multi-delete, parallel send connect/disconnect, drag a box onto a cord, a refused
+loop — each 750 ms apart, same click/finite/load/fallback checks): PASS at 32/64/128, worst
++1.6 dB (+3.00 dB once at 128, see gotchas), hard-swap reference trips. `just canvas-fps`
+(new): 20 boxes, 60.0 frames/s at 60 Hz with audio and meters running, paint 1.2 ms mean in
+Debug. `just test`: 36 (+ RigEdits). `just rtsan`: clean. Heard live by the human editing while
+playing (variant dropdown, palette inserts, deletes, cords): sounds good.
+
+**Try.** `just run` (on `full_chain`), play, then: click `Simper` on the Overdrive box →
+Tape (drive changes, no click); drag `Delay` from the palette onto a cord (echoes fade in);
+click the Reverb box, Delete (tail rings out, the gap closes); drag from Gain's outlet to the
+Reverb inlet for a parallel send; click a cord and Delete it.
+
+**Gotchas for next session.**
+- `MeterSlot::take()` has one consumer, now the Rig editor. `app/ui/BlockMeterStrip` is no
+  longer shown; the Gain Strip (4b/5c) must share readings with the editor, not take() too.
+- Every edit is already an undo transaction on `RigModel::getUndoManager()`; 4b only needs to
+  wire undo/redo keys and call `RigSession::commit()` after undo().
+- Removing a dry cord while a chain fades in (Gain→Output → full chain) is an equal-power
+  crossfade of correlated dry signals: a +3 dB, 30 ms bump. It sits exactly at the click
+  margin at 128 (deterministic). A unity-sum fade for cords replaced by an insert would fix it.
+- Box widths assume a 0.6 em monospace advance; changing the font means changing `labelWidth`.
+- `RigSession::setAutoSave (false)` for test modes, so they never replace the user's rig.
+
+## 4b. Inspector, undo, Gain Strip, power button — 2026-11-30
+
+**Built.**
+- **Power button** (toolbar, `Engine::setPower`). Off: the output fades out over 50 ms, then
+  `Engine::process` outputs silence and acquires nothing; `setRig()`/`setRigNow()`/`prepare()`
+  only store the rig; `collectGarbage()` drops the plan with every ghost and node. On: one
+  compile into fresh nodes (empty delay lines and reverbs), raised-cosine fade-in over 50 ms
+  applied to **both the device inputs and the outputs** (fading only the output let fresh
+  delays/reverbs see the input start mid-waveform; the echo replayed that step at full level,
+  +28 dB). The app starts on; power isn't saved. Toolbar shows "POWER OFF" while off.
+- **Undo/redo**: cmd+Z, shift+cmd+Z, cmd+Y → `UndoManager::undo/redo` + `RigSession::commit()`.
+  **Copy/cut/paste** (cmd+C/X/V; pastes offset 20 px each time, pasted blocks selected) and
+  cmd+A, via new `edits::copyBlocks/pasteBlocks` (params and inner cords come along, fresh ids).
+- **Inspector** (`app/editor/Inspector`, right of the canvas): every parameter of the single
+  selected block as Pd-style sliders (log/dB/integer/toggle tapers from `ParamSpec`, now in
+  `CatalogEntry::params`). Drag (shift = fine), double-click = default, click toggles (bypass).
+  A drag writes the live node immediately and the model in one undo transaction, then commits
+  on mouse-up (`edits::setParam (…, newTransaction)`).
+- **MeterBank** (`app/ui/MeterBank`): the single `MeterSlot::take()` reader, shared by the
+  canvas box meters and the **Gain Strip** (`app/ui/GainStrip`, bottom right): one meter per
+  block in signal order, main path (longest Input → Output chain) or "all", RMS bar in zones
+  (green/yellow/orange), 1.5 s peak-hold tick, red box latched above −1 dBFS (click clears),
+  ±dB stage deltas. Meters freeze while power is off. `BlockMeterStrip` removed.
+- `--rig` with a bad path now falls back to the startup rig instead of an empty one.
+
+**Gates.** `just test`: 40 (+ `RigEdits.UndoRedoEveryEditType` — add, insert, connect,
+disconnect, variant, move, param new/existing, bypass, delete with gap closing, paste: each
+undo restores the JSON exactly, redo re-applies, whole history unwinds to the loaded file;
+`RigEdits.CopyPaste`; `Power.OffFiftyEditsOn` — full chain playing, power off (exact silence,
+no compile, 0 ghosts), 50 edits through `edits::` + `setRig`, power on: node list equals a
+fresh compile of the final rig, every node a fresh instance, worst click frame **+0.21 dB**
+vs the final rig playing all along (gate +3 dB), level within 3 dB after 1.5 s;
+`Power.IdempotentAndStoresRig`). `just rtsan`: clean. `just swap-test`: swap and edit PASS
+at 32/64/128 (worst +1.6 dB). `just canvas-fps`: 60.0 fps, paint 1.0 ms mean. Heard and used live by the human: sounds
+good; inspector parameters work (after the catalog fix).
+
+**Try.** `just run`, play. Click the Delay box: the inspector shows its params; drag
+Feedback (echoes change at once), cmd+Z (back), shift+cmd+Z. Toggle Bypass on Reverb.
+Select Overdrive + Delay, cmd+C, cmd+V, wire the copy in. Watch the Gain Strip's deltas
+(EQ/drive gain) and hit the red box with a loud note, click to clear. Press **Power: on** →
+off (fades out, silence), make lots of edits (instant, no DSP), Power on: the new chain
+fades in over 50 ms with no burst of old echoes.
+
+**Gotchas for next session.**
+- `setPower (true)` compiles on the calling (main) thread and may wait up to 200 ms for the
+  off-fade if audio isn't running.
+- While off, compile errors only appear at power on (`setPower` returns the error).
+- Inspector values come from the model (Param child else default); a param a binding moves
+  (Step 5) won't show there unless the inspector also reads the live node.
+- `UndoManager` groups actions into transactions on a 500 ms timer too; a slow inspector drag
+  with pauses can split into several undo steps.
+- The Gain Strip's "main path" picks the longest chain; per-path toggles (§A6) are just
+  main/all for now. Delta labels compare smoothed RMS of consecutive shown blocks.
+- `--rig` (and Load rig) replace `current.tubarig.json`, as before; backups arrive in 4c.
+- Nodes made with a registry entry's raw `create()` have no params until `initialise()`;
+  use `BlockRegistry::create()`. (The catalog missed this at first: the inspector showed
+  only the block name, found by the human.)
+
+## 4c. Rig presets — 2026-11-30
+
+**Built.**
+- `engine/presets/PresetFile`: shared reader/writer for every preset kind (Bindings and
+  Performance join in 5c). Files are `{ "schemaVersion": N, "kind": "<kind>", "<kind>": … }`.
+  `read()` refuses newer versions and other kinds ("this is a bindings preset, not a rig"),
+  then runs migrations step by step on the parsed JSON, before it becomes a DataTree.
+- `engine/presets/migrations/`: one file per step plus a list (`RigMigrations.cpp`). Rig
+  schemaVersion is now **2**; `rig_v1_to_v2.cpp` adds the `"kind": "rig"` tag (v1 files were
+  always rigs). The fixtures stay at v1 on purpose, so the tests keep proving old files load.
+- `engine/presets/BackupRing`: 20 numbered backups, `backups/current.01.tubarig.json` newest;
+  skips a copy identical to the newest. `RigSession` backs up `current.tubarig.json` at
+  startup (the last session's rig), before every preset load (Load rig, `--rig`), and on quit
+  (after saving). Edits still save `current.tubarig.json` on every commit.
+- **Save rig...** button: saves a `.tubarig.json` anywhere and names the rig after the file.
+- A failed preset load no longer touches the current rig or the backups.
+
+**Gates.** `just test`: 44 (+ `Presets.SaveLoadRoundTripIsIdentical` — a rig with Unicode
+name, variants, fractional positions and awkward float params: save → load → save is
+byte-identical in memory and through a file, floats exact; `Presets.OldFilesLoadAndMigrate` —
+every fixture is v1, loads with its content untouched, saves as v2 with the kind tag and then
+round-trips identically; `Presets.RefusesWhatItCannotRead`; `Presets.BackupRingKeepsTwentyNewestFirst`).
+`just rtsan`: clean. `just swap-test`: swap and edit PASS at 32/64/128 (fixtures load via
+the migration). Checked live: launch + quit leaves the previous v1 rig as `current.02` and
+the session's v2 rig as `current.01`. Checked by the human: Save rig, then a load, left the
+saved rig as `current.01`; backups work well. (`~/Library` is hidden in Finder: use
+shift+cmd+G. A "Backups..." button is deferred to a later UX pass, by the human's choice.)
+
+**Try.** `just run`, edit, **Save rig...** → `~/Documents/My Rig.tubarig.json` (the toolbar
+shows "rig: My Rig"). Load rig → a fixture, then look in `~/Library/Application Support/
+TubaRig/backups/`: the rig you had is `current.01.tubarig.json`; load it back to undo the load.
+
+**Gotchas for next session.**
+- Numbers come back from JSON as ints when whole (`0`, not `0.0`), so a loaded DataTree is
+  not `isEquivalentTo` the in-memory one it came from; compare JSON text, or two loaded trees.
+- A new migration: add `rig_vN_to_vN+1.cpp`, list it in `RigMigrations.cpp`, bump
+  `RigModel::schemaVersion`, and keep a vN fixture. Bindings (5a/5c) gets its own `Kind` and list.
+- Backups go by content, not time: relaunching without changes adds none.
+- Loading a preset clears undo history (as before); the backup ring is the way back.
+
+## 5a. Binding engine, headless — 2026-11-30
+
+**Built.**
+- `engine/bindings/BindingModel`: DataTree `Bindings { Block { id, type, x, y, <settings> },
+  Wire { from, fromPort, to, toPort } }`, saved as `*.tubabind.json` through the 4c preset
+  reader (`"kind": "bindings"`, schemaVersion 1); `BindingDescription` is the plain copy
+  for the compiling thread. Settings are the block's other properties (strings or numbers).
+- `engine/bindings/BindingBlock.h`: port types Value/Gate/Trigger/Index/Vec2 (one `Signal
+  {x, y}` carries all; the §A3 coercions are allowed, anything else is a compile error),
+  `BindingBlock` (const `configure()` on the compiling thread, `tick()` on the audio thread),
+  `GraphAction` (trivially copyable), combine modes.
+- 16 blocks (`engine/bindings/blocks/BindingBlocks.cpp`, every §4.2 row): Button,
+  AnalogTrigger, Stick, DPad; Deadzone (scaled_radial default, radial, axial; inner/outer;
+  `inDeadzone`), SplitAxes; Toggle, LongPress; Logic (and/or/xor/not over wired inputs),
+  Select; Scale, Curve (power/exp/log/scurve/audio, bipolar); Smooth (up/down ms); Menu
+  (next/prev/set, wrap, names); Target (absolute/normalized/relative; combine
+  last/add/multiply/max/min/priority — a higher `priority` always wins, equal ones combine);
+  GraphAction (bypass toggle/on/off, variant next/prev/name, preset name).
+- `BindingCompiler` / `BindingProgram`: checks ports, types and one wire per input; Kahn
+  order (a loop is an error; no Previous block yet); resolves each Target's `node.param` to a
+  parameter slot in **that snapshot's** plan (live nodes only, never ghosts); unresolved →
+  no-op + warning + `Engine::getUnresolvedTargets()`. **State carry-over:** block instances
+  are shared by successive programs while id and type stay (only the audio thread touches
+  state; config is per program), so latches, menus and smoothing survive any recompile.
+- `Engine`: `EngineSnapshot { plan, bindings }`; `setBindings()` recompiles the current rig
+  with the new bindings (nodes reused); `process (…, const ControllerState* pad)` ticks the
+  bindings once per device block before the plan, then writes combined params (clamped);
+  graph actions go audio → main through an SPSC queue (`popGraphAction()`).
+- App: `AudioEngine` passes its ControllerState; the main timer applies graph actions as
+  Rig edits (`RigSession::applyGraphAction`: bypass/variant via `edits::`, preset loads
+  `Application Support/TubaRig/presets/<name>.tubarig.json`). Bindings load from
+  `current.tubabind.json` or `--bindings FILE` (which becomes current).
+- Fixture `tests/fixtures/bindings/full_chain_demo.tubabind.json` for `full_chain`.
+- Fixed on the way: `presets::read` checks the kind before the version (a rig file loaded
+  as bindings said "newer TubaRig"); the engine's "recompile current" request reads the rig
+  at compile time (queuing a copy could publish an empty rig over a `setRigNow`).
+
+**Gates.** `just test`: 54 (+10 Bindings: stick → deadzone → split → curve → smooth →
+scale → delay feedback (the 5b scenario, headless); buttons/toggle/long press/graph actions
+(one request per gesture); menu/select/logic/D-pad and add-combine; target modes (log-taper
+normalized, relative accumulation, priority over order); state survives a bindings + rig
+recompile, a type change starts fresh; **deleting the targeted node makes the binding a
+no-op** (unresolved reported, the ghost isn't written, re-adding the node re-resolves);
+compile errors (type mismatch, loop, bad settings) leave the rig playing; determinism;
+model round trip + deadzone modes; the demo fixture resolves). 20 repeats of the
+Bindings/Engine/Power tests: no failures. `just rtsan`: clean with every block type ticked
+through `Engine::process`. `just swap-test`: PASS ×6. Played live by the human with the
+demo bindings on `full_chain`: feels good.
+
+**Try.** `just run` (on `full_chain`; the demo bindings are already current, or pass
+`--bindings tests/fixtures/bindings/full_chain_demo.tubabind.json`), play and:
+- push the **left stick up**: delay feedback rises from 45 % to 110 % (squared curve,
+  smoothed) — long, building echoes; let go and it eases back;
+- squeeze the **right trigger**: reverb mix 25 → 80 %;
+- **tap A**: reverb bypass toggles (tail rings out / fades in); **hold A** 0.4 s: Overdrive
+  switches Simper ↔ Tape;
+- **hold LB**: delay freeze (the echoes hold until you release).
+
+**Gotchas for next session.**
+- A wired Target writes every tick, so the inspector can't move a bound parameter (the
+  binding re-asserts it); that's the intended "bound" behavior but may surprise.
+- Bindings tick once per device block (64 samples ≈ 1.3 ms): a press shorter than one block
+  is missed (the pad reports every 8 ms, so it can't happen with the Elite 2).
+- A bindings-only change recompiles the rig too (no swaps, nodes reused) — cheap, but it
+  goes through the transition wait like any setRig.
+- `Engine::process` gained a `pad` argument (defaults to null = idle pad).
+- The CLI's sample-vector alias was renamed `Samples` (it clashed with `tubarig::Signal`).
+- Binding state is kept across power off/on and device restarts (it's controller state).
+- Variant swaps by a Graph Action go into the rig's undo history.
+
+## 5b. Binding editor — 2026-11-30
+
+**Built.**
+- `app/editor/BindingEditor` on the shared canvas: palette of the 16 binding blocks,
+  boxes labelled `type` + key settings (`Button a`, `Target delay.feedback`), cords by port
+  type — Value/Gate thin, **Trigger dotted, Index dashed, Vec2 double** — a Target whose
+  node/param isn't in the rig is **red**. **Live number boxes** beside every block (values;
+  filled squares for Gates/Triggers; sinks show their input), read from a lock-free monitor
+  in the live `BindingProgram` (`Engine::getBindingValues()`, under the compile lock so the
+  snapshot can't be retired). Status line: compile error, Learn hint, or unresolved count.
+- `app/editor/BindingSettingsPanel` (right): each setting from the block's new
+  `SettingSpec`s — menus for choices, Rig blocks, a block's parameters (from the catalog) and
+  Graph Action arguments (toggle/on/off, next/prev/variants, preset files); typed numbers
+  and names (`yup::InPlaceTextEditor`); inlets/outlets with their types; why a box is red.
+- `engine/bindings/BindingEdits` (`bedits::`): add, delete, connect (type check with the §A3
+  coercions, loop check, a new wire into a used inlet replaces it), disconnect, move, set,
+  copy/paste, `summary()`; each one undo transaction. Keys as in the Rig editor.
+- **Learn** (toolbar "Learn"): move a gamepad control → its Source block drops (Button with
+  its name, D-pad, Stick/AnalogTrigger with its side; waits for all controls to rest between
+  learns); in the Rig view, click a parameter in the inspector → a **normalized** Target for
+  it drops (the click doesn't edit while learning). Sources line up along the top, targets
+  along the bottom; each learn is one undo step.
+- Toolbar: **View: rig / bindings**; Load/Save follow the view (`.tubabind.json`);
+  bindings join the backup ring and the save on quit. `--view bindings` starts there.
+- Shared `app/canvas/Palette` (both editors); `CanvasCord::style`, `CanvasBox::error`.
+- Taper maths (`toNormalized`/`fromNormalized`) moved to `engine/core/Params.h`.
+- Demo fixture respaced into top-to-bottom chains.
+
+**Gates.** `just test`: 57 (+ `BindingEdits.OperationsAndUndo` — every editor operation
+undoes and redoes exactly; `BindingEdits.RefusalsLabelsAndStyles` — type/loop/port refusals,
+labels, port types, every block describes itself; `Bindings.LiveValuesForNumberBoxes`).
+`just rtsan`: clean. `just swap-test`: PASS ×6. `just canvas-fps`: PASS. **Human gate
+passed:** the human built "left stick Y → delay feedback, with deadzone, curve and
+smoothing" in under 2 minutes.
+
+**Try.** `just run`, **View: rig**, select the Delay box, **Learn: on**, push the left
+stick up (a `Stick left` drops), click **Feedback** in the inspector (a `Target
+delay.feedback` drops), **Learn: off**, **View: bindings**. Drag Deadzone, SplitAxes, Curve
+and Smooth from the palette; wire Stick → Deadzone → SplitAxes (outlet 2, `up`) → Curve →
+Smooth → Target. Push the stick: the number boxes move and the echoes build.
+
+**Gotchas for next session.**
+- macOS re-asks for the microphone after every rebuild (the app's signature changes).
+- A fresh program's number boxes read 0 until its first tick (one audio block).
+- `BindingSettings` (engine, a block's settings map) vs `BindingSettingsPanel` (UI).
+- The inspector only shows Rig parameters; binding settings live in the settings panel.
+
+## 5c. Perform view and presets — 2026-11-30
+
+**Built.**
+- `engine/presets/Performance`: `*.tubaperf.json` = `{ "schemaVersion": 1, "kind":
+  "performance", "performance": { name, notes, rig: <whole rig preset>, bindings: <whole
+  bindings preset> } }`. The rig and bindings are embedded as complete documents, so each runs
+  its own migrations. `RigSession::loadPerformanceFile` (backs up first, replaces rig and
+  bindings, both through the hot-swap path) / `savePerformanceAs`.
+- **Target fallback** (§A7): a Target resolves by `node.param`; if that node is gone, by its
+  new `node_type` setting + role tag (the first live block of that type, in signal order, whose
+  param id or role matches). Learn and the settings panel's node menu fill `node_type`. (Not
+  `type`: that's the block's own type property.)
+- **Perform view** (View button cycles rig → bindings → perform; `--view perform`): the
+  performance name and notes, an **Active Bindings** list (`app/ui/ActiveBindings`: every
+  Rig parameter a Target drives, live value + a bar along its taper, black while moving and for
+  a second after; Targets not in the rig in red), the Gain Strip enlarged below, the controller
+  view on the right. `Engine::getBoundParams()` reads it from the live program.
+- Load/Save follow the view: `Load perf...` opens in the factory folder.
+- **Factory presets** in `presets/factory/` (one controller layout: left stick up = the main
+  move, RT = the wet amount, tap A = on/off of the signature effect):
+  - **Clean Tuba**: EQ (HP 35, −2 dB at 250, +2 dB at 2.5 k) → Plate 15 %. RT: reverb mix
+    15–45 %; left stick up: decay 1.8–6 s; tap A: reverb on/off.
+  - **Dub Delay Solo**: EQ → Delay 430 ms (dark loop, 250 Hz–2.5 kHz) → Plate. Left stick up:
+    feedback 55–112 %; right stick up: brighter repeats (LP 2.5–7 kHz); RT: delay mix 35–75 %;
+    hold LB: freeze; tap A: delay on/off.
+  - **Grit + Plate**: Gain → EQ (+3 dB at 700) → Simper 12 dB, 80 % → Plate. Left stick up:
+    drive 12–30 dB; RT: plate 25–70 %; tap A: drive on/off, hold A: Simper ↔ Tape; tap B:
+    plate on/off.
+
+**Gates.** `just test`: 61 (+ `Presets.BindingsRoundTripIsIdentical`,
+`Presets.PerformanceRoundTripIsIdentical` (Unicode notes; parts equal their sources; kinds
+refuse each other), `Bindings.TargetFallsBackToNodeType`, `Presets.FactoryPresetsLoadAndPlay`
+(each factory preset compiles with every Target resolved, plays above −30 dBFS RMS and below
++6, stays finite, and left stick up + RT move at least two parameters)). `just rtsan`: clean
+(the factory presets tick under RTSan too); 5 repeats of Bindings/Presets/Power under RTSan
+pass. `just swap-test`: PASS ×6. `just canvas-fps`: 60.0 fps. Played live by the human: all
+three factory presets sound good and play right.
+
+**Try.** `just run`, **View** until "View: perform", **Load perf...** → `Dub Delay Solo`.
+Play; push the left stick up: the `delay.feedback` row turns black and its bar climbs, the
+echoes build; squeeze RT for more echo; hold LB to freeze. Load `Grit + Plate` and `Clean
+Tuba` the same way; their notes sit at the top of the view.
+
+**Gotchas for next session.**
+- Factory presets load from the source tree (`TUBARIG_FACTORY_DIR`) until packaging puts them
+  in the bundle (young-tubist release).
+- The factory files were generated by a script, not saved by the app, so their formatting
+  differs from what TubaRig writes (content round-trips; the test compares models, not text).
+- Graph Action "preset" still loads `presets/<name>.tubarig.json` (rigs only), not performances.
+- Loading a rig or bindings file alone clears the performance name; notes are only edited in
+  the file for now (UX pass).
+- Test gotcha: `setBindings` queues a background recompile; tests that then `setRigNow` and
+  read params per block must let it land first (50 ms), or it can publish mid-trace
+  (`Bindings.Deterministic` flaked under RTSan; fixed in the helper).
+
+## 6a. UX pass: canvas interaction — 2026-12-03
+
+The first UX pass after the mini-rig, from the human's notes after playing it (two sub-steps:
+6a interaction, 6b look). Both editors share the canvas, so each change covers Rig and Bindings.
+
+**Built.**
+- **Two-finger scroll follows the fingers** (both axes reversed in `Canvas::mouseWheel`).
+- **Scroll limits:** the boxes' bounding box plus a 60 px (screen) margin. Content that fits
+  can move until it touches a view edge; larger content until its far edge meets the view's.
+  The limit is recomputed from the boxes each time, so moving a box outward extends it. A view
+  already outside (after deleting boxes or zooming) can come back but not go further out, so
+  nothing jumps. Applies to scrolling and space/middle-drag panning; cmd+scroll zoom doesn't clamp.
+- **Insert on cord by outline:** a dragged unconnected box, or a palette drag preview,
+  highlights the cord its outline touches (nearest the centre if several); mouse-up inserts.
+  The palette preview is now the size of the real box (label `type variant` in the Rig view), and
+  the drop uses the highlighted cord (`Canvas::getDropCord()`), so what's lit is what happens.
+  Only editors that insert on cords (`onDroppedOnCord` set: the Rig view) highlight; the
+  Bindings view used to light wires it then didn't insert into.
+- **Green/red target port while dragging a cord:** `Canvas::canConnect` asks the editor;
+  `edits::canWire` / `bedits::canWire` are the check-only halves of `connect()` (which now
+  call them), so the colour always matches what mouse-up does (Rig: duplicate, loop, ports;
+  Bindings: port types with §A3 coercions, loop; a wire into a used input replaces it: green).
+
+**Gates.** `just test` (+ canWire agrees with connect in both editors' refusal tests),
+`just rtsan` clean, `just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps`
+60.0 fps, paint 1.0 ms mean.
+
+**Try.** `just run`. Two-finger scroll: the page moves with your fingers and stops a little
+past the furthest box. Drag a box near the edge, then scroll further out. Drag `Delay` from
+the palette so its outline just grazes a cord: the cord lights blue; let go to insert. Drag a
+cord from Reverb's outlet to Input (red: it would loop) and to Output (green).
+
+**Gotchas for next session.**
+- YUP drops SDL's natural-scrolling flag (YUP_UPSTREAM), so the scroll direction is
+  hard-coded for natural scrolling on.
+- Dragging a box doesn't auto-scroll at the view's edge; drop it, scroll, drag again.
+
+## 6b. UX pass: look — 2026-12-03
+
+**Built.**
+- **Theme: light / dark** (toolbar, right). `app/ui/Theme` holds one colour set; every file's
+  colour constants are now references into it (`const yup::Color& ink = theme::colors.ink`),
+  so a switch recolours the whole app on the next repaint. It also sets YUP's
+  `ThemePalette` (light or dark, built from page/ink/blue), so the toolbar buttons, menus
+  and the Audio settings window follow; in light mode the buttons are now light, not YUP's
+  default dark. Saved in `Application Support/TubaRig/appearance.txt` (`light`/`dark`),
+  applied at startup before any window paints. Meter zone colours are the same in both.
+  PLAN §5 notes dark mode as the human's choice.
+- **Gamepad view laid out like the controller:** LT/RT as horizontal bars with LB/RB
+  between, two large sticks, a D-pad cross (diagonals light two arms; no overlap) beside a
+  Y/X/B/A diamond, then View/Xbox/Menu/Share and LS/RS/P3/P4/P1/P2 in two even rows (labels
+  no longer squashed). Sticks show the raw position only (red while clicked); deadzones
+  are Deadzone binding blocks.
+- **Toolbar deadzone slider removed** (and `GamepadView::setDeadzone`).
+
+**Gates.** `just test`, `just rtsan` clean, `just canvas-fps` 60.0 fps (paint 1.2 ms mean).
+Not yet looked at by the human: both themes and the new gamepad layout (no screenshots taken
+this session).
+
+**Try.** `just run`, click **Theme: light** → dark and back; quit and relaunch (the choice
+stays). Open Audio... in each theme. With the Elite 2 connected, press the D-pad diagonals,
+the face buttons and the paddles; each lights its own shape.
+
+**Gotchas for next session.**
+- New colours go in `theme::Colors` (both sets), never as literals in a file.
+- YUP derives widget colours from the palette (WCAG contrast rules), so buttons may not match
+  the canvas exactly; override roles with `ThemePalette::setColor` if needed.
+- The canvas colours update on repaint only; anything cached in a texture would need a
+  repaint hook (nothing is today).
+
+## 6c. UX pass: drops and shift-drag — 2026-12-03
+
+From the human's notes after trying 6a/6b.
+
+**Built.**
+- **Insert on wire in the Bindings view** (box drag and palette drop): `bedits::insertOnCord`
+  checks the types at both ends (§A3 coercions): the wire's source → the block's inlet 0, its
+  outlet 0 → the wire's target. Palette drops are now centred on the drop point, like the preview.
+- **Red cord when a drop can't insert** (both views): the cord a dragged box or palette
+  preview touches lights blue if mouse-up inserts there, red if not (already wired, no
+  inlet/outlet, or wrong types). `canInsertOnCord` / `canInsertTypeOnCord` in `edits::` and
+  `bedits::` are the check-only halves; a box's own cords never count as touched.
+- **Shift-drag out of a cord** (as in Max), both views: shift-press a box and drag; once it
+  moves past the drag threshold, if all its cords are on inlet 0 / outlet 0 it comes out
+  (`extractBlock`, one undo step) and what fed it is wired straight to what it fed (Rig:
+  skipping duplicates; Bindings: where the types connect). The box keeps following the mouse
+  (the canvas keeps dragged boxes in place across `setContent`), so it can be dropped
+  straight into another cord. Otherwise shift behaves as before (a shift-click without a
+  drag toggles the box in the selection, now on mouse-up).
+
+**Gates.** `just test` (+ `RigEdits.ShiftDragExtractAndDropChecks`,
+`BindingEdits.InsertOnWireAndExtract`), `just rtsan` clean, `just swap-test` PASS (swap and
+edit at 32/64/128), `just canvas-fps` PASS. Checked in the app: Bindings palette drop of
+Smooth onto AnalogTrigger → Smooth lights blue and inserts; Stick (no inlet) lights red and
+drops unconnected. Shift-drag couldn't be driven from automation (it doesn't carry modifiers
+on a held mouse-down); the human checks it.
+
+**Try.** Bindings view: drag `Smooth` onto a Value wire (blue, inserts), `Stick` onto it (red).
+Shift-drag the Smooth box out of AnalogTrigger → Smooth → Scale: AnalogTrigger rejoins Scale.
+Rig view: shift-drag Delay out of the chain (echoes fade out, the chain closes), drop it
+onto another cord.
+
+**Gotchas for next session.**
+- Extract isn't in `just swap-test`'s edit script. Adding two steps moved the script's wrap
+  (Gain → Output, then the full chain as a rig load) onto a near-silent moment of the F-major
+  fixture at 32-sample blocks: a −78.5 dBFS second-difference blip (1.5 dB above the
+  −80 dBFS floor) reads +7 dB against the quiet baseline and fails. It happens with no-op steps
+  too, so it isn't extract. Unity-sum fades for inserts did not change it. Worth a look in an
+  engine session (new chain's fresh delay/reverb/tape starting under near-silence?).
+- Extract's audio path is the same cord fades as a delete closing a gap (already in the edit script).
+
+## YUP bump to 825dbebe — 2026-12-04
+
+An upgrade task of its own (AGENTS rule 10), on branch `yup-bump`. YUP 660b93a → `825dbebe`
+(15 commits, including the module refactor).
+
+**Changed.**
+- **Patch 0001 deleted:** YUP now has `YUP_ENABLE_SDL_JOYSTICK` itself (TubaRig sets it ON).
+  `patches/yup/` is empty (kept with `.gitkeep`); the configure-time patch loop stays.
+- **`Component::SafePointer`** replaces the `WeakReference<Component>` capture in the
+  Load/Save dialog callbacks (`app/Main.cpp`).
+- **Canvas scroll direction fixed** (found by the human, compared against Max): the axes
+  need opposite signs (SDL negates macOS's horizontal delta but not the vertical one); now
+  `offset += (-x, +y)`. The human tests through Synergy (MacBook trackpad driving the mini),
+  which may have confused earlier checks; compare against Max when in doubt. `MouseWheelData::isReversed()` is *not* used: SDL's deltas already include the
+  natural-scrolling inversion, so fixed signs respect the system setting and the flag would
+  invert twice. (The Inspector's list scroll is unchanged.)
+- **Module split:** the app adds `yup_gui_widgets`, `yup_gui_theme`, `yup_gui_dialogs`; app
+  headers include `<yup_gui_widgets/yup_gui_widgets.h>` (Main.cpp also `yup_gui_dialogs`).
+  The new theme loads its monospace font from the system unless told otherwise, so the app sets
+  `YUP_EMBED_DEFAULT_THEME_TEXT_MONOSPACE_FONT=1` (the canvas is laid out for JetBrains Mono).
+  Engine, CLI and tests needed nothing.
+- **Gamepad poll thread kept:** the YUP dev declined faster pumping on the message thread and
+  documented our approach (auto-update off, `SDL_UpdateGamepads` on the thread that started
+  the subsystem) as the recommended one. Comment updated.
+- YUP_UPSTREAM.md: three entries `fixed upstream`, the 60 Hz pump `wontfix for now`, plus a
+  note on the module split.
+
+**Gates.** `just build` clean (no warnings in our sources), `just test` pass, `just rtsan`
+clean, `just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps` 60.0 fps, paint
+1.04 ms mean. Not run: `just gamepad-rate` (needs the Elite 2 plugged in). Not yet looked at
+by the human: fonts and button colours in both themes after the theme module moved.
+
+**Try.** `just run`: the canvas labels should still be JetBrains Mono and boxes fit their
+labels; toolbar buttons and the Audio settings window look as before in light and dark.
+Two-finger scroll on the canvas follows the fingers in both directions; with natural scrolling
+off (System Settings → Trackpad) it should scroll the conventional way (not yet checked). Load/Save dialogs work as before.
+
+**Gotchas for next session.**
+- After a YUP module change, the first Xcode build fails on stale settings; `just configure`
+  then build again.
+- Wheel deltas: never multiply by `isReversed()` to "respect" natural scrolling; the values
+  already do.
+- A new stock widget or dialog may live in a split module: check `third_party/yup/modules/`
+  before assuming it's in `yup_gui`.
+
+## 7a. Library scaffolding — 2026-12-04
+
+First sub-step of the effect library (PLAN_EFFECTS.md).
+
+**Built.**
+- `BlockRegistry::Entry` gains `category` (one of `blockCategories`: Utility, Modulators,
+  Dynamics, EQ & filters, Pitch & synth, Modulation, Drive, Time & space, Sound design) and
+  `experimental`; `CatalogEntry` carries both. Convention: a type's variants are listed
+  together, the default first, experimental ones last.
+- **Palette sections** (`app/canvas/Palette`): items grouped in sections with a `- name` /
+  `+ name` header that collapses on click; empty sections hidden; the wheel scrolls a long
+  list. The Rig palette has one section per category (one row per type) and an
+  **Experimental** section (collapsed; one row per experimental variant, which drops as that
+  variant). The right-click Add menu has one submenu per section. Bindings keep one
+  unnamed section.
+- **Block conformance test** (`tests/ConformanceTests.cpp`), parameterized over every
+  registered block with audio in and out (`Blocks/Conformance.*/<Type>_<Variant>`): survives
+  44.1/48/96 × blocks 1, 7, 64, 333, 2048 (and stereo in); every block param at min then
+  max; mix 0 and bypass equal the latency-aligned dry (mono and stereo in); the wet path's
+  cross-correlation peak sits at the reported latency ±1 (48 and 96 kHz; ring-out blocks
+  exempt); ring-out tails fall below −80 dBFS within 1.5× `tailEstimateSeconds()`. Plus
+  `Catalog.CategoriesAndVariantOrder`. New blocks are covered by registering them.
+- `engine/dsp/PORTING.md`: codebox~ → C++ notes for the ports.
+- **Found by the conformance test: Tape under-reported its latency** (5 samples; the wet
+  path is at 7: Dubly, TapeHack2's box averages and the default flutter's mean offset).
+  `OverdriveBlock::coreLatency()`; Tape adds `round(0.04 ms × rate)`.
+- **Found by the edit test: a ghost's tail jumped into a new block that took the id of the
+  block it had followed into a ghost** (delete Delay, then Reverb: the Delay ghost feeds the
+  Reverb ghost; loading a rig with a new `reverb` moved the tail to it in one sample, a
+  step in both reverbs' inputs). `Ghost::OutLink::followed` keeps such links with the ghost.
+  This was the real cause of the "+3 dB at 128" wrap in 4a's gotchas and the near-silence
+  wrap failure in 6c (not correlated equal-power fades: unity-sum cord fades changed nothing
+  and were not kept). The edit script now includes 6c's shift-drag extract and re-insert.
+
+**Gates.** `just test` (+ 36 conformance tests over Gain, EQ, both Overdrives, Delay, both
+Reverbs, + the catalog test), `just rtsan` clean, `just swap-test` PASS (swap and edit at
+32/64/128; edit worst +0.66 / +1.67 dB, was +3.00 at 128), `just canvas-fps` 60.0 fps.
+Seen in the app: the sections render (Utility, EQ & filters, Drive, Time & space).
+Not checked: header collapse/expand and wheel scrolling (automation clicks don't reach the
+window while it's in the background); the human checks.
+
+**Try.** `just run`: the palette shows `- Utility`, `- EQ & filters`, `- Drive`,
+`- Time & space`; click a header to collapse it (`+`), again to expand. Right-click the
+canvas: Add → a section → a block. Overdrive Tape sounds the same (2 samples later, now
+compensated on parallel paths).
+
+**Gotchas for next session.**
+- Section names must fit 120 px at 12 px monospace (~14 characters); "I/O & utility" didn't.
+- The Experimental section is empty until a port is rated below 3; it stays hidden until then.
+- The latency check uses default params with mix 100: a block whose latency changes with a
+  param must report it from `prepare()` (latency is read at compile time), so keep such
+  delays inside the effect (exempt them as ring-out) or report a fixed value.
+- 7b next: `tuba_freq_tracker_v3` is rated 5, every `ai_tuba_env` follower 4 (2026-12-04).
+
+## 7b. Tuba analysis — 2026-12-04
+
+**Built.**
+- `engine/analysis/TubaPitchTracker.h`: port of `tuba_freq_tracker_v3` (pitch_lab
+  `proto.cpp`), lag-adaptive sliding NSDF. **Port check: 0.0 cents** against the prototype
+  over both fixtures, sample by sample (proto built from the share, run at 48 kHz).
+- `engine/analysis/TubaAnalyzer`: tracker + envelope (full-wave peak follower 5/250 ms,
+  `peak_ar_follower`'s defaults) + `isPlaying` (tracker level above −48 dBFS; off after
+  100 ms 6 dB below) + `onset` (fast peak follower 9 dB above its 80 ms dB average and 15 dB
+  above the gate).
+- `AnalysisContext` (`engine/core/Analysis.h`: pitchHz, confidence, envelope, isPlaying,
+  onset offset) reaches every block as `ControlPorts::analysis` (never null; `noAnalysis`
+  outside the engine). The Engine analyses the raw device channel of the first Input block
+  (`RenderPlan::analysisInput`), per chunk, before the rig; `getAnalysis()` /
+  `getOnsetCount()` for the UI. Power off = no analysis.
+- **Pitch Tracker** block (Pitch & synth; no ports, no params): its box shows note ± cents,
+  Hz, confidence, envelope dB (grey when not playing) and a square that flashes on each onset.
+  Fixture rig `pitch_tracker.tubarig.json` (rendered by `just rtsan`).
+- `tubarig-render` prints the onsets with the pitch 200 ms later.
+- Truth for the fixtures from pitch_lab in `tests/fixtures/pitch/` (fmaj = `asc_desc_01`
+  whole; chromatic = `descending01` from 46.0 s).
+
+**Gates.** `just test` (+4 Analysis tests): fixtures (34 notes) to the note in **27 ms
+median, p90 79 ms, in-note 95.3 %, 0 octave errors, 0 failed** (lab: 40 ms / 88 / 96.4 % /
+0 on 149 notes at 44.1 kHz); harmonic tones 29–349 Hz within ±5 cents at 44.1/48/96 kHz;
+every separated attack gets one onset within 30 ms of the lab's onset (measured ≤ 20 ms),
+no onsets outside notes; playing ≥ 98 % of every stable part; the engine analyses the Input
+block's channel (channel 1 here) and blocks see it. `just rtsan` clean (analysis runs inside
+`Engine::process`), `just swap-test` PASS, `just canvas-fps` PASS. CPU: 15.5 s rendered in
+0.12 s with the analysis (< 1 % of a core). Not checked: the Pitch Tracker box in the app.
+
+**Try.** `just run`, Load rig → `tests/fixtures/rigs/pitch_tracker.tubarig.json`, play: under
+the Pitch Tracker box the note and Hz follow you (`F1 +3c 43.8 Hz`), the text is black while
+playing and grey after, the square flashes on each tongued attack (not on slurs).
+`./build-rtsan/tubarig-render --rig tests/fixtures/rigs/pitch_tracker.tubarig.json --in
+tests/fixtures/tuba_low_chromatic.wav --out /tmp/x.wav` lists 5 onsets at 46.6/43.2/41.2/
+39.0/36.9 Hz.
+
+**Gotchas for next session.**
+- Onsets are energy attacks: a re-tongued note inside a phrase whose level dips < 9 dB, or
+  any slur, gives none. A pitch-change onset could join later if LFO retrigger needs it.
+- A valve/tongue click ~100 ms before the tone (around −46 dBFS) is why onsets need 15 dB
+  over the gate; very soft playing (below −33 dBFS peaks) gives no onsets.
+- The analysis is per block (block-rate context, onset as a sample offset); an effect that
+  wants audio-rate pitch must glide it itself.
+- Tracker settings are the codebox defaults (min 27 Hz, max 420 Hz, gate −48 dB); no UI.
+- Analysis state survives recompiles (it's the Engine's), restarts only on `prepare()`.
+
+## 7c. Modulation cords and Modulators — 2026-12-04
+
+**Built.**
+- **`PortKind::mod`** (`engine/core/EffectNode.h`, `PortSpec::modulation ("name")`): mono,
+  unipolar 0..1, audio-rate. Audio ports come first, so port 0 stays the audio path. The
+  compiler refuses audio↔mod cords ("connects audio and modulation ports"), also for ghost
+  links. Fan-in sums, unconnected inlets read 0, compensation and swap fades work as for audio
+  cords (same code path). A block whose output 0 is mod has no dry: bypassed it fades to 0, and
+  its output is clamped to 0..1 after trims.
+- `edits::` checks kinds: `canWire`/`connect`, insert on cord (inlet 0 and outlet 0 must match
+  the cord's kind), and the gaps that delete and shift-drag extract close (only where kinds
+  match). `CatalogEntry::inputKinds/outputKinds`.
+- **Rig canvas:** mod ports and mod cords are drawn in the theme's `mod` colour (orange), mod
+  cords thin (1 px). (Hollow tabs were tried first: at 3 px tall they vanished into the box border.) A wire dropped on a box
+  goes to the first port it may connect to (an LFO wire onto Gain finds its mod inlet).
+- **Modulators** palette section (`engine/blocks/Modulators/`):
+  - **LFO Classic** (no inputs, mod out): rate 0.05–40 Hz; Sine, Tri, Saw Down, Saw Up,
+    Square, S&H; skew warps the phase (pulse width, lopsided sine/tri); depth, floor
+    (`offset`), phase; retrigger Off / Onset / Play start (7b analysis); env_scale (depth
+    follows the tuba envelope over −60..0 dBFS). Output smoothed ~1.5 ms (square, S&H and
+    retriggers never click).
+  - **Env Follower Follower**: source Tuba (7b envelope, glided across each block) or
+    Sidechain (audio `side` inlet, full-wave); attack, release, gain, curve (linear → dB over
+    60 dB), invert. Mod out.
+- **Gain gets a `mod` inlet** and `mod_db` (−60..+24 dB, role `mod_depth`): gain in dB +
+  mod_db × mod. A VCA, so modulators can be heard before 7g's filter (LFO → tremolo, Env
+  Follower → ducking/swell).
+- `ParamSpec::choices` ("Sine|Tri|..."), shown by the inspector for integer params
+  (`choiceName`).
+- Conformance test generalised: a buffer per port, modulators included (no audio in), mod
+  outlets in 0..1 and ≤ 0.05/sample at defaults, mod inlets at 0 and 1 at the param extremes,
+  **mod inlet sweep click-free** (second difference within +6 dB of mod held at 0 or 1, mod
+  depth at max and min), bypassed modulators output exact 0; mix/latency only for an audio
+  port-0 path. Test names are sanitised (spaces).
+- Fixture rig `modulators.tubarig.json` (LFO 5 Hz onset-retriggered → tremolo Gain −12 dB,
+  Env Follower → ducking Gain −6 dB), rendered by `just rtsan`.
+
+**Gates.** `just test` (+6: LFO shapes/skew, rate at 44.1/48/96 ±0.2 %, depth/floor, S&H;
+retrigger on onset and play start, env_scale; follower levels/curve/invert/gain/attack,
+sidechain; engine routing, unconnected = 0, fan-in sum, delete fades with no step; kinds never
+mix in compiler and edits, delete closes only the audio gap; + conformance for LFO, Env
+Follower and Gain's mod inlet), `just rtsan` clean (modulators rig rendered), `just swap-test`
+PASS (swap and edit at 32/64/128, worst +1.79 dB), `just canvas-fps` 60.0 fps (paint 0.97 ms).
+Not checked in the app: the orange ports and cords, the wire-onto-box port choice, the Shape
+names in the inspector, and how the modulators sound (the human plays them).
+
+**Try.** `just run`, Load rig → `tests/fixtures/rigs/modulators.tubarig.json`, play: a 5 Hz
+tremolo that restarts on each tongued note, and loud notes ducked a little. Click the LFO:
+change Shape (Square = chop, S&H = random steps), Skew, Rate. Or build it: drag `LFO` from
+**Modulators**, drag its orange outlet onto a Gain box (lands on the orange mod inlet, thin orange cord),
+set the Gain's **Mod depth** to −24 dB. An LFO wire onto an audio inlet shows red.
+
+**Gotchas for next session.**
+- A new mod destination: put mod inlets after the audio ones, give it a bipolar
+  `mod_depth`-role param (the conformance sweep sets those to max and min), clamp what it reads
+  (fan-in can sum above 1).
+- Env Follower on Tuba can't be faster than the analysis envelope (5 ms / 250 ms); use the
+  sidechain for snappier release.
+- The modulators' trims and meters: trim_in does nothing on a mod-out block (no dry/audio
+  input path); trim_out scales the mod before the 0..1 clamp.
+- Mod edits aren't in `just swap-test`'s edit script; `Modulation.CordsRouteSumAndFade`
+  covers the fade on delete.
+
+## 7g. Filter, DJ Filter, Wobble Bass — 2026-12-04
+
+Moved ahead of 7d–7f (PLAN_EFFECTS §6 allows it; 7d–7e wait on ratings). The ported Filter
+variants split off as **7g2** (Dual-SVF ladder, OTA, Sallen-Key).
+
+**Built.**
+- `engine/dsp/Svf.h`: TPT (zero-delay-feedback) SVF after Zavalishin, the structure of yup's
+  `VAStateVariableFilter`, split into shared coefficients and per-channel state so an
+  audio-rate cutoff costs one `tan()` per sample for both channels.
+- **Filter SVF** (EQ & filters; in + `cutoff` mod inlet): LP/BP/HP/Notch, 12 or 24 dB/oct
+  (24 = a 4-pole Butterworth at resonance 0); cutoff 20 Hz–20 kHz; resonance 0–100 % (Q 0.71 →
+  ~24, never self-oscillates); `drive_db` 0–36 (tanh with ADAA before the filter, divided back
+  by its gain: quiet notes keep their level, loud ones squash; fades in over the first 6 dB so
+  0 dB is exactly clean); `env_amount` and `mod_depth` in octaves (±6; mod_depth defaults to
+  +3, so a patched LFO wobbles at once); mix. Mode and slope crossfade over 20 ms.
+- **DJ Filter Sweep** (in + `sweep` mod inlet): one bipolar `sweep`: left a highpass rising
+  10 Hz → 5.1 kHz, right a lowpass falling 20 kHz → 78 Hz (exponential), the middle 5 % exactly
+  dry with a raised-cosine fade into the filter; resonance; `mod_depth` (±100 %, adds to sweep).
+- **Wobble Bass** factory performance (`presets/factory/`): LFO (2.5 Hz sine, onset
+  retrigger, env_scale 40 %) → Filter (24 dB LP 160 Hz, res 55 %, drive 9 dB, 3 oct). Left
+  stick up: wobble rate 1.5–8 Hz; RT: depth 2–5 octaves; tap A: filter on/off.
+- Conformance: the latency check puts `cutoff`-role params at max (a filter's group delay
+  isn't latency). `NodeRunner` can feed a mod inlet and an analysis context.
+- Fixture rig `filters.tubarig.json` (Wobble Bass rig + DJ Filter swept by an Env Follower),
+  rendered by `just rtsan`.
+
+**Gates.** `just test` (+4: Filter vs the bilinear-mapped analog prototype within 0.1 dB, every
+mode, 12/24 dB, resonance 0/70 %, 44.1/48/96 kHz; mod and envelope move the cutoff by exact
+octaves, mod clamped at 1; drive clean at 0 dB, harmonics and squash at 24 dB, unity at
+−66 dBFS; DJ dead zone bit-exact dry, edges filter, mid-sweep −3 dB at 1250 Hz, mod adds to
+sweep; + conformance for both, + Wobble Bass in the factory preset gate), `just rtsan` clean
+(filters rig rendered), `just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps`
+60.0 fps (paint 0.95 ms). Not heard yet: the human plays Wobble Bass, the Filter and DJ Filter.
+
+**Try.** `just run`, **View: perform**, **Load perf...** → `Wobble Bass`. Play tongued notes:
+each restarts the wobble; push the left stick up for faster wobble, squeeze RT for deeper.
+In the Rig view, drop a **DJ Filter** on a cord and drag its Sweep left (thins out) and right
+(darkens); patch an Env Follower into its orange inlet for an auto-sweep that follows you.
+
+**Gotchas for next session.**
+- Filter variants of 7g2 share SVF's role tags (`cutoff`, `resonance`, `drive`, `env_amount`,
+  `mod_depth`, `mix`); their mod inlet is input 1 like SVF's.
+- The 24 dB slope's second stage is fed the first stage's output in each mode (weights
+  applied in between), so BP24 and Notch24 are two cascaded stages, not Butterworth designs.
+- Envelope → cutoff uses the analysis envelope in dB over −60..0 dBFS (same mapping as LFO
+  env_scale), so typical playing (−30..−10 dBFS) moves 50–83 % of env_amount.
+
+## 7g2. Filter ports — 2026-12-04
+
+**Built.** Three Filter variants ported from `sousa_fx_generator/generated_fx/ai_resonant_filters/`
+(the human's own; `engine/blocks/Filter/PortedFilters`), on Filter SVF's role-tagged params
+(cutoff, resonance, drive, env_amount, mod_depth, mix) and its `cutoff` mod inlet, plus the
+sources' `width` (a copy tuned up to +1 octave on the mono sum, added as side: stereo out, mono
+sum = the plain filter). The saturating loops run **2x oversampled** (yup polyphase IIR
+halfband, latency 4 samples at 48 kHz, reported; the dry inside `mix` is delayed to match).
+The sources' in3 (cutoff) / in4 (resonance) became params; `freq_offset_st` is the cutoff.
+- **Dual-SVF** (`lp_cat_dual_svf_ladder` [5]): Octave CAT 24 dB, two TPT SVF sections in one
+  saturated feedback loop; extra `damping` (0.2–1.2, 1.064 = CAT). Drive 0–24 dB, default 6.
+- **OTA** (`lp_pole_mixing_ota` [5]): 4 one-poles + feedback, pole mixing; extra `shape`
+  0–100 % = LP4 → LP2 → BP2 → HP2. Default drive 3 dB.
+- **Sallen-Key** (`lp_korg35_sallen_key` [4]): Korg35 / MS-20 12 dB, diode-limited resonance
+  (self-oscillates above ~98 %, bounded). Default drive 9 dB.
+- Conformance: the mod sweep's reference is now the mod held at 0, 0.1 … 1 (a resonant filter
+  is loudest with its cutoff on the test sine mid-sweep); the latency check sets `resonance`
+  to 0 and lets filters lag by up to one extra sample per 48 kHz (a 4-pole lowpass at 20 kHz
+  still has ~2 samples of group delay at 96 kHz; never early).
+- Fixture `filters.tubarig.json` gains Dual-SVF → OTA (LFO on its inlet) → Sallen-Key.
+
+**Gates.** `just test` (+5: each variant matches its linearised analog loop, bilinear at 2x,
+within 0.2 dB at −66 dBFS (Dual-SVF: res 0/60 %, damping 0.5/1.064; OTA: all four shapes, res
+0/60 %; Sallen-Key: res 0/70 %); Sallen-Key at full resonance and drive stays bounded; width
+cancels exactly in mono for all three; SVF → Dual-SVF under a kept Delay (mono → stereo) has no
+step; + conformance for all three), `just rtsan` clean (all three rendered through the engine;
+the 7-block filters rig renders 14 s in 0.34 s), `just swap-test` PASS (swap and edit at
+32/64/128), `just canvas-fps` 60.0 fps (paint 0.92 ms; one of four runs exited 1 without its
+report line, the three after passed; not reproduced). No RNBO-harness comparison (optional).
+Not heard yet: the human rates each port (default palette vs Experimental).
+
+**Try.** `just run`, select the Wobble Bass rig's Filter and switch its variant (click `SVF`):
+Dual-SVF (rounder, vocal at low damping), OTA (sweep Shape from LP4 to HP2), Sallen-Key (turn
+Resonance past 80 % with Drive up: the MS-20 scream). Width spreads them in stereo.
+
+**Gotchas for next session.**
+- The ported variants output stereo; SVF follows its input. A variant swap changes the
+  downstream width (handled: kept blocks widen without a step, tested).
+- Ported drive is 0–24 dB, SVF's 0–36; a role copy from SVF clamps.
+- Controls are computed per base-rate sample and held for both oversampled samples.
+
+**UX notes from the human for the UX pass (2026-12-04).**
+1. Palette ("blocks") text wraps over the UI ("Pitch & synth", "Pitch Tracker"): make the
+   palette wide enough that nothing wraps.
+2. Modulator block meters: little or no smoothing (show exactly what the modulator does), and
+   no red clip latch (they're modulators). Audio block meters keep both.
+3. A parameter a binding Target drives should be highlighted/outlined in the Rig view's
+   inspector, and visibly move while the Target controls it.
+
+## 7d. Compressor — 2026-12-04
+
+The dynamics sources are now rated (`comp_ssl_g384_bus_vca` [5], `comp_fairchild_6386_varimu`
+[5], JClones `CA2A` [5]); the human also asked for a **Clean** compressor and limiter modelled
+on Ableton Live 12's (the limiter comes with 7e).
+
+**Built.**
+- `engine/blocks/Dynamics/Dynamics.h`: `DynamicsBlock` base (audio in/out + a `gr` mod outlet,
+  0..1 over 0..24 dB of reduction; `takeGainReductionDb()` for the UI), Giannoulis soft-knee
+  compress / upward-expand gain computers. Every variant is stereo-linked (one gain).
+- **GR meter:** a third, mod-coloured bar beside dynamics boxes, growing down from the top
+  over 0..24 dB (`MeterBank::Meter::grDb`).
+- `EffectNode`: a block's latency may follow a parameter (`maxLatencySamples()` sizes the
+  bypass dry ring, the read follows `latencySamples()`; the compiler re-reads it each compile).
+- **Compressor Clean** (default variant; scratch, Ableton's controls): threshold, ratio
+  1..100 (100 = ∞), attack 0.01 ms–1 s, release 1 ms–3 s, Auto release (a 50 ms path and a
+  slow one that charges over ~1 s and releases over 1.5 s at 70 %), knee 0–18 dB, makeup ±24
+  dB + Auto makeup (half the static reduction at 0 dBFS), mix, sidechain high-pass (12 dB/oct,
+  10 Hz = off), lookahead 0/1/10 ms (latency follows; a change crossfades the audio taps),
+  Detect Peak / RMS (10 ms) / Expand (upward above the threshold, ≤ +12 dB, as Ableton's
+  manual describes 1:2), Envelope Lin / Log (Log: release / (1 + GR / 6 dB)). The reduction is
+  peak-held with the release then smoothed with the attack, so low notes' quiet half-cycles
+  don't drain it. Not built: Ableton's external sidechain (a Ducker comes with sidechain inputs).
+- **Compressor VCA** (`comp_ssl_g384_bus_vca`): SSL G384 bus comp — 1st-order sidechain HPF,
+  ratio-dependent knee, two-pole AUTO release blend, automatic makeup, THAT 202 harmonics
+  (odd; both of the source's terms are odd functions) 2x oversampled. Its input/output gains
+  are the trims.
+- **Compressor Vari-mu** (`comp_fairchild_6386_varimu`, the human's): Fairchild 670 feedback
+  limiter — class-B sidechain (AC threshold, DC threshold = knee), three-capacitor time
+  constants 1–6, push-pull 6386 harmonics; whole core 2x oversampled; **stereo-linked** (one
+  sidechain from the larger output), so the source's L/R ↔ Lateral/Vertical crossfade is
+  dropped (same for a mono tuba).
+- **Compressor Opto** (JClones `CA2A`, MIT): LA-2A — sidechain shelves + R37 peak, RMS+peak
+  detector, log soft-knee law, four-stage opto envelope (Classic/Fast cell), 43 Hz +30 dB
+  shelf on the compressed sidechain, asymmetric tube saturation; core 2x oversampled; Peak
+  Reduction and Gain keep the hardware tapers (Gain 0 % is silence, as in the source's
+  formula; its paraminfo says unity, which is wrong); mix added.
+- Fixture `dynamics.tubarig.json` (Clean → VCA → Vari-mu → Opto, Clean's `gr` ducking a Gain).
+
+**Gates.** `just test` (+6: Clean static curve within 0.15 dB — ratios, ∞, soft knee, Expand,
+RMS, Auto makeup; attack reaches 63 % in one attack time, lookahead 10 ms = 480 samples and
+catches the step, Log releases faster than Lin, auto release drops a spike and holds sustained
+compression; VCA static curve + makeup within 0.25 dB at 2/4/10:1, auto release holds after
+sustain, harmonics; sidechain HPF spares a 35 Hz note in Clean and VCA; Vari-mu limits (12 dB
+in → < 6 dB out), DC/AC thresholds and time constants bite; Opto peak reduction / mode / cell
+/ gain taper; + conformance for all four), `just rtsan` clean (dynamics rig rendered, 14 s in
+0.51 s), `just swap-test` PASS (32/64/128), `just canvas-fps` 60.0 fps (paint 0.91 ms).
+Not heard yet: the human rates each variant. Not seen yet: the GR bar in the app.
+
+**Try.** `just run`, drop a **Compressor** (Dynamics) after Input. Clean: threshold −30,
+ratio 4, attack 10, release 100; play loud and soft: the orange bar beside the box shows the
+reduction; turn on Auto makeup. Switch the variant: VCA (glue, auto release), Vari-mu (thick,
+slow), Opto (smooth levelling; raise Peak Reduction). Patch its orange `gr` outlet into a Gain's
+mod inlet with Mod depth −12 dB for a ducking effect.
+
+**Gotchas for next session.**
+- Clean's lookahead latency is re-read at each compile: an inspector change recompiles on
+  mouse-up; a binding moving `lookahead` would misalign parallel paths until the next compile.
+- Role tags are shared only where units match (threshold/ratio/attack/release/sc_hpf between
+  Clean and VCA, mix, harmonics); Vari-mu's and Opto's controls don't map.
+- The Opto's 43 Hz +30 dB sidechain shelf makes it very sensitive to tuba lows (by design).
+- 7e next: Limiter (Clean + Brickwall/Modern/Clipper), Gate, Transient Shaper.
+
+## 7e. Limiter, Noise Gate, Transient Shaper — 2026-12-04
+
+**Built** (`engine/blocks/Dynamics/LimiterBlocks`).
+- **Limiter Clean** is the default variant. Written for TubaRig on the controls of Ableton Live 12's Limiter.
+  - Gain and Ceiling (default −0.3 dB).
+  - Maximize: Threshold raises the input into a limit at 0 dBFS, and Gain becomes the output gain.
+  - Lookahead 1.5 / 3 / 6 ms (default 3). The reported latency is the lookahead + 5 samples (the true-peak detector's centre). A change crossfades the audio taps, as in Clean Compressor.
+  - Release 1 ms–3 s, or Auto (default on): a 30 ms path, plus a slow one that charges over ~300 ms and releases over 1.5 s.
+  - Link 0–100 %, default 100 % (the stereo-linked rule). Routing L/R or M/S.
+  - Ceiling mode:
+    - Standard (exact sample peak);
+    - Soft Clip: limits 3 dB above the ceiling, then a tanh clip with ADAA, unity below −6 dB;
+    - True Peak: 4× interpolated detection.
+  - How it works: the needed reduction is held over the lookahead, released, then averaged over the lookahead, so the ceiling holds exactly. A final safety clip catches anything left.
+  - Ableton's manual gives no ranges, defaults or algorithm, so all of these are my choices.
+- **Limiter Brickwall** (JClones Classic Master Limiter, MIT): four passes with a 3 ms lookahead.
+  - Stereo-linked: every pass detects max(|L|, |R|). The source runs two independent limiters.
+  - Its Threshold became Gain (0–20 dB, default 5), the same law.
+  - Its fixed −0.2 dB ceiling is a parameter.
+- **Limiter Modern** (JClones FabModern Limiter, MIT): 0.18 ms lookahead, min-hold plus moving average (exact ceiling), and the two-stage slow gain. The fast gain is linked too. Input gain, and Threshold (= the ceiling).
+- Brickwall and Modern run at the base rate, as the sources do. Their reduction is a control signal, and a downsampler would ring back over the ceiling.
+- **Limiter Clipper** (Airwindows ADClip9, MIT; ported from the C++): Boost / Match / Clip Only, Noise and Ceiling.
+  - Runs 2× oversampled (rule 4), with the source's `spacing` following that rate.
+  - The source's "one 44.1 kHz sample" delay line copies its newest sample through every slot, so it delays by 1 sample at any rate. Kept, because Clip Only depends on it.
+  - Per channel: a clipper shapes each waveform, so it isn't linked.
+  - Airwindows seeds its noise randomly; here the seeds are fixed, so renders repeat.
+- **Noise Gate Gate** (written for TubaRig): threshold, hysteresis, attack, hold, release, range, and the `isGating` mod outlet (0 open .. 1 shut).
+  - Linked peak detection, held 25 ms so the quiet half-cycles of low notes don't chatter it.
+  - Attack and release are straight lines in dB to the range. A one-pole release took ~9 time constants to reach −80 dB.
+- **Transient Shaper LDR** (`comp_ldr_microdynamics_shaper` [4], the human's own): amount m (< 1 flattens attacks and lifts the sustain, 1 = bypass, > 1 adds punch), attack, release, macro window, max change, trim, mix.
+  - Linked (the source's link fixed at 100 %).
+  - 2× oversampled for its soft ceiling.
+  - Its `gr` outlet carries the cuts only.
+- Shared changes:
+  - `DynamicsBlock` gained a GR follower (1 ms attack / 50 ms release) for limiters' `gr` outlets.
+  - `OversampledCompressor` gained `coreLatency()` and blocks with no mix.
+  - `NodeRunner` captures output port 1 (`modOut`).
+  - The conformance latency search reaches the reported latency (lookahead limiters reach ~300 samples).
+- Fixture `limiters.tubarig.json`: Gate → LDR → Clipper → Modern → Brickwall → Clean (True Peak, M/S, 6 ms), with the Gate's `isGating` ducking a Gain. Rendered by `just rtsan`.
+
+**Gates.**
+- `just test`: +6 tests, + conformance for all six blocks.
+  - Ceilings hold on sharp +12 dB onsets: Clean at each lookahead, Brickwall, Modern exactly; Clipper within 0.35 dB.
+  - Clean's latency is right for each lookahead. GR reaches the meter and the outlet.
+  - Under the ceiling, Clean and Modern are an exact delay (≤ 1e-6).
+  - Gain laws: Brickwall makeup, Modern input gain, Clean Maximize.
+  - Fixed release fast vs slow. Auto release is fast after a burst and slow after sustained limiting.
+  - True Peak holds a fs/4 sine whose samples sit 3 dB under its peak (Standard doesn't).
+  - Soft Clip is unity at −10 dBFS and never over the ceiling.
+  - Clipper modes: Boost, Match, Clip Only (silent under the clip point).
+  - Gate: opens at unity, shuts the noise by > 60 dB before and after the note, isGating 0 / 1, hysteresis both ways, no chatter on a 30 Hz note with hold 0.
+  - LDR: amount 1 = bypass; 0.35 flattens attack against sustain; 2.0 sharpens it.
+- `just rtsan` clean (limiters rig rendered).
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet: the human rates each variant.
+
+**Try.** `just run`, then drop a **Limiter** (Dynamics) last before Output.
+- Clean: raise Gain to +12 and play loud. The orange bar shows the reduction and nothing passes −0.3 dBFS.
+- Turn on Maximize and lower Threshold for loudness. Try Soft Clip and True Peak.
+- Switch the variant: Brickwall (the old freeware sound), Modern (very fast, transparent), Clipper (Boost +6 dB for grit; Clip Only to hear what it removes).
+- **Noise Gate** after Input: play, stop, and listen to the room/valve noise disappear. Patch `isGating` into something for a "when I stop" modulation.
+- **Transient Shaper**: Amount 2 for punchier tonguing, 0.3 for smooth legato sustain.
+
+**Gotchas for next session.**
+- Clean Limiter's latency follows its lookahead (recompiled on mouse-up, as with Clean Compressor). Right after a lookahead change, the windows restart and the safety clip may act for one lookahead.
+- In M/S, the mid and side are each held to the ceiling. Wide stereo can reach the safety clip; a mono tuba never does.
+- Clipper's ceiling can be exceeded ~0.3 dB by the 2× downsampler on hard clipping; put a Clean or Brickwall after it for a true ceiling.
+- The Gate has no sidechain filter or lookahead (not asked). Its 25 ms detector hold adds ~25 ms to every close, on top of Hold.
+- 7f next: Crossover, Mixer, Crossfade, then the gain-stage factory rig.
+
+## 7f. Routing: Crossover, Mixer, Crossfade; Gain Stage — 2026-12-04
+
+**Built** (`engine/blocks/Routing/RoutingBlocks`, Utility section; all written for TubaRig).
+- **Crossover 2-band / 3-band** (one output per band, low first, each as wide as the input):
+  - Frequency 20 Hz–5 kHz, default 80 Hz (SousaFX's split). 3-band: low/mid 80 Hz, mid/high 800 Hz.
+  - Slope 12 / 24 / 48 dB: Linkwitz-Riley LR2 / LR4 / LR8, built from the TPT SVF (`Svf.h`).
+  - The bands always sum to an allpass. LR2's high band is inverted. In 3-band, the low band goes through the upper split's allpass.
+  - A slope change crossfades over 20 ms. Frequencies glide.
+  - yup's `LinkwitzRileyFilter` wasn't used: its designer cascades `order / 2` biquads with poles for the full order, and it reallocates when the frequency changes.
+- **Mixer**: four inputs, each with level (−60 dB = off, to +12) and pan, summed to stereo out.
+  - A mono input pans equal-power with unity in the centre (+3 dB at the edge). A stereo input pans as a balance.
+  - Unconnected inputs are silent.
+- **Crossfade A/B**: between `a` and `b`, stereo out. **Fade mode** (added after the human's request): Equal power (default) or Linear, a 20 ms blend between the laws on a change.
+  - The position is the manual setting, plus the tuba envelope (7b) × Envelope, plus the `mix` mod inlet × Mod depth (±100 %, default 100), clamped to 0–100 %.
+- **Engine:**
+  - A bypassed block's further audio outputs fade to silence, so a bypassed crossover passes the dry signal on its low output only. Before, its upper bands kept playing.
+  - The conformance runner sums all audio outputs (a crossover's sum is an allpass, so the dry/latency checks apply).
+  - `NodeRunner` captures every output port (`extra`, `modOut()`).
+- **Gain Stage** factory performance (the SousaFX gain-stage chain):
+  - Chain: Limiter Modern (−6 dB, takes the top off attacks) → Crossover 80 Hz.
+    - Lows: Compressor Clean.
+    - Highs: Simper overdrive → Compressor VCA.
+    - Then Mixer → Compressor Clean (final) → Limiter Clean (−1 dBFS, 1.5 ms).
+  - Total latency 94 samples (2 ms). Two Clean limiters at 3 ms would have been 235 samples, so the first is Modern and the last uses 1.5 ms.
+  - Controls: left stick up: drive on the highs (6–30 dB). RT: highs level (−12 to +3 dB). Tap A: drive on/off.
+- Fixture `routing.tubarig.json` (3-band 48 dB → low to the Mixer; mid/high through a Crossfade swept by an LFO and the envelope), rendered by `just rtsan`.
+
+**Gates.**
+- `just test`: +4 tests, + conformance for all four blocks, + Gain Stage in the factory preset gate.
+  - Both crossovers, all three slopes: the bands sum flat within 0.02 dB from 30 Hz to 12 kHz, and each band is −6.02 dB at its crossover.
+  - Two octaves up, the low band is down by the analog LR magnitudes (24.6 / 48.2 / 96.3 dB).
+  - Bypass: low output = dry exactly, high output = 0.
+  - Mixer levels, pan law and off.
+  - Crossfade A, B, middle (equal power), mod inlet, envelope at 0 and −60 dBFS.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.93 ms).
+- Rendered offline: Gain Stage on the F-major fixture is +5.6 dB RMS with peaks held.
+- Not heard yet: the human plays Gain Stage and the routing blocks.
+
+**Try.** `just run`, **View: perform**, **Load perf...** → `Gain Stage`.
+- Play low notes: they stay clean and even, while the highs growl.
+- Push the left stick up for more growl on top; squeeze RT to bring the driven highs forward. Tap A: drive off.
+- In the Rig view, select the Crossover and sweep its Frequency: the split moves.
+- Build your own: Crossover → two different effects → Mixer. Or Crossfade between a dry path and an effect, with an LFO on its orange `mix` inlet.
+
+**Gotchas for next session.**
+- A crossover's bands must be summed by blocks with no extra latency (or the compiler's compensation), or the sum stops being flat. The Gain Stage's highs path (Overdrive 5 samples, VCA 4) is compensated on the Mixer's input.
+- The variant swap 2-band ↔ 3-band drops cords on the `high` port of the 3-band (port 2).
+- Mixer and Crossfade always output stereo, so everything after them is stereo.
+- Next in PLAN_EFFECTS: 7h (Formant / Vowel, Comb). Also logged: the UX pass (7g2 notes) and the Ducker (sidechain inputs).
+
+## 7h. Formant / Vowel, Comb — 2026-12-04
+
+**Built** (`engine/blocks/Filter/Resonators`, EQ & filters). Eight ports from sousa_fx_generator, the human's own. All have stereo out, mix, and one `mod` inlet: `vowel` on Formant, `tune` on Comb.
+- `ResonatorBlock` base:
+  - Controls are computed per base-rate sample; the core runs per core-rate sample.
+  - Variants with a nonlinearity in the loop run 2× oversampled (rule 4; latency 4 samples at 48 kHz, reported). The linear variants run at the base rate.
+- **Formant** shared params: vowel 0–100 % along U → O → I (default O), formant shift ±12 st, resonance, envelope (the tuba's level moves the vowel), mod depth (±100 %, default 50), mix, width.
+  - The sources took the vowel as a frequency on in3; here it is the position itself.
+  - **Cascade** (`yoi_cascade_formants` [5], default): five TPT lowpass resonators in series, unity at DC.
+  - **Parallel** (`yoi_parallel_formants` [4]): F1–F3 bandpasses, the dubstep "yoi".
+  - **Peaking** (`yoi_peaking_formants` [4]): three RBJ bells on the full signal. Max boost 6–24 dB; resonance 0 is flat.
+  - **Wah** (`filter_crybaby_fasel_inductor_wah` [4]): Crybaby RLC loop with a saturating Fasel inductor.
+    - Controls: pedal (role `vowel`, so it is moved by the mod inlet × mod depth, which replaces the source's in4 in Hz), auto-wah, pitch track, Q1 drive, inductor saturation, Q trim, mix (default 95 %).
+    - Pitch comes from the 7b tracker while the tuba plays, otherwise from the source's zero-crossing fallback.
+    - The source steps its loop twice per sample; here the whole core runs 2× oversampled, one step per sample.
+- **Comb** shared params: tune 20 Hz–2 kHz (default 600, the source's), feedback (the sources' in4), mod depth ±4 octaves (default +2), mix, width.
+  - **Scream** (`comb_tanh_scream` [5], default): tanh in the loop, polarity (odd harmonics when negative), loop drive. 2×.
+  - **Lowpass loop** (`comb_lowpass_loop` [4]): Karplus-Strong damping.
+  - **Allpass** (`comb_allpass_cascade` [4]): 2–16 allpass stages in a feedback loop.
+  - **Pitch-tracked** (`09_pitch_tracked_comb_resonator` [5]): ratio 0.5–16 × the tuba's pitch (7b tracker, else zero-crossing fallback).
+    - Feedback ±98 %. Damping is shown as 1 − the source's damp_bright, so 100 % is dark, as in Lowpass loop.
+    - Stereo detune, mod depth ±2 octaves, mix added. 2×.
+- **Changed from the sources:**
+  - Scream and Lowpass loop read the loop delay with Hermite interpolation, not an integer tap through a Thiran allpass. With the tune moving at audio rate (a mod cord), the tap steps and the allpass state no longer fits its coefficient. That clicked: up to 30× the sharpest held output in the conformance sweep.
+  - Pitch-tracked's mod depth is ±2 octaves. At ±4, the Doppler of a 4-octave sweep in a quarter second read +7 dB over the sweep limit.
+- **Conformance:**
+  - The latency check sets `feedback`-role params to 0 (a comb with no feedback is its dry path).
+  - It skips `vowel`-role blocks: a formant filter is all phase, so there is no latency to measure. The base's latency is the oversampler's, as with the 7g2 ports.
+- Fixture `resonators.tubarig.json` (all eight in series, one LFO on five mod inlets), rendered by `just rtsan`. 14 s renders in 0.6 s.
+
+**Gates.**
+- `just test`: +5 tests, + conformance for all eight.
+  - The vowel moves the formants. With Cascade, Parallel and Peaking at resonance 70 %, I's F2 at 2290 Hz is > 6 dB over 1600 Hz at vowel 100 %, and U's F2 at 870 Hz at vowel 0 %.
+  - Cascade's low end is at its makeup.
+  - Peaking: flat at resonance 0; +12 dB at O's F1 at 100 %.
+  - The mod inlet adds to the vowel exactly. Width cancels exactly in mono.
+  - Wah: heel favours 330 Hz, toe 2.2 kHz.
+  - Lowpass loop and Scream resonate within 1 Hz of their tune (and 2× it). Scream at negative polarity keeps the odd harmonics.
+  - Scream at full feedback sings on, bounded under 1.
+  - Allpass with no feedback is exactly dry.
+  - Pitch-tracked locks within 1 Hz to 2 × 55 Hz and 2 × 41.2 Hz.
+- `just rtsan` clean.
+- `just swap-test` PASS.
+- `just canvas-fps` PASS.
+- Also this session: Crossfade got **Fade mode** (Equal power | Linear), at the human's request.
+- Not heard yet: the human rates each variant.
+
+**Try.** `just run`, then drop a **Formant** after Input and sweep Vowel (U → O → I).
+- Patch an LFO into its orange `vowel` inlet for the yoi wobble.
+- Set Envelope +50 % so loud notes open the vowel.
+- Switch the variant: Parallel (vocal, nasal), Peaking (keeps the tuba's body), Wah (pedal; Auto-wah follows your attack).
+- **Comb**: Scream at feedback 90 %, tune to the note you play, then 100 % for a self-sustaining scream.
+- Pitch-tracked follows your notes (ratio 2 = an octave up, 0.5 = a sub ring). Allpass is metallic. Lowpass loop is a plucked-string resonance.
+
+**Gotchas for next session.**
+- The source makeups make Parallel and Wah louder than their input on tuba (+2 to +6 dB RMS in the fixture). Trim the output if needed.
+- Formant and Comb share role tags `mix`, `width`, `mod_depth`, `feedback` and `vowel`. Comb mod depth is in octaves and Formant mod depth in %, so a cross-family copy never happens (role copies are within a family only).
+- Next in PLAN_EFFECTS: 7i (Octaver / Sub, Pitch Shifter, Freq Shifter).
+
+## 7i. Octaver, Pitch Shifter, Freq Shifter — 2026-12-04
+
+**Built** (`engine/blocks/Pitch/PitchBlocks`, Pitch & synth section). Nine variants: seven ports of the human's sources and two written for TubaRig. All have stereo out and read the 7b pitch (held between notes).
+- **Engine/test:** `BlockInfo::latencyMeasurable`. False for blocks whose wet path isn't a filtered copy of the input: the formants (replacing 7h's role hack) and all 7i blocks. The conformance latency check skips them.
+- **Octaver**
+  - **Sub** (scratch, default): one phase at f0/4 drives sine-to-square oscillators at −1 and −2 octaves and the 12th (f0 × 3), phase-locked.
+    - Tone lowpass, glide, and the dry level. Levels at −60 dB are off.
+    - The synth follows the input's own envelope (5 / 60 ms) and fades with isPlaying (20 ms).
+  - **Sideband growl** (`sideband_sub_growl` [5]): split-sideband PM of the analytic horn.
+    - Controls: C:M ratio, index (opened by the envelope), lower/upper, odd/even, bar morph on an internal 2 s bar (until the tempo milestone), output.
+    - Its dry is the Hilbert real branch, so the dry/wet param is `blend`, not `mix`.
+  - **Octave-up fuzz** (`octave_fwr_fuzz` [4]): a pitch-tracked lowpass, half- to full-wave rectifier, then ADAA tanh fuzz.
+- **Pitch Shifter**
+  - Microshift, Interval and Scale harmonizer share a `PsolaEngine` port of the sources' grain engine.
+  - **Microshift** (`harmonizer_minishift_doubler` [5], default): ±detune cents per side, breathing on the internal 0.13 Hz drift. Pre-delay, width, mix.
+  - **Interval** (`harmonizer_psola_interval` [4]): ±12 st, drift, width, grain smooth.
+  - **Scale harmonizer** (`harmonizer_scale_degree` [4]): key, mode (5 modes), two voices by scale steps (voice 2 can be off), just or equal tuning, glide.
+  - **Shifter** (scratch, ±24 st + fine): a two-tap delay shifter.
+    - Pitch-synchronous once the tuba has a pitch: the window snaps to an even number of periods (glides 50 ms on a note change).
+    - Without that, a plain 40 ms window put sidebands at ±25 Hz around every partial (measured: 440 Hz itself vanished, energy at 420 / 470).
+- **Freq Shifter** (orange `shift` mod inlet, mod depth in Hz)
+  - **Bode SSB** (`11_bode_ssb_freq_shifter` [5]): cubic-tapered shift ±500 Hz, pitch scaling, down / split / up.
+  - **Space shift** (`ssb_space_shift` [5]): shift = f0/4 … 3f0/4. As in the source, up moves twice the fraction. Glide, tanh feedback.
+- **Mix behaviour:** every Pitch Shifter and Freq Shifter crossfades dry → wet linearly, as the sources do, so at 50 % an unrelated voice sums ~3 dB down. Rule 2: every param is smoothed (20 ms) in the shared base.
+- Fixture `pitch.tubarig.json` (all nine in series, an LFO on both shifters), rendered by `just rtsan`. 14 s renders in 0.35 s.
+- Fixed in passing: four `-Wdouble-promotion` warnings in `AnalysisTests.cpp` that only the rtsan clang reports.
+
+**Gates.**
+- `just test`: +6 tests, + conformance for all nine.
+  - Sub: −1 / −2 octaves and the 12th at the input's level (±1.5 dB), silent when not playing.
+  - Growl: index 0 = the allpassed dry; at index 3 the upper odd sideband (165 Hz) is present and the lower one (55 Hz) is 30 dB under it.
+  - Fuzz: full-wave puts the energy an octave up; half-wave keeps the fundamental.
+  - Interval +7 and +5 land within 0.5 Hz. Microshift's sides land at ±12 cents (±0.3 Hz). Scale harmonizer in C: a just major third above C and a minor third above D.
+  - Shifter: ±12 st, no tap-rate sidebands, and no comb at 0 st.
+  - Bode: up / down 28 Hz (the taper) with > 25 dB sideband rejection; the mod inlet adds its Hz.
+  - Space shift: up 2 × f0/2, down f0/2.
+- `just rtsan` clean.
+- `just swap-test` PASS.
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet.
+
+**Try.** `just run`.
+- **Octaver** Sub after Input: a sub octave under your notes. Add −2 octaves or the 12th; Shape toward square for synth bass.
+- Switch to Sideband growl (try Lower/upper −100 for sub multiphonics, and Bar morph) or Octave-up fuzz.
+- **Pitch Shifter**: Microshift for width, Interval +7 for fifths, Scale harmonizer (set the Key) for diatonic thirds and fifths. Shifter ±12 for octaves.
+- **Freq Shifter** Bode SSB for barber-pole width; Space shift for bell-like space bass. Patch an LFO into `shift`.
+
+**Gotchas for next session.**
+- **Downward PSOLA intervals (fixed after the first commit, at the human's request).** The sources made Interval and Scale harmonizer grains 2 × max(period, hop) long and always divided by the window sum. Going down, a grain held several periods and the division filled the gaps back in, so a steady tone kept its pitch (at −12 it was the identity).
+  - Now the grains are two periods (TD-PSOLA), and the engine divides by the window sum only where it exceeds 1. Upward is unchanged; going down, the gaps between grains make the longer period.
+  - Measured on an 8-harmonic 110 Hz tone: −5 st puts 82.4 Hz at −24 dB with 110 Hz gone (−91 dB). At −12 the new 55 Hz fundamental sits 6 dB under the kept 110 Hz partial (the tone's spectral envelope has nothing below 110), and the voice is ~6 dB quieter (the gaps).
+  - Tests: −12 and −5 on a harmonic tone; all gates pass.
+- The Hilbert pair's coefficients are fixed, so its quadrature band starts an octave higher at 96 kHz: the lowest tuba fundamentals shift less cleanly there.
+- Sideband growl's bar and the PSOLA drifts run on internal clocks until the tempo milestone.
+- Next in PLAN_EFFECTS: 7j (Chorus, Tremolo).
+
+## 7j. Chorus, Tremolo — 2026-12-04
+
+**Built** (`engine/blocks/Modulation/`, Modulation section). Eight variants: seven ports and Tremolo Classic, written for TubaRig. (TakeCare was ported too, then removed at the human's request, see below.) All have stereo out and keep their own internal modulators (no mod inlets, per PLAN_EFFECTS §6).
+- **Shared base:** 7i's `PitchFxBlock` became `StereoFxBlock` (`engine/blocks/StereoFxBlock`).
+  - It adds a block-rate `envelope`, plus per-variant tail policy and `latencyMeasurable`.
+  - The pitch blocks are unchanged.
+- **Chorus**, all from the human's `ai_chorus` sources:
+  - **BBD clock matrix** (`chorus_bbd_blep_clock_matrix` [5], default): a real 256-bucket chain per side, clocked at F_CLK(t), with a PolyBLEP residual on every step.
+    - Low clocks give the BBD's own foldback images.
+    - EHX astable clock: RC curve, L/R in antiphase.
+    - Feedback through the chain's tanh input (ADAA here), reconstruction lowpass, mix.
+  - **Velvet ensemble** (`chorus_velvet_noise_ensemble` [5]): 16-tap velvet-noise decorrelator per side. Log-packed taps in four decaying segments, each shimmering on quadrature LFOs. Width = L/R sequence difference.
+  - **Juno** (`chorus_bbd_compander_juno` [4]): MN3007-style BBD swept by triangle LFOs.
+    - Mode morphs Juno I → I+II.
+    - NE570 compander, clock-tracking AA/reconstruction filters, MOSFET saturation (ADAA here).
+  - **Supersaw animator** (`chorus_supersaw_waveform_animator` [5]): seven-voice unison of the tuba itself.
+    - Four delay-line shifters at ±detune/3 and ±detune cents, plus two swept voices.
+    - Hutchins comparator PWM on the centre voice (the source's tanh comparators, ADAA here).
+    - No dry/wet: Side voices sets the blend (its id isn't `mix`, because 0 % isn't the dry).
+  - **Wide ITD** (`chorus_psychoacoustic_hyperbolic_itd` [4]): taps that lead and lag a reference delayed by the centre time.
+    - Depth follows Martens & Marui's useful-depth hyperbola (Rate coupling).
+    - Split puts the reference left and the moving voice right.
+    - Its dry is the delayed reference, so the dry/wet param is `blend`, not `mix`.
+- **Tremolo**
+  - **Classic** (scratch, default; moved to the top at the human's request): rate, depth, Shape (sine → triangle → soft square), Spread (100 % = autopan, gains sum to one).
+  - **Harmonic 2-band** (`harmonic_two_band_tremolo` [5]): split at 2–8 × the tracked pitch (two one-poles, exact complement). The bands pump in antiphase. Depth 0 = the input exactly.
+  - **Harmonic 3-band** (`harmonic_triband_tremolo` [4]): two LR4 crossovers at multiples of the pitch. Three LFO phases rotate the colour up the harmonics at constant level; Sub hold spares the lows.
+  - Both harmonic tremolos use the 7b pitch, held between notes (55 Hz before the first).
+- **Not ported from the sources:**
+  - the bar-phasor inlets (tempo milestone; LFOs run on Rate);
+  - the optional in3 envelope pushes (BBD, Velvet, ITD; left at 0);
+  - the tremolos' transient-click out3 and out_gain_db (use `trim_out`).
+- Fixture `modulation.tubarig.json` (all eight in series), rendered by `just rtsan`.
+
+**Gates.**
+- `just test`: +8 tests, + conformance for all eight.
+  - BBD: wet lag = 256 buckets / 18 kHz (±5 samples); a 1 kHz tone through a 6 kHz clock shows the 5 kHz image.
+  - Velvet: no comb (30–160 Hz within 4 dB, partials within 6 dB); L/R correlation of noise < 0.3.
+  - Juno: delay at 3.6 ms; the sweep spreads a 2 kHz tone (> 3 dB off its line).
+  - Supersaw: voices at ±45 cents, nothing beyond.
+  - ITD: Split 100 % left = the input delayed exactly by the centre time.
+  - Classic: depth 50 % dips to half; autopan sums to one for every shape.
+  - 2-band: depth 0 exact; low and high bands anticorrelated (< −0.8), > 6 dB swing.
+  - 3-band: flat within 0.1 dB at depth 0; low and high bands peak at different times.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.93 ms).
+- Not heard yet.
+
+**Try.** `just run`, then drop a **Chorus** (Modulation) after Input.
+- BBD clock matrix: lower the BBD clock to 6–8 kHz for gritty foldback; raise Feedback for the Electric Mistress hollowness.
+- Switch variants: Velvet ensemble (wide, no sweep), Juno (classic lush), Supersaw animator (Detune 30+ for a JP-8000 tuba), Wide ITD (Split 100 % on headphones).
+- **Tremolo** Classic with Spread 100 %: autopan. Harmonic 2-band: the note pumps low ↔ high, following your pitch. Harmonic 3-band: the colour rotates while the level stays.
+
+**Gotchas for next session.**
+- **TakeCare removed (human's call, after playing):** it took about a second to load (18 lines of 32k samples allocated and cleared per instance) and is more of a reverb than a chorus, and there are plenty of reverbs coming in 7n. It stays out; the port is in commit a021ada if ever wanted.
+- The harmonic tremolos raise peaks (the pumping band reaches 1 + depth): about +3 dB on the fixture.
+- Chorus latency isn't reported (the modulated delay is the effect; the dry inside mix is undelayed), so `latencyMeasurable` is false for every Chorus. The tremolos are measurable at 0.
+- Role tags: Chorus variants share rate (Hz), depth, mix, width. Tremolo variants share rate, depth, shape, width.
+- Next in PLAN_EFFECTS: 7k (Flanger, Phaser, Rotary / Vibe).
+
+## 7k. Flanger, Phaser, Rotary / Vibe — 2026-12-04
+
+**Built** (`engine/blocks/Modulation/FlangerPhaserBlocks`, `RotaryBlocks`, Modulation section). Nine ports of the human's sources. All have stereo out and keep their own internal sweeps (no mod inlets, PLAN_EFFECTS §6). The small DSP pieces 7j and 7k share (cubic ring, one-pole, first-order allpass, ADAA tanh) moved to `ModulationDsp.h`.
+- **Flanger**
+  - **Through-zero** (`flanger_through_zero_jet` [5], default): two taps swept apart from one centre and averaged. At the sweep's ends they meet, so the comb passes through zero with no dry path. Damped feedback; the default −90 % is the jet. Stereo offset.
+  - **SSB** (`flanger_ssb_shift` [5]): a fixed delay whose copy is frequency-shifted one way (the IIR Hilbert pair), against a dispersion-matched dry. The notches march steadily up or down (Direction) at the shift rate.
+  - **Barberpole** (`barberpole_comb_ssb_flanger` [4]): an endless comb; negative Rate falls.
+    - Mode blends the dual-sawtooth flanger (each reset hidden by a crossfade) into the SSB + allpass-warped engine.
+    - The centre leans toward the tuba's half period once there is a pitch.
+    - Input tanh with ADAA.
+- **Phaser**
+  - **Allpass** (`phaser_allpass_feedback` [5], default): 2–8 notches from 4–16 first-order allpasses swept ± depth/2 octaves, with feedback; the output is (dry + chain) / 2.
+  - **Harmonic-tracked** (`phaser_harmonic_track` [5]): notches on chosen partials of the played note (lowest, step, count, width × f0), gliding with the pitch, with a slow wobble.
+  - **Barberpole comb** (`barberpole_comb_phaser` [5]): a comb at Comb ratio × the tuba's period with an SSB shift inside its loop, so the peaks climb or fall forever, in key.
+    - The loop's own phase delay at f0 is subtracted analytically.
+    - Tuning holds while the horn is silent (isPlaying), so the tail rings on the last note.
+    - Ring-out tail policy (estimate from loop time and feedback).
+- **Rotary**
+  - **Leslie** (`chorus_leslie_doppler_sdf` [5], default):
+    - growl (ADAA), level-matched at −12 dBFS;
+    - 800 Hz crossover;
+    - horn as two opposite Doppler taps plus a 4-stage spectral delay; bass drum as a 3-stage one;
+    - directional AM, cabinet cross-mix;
+    - Speed from chorale 0.85 Hz to tremolo 6.2 Hz, with motor inertia (horn ~0.8 s, drum ~2.5 s).
+  - **Univibe** (`chorus_univibe_optical_throb` [5]): four staggered phase stages swept by the lamp/LDR light curve. Throb shades them from ideal allpasses to the measured stages. Grit is per-stage saturation (ADAA). Chorus ↔ Vibrato.
+  - **Scanner** (`chorus_hammond_scanner_lc` [4]): Hammond scanner vibrato. An 18-section LC line box read by the rotor sweeping across its taps. Depth 1–3 runs continuously over the V1/V2/V3 tap tables. Chorus ↔ Vibrato.
+- **Changed from the sources:**
+  - Rates are in Hz everywhere. Barberpole comb's cycles per bar became `rate_hz` (±4 Hz; the default 1 Hz = its 2 cycles on the internal 2 s bar).
+  - Barberpole comb's −4.5 dB output gain now applies to the wet only, so mix 0 is the exact dry.
+  - Bar phasors, the in3 envelope/throw inputs and the 0 dB out-gain params are dropped (use `trim_out`; bindings can throw the Leslie's Speed).
+  - SSB's quadrature trim is fixed at 1.
+- Fixture `flanger_phaser_rotary.tubarig.json` (all nine in series), rendered by `just rtsan`. 14 s renders in 0.6 s.
+
+**Gates.**
+- `just test`: +9 tests, + conformance for all nine.
+  - Through-zero: the full tone at the sweep's ends, < −30 dB in the null.
+  - SSB: f + 6 Hz at −6 dB; the other sideband > 25 dB down; Direction flips it.
+  - Barberpole: the comb moves up for positive rate, down for negative (> 25 dB).
+  - Allpass: exactly 2 and 4 notches, unity at the centre.
+  - Harmonic-tracked: partials 2–4 of 55 and 110 Hz notched > 20 dB; f0 and partial 6 pass.
+  - Barberpole comb: with no shift, comb peaks fall on the note (> 10 dB over between-peaks) at 110 and 82.4 Hz.
+  - Leslie: fast-rotor sidebands at ± 6.2 Hz, > 15 dB over the slow rotor's.
+  - Univibe: Chorus throbs > 6 dB; ideal-stage Vibrato < 1.5 dB.
+  - Scanner: Vibrato sidebands at the scanner rate; Chorus throbs.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.93 ms).
+- Not heard yet.
+
+**Try.** `just run`, then drop a **Flanger** (Modulation) after Input.
+- Through-zero: the jet sweep; raise Rate, try Feedback +90 vs −90.
+- SSB: notches marching up; flip Direction.
+- Barberpole: endless rise; negative Rate falls.
+- **Phaser**: Allpass (classic; Notches 8 and Feedback up for a deep swirl), Harmonic-tracked (notches that follow your notes), Barberpole comb (endless in-key phasing; the tail rings after you stop).
+- **Rotary**: Leslie (Speed 25 % chorale → 100 % tremolo and hear it spin up), Univibe (throb; Vibrato 100 % for pitch wobble), Scanner (Hammond chorus C3; Vibrato 100 % for V3).
+
+**Gotchas for next session.**
+- Several sources come out quieter than their input on the tuba fixture (RMS): Barberpole flanger −6 dB, Allpass phaser −3.7, Univibe −3, Harmonic-tracked −2.8 (it notches partials), SSB −2.9. Leslie is +2.5 (growl). Trim if needed.
+- Integer params (Notches, partials, Direction) step when changed, so moving one while playing can click (as in the sources).
+- Barberpole flanger's Stereo counter jumps from offset to mirrored when it crosses 50 % (the source's switch).
+- Next in PLAN_EFFECTS: 7l (Drive: Overdrive variants, Distortion, Wavefolder, Bitcrusher, Cab).
+
+## 7l1. Overdrive variants, Distortion — 2026-12-04
+
+7l split in two (PLAN_EFFECTS allows it): 7l1 here, 7l2 (Wavefolder, Bitcrusher, Cab) next.
+
+**Built.** Ten ports in the Drive section, plus a `drive` mod inlet on every Overdrive and Distortion.
+- **Overdrive `drive` mod inlet** (all seven variants, Simper and Tape included): `mod_db` (−24..+24 dB, default +12, role `mod_depth`) × the mod adds to the drive at audio rate.
+  - The base turns it into a gain per oversampled sample, interpolated between base-rate samples. It is exactly 1 with nothing patched, so unpatched blocks are unchanged.
+  - Each core applies it where its own drive acts. Simper: into the diodes and back out through a makeup, as its level match does. The others: on the input gain.
+  - A variant can set the common Tone's default (`toneDefaultHz`).
+- **Overdrive** (`engine/blocks/Overdrive/OverdriveVariants`), new variants after Simper and Tape. Each runs as a 4× core inside the shared emphasis / tone / mid / mix path. The sources' mix is the common mix; their output gain is `trim_out`.
+  - **Triode** (`triode_bias_shift` [5]): 1–3 cascaded 12AX7 stages with grid conduction. A hard note charges the coupling cap and chokes the next notes, recovering over Blocking. Bias runs cold to hot. Cutoff ceiling at −6 dBFS.
+  - **Transformer** (`transformer_flux_sat` [5]): output-transformer core saturation with hysteresis (implicit Euler, 4 Newton steps). Low notes saturate first. Below saturation it is a high-pass at Primary.
+  - **Tube Screamer** (`ts_feedback_diode_od` [4]): only the gain branch (above Bass cut) is clipped (ADAA tanh); the clean signal always passes. The source's tone is the common Tone, default 6 kHz as in the source.
+  - **Console** (JClones `AC1` [4], MIT): a level follower rides a soft-knee gain curve (Comp, Attack, Release, Level drive, Mode AC1 / AC101, Auto gain). Always stereo-linked.
+  - **Tape 2** (JClones `AC2` [4], MIT): machine Model filters (Rolloff, Bump), a level-dependent saturation curve (Bias, Release; Speed and Tape set its knee), and a level-driven dynamic shelf (EQ IEC 1 / 2). Auto gain. Filters are designed at the 4× rate and redesigned once per block while they glide.
+- **Distortion** (`engine/blocks/Drive/DistortionBlocks`, new family). Built on ResonatorBlock (7h): audio in + `drive` mod inlet, stereo out, core 2× oversampled, latency reported.
+  - Common params: drive_db (each variant keeps its source's range), mod_db (as above), mix. Output gains are `trim_out`.
+  - **Rectifier sag** (`rectifier_sag` [5]): a power stage on a B+ rail that droops with the plate current and recovers. The sustain compresses and clips harder; one supply for both sides.
+  - **RAT** (`rat_slew_hardclip` [4]): a slow op amp (GBW, rails, slew limit) into hard diodes (ADAA hard clip), then the Filter knob.
+  - **High-gain amp** (`highgain_cascade_amp` [4]): tight high-pass, three biased ADAA tanh stages, bass / mid / treble stack. No cab.
+  - **Push-pull** (`pushpull_crossover` [4]): class B / AB pentode pair. Low Bias leaves a crossover dead band, Mismatch adds even harmonics, negative feedback tightens.
+  - **Heterodyne inverter** (`modal_heterodyne_inverter_dist` [5]): the first four harmonics of the played note (7b pitch, else a zero-crossing fallback) are each heterodyned to DC, smoothed (Decay), distorted on their own and re-modulated (Shift, Invert, Odd/even). Real part left, imaginary right. Mix default 85 % (the source's).
+- **Changed from the sources:**
+  - Push-pull's one-sample feedback loop now runs at the 2× rate (the loop is half as long in time).
+  - Console's auto gain also compensates the mod's extra input gain; Tape 2's likewise.
+  - Heterodyne's `in3` pitch is the 7b tracker.
+- Conformance: Triode, Transformer, Tube Screamer, RAT and High-gain amp report `latencyMeasurable` false. Their fixed lowpasses (Miller 10 kHz, leakage 8 kHz, 6 kHz tone/branch, RAT's GBW and filter, the amp's 5–8 kHz stages) lag the wet path by 2–15 samples of group delay. The oversampler's latency is still checked through Simper, Tape, Console, Tape 2, Rectifier sag and Push-pull.
+- Fixture `drive.tubarig.json` (the ten new variants in series, an LFO on three drive inlets), rendered by `just rtsan`. 14 s renders in 1.2 s.
+
+**Gates.**
+- `just test`: +10 tests, + conformance for all ten.
+  - Every Overdrive and Distortion: the mod at 1 × +24 dB raises THD by > 3 dB; a patched inlet at 0 is bit-identical to unpatched.
+  - Triode: after a hard note a quiet one is choked by > 6 dB at Blocking 100 ms, < 2 dB at 5 ms.
+  - Transformer: 55 Hz distorts > 3 dB more than 110 Hz; small signals at unity (±0.5 dB).
+  - Tube Screamer: 1 kHz distorts > 10 dB more than 50 Hz; drive 0 = the input (±0.1 dB).
+  - Console: quiet at unity (±0.5 dB), 0 dBFS pulled down > 2 dB.
+  - Tape 2: 12 Hz > 6 dB under 300 Hz; 300 Hz at unity (±1 dB).
+  - Rectifier sag: a sustained note drops > 1.5 dB at sag 100 %, < 0.3 dB at 0 %.
+  - RAT: level within 2 dB from 30 to 60 dB of drive, peaks < 0.55.
+  - High-gain amp: 2nd harmonic present (−40 dB; a symmetric clip is < −100); treble ±12 moves 5 kHz > 15 dB.
+  - Push-pull: bias 0 gates a small signal > 20 dB vs bias 50; mismatch 0 has no 2nd harmonic (< −60 dB), 40 % does (> −40).
+  - Heterodyne: Shift +12 moves 110 Hz to 220 Hz, Invert 100 % to 440 Hz (> 20 dB).
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet.
+
+**Try.** `just run`, then drop an **Overdrive** after Input and switch its variant.
+- Triode: Stages 2–3 and hit a loud note; hear the choke and the bloom back (Blocking sets how long).
+- Transformer: low notes break up, high ones stay clean; Core size smaller = earlier.
+- Tube Screamer: the classic mid-hump; lows stay tight (Bass cut).
+- Console: subtle glue; Comp 10 with a fast Attack for grit. Tape 2: try the Models and Bump.
+- **Distortion**: Rectifier sag (spongy, compressing sustain), RAT (lower Slew for a softer top, Filter for darkness), High-gain amp (metal; chain a Cab when 7l2 lands), Push-pull (Bias 0 for the spitty crossover), Heterodyne inverter (Invert 100 % for upside-down harmonics, Shift for pitch).
+- Patch an **LFO** or **Env Follower** into any of them (orange `drive` inlet): drive that pulses or follows your playing.
+
+**Gotchas for next session.**
+- **Levels (tuba fixture, −28 dB RMS in, defaults):** RAT +17.6 dB, High-gain amp +14.9, Tube Screamer +8.8, Rectifier sag +8.3, Triode +7.6, Push-pull +6.6, Heterodyne +4.2 (Simper +4.6 for comparison). Transformer, Console, Tape 2 within ±1.3 dB. These are the sources' levels; use `trim_out` (±24 dB).
+- The Overdrive's mod inlet is port 1; the Distortion family's too (ResonatorBlock).
+- Role tags: Overdrive variants share drive (dB, ranges differ: a copy clamps), mix, mod_depth, tone; Console and Tape 2 share release and auto_gain. Distortion shares drive, mod_depth, mix.
+- Integer params (Stages, Model, Speed, EQ, Tape, Mode) step when changed.
+- Next: 7l2 (Wavefolder: Buchla 259, Chebyshev, Liquid; Bitcrusher: Pitch-hold crush; Cab: Speaker excursion), each with a mod inlet on fold / crush per PLAN_EFFECTS.
+
+## 7l2. Wavefolder, Bitcrusher, Cab — 2026-12-04
+
+**Built** (`engine/blocks/Drive/WavefolderBlocks`, Drive section). Five ports of the human's sources.
+- **Shared base:** 7l1's `DistortionBlock` became `DriveFxBlock`. It now takes a per-variant mod depth (`modSpec`, in the drive's own unit) and family / inlet names.
+  - ResonatorBlock (7h) gained an optional mod inlet (nullptr = none) and `coreLatency()` (added to the oversampler's; the dry inside mix follows).
+- **Wavefolder** (`fold` mod inlet, 2× oversampled, every folder ADAA as in the sources):
+  - **Buchla 259** (`buchla259_parallel_wavefolder` [4], default): five parallel folding cells at the 259's thresholds, then the summing amp's lowpass.
+    - Timbre is the drive in volts (0.2–10 V); Mod depth is in volts too (±10, default +3).
+    - Envelope adds the input's own level × 5 V.
+    - Symmetry offsets L and R oppositely; Wobble sweeps it on an internal 0.5 Hz cycle (the source's bar, until the tempo milestone).
+  - **Chebyshev** (`12_adaa_chebyshev_wavefolder` [4]): a Lockhart sine folder morphed (Fold / Cheby) into a weighted T1..T5 Chebyshev shaper. Asymmetry (opposite on L/R), Sub keep (clean lows under 95 Hz). Mix added (the source had none).
+  - **Liquid** (`adaa_fold_liquid` [4]): a sine folder on the band above a one-pole crossover; the lows are untouched.
+    - The drive follows the input's level and eases off on high notes (Key track, 7b pitch; 55 Hz before the first note).
+    - It swells over an internal 2 s bar (Swell, Swells per cycle).
+    - The common mix is exactly the source's high-band blend (lows + blend × (folded − high) = dry + mix × (wet − dry)).
+- **Bitcrusher Pitch-hold crush** (`bitcrush_pitch_hold` [4]): requantize to Bits (mid-tread: silence stays silence), held by a clock at Pitch ratio × the 7b pitch, so every alias is a harmonic. Free rate when Pitch lock is off or before the first note.
+  - Steps land at their sub-sample time with a two-sample polyBLEP; 1 sample of latency (reported). Base rate: the aliasing is the effect.
+  - The `crush` mod inlet × Mod depth (bits, ±15, default −8) replaces the source's bar sweep (which needed a bar phasor).
+- **Cab Speaker excursion** (`cab_speaker_excursion` [5]): a nonlinear cone (force factor falls and suspension stiffens with excursion), open/closed box, cone breakup peak and rolloff, off-axis mic lowpass. 2× oversampled. No mod inlet (PLAN_EFFECTS lists drive / fold / crush). An IR loader comes later.
+- `latencyMeasurable` false for Buchla 259 (its lowpass), Bitcrusher (a hold lags by half its period) and Cab (all filters). Chebyshev and Liquid pass the latency check.
+- The sources' bar inputs, in3/in5 envelope inputs and output gains are dropped (internal clocks and followers; `trim_out`).
+- Fixture `fold_crush_cab.tubarig.json` (the five in series, an LFO on the fold/crush inlets), rendered by `just rtsan`. 14 s renders in 0.37 s.
+
+**Gates.**
+- `just test`: +6 tests, + conformance for all five.
+  - The three wavefolders and the bitcrusher: the mod inlet at 1 raises THD by > 3 dB; patched at 0 is bit-identical to unpatched.
+  - Buchla: no 2nd harmonic at Symmetry 0 (< −60 dB), present at 1 V (> −30).
+  - Chebyshev (folder side): no 2nd harmonic at Asymmetry 0, present at 30 %.
+  - Liquid: 880 Hz folds (THD > −20 dB); 30 Hz has > 10 dB less THD.
+  - Bitcrusher: locked to 16 × 110 Hz the alias sits on harmonic 15 (1650 Hz) with nothing at 1590 (< −60 dB); a free 1700 Hz clock puts it at 1590; silence in = exact silence.
+  - Cab: loud 80 Hz compressed > 3 dB against quiet, 1 kHz linear within 1 dB; a closed back's resonance at 140 Hz is > 6 dB over the open back's.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet.
+
+**Try.** `just run`.
+- Drop a **Wavefolder** after Input. Buchla 259: raise Timbre and play louder (Envelope opens it), try Symmetry for even harmonics. Chebyshev: sweep Fold / Cheby. Liquid: liquid bass, the low end stays put; Key track tames high notes.
+- **Bitcrusher**: Bits 4 with Pitch lock on: crunchy but in tune; turn Pitch lock off and set Free rate to hear inharmonic aliasing.
+- **Cab** after a Distortion High-gain amp: the classic amp + cab. Excursion up for loud low notes to flub; Closed back 0 for an open-back cab.
+- Patch an LFO into the orange `fold` / `crush` inlets.
+
+**Gotchas for next session.**
+- **Levels (tuba fixture, −28 dB RMS in, defaults):** Buchla 259 +11.5 dB (peaks near 0 dBFS), Chebyshev +11.2, Liquid +5.5, Cab +2.2, Bitcrusher 0. Use `trim_out`.
+- Within the Wavefolder family, Buchla's mod depth is in volts and the others' in dB, but all share the `mod_depth` role, so a variant swap copies the number across units (3 V → 3 dB). Harmless, but worth knowing.
+- Liquid's swell and Buchla's wobble run on internal clocks until the tempo milestone.
+- Next in PLAN_EFFECTS: 7m (Delay variants, Granular).
+
+## 7m. Delay variants, Granular — 2026-12-04
+
+**Built** (`engine/blocks/Delay/EchoBlocks`, Time & space section). Five ports of the human's sources.
+- **Shared base:** `EchoBlock` on StereoFxBlock's per-sample path (every param smoothed), stereo out, ring-out tails.
+  - The sources are 100 % wet; the dry joins through Digital's mix law (dry at unity up to 50 %, wet at unity from 50 %), default mix 35 % like Digital (Grain cloud 50 %).
+  - Tail estimates: repeats to −80 dB at the loop gain, 12 s cap. Shared role tags with Digital: time, feedback (%), tone, hp (low cut), mix.
+  - The sources' output gains are `trim_out`.
+- **Delay** (new variants after Digital):
+  - **BBD** (`dly_bbd_echo` [5]): a 4096-stage bucket brigade clocked at 2048 / time, so long echoes are darker (anti-alias and reconstruction lowpasses track the clock) and grittier (the hold aliasing kept). NE570 compander; Drive clips the input node, which holds self-oscillation above 100 % feedback. Clock wobble (L/R antiphase) and bucket hiss. 20–600 ms.
+  - **Reverse** (`dly_reverse_echo` [5]): a forward echo loop of one Slice feeds two Hann heads sweeping backwards (short-time time-reversal), so every repeat plays reversed. Swell, Spread, tone and low cut. 50–2000 ms.
+  - **Freq-shift spiral** (`dly_freqshift_spiral` [5]): an SSB frequency shifter on the way back into the loop, so each repeat moves Shift Hz further (±200 Hz): harmonic notes spiral away. Ping-pong, tone, low cut. 10–2000 ms.
+  - **Dub** (`dly_dub_echo` [4]): repeats that darken and thin on every pass, smeared by a diffusion allpass, ping-pong cross-feed. The time glides like tape (never backwards, at most double speed). The output is normalised by the loop gain.
+- **Granular Grain cloud** (`dly_grain_cloud` [5]): up to 16 Hann grains from the last Time ms (random offset, pan, detune; Reverse = the chance of a backwards grain; Pitch −24..+12 st), fed back into its buffer. The loop gain never exceeds Feedback. Deterministic random, so renders repeat.
+- **Changed from the sources:**
+  - Dub's time is free in ms (20–2000, default 500 = the source's 1/4 on its 2 s bar) until the tempo milestone; its slew is the source's 0.0004 per sample at 48 kHz made rate-independent.
+  - BBD's clock modulation params are `clock_mod_hz` / `clock_mod` (not `mod_depth`, which means a mod inlet's depth here).
+  - Buffers are sized from the sample rate in `prepare()` (the sources' fixed 524288 samples), so the full ranges work at 96 kHz.
+- Fixture `echoes.tubarig.json` (the five in series), rendered by `just rtsan` with a 4 s tail; 18 s renders in 0.28 s.
+
+**Gates.**
+- `just test`: +6 tests, + conformance for all five (ring-out tails retire within the estimates).
+  - BBD: 3 kHz is > 12 dB darker at 600 ms than at 100 ms; the repeat arrives at 300 ms (±10 ms); at 110 % feedback it sings on, bounded under 2.
+  - Reverse: a struck note's echo rises more than twice as long as it falls.
+  - Spiral: the first repeat at 440 Hz, the second at 490 Hz (shift +50, > 10 dB).
+  - Dub: the repeat arrives at 500 ms; the second repeat's 3 kHz / 300 Hz balance is > 3 dB darker than the first's.
+  - Grain cloud: Pitch +12 puts 880 Hz > 20 dB over 440; feedback 95 % at 10 ms stays under 2 for 6 s.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet.
+
+**Try.** `just run`, then select the Delay box and switch its variant.
+- BBD: Time 500+ for dark, gritty echoes; Feedback past 100 % for runaway that stays musical.
+- Reverse: Slice 600, play phrases; Swell 100 % for violin-like swells.
+- Freq-shift spiral: Shift −12 (the default) for a falling spiral; +30 for rising, Feedback 90 %.
+- Dub: Feedback 80 %, Smear 50 %, Ping-pong 100 %.
+- **Granular** (Time & space): Grain cloud at Pitch +12 for a shimmer, Reverse 60 %, Density 40.
+
+**Gotchas for next session.**
+- Every echo is stereo out (Digital follows its input), so the chain after it widens.
+- Changing Slice / Time glides (pitch bends while it moves), as in the sources.
+- Grain cloud's grains are picked at onset: moving Time, Grain, Pitch only affects new grains.
+- Next in PLAN_EFFECTS: 7n (Reverb variants: Spring, Room, Velvet, Cloud, Dark hall, Coupled rooms, Thick, Tiny).
+
+## 7n. Reverb variants — 2026-12-06
+
+**Built** (`engine/blocks/Reverb/ReverbVariants`, Time & space section). Eight new Reverb variants after Plate and Freeverb: six ports of the human's sources and two Airwindows ports (MIT, ported from the C++).
+- **Shared base:** they all run inside the existing `ReverbBlock`.
+  - Its predelay (glides, never clicks) replaces the sources' own; its mix law replaces their 100 % wet output; their output gains are `trim_out`.
+  - Common params mix, decay_s, predelay_ms, damp_hz, width. A new `adjustCommon` hook lets a variant set their ranges and defaults (e.g. Dark hall's Damping is 250–8000 Hz, default 1500, as in its source).
+  - Params are read per block and glided per sample where a jump would click.
+- **Spring** (`rev_spring_dispersion_tank_v2` [5]): one tank per side whose loop holds 12 first-order allpasses, so every echo chirps downward like a drip.
+  - The spring has mass: moving Spring glides, overshoots and bends the echoes' pitch (Elastic); moving it also rattles the tank (Whack).
+  - Loop delay compensated, so Spring is the true echo spacing. Dispersion 0 = a plain comb.
+- **Room** (`rev_sdn_room` [5]): a shoebox room as a scattering delay network. One node per wall at its first-reflection point, so early reflections land at their true times.
+  - Decay sets the walls' absorption through Sabine's formula for the room size (the source's absorb, clamped to 0.05–0.9). So a 6 m room tops out near 2.2 s; bigger rooms go longer. The tail estimate follows the clamp.
+  - Damping = the wall lowpass; Width = the spacing of the two omni receivers; Distance = the source's position.
+- **Velvet** (`rev_velvet_grain` [5]): four velvet-noise branches (sparse signed clicks, 97–140 ms) recirculating through lowpass loops, sign-mixed into decorrelated sides. Each click has a random width (dark velvet noise). Low Grain turns the tail into crackle.
+- **Cloud** (`rev_kron_cloud` [5]): a 16-line FDN whose feedback matrix is four 2×2 rotations (Kronecker), swung by a slow LFO (Swirl), so resonances move without pitch wobble.
+  - Freeze: lossless loop, input muted.
+  - Size scales the lines (glides 50 ms). Decay 1–60 s, default 12 s.
+- **Dark hall** (`rev_fdn4_dark_hall` [4]): Dattorro input diffusers, a 12 dB/oct low cut, four Hadamard-mixed lines (1 : 1.31 : 1.71 : 2.13 × Size).
+  - A per-second-calibrated lowpass and DC blocker in every line: at Damping and at Low cut the tail dies an extra 45 dB/s, whatever the size.
+  - Motion = the slow line wobble.
+- **Coupled rooms** (`rev_coupled_rooms` [4]): a grouped FDN, a tight small room (Room decay) spilling through an aperture (Coupling) into a big dark hall (decay_s = Hall decay, Damping). This gives the double-slope decay. Diffusion = the mixing angle inside each room.
+- **Thick / Tiny** (Airwindows `VerbThic` / `VerbTiny`): two cross-coupled 4×4 Householder grids per side (main and dual-mono), undersampled by Airwindows' Bezier reconstruction and Bezier-filtered after. Thick is a 358-seat club grid with purest-sine output saturation; Tiny is a 436-seat theatre grid without it.
+- **Changed from the sources:**
+  - Room: Decay replaces absorb (Sabine).
+  - Thick / Tiny:
+    - Replace is solved from decay_s (each hop through a grid has gain 16 × reg4n, over the grid's mean loop of sum(d)/4 + 4 steps, measured at the actual undersampling period). Long decays take in less input, as in the source.
+    - Filter is set from Damping: the Bezier filter's fraction is round(sr / (4 × damp)), so it moves in coarse steps.
+    - Wider = Width × 2 (width default 0 = the source's default).
+    - Their wet is trimmed **−10 dB**: the sources' wet sits ~8 dB over the dry tuba, the other reverbs ~3 dB under, and a variant swap would jump ~11 dB.
+    - The 32-bit float dither and its denormal guard are dropped.
+  - Cloud and Coupled rooms gained the common width (M/S); the sources have none.
+  - Parameter ids avoid `mod_depth` (Cloud's `swirl` / `swirl_hz`, Dark hall's `motion`), which here means a mod inlet's depth.
+- Not ported: Ultralight2 (unrated, experimental, on request).
+- Fixture `reverbs.tubarig.json` (the eight in series at mix 25 %, Cloud at 4 s), rendered by `just rtsan` with a 6 s tail. 20 s renders in 0.7 s.
+
+**Gates.**
+- `just test`: +7 tests, + conformance for all eight.
+  - RT60 within 30 % of decay_s at 1.5 and 4 s for Spring, Velvet, Cloud, Dark hall, Thick, Tiny (measured 10–20 % short with damping at 8 kHz; Thick/Tiny ~10 % long), Room at 0.375 and 1 s.
+  - Spring: with Dispersion 0 the first echo arrives at 45.0 ms (±0.5); full dispersion lowers the peak > 6 dB (the chirp).
+  - Room: first reflection < 12 ms in a 3 m room, > 2.5× later in a 20 m one.
+  - Velvet: tail kurtosis at Grain 40 > 2× that at 1200.
+  - Cloud: frozen, the held level stays within 1 dB over 3 s while new input is ignored; released, it falls > 30 dB in 3 s.
+  - Dark hall: in the tail, 25–45 Hz and 4–6 kHz are > 15 dB under 300–500 Hz.
+  - Coupled rooms: at 1.5–2 s, coupling 35 % is > 20 dB over coupling 0.
+  - Thick / Tiny: Derez 0.3 halves the brightness.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.94 ms).
+- Not heard yet.
+
+**Try.** `just run`, select a Reverb box (Plate by default) and switch its variant.
+- Spring: Dispersion up for the drip; move Spring while playing for the boing (Elastic 100 % wobbles, Whack rattles).
+- Room: Room 3 m for a booth, 20 m for a warehouse; Decay short for punch without wash.
+- Velvet: Grain 60 for lo-fi crackle, 1000 for smooth.
+- Cloud: Decay 20 s+, hold a note and turn on Freeze, play over the pad; Swirl rate 2 Hz for shimmer.
+- Dark hall: big and dark, the sub stays dry; raise Low cut to 200 Hz to keep the tail out of the low end entirely.
+- Coupled rooms: Coupling 0 = the small room alone, 50 % brings in the hall's second slope.
+- Thick / Tiny: Width 50 % (dual mono) or 100 % (widest); Derez 0.4 for a dark, lo-fi tail.
+
+**Gotchas for next session.**
+- **Wet levels on the tuba fixture (−29.6 dB RMS in, mix 100):** Velvet −28.9, Spring −30.1, Dark hall −32.7, Cloud −33.0, Room −33.6, Coupled −34.0, Thick/Tiny ~−31 after their −10 dB trim (Plate −32.4, Freeverb −27.5 for comparison).
+- Cloud's lines read with linear interpolation (as in the source), so a frozen cloud slowly dulls its very top; the tuba range holds.
+- Cloud's tail estimate is capped at 12 s (the swap engine's cap); longer decays fade out at the cap after a delete.
+- Velvet's Grain rebuilds the click tables (block rate), which can tick while a tail rings (as in the source).
+- Spring's Elastic 0 makes Spring jump (the source's "instant" mode): moving it then clicks by design (with Whack).
+- Room's geometry glides over ~150 ms, so moving Room bends the reflections (Doppler), as in the source.
+- Thick/Tiny's undersampling follows Airwindows' rate scaling (one reverb step per 2 samples at 44.1/48 kHz, per 3 at 96 kHz), so their grid is ~8 % shorter at 48 kHz than at 44.1; the decay mapping accounts for it.
+- Next in PLAN_EFFECTS: 7o (Tuba Synth, PD Shaper).
+
+## 7o. Tuba Synth, PD Shaper — 2026-12-06
+
+The last planned sub-step of milestone 7: the three sound-design variants on the human's list (PLAN_EFFECTS §6). (`engine/blocks/Synth/SynthBlocks`; Tuba Synth in Pitch & synth, PD Shaper opens the Sound design section.) All three are on StereoFxBlock: every param smoothed, stereo out, base rate.
+- **StereoFxBlock** now also reads the 7b pitch confidence (`confidence`).
+- **Tuba Synth Reese** (`reese_liquid_5limit` [5]): three polyBLEP saws on the tuba's pitch (held between notes; 55 Hz before the first).
+  - The core is at f0; two voices sit at a 5-limit comma ratio r and r². Detune snaps to unison, 81/80, 128/125, 25/24 or 16/15, so the beating is a just comma beat, never an equal-tempered detune.
+  - Stereo fans the two detuned voices apart. Motion dips the two-pole Tone on a slow sine. Glide.
+  - The voice breathes with the horn (its own 3 / 80 ms follower). Mix crossfades dry → voice (default 100 %, as in the source).
+- **Tuba Synth VPS orbit** (`vps_liquid_orbit` [5]): vector phaseshaping of a phase ramp at the tuba's pitch.
+  - p = (Inflection x, Inflection y): (0.5, 0.5) is the plain fundamental; y > 1 grows a formant near (2y − 1) f0, with non-integral y by the paper's two-oscillator crossfade.
+  - p orbits a Lissajous path (Orbit, Lissajous ratio), Orbit rate 1/4–4 cycles per bar of an internal 2 s bar.
+  - Low pitch confidence (7b, glided 5 ms) fades the voice back to the fundamental. Own gate; Mix.
+- **PD Shaper Quadrature Chebyshev** (`quadrature_chebyshev_shaper` [5]): the analytic tuba (the 7i IIR Hilbert pair, after the source's warm 450 Hz pre-emphasis) on the unit circle.
+  - Harmonics 2–6 come from Chebyshev polynomials of the first kind (cos kθ) and second kind (sin kθ), so amplitudes (Even, Odd, High-order tilt, Drive) and phases (Angle: φ_k = k × Angle) are set apart.
+  - Spin rotates the harmonics' phases (a barberpole swirl). Spread puts L/R in quadrature.
+  - The orange **`phase` mod inlet** × Mod depth (in π, ±2, default +1) turns the angle (the source's in3).
+  - Level is restored from the analytic magnitude; DC blocker; tanh out.
+- **Changed from the sources:**
+  - The phase-locked tuba phasor inputs (in5) don't exist here: the synths run their own phase at f0.
+  - Bar phasors → internal clocks until the tempo milestone. Reese's free 0.12 Hz LFO became `motion_hz` (0.02–2 Hz).
+  - VPS's orbit-per-bar snapping became an integer menu (`1/4|1/2|1|2|3|4`).
+  - Quadrature Chebyshev:
+    - Angle is in degrees.
+    - Spin is fixed at the documented "turns per half bar" (1 Hz × Spin on the 2 s bar; the source's own fallback ran at half that).
+    - Mix added.
+    - It runs at the base rate: the Hilbert pair's coefficients are tuned for 44.1/48 kHz, and 2× would move its band an octave up, out of the tuba's low notes.
+- Fixture `synths.tubarig.json` (Reese 50 % → VPS 50 % → PD Shaper 70 %, an LFO on its `phase` inlet), rendered by `just rtsan`. 14 s renders in 0.23 s.
+
+**Gates.**
+- `just test`: +4 tests, + conformance for all three.
+  - Reese: unison = one saw at 110 Hz (2nd harmonic within 9 dB, nothing at the comma); Detune 70 puts voices at 110 × 25/24 and × (25/24)², > 15 dB over the gaps; silence in = silence out.
+  - VPS: (0.5, 0.5) with no orbit is a pure fundamental (harmonics < −40 dB); y = 3 makes 5 f0 within 6 dB of the fundamental; confidence 0 returns to the fundamental.
+  - Quadrature Chebyshev: Even 0 leaves the odd harmonics (H2, H4 > 25 dB under H3), Odd 0 the even ones; Angle −90° keeps every harmonic's level within 1.5 dB; the `phase` inlet at 1 × depth 0.5 equals Angle + 90° sample for sample.
+- `just rtsan` clean.
+- `just swap-test` PASS (32/64/128).
+- `just canvas-fps` PASS.
+- Not heard yet.
+
+**Try.** `just run`.
+- Drop a **Tuba Synth** after Input. Reese: Detune 70 for the wide Reese shimmer, Tone 1500 for deep dubstep, Mix 50 to keep the horn under it.
+- VPS orbit: the talking, liquid formant follows your notes; Orbit 0 freezes the vowel, Inflection y sets it; Orbit rate 4 for faster vowel motion.
+- **PD Shaper** (Sound design section): sweep Angle and hear the waveshape change at the same brightness; Spin for a swirl; Drive for upper harmonics; patch an LFO or Env Follower into its orange `phase` inlet.
+
+**Gotchas for next session.**
+- **Levels matched to the dry tuba (after 7o, at the human's request):** the sources' voices sat well off the horn (Reese +8.9 dB, VPS orbit +12.6, Quadrature Chebyshev −3.8 RMS against their input), so their wet is trimmed −9, −12.5 and +3.5 dB (the shaper's after its tanh). At mix 100 on the two fixtures they now land within ±1.7 dB of their input (Reese −1.7 / +1.0, VPS −1.5 / +0.9, shaper 0.0 / −0.6).
+- The synth voices' gates follow the input's own level (not the 7b isPlaying), as in the sources; they also open on non-tuba sound at the input.
+- VPS and the Reese saws run at the base rate (as in the sources); VPS's corner can alias faintly on high notes with large Inflection y (the tone lowpass doesn't remove aliasing).
+- Changing VPS's Orbit rate or Lissajous ratio jumps the orbit position (integer params, as in the source).
+- **Milestone 7's planned sub-steps are all built.** Still logged: the UX pass (7g2's three notes), the Ducker (sidechain inputs), and the "later, on request" variants in PLAN_EFFECTS §4.
+
+## UX pass: palette width, modulator meters, bound params — 2026-12-06
+
+The three notes the human logged after 7g2 (2026-12-04).
+
+**Built.**
+- **Palette never wraps:** `Palette::getPreferredWidth()` measures the title, every section
+  header and every item label (JetBrains Mono, 0.6 em at 12 px, plus the row insets), and both
+  editors size the palette with it (was a fixed 120 / 140 px). The Rig palette is now ~150 px
+  ("Transient Shaper" is the longest label); it grows by itself if a longer name is added.
+- **Modulator meters** (`MeterBank::Meter::modulator`: output 0 is a mod port, e.g. LFO, Env
+  Follower): no peak decay, no RMS smoothing, no peak-hold tick, never red (no clip latch, no
+  hot latch). On the canvas their output bar is drawn **linearly** (0..1, the mod value
+  itself) in the mod colour, instead of the audio bars' 60 dB scale; their input bar (Env
+  Follower's sidechain) stays an audio meter. In the Gain Strip ("all") they get no stage
+  delta. Audio blocks are unchanged.
+- **Bound params in the inspector:** a parameter a binding Target writes (from
+  `Engine::getBoundParams()`, refreshed every frame for the selected block) has a blue label
+  and a 2 px blue outline, and shows the live node's value, so the bar and number move while
+  the Target drives it. Unbound rows still show the rig's value.
+
+**Gates.** `just test`, `just rtsan` clean, `just swap-test` PASS (32/64/128), `just
+canvas-fps` PASS. Seen in the app: the palette is wide enough, nothing wraps. Not checked in
+the app (automation clicks don't reach the window in the background, and `--no-audio` has no
+meters or bindings ticking): the modulator meters and the blue bound rows; the human checks.
+
+**Try.** `just run`, Load rig → `tests/fixtures/rigs/modulators.tubarig.json`: the LFO's
+orange bar rises and falls with the wave (fast, no decay tail), never turns red. View: perform,
+Load perf... → `Dub Delay Solo`, View: rig, select the Delay box: Feedback, Freeze, the loop lowpass and Mix are outlined
+blue; push the left stick up and the Feedback bar climbs.
+
+**Gotchas for next session.**
+- Dragging a bound parameter in the inspector writes the rig, but the Target re-asserts its
+  value every block, so the row snaps back to the live value (as before, now visible).
+- `getBoundParams()` takes the compile lock and allocates; fine at 60 Hz on the main thread
+  (Active Bindings does the same).
+- The palette width is an estimate of the font's advance; a different font needs a new 0.6.
+
+## UX pass: wheel under the pointer — 2026-12-06
+
+Two more notes from the human: the canvas only scrolled after a click on it, and the palette
+couldn't be scrolled when its sections are taller than the window.
+
+**Built.** Both had one cause: YUP sends wheel events to the last clicked or the keyboard-focused
+component before the one under the pointer (YUP_UPSTREAM.md), and the canvas takes keyboard
+focus, so it took every wheel event, including those over the palette (whose wheel scrolling
+from 7a was never reached). `app/ui/WheelUnderPointer.h`, a `DesktopInputFilter` added by the
+main window, now sends each wheel event to the component under the pointer (bubbling up to its
+parents until one takes it). So the canvas scrolls (and cmd+scroll zooms) without a click, the
+palette scrolls when it's taller than the window (clamped to its content), and the inspector's
+long lists too. Directions unchanged.
+
+**Gates.** `just test`, `just rtsan` clean, `just swap-test` PASS, `just canvas-fps` PASS. Not
+checked in the app: automation's scroll events don't reach the window (nothing moved for
+the filter or before it); the human checks.
+
+**Try.** `just run`, don't click anything: two-finger scroll over the canvas (it pans), over the
+palette with every section expanded (it scrolls to the last item and stops), over the inspector
+of a block with many params (Plate), and over the canvas again (it pans, no click needed).
+
+**Gotchas for next session.**
+- Every wheel event in the main window goes through the filter, so a new scrollable component
+  only needs `mouseWheel` returning true; nothing needs focus.
+- Popup menus and the Audio settings window are other windows: the filter only sees them if they
+  share the Desktop; it consults whatever is under the pointer in that window, as YUP would.
+
+## 8a. Tempo core, TempoContext, Subdivision table, drift gate — 2026-12-06
+
+First sub-step of milestone 8 (PLAN_TEMPO.md). No block reads the tempo yet (8d); nothing to hear.
+
+**Built.**
+- `engine/core/Tempo.h`: `TempoContext` (PLAN_TEMPO §1.2), `noTempo` (120 BPM, 4/4, playing:
+  the Milestone-7 ports' 2 s bar), `TempoCommand` + `TempoCommandQueue` (SPSC, 64),
+  `TempoSnapshot`. `ControlPorts::tempo` (never null) reaches every block, ghosts included.
+- `engine/core/Subdivision.h`: the 19-entry table (straight, dotted, triplet, quintuplet;
+  4/2/1 bar scale with beatsPerBar), constexpr `subdivisionBeats/Seconds/Ms/Hz`,
+  `subdivisionChoices` for `ParamSpec::choices`, `subdivQuarter` (index 4).
+- `engine/tempo/TempoClock`: the position is `anchorBeat + (s - anchorSample) × beatsPerSample`
+  from the integer sample counter, re-anchored only on tempo/phase changes, so nothing
+  accumulates (stricter than the plan's per-chunk accumulator, same result). Beat k starts at
+  the first sample whose position reaches k (ties within 1e-9 beats land on their sample);
+  `beatSample`/`barSample` are exact at any block size, never twice across a tempo change.
+  Play restarts at beat 0 with beat 1 on sample 0; stop freezes the position
+  (`beatsPerSample` 0, no beats). Tap: 2–4 taps rolling average, 2 s timeout (settable),
+  clamp 20–300; the run's first tap becomes the nearest bar line and each tap since the next
+  beat. `alignBeatOne` jumps to the next bar line. Phase jumps bump `generation`.
+- `Engine` owns the clock: drains the queue at the top of `process()` (also while off),
+  advances per chunk, passes the context through `RenderPlan::process()`. Main-thread setters
+  `setBpm`, `setBeatsPerBar`, `setSwing`, `tapTempo`, `setPlaying`, `togglePlaying`,
+  `alignBeatOne`; `getTempoSnapshot()` (relaxed atomics, like `getAnalysis()`). The clock
+  survives recompiles; power off pauses it; `prepare()` resets the position, keeps the tempo.
+- `NodeRunner` advances a `TempoClock` per block (`runner.tempoClock`, `runner.lastTempo`).
+- `tubarig-render --bpm N` (the full-chain render in `just rtsan` uses 137) and
+  `--drift-test` (`cli/DriftTest.cpp`); `just drift-test` (optimised rtsan tree).
+
+**Gates.** `just test` (+12: subdivision table at 60/120/137 BPM in 3/4 and 4/4 and the
+choices string; beat/bar starts equal the analytic ones at 44.1/48/96 kHz × 97.3/137/300 BPM ×
+blocks 1/7/64/333/2048; continuity across tempo changes; no double beat when the tempo jumps
+60↔300 every 7 samples; stop/play/toggle; align; taps (average, rolling window, timeout,
+alignment, clamp); snapshot; the Engine's queue, recompile survival, power off, prepare;
+NodeRunner). `just drift-test` PASS: worst drift 1e-9 samples/min, worst error 5e-9 samples,
+32 220 beat starts checked, 0 wrong; through the Engine 3e-9 samples after 5 min.
+`just rtsan` clean. `just swap-test` PASS (swap and edit at 32/64/128).
+
+**Try.** `./build-rtsan/tubarig-render --drift-test`; renders now print their tempo
+(`--bpm 137`).
+
+**Gotchas for next session.**
+- While stopped, `beatsPerSample` is 0 and the position is frozen: a synced block that should
+  keep moving while stopped must use `bpm` itself. Outside the engine `noTempo` has
+  `beatsPerSample` 0 while playing: use `TempoContext::beatsPerSampleAt (sampleRate)`.
+- Only the first beat/bar start in a chunk is reported (one per chunk is guaranteed up to
+  ~8800-sample chunks at 300 BPM; maxBlock is far below).
+- UI taps go through the queue, so they land on the next device block start (≤ 1.3 ms
+  late at 64). 8c's binding taps will apply on the audio thread directly.
+- `setLinkEnabled` only sets the snapshot flag until 8f. Bindings don't see the tempo yet (8c).
+- Changing beatsPerBar keeps the beat position, so the bar phase may jump.
+
+## 8b. Tempo toolbar & Performance v2 — 2026-12-06
+
+**Built.**
+- `app/ui/TransportBar` in the toolbar (after Learn): **Play/Stop** (`Engine::togglePlaying`), the
+  **BPM** readout (drag up/down: 0.5 BPM per pixel, shift = 0.1; double-click types a value
+  with `InPlaceTextEditor`; 20–300), **Tap** (also the **T** key: `MainComponent::keyDown`
+  receives it when the focused view doesn't take it), a **time signature** menu (2/4 3/4 4/4 5/4
+  6/4 7/4 → `beatsPerBar` 2–7) and one cell per beat of the bar (current beat filled, beat 1 red,
+  nothing lit while stopped). All read `Engine::getTempoSnapshot()` at 60 Hz; colours from
+  `theme::colors`, so both themes work.
+- **Performance schemaVersion 2**: `"tempo": { bpm, beatsPerBar, swing, linkEnabled }` inside
+  `"performance"`. `TempoDefaults` lives in `engine/core/Tempo.h`. `perf_v1_to_v2.cpp` +
+  `PerformanceMigrations.h/.cpp` give a v1 file the defaults (120 BPM, 4/4, 0, off); the five factory
+  presets stay v1 on disk on purpose. Loading clamps out-of-range values.
+- `Engine::applyTempoDefaults()` / `captureTempoDefaults()` / `setLinkEnabled()`. `RigSession`
+  applies a loaded Performance's tempo and saves the engine's current tempo. When Link is
+  enabled with ≥ 1 peer the saved BPM is skipped (the rest still applies).
+
+**Gates.** `just test` (+3: v1 migrates to v2 with the defaults and saves as v2; v2 tempo
+round-trips byte for byte in memory and via a file, wild values clamp; the engine applies and
+captures tempo defaults), `just drift-test` PASS, `just rtsan` clean, `just swap-test` PASS
+(swap and edit at 32/64/128), `just canvas-fps` 60.0 fps (paint 0.93 ms). Not seen in the app (no
+screenshot taken): the strip's layout and look in both themes, the drag, the menu and the T key.
+
+**Try.** `just run`: drag the BPM number up and down; double-click it, type 90, Return; press
+Tap four times (or T); pick 3/4 from the menu: the cells change and beat 1 stays red; Stop
+freezes the cells, Play restarts at beat 1. View: perform, Load perf... → any factory preset:
+the tempo returns to 120 BPM 4/4 (v1 files carry the defaults). Save perf... after setting 100
+BPM, then load another preset and reload yours: 100 BPM comes back.
+
+**Gotchas for next session.**
+- The Link skip can't be exercised yet: `linkPeers` is always 0 until 8f (the test covers Link
+  enabled alone). 8f must publish the peer count into the snapshot.
+- Loading any preset (even v1) resets the tempo to the file's; there's no "keep my tempo" option.
+- With `--no-audio` the engine never drains its command queue, so the strip doesn't change.
+- The toolbar's status text shrinks by 416 px; a narrow window truncates it.
+- The menu offers only x/4 signatures (6/4 and 7/4 instead of 6/8 and 7/8, at the human's
+  request); a beat is always a quarter note.
+
+## 8c. Tempo binding blocks & Engine Input — 2026-12-06
+
+**Built.**
+- `TickContext` gains `tempo` (the clock over the whole device block, `TempoClock::peek (n)`),
+  `analysis` (the previous device block's 7b analysis; `onset` set if any chunk had one),
+  `tempoSink` (`TempoCommandSink`, fixed 32), `time` (s since `prepare()`) and `samples`.
+  `BindingProgram::tick` takes them as a `BindingEnvironment` (defaults = no engine). The Engine
+  applies the sink's commands to its clock right after the tick, before the chunk loop, so a
+  tap or transport trigger takes effect on **sample 0 of the same block**.
+- `TempoClock::peek (n)` (advance without moving) and `setBeatPosition (beat)` (a phase jump;
+  new `TempoCommand::Type::setBeatPosition`).
+- Six blocks (`engine/bindings/blocks/TempoBindingBlocks`, palette section **Tempo**):
+  - **EngineInput**: `signal` tempo | beat_phase | bar_phase | beat | bar | playing | envelope |
+    is_playing | pitch_hz | pitch_conf | onset. Outlets `value` and `trigger` (port types are
+    fixed per block type, so one outlet couldn't be both): beat/bar/onset fire, beat_phase and
+    bar_phase fire on each beat/bar, the gates (playing, is_playing) fire on their rising edge.
+    `envelope` is the tuba level over −60..0 dBFS → 0..1 (as LFO env_scale).
+  - **TapTempo**: `tap` → `bpm`, `tapped`; `round_bpm`, `timeout_s` 2, `max_taps` 4 (2–16). Its
+    own tap history (so its settings apply), then `setBpm` + `setBeatPosition`: the run's first
+    tap is the nearest bar line, each tap since the next beat (as the toolbar's Tap).
+  - **Subdivision**: `index` → `ms`, `hz`, `beats`, `subdiv` (the full-table index, for 8d's
+    synced params); `table` all | straight | dotted | triplet | quintuplet, `offset`; clamps.
+  - **Clock**: `reset` → `beat_phase`, `bar_phase`, `beat`, `bar`, `subdiv` triggers; `subdiv`
+    (default 1/8), `swing` 0–100 % (every second note late by swing × 2/3 of a note: 50 % =
+    triplet). A trigger fires on the tick whose block holds the event's first sample (the
+    clock's tie rule); contiguous ticks share their boundary, so nothing is missed or doubled.
+    `reset` makes that block beat 0 until the next reset or transport jump.
+  - **ControlLFO**: `reset` → `value` 0..1; `sync` free | sync, `sync_mode` off | lock | cycle
+    (rate~, §1.4.1), `rate_hz`, `subdiv` (1/4), `shape` sine | tri | saw_up | saw_down | square,
+    `phase`. Synced phase = beat position / subdiv length + an offset that only off/cycle keep
+    after a subdiv change (no accumulation); cycle clears it on the first block starting at or
+    after the next bar line.
+  - **Transport** (sink): `action` tap | play | stop | toggle_play | align_beat_1.
+- Choice settings can default to something other than their first choice (`SettingSpec::defText`,
+  `defaultChoice()`; used by the settings panel and box labels). `BindingBlockInfo::group`
+  names a palette section; the right-click Add menu puts named groups in submenus.
+
+**Gates.** `just test` (+10 `TempoBindings`: registry/defaults/refusals; EngineInput on tempo
+and analysis; TapTempo exact 100 BPM, 99.778 vs rounded 100, max_taps 2 vs 4, timeout, beat 3 on
+sample 0 of the 4th tap and bar 1 one beat later; Subdivision all five tables with offsets and
+clamping; Clock beat/bar/swung-1/8 triggers matched one-to-one to the analytic first samples at
+44.1/48/96 kHz × blocks 1/7/64/333/2048 × swing 0/50 % at 137 BPM; Clock phases, reset and a
+mid-run recompile; ControlLFO locked through a tempo change, then off/lock/cycle on a live
+1/4 → 1/8 change; free LFO, shapes, reset, phase survives recompile, synced holds while stopped;
+Transport actions on sample 0; all six through `Engine::process`: taps → 100 BPM, Subdivision →
+delay time 250 → 300 ms, ControlLFO → gain, EngineInput pitch 55 Hz, Transport stops on the
+pressing block's sample 0), `just drift-test` PASS, `just rtsan` clean (the Engine test ticks all
+six under RTSan), `just swap-test` PASS (32/64/128), `just canvas-fps` 60.1 fps (paint 0.93 ms).
+Not seen in the app: the Tempo palette section, the Add submenu and the settings panel defaults.
+
+**Try.** `just run`, **View: bindings**. From **Tempo**: drop a **Subdivision** (table
+straight, offset 5 = 1/8) and wire `ms` into a Target on `delay.time_ms` (absolute): the echo
+follows the toolbar BPM. Drop **Button a** → **TapTempo** and tap A in time: the BPM readout
+and the beat cells follow. **Button x** → **Transport** (toggle_play) starts/stops the clock.
+**ControlLFO** (sync, 1/8, saw_down) → Scale → Target `gain.gain_db` for a synced pump.
+
+**Gotchas for next session.**
+- The bindings see the clock *before* their own commands: on the tapping tick TapTempo's `bpm`
+  outlet shows the new tempo, but every other block still sees the old one until the next tick.
+- Analysis signals are one device block late (the bindings run before the block's audio).
+- Triggers are once per tick: notes shorter than a device block (e.g. 1/32 at 300 BPM with
+  2048-sample blocks) coalesce.
+- Synced ControlLFO and Clock phases freeze while the transport is stopped. The Clock's swing
+  is its own setting; the engine's `swing` (TempoContext) is still unused.
+- A Button → Transport/TapTempo press needs a released tick between presses (Button's press
+  trigger is edge-detected), which matters in tests that press on consecutive blocks.
+- 8d reuses ControlLFO's sync_mode logic for LFO Classic via `engine/dsp/TempoSync.h`; move it
+  there rather than duplicating.
+
+## 8d. Synced LFO, Tremolo & bar-locked effects — 2026-12-06
+
+**Built.**
+- `engine/dsp/TempoSync.h`:
+  - `BeatTracker`: a block's beat position per sample. While the transport runs it is the
+    clock's (`beatAtBlockStart + i × beatsPerSample`, never accumulated). While stopped, or
+    outside the engine, it runs on at the tempo from where it was, so tempo-locked motion
+    never freezes. When the clock runs again, the clock's position takes over (a jump).
+  - `SyncedPhase`: Max `rate~` sync modes (§1.4.1). Cycle position = (beat − origin) / L + delta.
+    - Off keeps the phase on a live subdiv change.
+    - Lock jumps in phase at once.
+    - Cycle jumps in phase on the bar line's own sample.
+    - `restart (beat)` makes that beat phase 0 (retriggers stay tempo-locked).
+    - A transport jump (generation) re-anchors at beat 0.
+  - `rateHz()` and the role-tagged param specs `syncParam()` (Free|Sync, default Free),
+    `subdivParam()` and `syncModeParam()`.
+  - The 8c ControlLFO binding now uses `SyncedPhase` (same behaviour, its tests unchanged).
+- `StereoFxBlock` and `ResonatorBlock` (so DriveFxBlock) expose `beat`, `barPhase` and `beats`
+  per (base-rate) sample.
+- **LFO Classic**:
+  - New `sync`, `subdiv` (default 1/4), `sync_mode` (Off|Lock|Cycle, default Off).
+  - Retrigger gains Bar and Beat: they restart on the clock's lines, synced or free.
+  - Synced S&H draws a new value on each cycle.
+- **Tremolo** (all three variants): `sync` + `subdiv` (default 1/8), shared `TremoloSync`.
+  Synced, the LFO's peak (full level) sits on the grid; a subdiv change keeps the phase.
+- **Bar-locked ports now on the engine tempo** (the internal 2 s bars are gone):
+  - Sideband growl's bar morph, Buchla 259's wobble and Liquid's swell use `barPhase`.
+  - VPS orbit uses the continuous `beat / beatsPerBar × rate`, so it no longer wraps at 4 bars.
+  - Quadrature Chebyshev's spin integrates `spin × 2 × beatsPerSample / beatsPerBar`.
+- **Barberpole comb**: `sync` + `subdiv` (default 1/2 = its 1 Hz at 120 BPM). Synced, only
+  the shift's rate is synced, in Rate's sign; the SSB phase stays integrated.
+- **Reese**: `sync` + `subdiv` (default 4 bar ≈ its 0.12 Hz). Synced, the motion LFO is
+  phase-locked to the beat (Off mode).
+- Kept free-Hz: Chorus, Flanger, Allpass Phaser and the PSOLA micro-drifts (§7 #3).
+- Fixture `tempo_sync.tubarig.json`, rendered by `just rtsan` at `--bpm 137`:
+  - Tremolo 1/8 → Filter SVF, with an LFO on its cutoff (1/8, Cycle, Bar retrigger);
+  - → Barberpole comb (1 bar) → Reese (1 bar) → Sideband growl → Liquid.
+- `just drift-test` adds synced LFO Classic and Tremolo Classic (1/4) at 3 rates × 6 block
+  sizes for 5 minutes each. Every quarter-beat crossing of 0.5 is checked against the
+  analytic time.
+
+**Gates.**
+- `just test`: +7 `TempoSync` tests.
+  - `SyncedPhase`'s three modes and its restarts.
+  - The LFO at 137 BPM 1/8 wraps on the grid (±0.05 sample after the smoother's constant lag)
+    at 44.1/48/96 kHz × blocks 1/7/64/333/2048.
+  - Off/Lock/Cycle on a live 1/4 → 1/8 change: the raw phase matches each mode's expectation
+    within 0.015, and Off and Cycle don't jump.
+  - Bar and Beat retriggers.
+  - Synced Tremolo: full level on every beat and silence half way at 137 BPM. In all three
+    variants, 1/4 at 120 BPM = 1/8 at 60 BPM (and ≠ 1/8 at 120).
+  - The 5 bar-locked ports, Barberpole comb and Reese: a 2 s bar at 60 BPM 2/4 = 120 BPM 4/4 =
+    180 BPM 6/4, so the rate scales with BPM; a 4 s bar (60 BPM 4/4) differs.
+  - With Free (the default), LFO, Tremolos, Barberpole comb and Reese don't change with the tempo.
+  - Conformance passes for every modified block (new params at min/max included).
+- `just drift-test` PASS: synced LFO worst drift 1.2e-4 samples/min, Tremolo 3.4e-5
+  (interpolation noise), 11 133 crossings each.
+- `just rtsan` clean. `just swap-test` PASS (32/64/128).
+- **Prior 120 BPM output**, checked with a render before and after on the F-major fixture:
+  - Quadrature Chebyshev is bit-identical.
+  - Sideband growl, VPS orbit, Buchla 259 and Liquid differ by −92 / −71 / −67 / −80 dB residual.
+  - The cause: the old counters stepped before use, a 1–2-sample phase lead. With the phase
+    shifted back by one sample, growl and VPS match to −156 / −134 dB.
+- Not heard yet.
+
+**Try.** `just run`, then:
+- Drop an **LFO** onto a Filter's orange inlet, Sync: Sync, Subdivision 1/8: the wobble locks
+  to the toolbar BPM. Drag the BPM and it follows.
+- Switch Subdivision 1/8 ↔ 1/16 while playing, in each Sync mode:
+  - Off: smooth, but drifts off the grid;
+  - Lock: jumps onto the grid;
+  - Cycle: lands back on the grid at the next bar.
+- **Tremolo** Sync on (1/8): the pulses fall on the beat cells.
+- Load `tests/fixtures/rigs/tempo_sync.tubarig.json` and change the tempo: everything moves
+  with it, including Liquid's swell and the growl's morph.
+
+**Gotchas for next session.**
+- Synced blocks keep moving at the tempo while the transport is stopped, unlike the 8c
+  ControlLFO/Clock bindings, which hold. On Play the clock restarts at beat 0, and synced
+  phases jump to it. The LFO's 1.5 ms smoother covers the jump; a tremolo can step there.
+- Switching Sync Free ↔ Sync jumps the phase (no crossfade), and so does Lock mode.
+- `sync`/`subdiv` read `getParam` once per block (integer params, not smoothed).
+- Barberpole comb's synced rate is frequency-only: its SSB shift has no beat phase to lock.
+- 8e reuses `tempo::syncParam()`/`subdivParam()` and `rateHz()` for the Delay variants
+  (roles `sync`, `subdiv`).
+
+## 8e. Synced Delay & Stutter — 2026-12-06
+
+**Built.**
+- **Delay sync, all five variants** (Digital, BBD, Reverse, Freq-shift spiral, Dub): role-tagged
+  `sync` (Free|Sync, default Free) + `subdiv` (default 1/4), appended after the existing params.
+  - Synced, the time is `subdivisionMs` at the engine tempo, clamped to the variant's range. Tempo
+    and subdiv changes glide through each variant's own time glide (Repitch only, §7 #2).
+  - Buffers now 4 s on Digital, Dub, Reverse (8 s: two slices) and Freq-shift spiral, so 1 bar
+    works down to 60 BPM. The Time knobs keep their old ranges. BBD clamps to its 600 ms.
+  - `tailEstimateSeconds()` uses the synced period at the last tempo the block ran at
+    (`tempo::TempoMemo`, relaxed atomics, since the compile thread reads it).
+  - Every variant now starts at its time after `reset()` instead of gliding in from the prepare value
+    (identical for Free).
+  - Shared code: `tempo::syncedMs()` and `TempoMemo` (`TempoSync.h`); `EchoBlock::echoMs()` /
+    `echoMsNow()` and `syncParamIndex()` for the 7m variants.
+- **Stutter** (`engine/blocks/Delay/StutterBlock`, Time & space, ring-out; written for TubaRig):
+  - Records all the time into a preallocated stereo ring (≥ 2 × (4 s + margins)).
+  - `active` on: the slice of `subdiv` that *ends* at the capture point repeats from there, one
+    repeat per subdiv on the beat grid. `quantize` Immediate (engage point), Subdiv or Beat (next line).
+  - While held the ring stops recording once the slice and a 40 ms margin are in, so nothing
+    overwrites it. It records again on release.
+  - Each repeat is a voice reading the slice at a sub-sample position derived from the beat
+    position, so repeats stay locked to the TempoContext (no accumulation).
+  - Repeats meet in 5 ms raised-cosine unity-sum crossfades. The outgoing repeat plays on into the
+    audio that followed the slice, so a constant-tempo repeat is seamless. The dry fades out over
+    the same 5 ms as the first repeat fades in.
+  - Latched per repeat (never clicks): `reverse`, the length (`subdiv`), the rate (× `accel`,
+    0.5–2×, per repeat, clamped 0.25–4×: a pitch ramp), the level (× `decay` per repeat: 100 %
+    holds, 0 % plays one repeat) and the pan (`autopan` alternates L/R). Content that runs out (fast
+    rates, slices > 4 s) fades over 5 ms and leaves silence until the next repeat.
+  - `gate` (10–100 %) shuts each repeat after that share (5 ms fade). `mix` (default 100 %) blends
+    the repeats with the dry while held.
+  - Release: the playing repeat finishes on its grid line, with the dry back at once. Bypass counts
+    as a release (so a ring-out bypass ends). The tail estimate is the rest of one repeat, so a
+    deleted Stutter (ghost) plays ~1.5 repeats, then fades.
+- `tubarig-render --bindings FILE` (bindings ticked every block, idle pad).
+- Fixtures: `stutter.tubarig.json` (Stutter 1/16, gate 75 %, decay 85 %, autopan 60 % → synced
+  Digital 1/4. → synced Dub 1 bar) with `bindings/stutter_bars.tubabind.json` (Clock bar →
+  Toggle → `stutter.active`: engages every other bar). Rendered by `just rtsan` at 137 BPM.
+- **Swap-test ring-out section fixed:** it used the F-major fixture's first 1.5 s, which is room noise
+  (−80..−95 dBFS; the first note is at 3.2 s). So every ring-out case measured near-silence (and the
+  new Stutter case retired on silence). It now uses 3.0–4.5 s. All cases pass with real tails (soft
+  = no-swap ratio within 0.2 dB; hard swaps −40 dB). New case: delete a held Stutter (engaged on the
+  tuba by a param change, then deleted).
+
+**Gates.**
+- `just test`: +15 tests (`SyncedDelay.*`, `Stutter.*`), + conformance for Stutter (the five Delay
+  variants' new params are covered by their existing conformance runs).
+  - At 120 BPM 1/8 every synced variant is sample for sample its free self at 250 ms.
+  - Digital, Dub, Spiral echoes land on 1/4 and 1/8 at 137 BPM and 1 bar at 60 BPM (4 s) within 1 sample.
+  - BBD at 1/8 arrives on time (±10 ms), and 1/2 at 137 BPM clamps to 600 ms.
+  - A tempo change settles on the new time. Tail estimates follow the tempo. All five survive
+    44.1/48/96 × blocks 1/7/333/2048 at 4 bar (clamped).
+  - Stutter: repeats on the grid at 137 BPM (< 0.05 sample); Immediate repeats the last slice;
+    reverse flips it; gate 50 % is silent in each repeat's second half; decay 50 % halves each
+    repeat; accel 2× halves the content offset per repeat; autopan alternates hard L/R; release plays
+    to the grid line, then exact silence, within the tail estimate. Engage, crossfades, a
+    reverse/subdiv change and release on a running 110 Hz sine stay within 6× the dry's second difference.
+- `just drift-test` PASS: synced Delay Digital worst drift 3e-10 samples/min (error 1e-7), Stutter
+  6e-9 samples/min (error 3e-8), ~11 100 echoes each, 3 rates × 6 block sizes × 3 tempos.
+- `just rtsan` clean (stutter render included). `just swap-test` PASS (32/64/128, run twice).
+- Not run: `just canvas-fps` (no UI change beyond the palette entry). Not heard yet.
+
+**Try.** `just run`.
+- Select the Delay box, set **Sync: Sync**, Subdivision 1/4. — the echoes follow the toolbar BPM; drag
+  the BPM and the time glides with it. Switch the variant (Dub, Spiral, BBD, Reverse): sync and
+  subdivision carry over.
+- Drop a **Stutter** (Time & space) after Input. Play, click **Active**: on the next 1/8 line the
+  last 1/8 repeats in time; click again to release. Try Quantize Immediate, Reverse, Gate 50 %,
+  Accel 1.5 (rising), Decay 70 % (fading roll), Autopan 100 %.
+- Bind it: View: bindings, Learn a Button → **Target** `stutter.active` (absolute) for
+  hold-to-stutter, or Button → Toggle → Target to latch.
+- Offline: `just rtsan` writes `build-rtsan/render-stutter.wav` (stutters every other bar).
+
+**Gotchas for next session.**
+- Stutter's `subdiv` change while held applies at the next repeat. A longer repeat than the
+  captured slice plays the slice then silence; switching to a longer note off its grid line drifts
+  off that grid (still on the shorter one).
+- The engage/release is block-rate (the param is read once per block), so Immediate captures at
+  the block start. Bindings are block-rate too.
+- A Stutter held with decay 100 % never goes quiet. If deleted, its ghost retires by the
+  time cap (1.5 repeats + 500 ms fade). If bypassed, it releases.
+- Re-engaging right after a release can capture across the ring's gap (it doesn't record while held).
+- Digital's `snapTime` happens in `reset()`: a bypass fade-back starts at the current time.
+- The tail estimates read the tempo of the last processed block; a node that hasn't run yet
+  assumes 120 BPM 4/4.
+- Next: 8f (Ableton Link).
+
+## 8f. Ableton Link — 2026-12-06
+
+**Built.**
+- **CMake:** `option (TUBARIG_ENABLE_LINK ... ON)`. Fetches `Ableton/link` at tag `Link-4.1.1`
+  (shallow, its Asio submodule only; never `add_subdirectory`'d) and builds `Ableton::Link`
+  with Link's own `ConfigureAbletonLink()`. It's linked to all three targets, and
+  `ableton/` and `asio/` are system-header prefixes. `app/Info.plist` (YUP's plist plus
+  `NSLocalNetworkUsageDescription`) is passed as `CUSTOM_PLIST` (YUP_UPSTREAM.md).
+- **`engine/tempo/LinkBridge`** wraps `ableton::Link`, with a no-op stub when the option is OFF
+  (`LinkBridge::available`).
+  - The Engine creates it on the first `setLinkEnabled (true)`. Offline renders and the
+    other tests never open a session (tested).
+  - Non-audio threads: `setEnabled`, `setStartStopSync`, `getNumPeers` (from Link's peer
+    callback), `setOutputLatencyMicros`, `prepare`.
+  - Audio thread (`TUBARIG_NONBLOCKING`): `beginBlock (clock, n, leads)` after the UI's tempo
+    commands, and `lead (clock, leads)` after the bindings' commands.
+  - Each block it captures the session at the host time the block's first sample reaches the
+    speakers. That host time is a sample-clock time, pulled slowly toward Link's clock
+    (re-based after a > 10 ms jump), plus the output latency.
+  - It applies this block's local changes to the captured state, then the clock follows it:
+    tempo, beat, and the transport with start/stop sync.
+  - Local changes (`Leads`): BPM and tap send tempo; tap, align and setBeatPosition send phase
+    (`requestBeatAtTime`); Play/Stop send transport (start/stop sync only).
+  - Our beat = Link's beat − an offset of whole bars, so beat 1 is the session's bar line.
+    The offset is fixed when Link locks, re-chosen on a metre change, and re-chosen when the
+    session's beat count jumps (joining another session).
+  - Locking alone sends TubaRig's tempo, phase and transport to the session, so turning Link
+    on changes nothing audible. Locking with peers only follows. Locking waits 100 ms after
+    an enable: Link resets its session on its own thread, and a commit before that was lost
+    (found by the tests).
+  - A local Play under Link waits, stopped, for the session's next bar line; then beat 1
+    starts on its own sample. Alone it starts on sample 0, as before.
+- **No `commitAudioSessionState()` on the audio thread.** It wakes a Link thread with
+  `pthread_cond_signal`, which RTSan reports (checked with a probe against Link 4.1.1).
+  - Instead, the audio thread sends what it changed (a trivially copyable `Intent`) through
+    a lock-free queue to the bridge's commit thread. That thread polls every 1 ms, replays
+    the intent on `captureAppSessionState()` and commits with `commitAppSessionState()`.
+  - Until the commit lands, the audio thread uses its own modified state, so the clock never
+    flips back. The hold has a 250 ms wall-clock safety limit.
+  - `captureAudioSessionState()` is RTSan-clean and runs every block.
+- **`TempoClock::follow (beat, bpm, rateBpm, run, jumpBeats)`**, which takes the beat from
+  outside.
+  - Under 2 ms of error: a silent re-anchor (no generation bump, no repeated beat start).
+    Under 5e-6 beats: ignored as rounding noise, since Link keeps beats in micro-beats and
+    times in whole µs.
+  - Larger: a phase jump. It can also start, with a count-in below 0, and stop.
+  - It runs at Link's actual rate (whole µs per beat). `setLinkActive()` sets
+    `TempoContext::linkActive`.
+- **Engine:** `setLinkEnabled` (creates the bridge, prepares it before the audio thread sees
+  it), `setLinkStartStopSync` (off by default), `getLinkPeers`, `setOutputLatencyMicros`,
+  `getLinkBridge`. `TempoSnapshot::linkPeers` is live.
+  - While powered off with Link on, the clock keeps Link's time.
+  - `applyTempoDefaults` skips the Performance's BPM *and* its Link setting while Link has
+    ≥ 1 peer (RigSession's Load perf goes through it). It is no longer `noexcept`.
+- **AudioEngine** passes (buffer + device output latency) / rate in µs on each device start.
+- **Toolbar** Link button after the time signature: "Link" while off, "Link (N)" while on with
+  N peers (0 = alone), and a blue bar under it while on. Hidden when Link isn't built.
+  `TransportBar::preferredWidth` 400 → 472.
+
+**Gates.**
+- `just test`: +8 `Link.*` tests (PresetTests' Link-alone case moved here).
+  - Never created unless enabled.
+  - Enable/disable: the clock is free-running again from where it was, with no jump.
+  - Locking alone at 44.1/48/96 kHz × blocks 1/7/64/333/2048 for 6 s at 97.3 BPM:
+    continuous within 1e-5 beats block to block; within 1e-4 of an unlinked clock; no
+    generation bumps; every beat start within 1 sample of the unlinked clock's.
+  - Tempo round trip: a local 133 reaches the session and never flips back meanwhile. A
+    peer's 88 arrives without a phase jump. A tap run sets 100 in both.
+  - Start/stop sync: a peer's stop and start (beat 0 on its own sample); a local stop and play.
+  - Without sync the transport stays local and the tempo still follows.
+  - Through the Engine: UI BPM reaches the session. A Performance's BPM applies alone, and is
+    skipped with a peer (`setPeerCountOverride`), where the Link setting also stays.
+  - Link tests wait 600 ms for discovery and skip if another Link app is on the network, so
+    they never retune a real session. (They are not skipped here.)
+- `just rtsan`: clean, including `Link.RealtimeSafeWithLiveLink`, under RTSan's
+  nonblocking `Engine::process`. It runs 3000 blocks with a live, enabled `ableton::Link`,
+  real host time, start/stop sync, every UI lead (BPM, taps, Play/Stop, align, metre
+  changes), and session edits from another thread meanwhile.
+- `just drift-test` PASS (Link off: unchanged). `just swap-test` PASS (32/64/128).
+- `just canvas-fps` 60.0 fps (paint 0.95 ms).
+- Seen in the app: the Link button in the toolbar.
+- **Human gate passed (2026-12-07):** the human checked Link with Live; it works very well.
+
+**Try.** `just run`, then click **Link**: it reads "Link (0)", underlined.
+- Open Ableton Live (or any Link app) with Link on, on this Mac or the LAN. The button reads
+  "Link (1)" and TubaRig takes Live's tempo; the beat cells line up with Live's bar.
+- Drag the BPM or tap in TubaRig: Live follows. Change Live's tempo: TubaRig follows.
+- A synced Delay or Tremolo stays on Live's grid.
+- Press Stop, then Play in TubaRig: it waits for the session's next bar, then starts on beat 1.
+- Load a Performance while Live is connected: the tempo stays Live's.
+
+**Gotchas for next session.**
+- Start/stop sync is off by default and there is no UI for it yet (UX pass);
+  `Engine::setLinkStartStopSync (true)` turns it on.
+- A local commit reaches peers ~1 ms after the block it was made in (the commit thread).
+  The local audio is right from sample 0.
+- During a count-in under Link the clock reports stopped, so the toolbar shows "Play".
+- Link's beat length is whole microseconds, so a linked clock runs ~1e-6 slower or faster
+  than its nominal BPM (7.6e-7 at 97.3). The drift gate covers the internal clock only.
+- The toolbar's status text has 72 px less; at the default window width it's squeezed to
+  nothing (widen the window).
+- Turning Link on alone sends TubaRig's tempo to a new session. Link merges sessions on
+  discovery, so it shouldn't retune an existing band session, but this hasn't been tried
+  with Live yet.
+- The first Xcode build after adding Link failed to link (stale glob); building again worked.
+- Next: 8g (Monitor bus & Metronome).
+
+## 8g. Monitor bus & Metronome — 2026-12-06
+
+**Built.**
+- **Monitor bus:** `DeviceIO::monitor`, a stereo `ChannelBuffer` owned by the Engine
+  (allocated in `prepare()`), cleared every chunk and handed to every block. After
+  `RenderPlan::process()` the Engine sums it into device outputs `[first, first + 1]` when
+  routed (`Engine::setMonitorOutput (first)`, default −1 = muted) and both exist, through a
+  20 ms-smoothed level trim (`setMonitorLevelDb`). It's summed before the power fade, so power
+  off fades the click too. Blocks fading in or out on a swap write it through a plan scratch
+  buffer (`RenderPlan::monitorScratch`) with their swap envelope applied, so deleting a
+  Metronome mid-click fades it (instant policy, 5 ms) like any output.
+- **Audio settings** (`app/ui/AudioSettingsWindow`, replaces YUP's stock window): YUP's device
+  panel, plus a Monitor section: **Outputs** Auto | Off | 3–4 | 5–6 …, the opt-in **Route
+  monitor to main 1–2** (on = FOH hears the click; the status line turns red), **Level**
+  (drag, shift = fine, double-click = 0 dB; −40..+12 dB) and a "Now: …" line with the
+  resolved routing or why it is muted. `AudioEngine::MonitorSettings`, saved as a
+  `TUBARIG_MONITOR` child of `audio-device.xml` (never in a rig or performance).
+  - Auto = outputs 3–4 when the device has ≥ 4 outputs, **muted** on a 2-output device
+    (PLAN_TEMPO §7 #1).
+  - The device opens with outputs 1–2 only (`initialise (1, 2)`), so on first open, a device
+    change or a setting change, AudioEngine switches the pair's outputs on in the device setup.
+    An output the user switches off afterwards in the panel just mutes the monitor (no fight).
+  - Engine indices are into the callback's packed active outputs (counted from the active mask).
+- **Performance** palette section (`blockCategories[9]`).
+- **Metronome** (`engine/blocks/Performance/MetronomeBlock`, no ports, instant): synthesized
+  clicks on the monitor bus only, never the mains.
+  - Accent on beat 1 (a fifth above Tone, `accent_db` louder), beats 2..N at `tone_hz`, and
+    `subdiv_click` Off | 1/8 | 1/8T | 1/16: a softer (−12 dB), shorter tick an octave up.
+  - Each click: sine + an inharmonic 2.76× partial (woodblock) + a high-passed noise burst,
+    0.3 ms raised-cosine attack, 12 ms decay (6 ms for ticks), a smooth taper to exact zero.
+  - Each grid line's exact fractional sample time comes from `beatAtBlockStart + i ×
+    beatsPerSample` (re-found after a transport jump, tap/align or a subdivision change); the
+    tone and envelope are evaluated from that fractional start, so clicks never drift.
+  - Clicks only while the transport plays (Play restarts with beat 1 on sample 0). `active`
+    off stops new clicks (the ringing one finishes); bypass also fades the level over 20 ms.
+    Level = `level_db` (−60..0, default −6) + trim_out, smoothed. The box's output meter shows
+    the click.
+- `tubarig-render --monitor` routes the monitor bus to outputs 1–2 (as the opt-in does), so the
+  rendered file has the clicks. Fixture `metronome.tubarig.json` (Input → Gain → Output and a
+  Metronome with 1/8 ticks), rendered by `just rtsan` at 137 BPM.
+- `NodeRunner` gives blocks a monitor bus (`monitorOut`, `monitorRight`).
+
+**Gates.**
+- `just test`: +5 `Metronome.*` tests, + `Catalog` (Performance section).
+  - Monitor routed to outputs 3–4: the mains are **bit-identical** to the same rig without a
+    Metronome, and the clicks are on 3–4 only (4 beats in 2 s). Muted by default: nothing but
+    the mains. Routed past a 2-output device's channels: muted. Routed to main 1–2 at −6 dB:
+    mains = rig + 0.501 × monitor (< 1e-5).
+  - Beat 1 is louder than beat 2 by `accent_db` (0/6/12) within 1 dB; the same click at accent
+    6 vs 0 is exactly 6 dB (±0.01); beat 2 peaks at `level_db` (±1.5 dB); L = R.
+  - Every grid line (beats, 1/8, 1/8T, 1/16 at 137 BPM in 3/4) at 44.1/48/96 kHz × blocks
+    1/7/64/333/2048: the click's first nonzero sample is within (0, 1] sample after the
+    line's exact fractional time, none missing or extra; accent > beat; ticks −12 dB (±1.5).
+  - Silent while stopped (Play: first click at sample ≤ 1), inactive or bypassed; turned off
+    mid-click, that click finishes and no more follow.
+  - Deleting a Metronome mid-click through the engine fades the click over 5 ms, no step.
+- `just drift-test` PASS. Metronome (beats + 1/8 at 3 rates × 6 block sizes × 3 tempos, 5 min):
+  worst 0.034 samples/min, worst error 0.17 samples (each click's energy centroid against its
+  analytic time, relative to the first click of its kind), 22 254 clicks. The residual is the
+  noise burst (generated on the sample grid), not drift.
+- `just rtsan` clean (metronome render included). `just swap-test` PASS (swap and edit at
+  32/64/128). `just canvas-fps` 60.1 fps (paint 0.97 ms).
+- Not heard yet; the new Audio settings section not looked at by the human.
+
+**Try.** `just run`, click **Audio...**: under the device panel, **Monitor bus (Metronome)**
+reads "Now: outputs 3-4" on the MADIface. Drop a **Metronome** (Performance section) anywhere
+on the canvas (no cords). With headphones on outputs 3–4 you hear the click; the PA outputs
+(1–2) don't. Set Subdivision 1/8 for ticks, Accent up for a stronger beat 1, Tone to taste.
+Drag the BPM or tap: the click follows. On a 2-output interface it says "muted"; turn on
+**Route monitor to main 1-2** to hear it there (the line turns red: the audience hears it too).
+
+**Gotchas for next session.**
+- The first app launch after 8g switched the MADIface's outputs 3–4 on in `audio-device.xml`
+  (`audioDeviceOutChans="1111"`); that's the Auto default. Switching them off in the panel
+  mutes the monitor; changing the Monitor setting turns them on again.
+- The engine's monitor index is into the callback's packed active outputs; AudioEngine maps
+  hardware channels to it. The Output block's `first_channel` still assumes outputs 1..N are all
+  active (unchanged).
+- The Metronome has no swing (TempoContext::swing is unused) and clicks only while playing,
+  unlike the 8d synced effects, which run on while stopped.
+- A block writing the monitor gets its swap fade there only for `outEnv` (crossfade/instant
+  policies); a ring-out block's ghost retire fade isn't applied to monitor writes (none do yet).
+- The Looper (8h) and Drum Sampler (8i) go in the Performance section.
+- Next: 8h (Looper).
+
+## 8g2. Monitor routing through cords — 2026-12-06
+
+Refactor of 8g at the human's request: no hidden monitor bus; monitor feeds are normal Rig
+cords into an `Output` block on the monitor pair. PLAN_TEMPO §1.7, §4 8g and §7 #1 updated.
+
+**Changed.**
+- **Removed:** `DeviceIO::monitor`, `RenderPlan::monitorScratch`, `Engine::setMonitorOutput` /
+  `setMonitorLevelDb`, `AudioEngine::MonitorSettings` (`TUBARIG_MONITOR` in
+  `audio-device.xml`), `tubarig-render --monitor`, `NodeRunner`'s monitor bus and
+  `AudioSettingsWindow` (back to YUP's stock `AudioDeviceManagerWindow`). The engine, render
+  plan and CLI main are as before 8g.
+- **Metronome** has a mono audio outlet `out`: wire it to an `Output` on the monitor pair (or a
+  Mixer, or effects). Unwired, it's silent. Clicks, params, timing and drift are unchanged;
+  trim_out and bypass are now EffectNode's (bypassed = silence after a 30 ms fade).
+- **Output pairs.** The Inspector shows an `Output`'s `first_channel` as a menu of the device's
+  pairs (`1-2`, `3-4`, … plus the channel names when they say more than the number; `1-2` to
+  `15-16` without a device). The value is still 0, 2, 4, …, so old rigs load unchanged; an odd
+  value from a file shows as its pair, marked "not on this device" in the menu. Output boxes
+  read `Output 1-2`, `Output 3-4`, … on the canvas.
+- **Hardware channel numbers.** The engine now gets hardware-numbered channels: `AudioEngine`
+  maps the callback's packed active channels (built in `audioDeviceAboutToStart`), and inactive
+  channels are null (an Input reads silence, an Output sends nowhere). Before, an Output on
+  3–4 with outputs 1, 2, 5, 6 active would have played on 5–6.
+- **Needed outputs switched on.** The main window passes the rig's Output pairs
+  (`RigSession::getOutputFirstChannels()`) to `AudioEngine::requireOutputPairs()` whenever the
+  rig changes; pairs the device has but hasn't switched on are added to the device setup. It's
+  redone when a new device opens, not on other Audio settings changes, so switching an output off
+  in the panel sticks (until the rig or device changes).
+- `tubarig-render` writes as many channels as the rig's Outputs reach (the metronome fixture,
+  Metronome → `Output 3-4`, renders a 4-channel file with the clicks on 3–4).
+- Conformance covers sources (no inputs, an audio outlet): the Metronome passes rates/blocks and
+  parameter extremes, and bypassed it outputs exact silence.
+
+**Gates.** `just test` (Metronome tests rewritten: wired to an `Output 3-4`, outputs 1–2 are
+bit-identical to the rig without it and the 4 clicks are on 3–4 only; unwired, silent; on a
+2-output device the mains are untouched; wired to the main Output with trim_out −6 dB, mains =
+rig + 0.501 × click; accent, exact-fraction subdivisions at 3 rates × 5 block sizes, stopped /
+inactive / bypassed, delete mid-click fades; + Metronome conformance), `just drift-test` PASS
+(Metronome worst 0.034 samples/min, 0.17 samples), `just rtsan` clean (metronome render: a
+4-channel file, clicks on 3–4), `just swap-test` PASS (32/64/128), `just canvas-fps` 60.0 fps
+(paint 0.93 ms). Not heard yet.
+
+**Try.** `just run`. Drop a **Metronome** (Performance) and an **Output** next to it; select the
+Output and pick **3-4** in the inspector's Device outputs menu (the box now reads `Output 3-4`);
+wire Metronome → that Output. Headphones on 3–4 hear the click; the PA on 1–2 doesn't. On a
+2-output interface, wire the Metronome to the main Output instead (it's then on purpose).
+
+**Gotchas for next session.**
+- Your `audio-device.xml` still has 8g's `TUBARIG_MONITOR` child; it's ignored (delete it or leave it).
+- The 8g launch switched the MADIface's outputs 3–4 on; they stay on (now only needed by an
+  Output on 3–4).
+- An Output box's width at palette-drop time doesn't count its `1-2` sub-label (it's laid out
+  right on the next rebuild).
+- Not checked in the app: the pair menu, the box labels and outputs switching on by
+  themselves (automation clicks don't reach the window).
+
+## UX pass: text that wraps — 2026-12-06
+
+Three notes from the human.
+
+**Built.**
+- `app/ui/TextDraw.h` (`text::fillLines`, `fillLine`, `numLines`, `lineHeight`):
+  `fillFittedText` wraps at the rect's width and draws every line, even outside the rect.
+  These lay the text out top-aligned, show at most N lines placed by the justification, and
+  clip to them.
+- **Output's Device outputs row** never wraps: the pair name (with the device's channel names)
+  is clipped on one line, and the `v` stays at the row's right edge. The menu shows the full names.
+- **Inspector rows grow when a parameter name wraps:** a name wider than the label column
+  makes its row tall enough for its lines (+ 8 px), with the bar kept at its height and
+  centred. Clicks, drags, the pair menu and wheel scrolling follow the row heights
+  (`Inspector::rowTops()`, cached per block type).
+- **Toolbar status** ("POWER OFF  MADIface Pro 48000 Hz 64 samples  rig: …") wraps to at most
+  two lines, then clips (it became a vertical column of letters when squeezed).
+
+**Gates.** `just test` pass, `just canvas-fps` 60.0 fps (paint 1.02 ms). App-only change (engine
+untouched), so rtsan/swap/drift not rerun. Seen in the app: the squeezed toolbar status now
+stops at two lines. Checked with full-screen control on the MADIface: the Device outputs row
+reads `3-4  Phones 3 / Ph v` on one line, its wrapped name ("Device / outputs") gets a taller
+row without overlap, and clicking the row opens the menu with the full names.
+
+**Try.** `just run`, select an `Output` on a device with long channel names: one line, clipped.
+Select a block with long parameter names (e.g. Compressor Clean, Limiter Clean): wrapped
+names get taller rows that don't overlap. Narrow the window: the toolbar status stays within
+two lines.
+
+**Gotchas for next session.**
+- Use `text::fillLine`/`fillLines` wherever a label must stay in its box; plain
+  `fillFittedText` spills downward when it wraps.
+
+## Stutter: jb.stutter port — 2026-12-07
+
+Replaces 8e's Stutter with a port of the human's SousaFX `jb.stutter` (RNBO), written for
+TubaRig (GPL-2.0-or-later) from the behavioural spec the human supplied. The RNBO export
+(Cycling '74 licence) was only used to cross-check operators and is not in the repo.
+
+**Built** (`engine/blocks/Delay/StutterBlock`, Time & space, ring-out, on `EffectNode`).
+- **Two stereo outlets, not summed:** `stutter` (port 0, the wet) and `dry` (port 1): the
+  input gated off while the stutter sounds (`dry_mode` Gated, default) or untouched (Thru).
+  Wire both into a Mixer or an Output; port 0 alone is wet only.
+- **Half-note buffer:** the input is written into a stereo buffer one half note long (6 s
+  preallocated: a half note at 20 BPM), restarted on every half-note line. Engaged, the next
+  half-note line freezes it. A grain phasor at one cycle per `subdiv` (default 1/8) reads the
+  first `subdiv` of the held half note (longer ones read all of it), with RNBO's fast cubic.
+- **Latched at the grain wrap:** `active` (the wet fades in/out over 20.8 ms there), `reverse`,
+  `subdiv` (with a mute over the window on a change). Bypass releases it.
+- **Accel** (−100..+100 %, forced to 0 while idle): quadratic map, +100 % = 35 ms grains (the
+  buzz ceiling), −100 % = twice the subdivision (an octave down); `accel_dip` lowers the wet
+  while grains are short. 200 ms after it returns to 0 % a PLL (−0.4 tan(π(err − 1))) pulls the
+  grains back onto the beat grid.
+- **Scatter** (RC-505 style, only at accel 0 %): never freezes; the write restarts 10.67 ms
+  after each half-note line (a delay of the half-note phase delta, 50 ms crossfade on toggle),
+  so grains re-slice the live input.
+- **Staircase:** with positive accel (or its peak, `staircase_latch`), each grain starts a step
+  further into the half note, cycling over 8 / 6 / 4 / 5 steps (straight / triplet / dotted /
+  quintuplet).
+- **Per grain:** trapezoid → cos(π/2 · smoothstep3) window over `window_ms` (ceiling on short
+  grains); 48 Hz–12 kHz Chamberlin band-pass (`bandpass`, on by default); equal-power
+  smoothstep3 autopan over two grains; `wet_db` −24..+3 dB (unclipped); `offset` moves the
+  phases up to 5 % of a bar later.
+- All the RNBO sample counts are times (150 ms ramps, 20.8 ms enable, 10 ms slides, 200 ms PLL
+  hold, 10.67 ms scatter); phases come from `tempo::BeatTracker` per sample (never accumulated).
+- **TubaRig additions:** the dry-mode and band-pass toggles crossfade with an S-curve (20 ms);
+  a grain that would read past the half note's end (1 bar etc., or the staircase) fades over
+  the window there instead of holding the last sample; the 35 ms map is capped at 1× for very
+  short subdivisions at fast tempi; the read uses the exact (fractional) half-note length.
+- Touchpoints: `just drift-test` (click at beat 0.5, engaged before beat 1, wet 0 dB, no
+  band-pass, `dry` outlet wired), `just swap-test`'s "delete held Stutter" (engaged at 0.9 s,
+  no `quantize`), fixture `stutter.tubarig.json` (8e params gone; `dry` → Output, so the render
+  plays the dry tuba on odd bars and gated stutter + echoes on even bars).
+
+**Gates.**
+- `just test`: 13 `Stutter.*` tests (the 6 `SyncedDelay.*` unchanged) + conformance.
+  - Ports/params; idle: wet exactly 0, `dry` = input in both modes.
+  - 137 BPM 1/4: a click at beat 0.5 repeats on the grid in 10 grains (centroid ±0.25 sample,
+    sum 1 ± 0.01); a click after the freeze never plays; Gated drops it from `dry`.
+  - wet_db +3 / −6 dB exact (±0.002); Gated `dry` exactly 0 while held, Thru bit-identical.
+  - Engage / release at the wrap (nothing before it; silent 20.8 ms after the wrap after
+    release); tail estimate covers it. Reverse and subdiv latched at the wrap; the window
+    shape (cos(π/4) at half the window, 8 and 16 ms).
+  - Accel +100 %: 28.6 grains/s (35 ms), dip 100 % → 0.163×; −100 %: 440 Hz → 220 Hz.
+  - PLL: off the grid while accelerating, back on it (window closed on every beat line) after;
+    accel set while idle is ignored.
+  - Scatter: a click at beat 2.5 replays 512 samples early in the next two grains, then is
+    overwritten; frozen (no replay) with accel or without scatter.
+  - Staircase: steps of S/4 · w_sub, cycles of 8/6/4/5 (1/8, 1/8T, 1/8., 1/8Q), latched peak;
+    unlatched they vanish at accel 0.
+  - Autopan: L² + R² equal to centred at every sample, sides alternate per grain.
+  - Band-pass: 20 Hz < −12 dB, 1 kHz flat.
+  - Click-free on a 110 Hz sine (both outlets summed): engage, scatter on/off, reverse +
+    1/16, autopan, band-pass off, Thru and back, release: within 3× the dry's second difference
+    (worst 1.7×).
+- `just rtsan` clean (stutter render included).
+- `just drift-test` PASS: Stutter worst drift 0.039 samples/min, worst error 0.096 samples
+  (the fast cubic's constant bias), 11 103 echoes.
+- `just swap-test` PASS (swap and edit at 32/64/128); "delete held Stutter": +11.5 dB after/before,
+  same as no swap, no click, the ghost retires.
+- Not heard yet; not seen in the app.
+
+**Try.** `just run`, drop a **Stutter** after Input, wire its `stutter` and `dry` outlets both
+into the Output (or a Mixer). Click **Active** while playing: the next grain repeats the first
+1/8 of the last half note on the grid. Push **Accel** to +100 % (a buzz rising in pitch), −100 %
+(an octave down), back to 0 % (it locks back onto the beat). Try Reverse, Autopan 100 %,
+Scatter (live re-slicing), and Staircase with Accel up. Offline: `just rtsan` writes
+`build-rtsan/render-stutter.wav` (dry on odd bars, stutter + echoes on even bars).
+
+**Gotchas for next session.**
+- Port 0 alone is wet only: a rig that cords just `stutter` → Output loses the dry tuba (the
+  swap test's simple rig does exactly that).
+- Scatter + Reverse: reversed grains over the live buffer cross its write head once per grain
+  (a step), as in the source.
+- The staircase only moves with positive accel (or its latched peak); the first audible grain
+  is step 1 (the counter advances on the wrap that enables it), as in the spec.
+- A deleted, engaged Stutter keeps repeating its frozen half note until the ghost's time cap
+  (1.5 × (2 × subdiv + 0.1 s), then a 500 ms fade).
+
+## Stutter follow-up: staircase check, rate-independent band-pass — 2026-12-07
+
+From the human's listening notes.
+
+**Checked: Staircase and Stair latch.** They work as in the source, where the staircase depth is
+`staircase_amount` x the *upward* accel (RNBO: `accel → clip 0 0.5 → − 0.5 → × −2 → gate →
+sig~ | peak`, × `param staircase_amount`; Stair latch is the source's `staircase_enable`, which
+picks `peak`). So with Accel at 0 % or below they do nothing, which is what the human heard. To
+hear them: Staircase 100 %, push Accel up (live: the grains scan the half note while it's up), or
+also Stair latch on, push Accel up once and release it (the grains lock back onto the grid and
+keep stepping, 1/8: 25 ms of the half note further per grain at 120 BPM, over 8 grains). New test
+`Stutter.StaircaseFollowsAccelHeldUp` (accel +50 % held, unlatched: the furthest step reads
+7 × 0.025 × 0.5 of the half note further in).
+
+**Changed: the band-pass is the same at every rate.** The source's Chamberlin SVFs use
+sin (2π fc / fs) clamped to 0.99, so its 12 kHz lowpass barely acted at 48 kHz (−0.5 dB at
+20 kHz) and was a gentle rolloff at 96 kHz (−3 dB near 18 kHz). Both filters are now TPT SVFs
+(`engine/dsp/Svf.h`): a 48 Hz highpass at the source's damping (0.99), and a lowpass fitted to
+the source's 96 kHz response (16.75 kHz, damping 0.64: within 0.4 dB of it to 20 kHz at 96 kHz).
+At 48 kHz: −0.2 dB at 14 kHz, −4.5 at 18 kHz, −11 at 20 kHz (bilinear warping near Nyquist).
+
+**Gates.** `just test` (`Stutter.BandpassIsTheSameAtEveryRate`: at 44.1/48/96 kHz, 20 Hz
+< −12 dB, 1 kHz ±0.3 dB, 14 kHz −0.5 ± 1 dB, 18 kHz −4 ± 2 dB; off: all flat), `just rtsan`,
+`just drift-test` PASS (Stutter unchanged: 0.039 samples/min, 0.096 samples), `just swap-test`
+PASS (swap and edit at 32/64/128; deleting a held Stutter matches no swap). Not heard yet.
+
+## 8h. Looper: jb.looper port — 2026-12-07
+
+The looper portion of the plan (PLAN_TEMPO 8h), built as a port of the human's SousaFX
+`jb.looper` from the approved spec `looper_port/JB_LOOPER_SPEC.md` (written for TubaRig,
+GPL-2.0-or-later; the RNBO export in `looper_port/` was not used and stays untracked). PLAN_TEMPO
+§8h notes what of its original design isn't built.
+
+**Built** (`engine/blocks/Delay/LooperBlock`, Time & space, ring-out).
+- **Two stereo outlets, not summed:** `loop` (port 0, the heads, 100 % wet) and `dry` (port 1,
+  the input untouched). Wire both into the Output or a Mixer.
+- **One button** (`button`, a momentary toggle; sample-clocked tap processor):
+  - Stopped: the down-stroke starts recording on its own sample, wherever the bar is (20 ms
+    fade-in).
+  - Taps (held < 400 ms; grouped over 400 ms from the first release): 1 while playing = graceful
+    stop (the sounding passes finish, no new pass starts); 2–4 in any active state = clear (20 ms
+    fade, then stopped and ready at once). A single tap while recording or stopping, and holds
+    of 400 ms or more, are ignored. A single tap whose window closes after a stop has finished
+    doesn't start a recording (only the down-stroke does; a TubaRig refinement).
+- **Loop length:** `looper_length` 2–16 bars (default 8) at the engine's tempo and metre,
+  counted from the press (a 1-bar phasor from `tempo::BeatTracker`, its wrapped slope divided by
+  the bars). Latched only while stopped.
+- **Tail capture:** after one loop, head B starts at the top while recording carries on; it
+  stops when the input's peak envelope (1 s linear release) is below −60 dBFS, or at twice the
+  loop with a retroactive 20 ms end fade.
+- **Two heads** alternate at each loop start (B odd passes, A even), each playing the whole
+  recording 1:1, so a pass's tail overlaps the next pass's start.
+- **The four RNBO fixes** (spec §6): scalar recorded length; a head re-launches from the top at
+  once (no Pass 3 dropout) + the hard-cap end fade; the record stop only while recording (no
+  Stopping → Playing revert); heads read only up to the recorded length (no buffer scrubbing, a
+  clear is ready after its 20 ms fade).
+- **96 s stereo buffer** allocated in `prepare()`; nothing is cleared on the audio thread
+  (`reset()` doesn't touch the buffer: heads never read past what this recording wrote). If a
+  recording outgrows the buffer it gets an end fade and stops writing.
+- **Bypass** (ring-out): playing → stopping; recording the tail → stop recording (end fade) and
+  stopping; recording the first pass → clear. EffectNode stops running a ring-out node 100 ms
+  after its output goes quiet, so un-bypassing a looper that is still stopping clears it.
+- `getLooperStatus()` (relaxed atomics, written once per block): state, bars, record progress
+  and each head's progress in loop lengths (0..1 phrase, 1..2 tail). `tailEstimateSeconds()` =
+  one loop + 0.1 s (≤ 12 s).
+- **Canvas:** beside the Looper box's meters (`RigEditor::paintLooperStatus`): a state dot and tag
+  (grey hollow `STOP`, red `REC`, green `PLAY`, blue `STOP...`) and two stacked bars: recording
+  (red) over its tail (light red, with head B's position as a green tick); head A over head B
+  (green, blue while stopping; the tail part lighter); stopped: an empty track with the bars (`8b`).
+- Fixture `looper.tubarig.json` (button held from the start, 2 bars at 137 BPM: the fmaj scale
+  hard-caps at 7 s and loops), rendered by `just rtsan`.
+
+**Gates.**
+- `just test`: +12 `Looper.*` tests, + conformance.
+  - Ports/params. Instant start (status recording after the press sample), the fade-in exact,
+    `dry` = input, passes 1–3 equal the recording sample for sample, starting exactly one loop
+    after the press (a tempo where a beat is 16384 samples, so passes are exact).
+  - Free-phase start: 137 BPM 3/4 2 bars, 100 BPM 5/4 3 bars, 180 BPM 7/4 2 bars, 240 BPM 16
+    bars, blocks 1/64/333/512: passes within a sample. 40 passes at 300 BPM: within a sample.
+  - Tail capture: still recording a quarter loop past the end with head B playing, stops
+    ~1 s after the note; pass 2 = head A's start + head B's tail, exactly summed.
+  - Hard cap at blocks 1/64/333: the end fade exact, pass 3 = head A + head B from the top
+    (no dropout), no click (second difference < 0.001).
+  - Graceful stop with loud live input during stopping: stays stopping, then stopped on the
+    sample head A ends, no further pass.
+  - Clear with 2/3/4 taps from recording, playing and stopping at blocks 1/64/333: under the
+    falling 20 ms ramp, stopped on its last sample, a new recording right after holds only the
+    new phrase at its own length. Long holds (450 and 400 ms) and a tap while recording ignored.
+  - Length latched only while stopped. Status in all four states. Bypass rings out or clears.
+- `just rtsan` clean (looper render included). `just drift-test` PASS (unchanged).
+- `just swap-test` PASS (swap and edit at 32/64/128). `just canvas-fps` 60.0 fps (paint 1.24 ms).
+- Not heard yet; the canvas readout not seen in the app.
+
+**Try.** `just run`, drop a **Looper** (Time & space) after Input; wire `loop` and `dry` both
+into the Output. Set Length 2 (bars), turn on **Button** (that's the press: recording starts at
+once), turn it off again. Play a phrase; after 2 bars it plays back while the last note's decay is
+still captured; the box shows `REC`, then `PLAY` with two bars filling in turn. Click Button on
+and off once: `STOP...`, the pass finishes. Twice quickly while playing: it fades out at once.
+Better bound to a gamepad button: Bindings view, Button → Target `looper.button` (absolute).
+
+**Gotchas for next session.**
+- `button` is a momentary: a binding must write 1 while held and 0 on release (a Target on a
+  Button block does). Clicking it in the inspector is a press, and a second click the release.
+- Port 0 alone is wet only (as with Stutter); a rig that cords only `loop` loses the dry tuba.
+- A loop longer than 96 s (16 bars below 40 BPM in 4/4) gets cut at the buffer's end with a fade.
+- `Engine Input` looper state/phase and Transport looper actions from the original 8h plan aren't
+  built (PLAN_TEMPO §8h note).
+
+## 8i. Drum Sampler — 2026-12-07
+
+Also this session: the human's answers on the looper follow-ups are in PLAN_TEMPO §7 #8–#13
+and the new sub-step **8h2** (Overdub looper variant, both loopers to Performance, LooperState
+binding block), planned after 8i. The 8f Link human gate passed (checked with Live).
+
+**Built.**
+- **File slots** (engine-wide, for blocks that load files): `BlockInfo::files` (`FileSlot { id,
+  name, def }`), stored in the Rig as `File { id, path }` children of a Node (schema updated;
+  `RigModel::setFile`, `edits::setFile` (one undo step) / `edits::filePath`,
+  `RigDescription::Node::files`, `CatalogEntry::files`). A path is `factory:<path>` (under
+  `presets/samples/`, `TUBARIG_SAMPLES_DIR` until packaging), `builtin:` or absolute. The
+  compiler reuses a node only while its files are unchanged; a new file makes a new instance,
+  loaded in `prepare()` on the compile thread and swapped in like any replaced block (its old
+  hits ring out). `EffectNode::isFileMissing (slot)`.
+- `engine/dsp/SampleFile`: WAV loader (yup `WaveAudioFormat`, any rate, first two channels,
+  30 s cap with a 5 ms end fade). The engine now links `yup_audio_formats` + `dr_libs` (all
+  three targets).
+- **Drum Sampler** (`engine/blocks/Performance/DrumSamplerBlock`, Performance, ring-out):
+  - Four pads, Kick / Snare / Clap / Tom. Factory kit = the human's Beat Thang samples, copied
+    to `presets/samples/beat_thang/` (`kick1`, `snare6`, `clap5`, `tom5`; 48 kHz stereo).
+  - Per pad: `padN` (momentary: a press plays at once; drive it with a Target, like
+    `looper.button`), `padN_level_db` (−60 = off .. +6, smoothed), `padN_pan` (latched per hit;
+    mono: equal power, unity centre; stereo: balance), `padN_tune` (±12 st, latched per hit),
+    `padN_roll` (Off, 1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T: while held, a hit on every grid line of
+    the engine's beat, at its exact fractional sample; a line less than half a step after the
+    press is skipped; rolls keep the tempo while the transport is stopped).
+  - Playback at file rate × 2^(tune/12) / rate, Catmull-Rom cubic; hits sound 2 samples after
+    their time so the interpolator's lead-in plays too (each hit's centroid is then exact; not
+    reported as latency).
+  - 8 voices; a ninth hit fades the oldest over 2 ms (12 slots, so fading voices never cut).
+  - Outlets: `out` (stereo) and `kick` (mod): the kick sample's own envelope (1 ms / 60 ms,
+    peak 1) × the kick's level (≤ 1), for ducking.
+  - A file that can't be read (or `builtin:`) plays a synthesized 808-style sound.
+  - Bypass ignores new hits; sounding ones ring out.
+- **Inspector:** a block's file slots follow its parameters as menu rows (Factory: kick1.wav /
+  Built-in sound / File... with a WAV chooser). A named file that is missing or unreadable shows
+  in red with "(missing)".
+- Fixtures: `drum_sampler.tubarig.json` (tuba → Gain ducked by the kick outlet; drums into the
+  Output; snare on the built-in sound) and `bindings/drum_beats.tubabind.json` (Clock: kick on
+  every beat, clap on every bar, a 1/16 tom roll held every other bar), rendered by `just rtsan`.
+
+**Gates.**
+- `just test`: +11 `DrumSampler.*` tests, + conformance.
+  - Catalog: Performance, no inputs, audio + mod out, ring-out, four file slots with the factory
+    defaults, roll choices.
+  - Factory kit loads (stereo, 48 kHz, right lengths); at 48 kHz a hit is the sample itself,
+    sample for sample (after the 2-sample lead), and nothing after.
+  - Missing / `builtin:` / bad `factory:` paths play the synthesized kit (starts and ends at 0),
+    `isFileMissing` only for named files.
+  - A 44.1 kHz 440 Hz WAV played at 48 kHz: 440 Hz; tune ±12 / +7: 880 / 220 / 659 Hz (±0.1 %),
+    and the length scales.
+  - Pan and level laws (mono and stereo, −6 dB, −60 = off).
+  - 1/16 rolls at 137 BPM, 44.1/48/96 kHz × blocks 1/7/64/333/2048: every hit's centroid on its
+    grid line (+ lead) within 1e-3 sample, none missing or extra after the release.
+  - A line too close to the press is skipped; rolls while stopped keep 12000-sample spacing.
+  - Nine hits: the oldest fades over 2 ms (worst step < 1/48 of a voice).
+  - Kick outlet: ~1 on a kick, scaled by its level, 0 on other pads, within 0..1.
+  - Bypass ignores presses; releasing a roll stops it.
+  - Files: set/undo, JSON round trip byte-identical, same files reuse the node, a new file makes
+    a new instance.
+- `just rtsan` clean (drum render included: Drum Sampler peaks −3.7 dBFS in the fixture).
+- `just drift-test` PASS (unchanged). `just swap-test` PASS (swap and edit at 32/64/128).
+- `just canvas-fps` 60.0 fps (paint 1.01 ms).
+- Not heard yet; the Inspector's sample rows not seen in the app (checking them would have
+  replaced the current rig).
+
+**Try.** `just run`, drop a **Drum Sampler** (Performance) and wire `out` to the Output.
+- In the inspector, click **Kick** (on), click again (off): a kick. Set **Tom roll** 1/16 and
+  hold Tom on: a roll at the toolbar BPM; drag the BPM.
+- Wire its orange `kick` outlet into a Gain's mod inlet (Mod depth −9 dB) on the tuba path:
+  the tuba ducks on each kick.
+- **Kick sample** row → File... → any WAV; Built-in sound for the synthesized 808 kit.
+- Bind it: Bindings view, Button → Target `drums.pad1` (absolute) per pad. Offline: `just
+  rtsan` writes `build-rtsan/render-drums.wav` (kick every beat, clap every bar, tom rolls).
+
+**Gotchas for next session.**
+- A Trigger can't feed a Target (Value) directly; put a Logic `or` between (the fixture does),
+  or use a Button (a Gate).
+- Pads are read once per block: a press lands on the block start, not mid-block; a press
+  shorter than a block is missed (as with every param binding).
+- A new sample file recompiles into a new instance: the pad params carry over (they're in the
+  rig), sounding hits ring out on the old one.
+- Hits are 2 samples late on purpose (interpolator lead); not reported as latency.
+- Absolute user sample paths make rigs non-portable; there is no "collect samples" yet.
+- Next: 8h2 (Overdub looper, loopers to Performance, LooperState), then 8j. 8h2's one-button
+  scheme in PLAN_TEMPO is a proposal awaiting the human's OK.
+
+## 8h2. Overdub looper, loopers to Performance, LooperState — 2026-12-07
+
+From the human's decisions (PLAN_TEMPO §7 #8–#13); the one-button scheme was confirmed by the human.
+
+**Built.**
+- **Looper variants:** `Dual-head` (the 8h jb.looper port, first = default, so rigs saved with
+  no variant load it) and **`Overdub`**; both in the **Performance** section, both with `loop` +
+  `dry` outlets (a variant swap keeps the cords; the recording doesn't carry over).
+- `engine/core/Looper.h`: `LooperState` (0 stopped, 1 armed, 2 recording, 3 playing,
+  4 overdubbing, 5 stopping), `LooperStatus` (+ position, loopStarts, hasLoop, canUndo/canRedo)
+  and the `LooperSource` interface both variants implement. Dual-head now reports its position
+  and loop starts too.
+- **Looper Overdub** (`engine/blocks/Performance/OverdubLooperBlock`, ring-out):
+  - Params: `button` (momentary), `quantize` Free | Beat | Bar (default Bar), `looper_length`
+    Auto | 1 | 2 | 4 | 8 | 16 bars (default Auto), `overdub_fb` (old layers' level per overdub
+    pass, default 100 %), `loop_level_db`.
+  - One button: empty → record; recording → close and play (Auto); playing ↔ overdubbing;
+    stopped with a loop → play from the top. Double tap → stop (20 ms fade, loop kept). Hold 1 s →
+    undo / redo the last layer (an unfinished one is discarded) while playing, clear while
+    stopped or recording. A press acts at once at its quantize line; a double tap or hold
+    first undoes that press's own action (cancels a pending one).
+  - Quantize applies while the transport plays or Link is on; stopped, a press acts on its
+    own sample. A fixed length closes by itself; a press while recording then overdubs once it
+    closes.
+  - Auto: the nearest whole bar (≥ 1) on the grid (if that line has passed, it closes at once
+    and plays from where the grid is). Transport stopped and Link off: the recording sets the
+    BPM (the bar count nearest the current tempo, 20–300) and starts the transport with beat 1
+    at the loop start. Blocks can now send tempo commands: `ControlPorts::tempoSink`, applied
+    by the Engine after the chunk (live nodes only, never ghosts).
+  - Locked to the beat grid: position = frac((beat − start) / loop beats) × loop samples, Hermite
+    reads, so it never drifts and follows tempo changes by varispeed; a clock jump crossfades
+    10 ms. The 10 ms recorded after the close are crossfaded into the loop's start (seam).
+  - Overdub: old × feedback + input where the head passes (10 ms punch fades). The layer is
+    written into a third buffer as the head passes (a per-sample layer stamp says which buffer
+    holds each sample), then the head copies the rest and the layer commits: no copies or
+    clears on the audio thread. Three 60 s stereo buffers (loop, undo, layer): ~69 MB at
+    48 kHz, ~138 MB at 96 kHz; undo/redo swap loop and undo with a 10 ms crossfade.
+- **LooperState** binding block (Tempo section): `node` (+ `node_type` fallback) picks a Looper;
+  outlets `state` (Index), `position` (0..1), `recording` (Gate: recording or overdubbing),
+  `loop_start` (Trigger: record start and each pass). Unresolved = reads stopped (reported like
+  a Target). Works for both variants. A Target on `looper.button` drives either looper.
+- **Canvas:** the readout follows the variant: Overdub shows STOP / ARM / REC / PLAY / DUB, the
+  recording's bar (Auto) or length progress, the loop position (red while overdubbing),
+  "undo"/"redo" when available, the bar count or "empty" while stopped.
+- Fixtures: `looper_overdub.tubarig.json` + `bindings/looper_bars.tubabind.json` (a press every
+  bar: record, close, overdub, punch out…; LooperState drives a Gain), rendered by `just rtsan`.
+- `just drift-test` gains **Looper Overdub** (4 bars, a click repeated every pass for 5 min).
+
+**Gates.**
+- `just test`: +10 tests (`LooperVariants`, `OverdubLooper.*`, `LooperStateBinding`), + conformance.
+  - Variants: Dual-head is the default, both in Performance, same ports.
+  - Bar-quantized 1-bar loop: armed, records bar 1, plays from bar 2, every pass equals the
+    recording (< 2e-5) outside the seam; no steps.
+  - Seam: a tone that doesn't fit the loop wraps with no larger second difference than elsewhere.
+  - Overdub at 50 % feedback: next pass = 0.5 × old + new; layer commits; hold = undo (plain loop
+    again), hold = redo (layered again); no steps anywhere.
+  - Double tap cancels the pending punch-in and stops (silent within 20 ms, loop kept); a press
+    plays from the top on the next bar; hold while stopped clears.
+  - Auto on the grid: 2.1 bars → 2 bars at once, 2.7 bars → waits for 3; plays on the grid.
+  - Auto stopped at 100 BPM: 2.479 s → 1 bar at 96.81 BPM, transport playing with beat 0 at the
+    close, loop on that grid.
+  - 137 BPM, blocks 1/7/64/333/2048: a click comes back 8 beats later within 1e-3 sample.
+  - Bypass stops and keeps the loop. LooperState: states, position, recording gate, one
+    trigger per loop start, either variant, unresolved = stopped.
+- `just rtsan` clean (Overdub looper render with LooperState included). `just drift-test` PASS:
+  Looper Overdub worst drift 5e-9 samples/min, worst error 1.5e-7 samples, 684 passes.
+- `just swap-test` PASS (32/64/128). `just canvas-fps` PASS.
+- Not heard yet; the Overdub canvas readout and the LooperState box not seen in the app.
+
+**Try.** `just run`, drop a **Looper** (Performance) after Input, click its variant → Overdub;
+wire `loop` and `dry` to the Output. Press Play in the toolbar (quantize waits for bar lines).
+Bind a gamepad button: Bindings view, Button → Target `looper.button` (absolute). Tap: ARM, then
+REC on the next bar; tap: it closes on the nearest bar and plays; tap: DUB (play over it); tap:
+back to PLAY; hold 1 s: undo (hold again: redo); double tap: stop; tap: plays from the top on
+the next bar; double tap, then hold: clear. With the transport stopped and Auto, the first loop
+sets the tempo and starts the transport. A **LooperState** block (Tempo section) reads it for
+other bindings (e.g. `recording` → a Target that lights or ducks something).
+
+**Gotchas for next session.**
+- The press is read once per device block (as every param binding); its action lands on the
+  quantize line or the block start.
+- Revert on double tap / hold: with quantize Free, a punch-in that already started is discarded
+  (its layer, not the previous ones: undo survives, the layer has its own buffer).
+- A tempo change while a loop plays varispeeds it (pitch moves); overdubbing during a tempo
+  change can drop or skip input samples at the write head.
+- Layer stamps are 8-bit ids: more than ~250 discarded layers in a row without a commit could
+  alias an old stamp (not reachable in normal use).
+- 8j next: synced factory Performances (the Dub + Looper Jam layout should use the one-button
+  loopers and the Drum Sampler pads).
+
+## UX pass: Inspector descriptions — 2026-12-07
+
+The human wants help while performing and learning: what each parameter does, and what each
+effect is and where it comes from, without leaving the rig.
+
+**Built.**
+- **Data in the engine.** `ParamSpec::description`, `FileSlot::description`, and
+  `BlockInfo::description` / `sources` (all defaulted, so existing specs compile unchanged).
+  `CatalogEntry` carries `description` and `sources`, and its ParamSpec / FileSlot copies get
+  their descriptions filled in by `blockCatalog()`. The common params (In trim, Out trim,
+  Bypass) have theirs inline in `EffectNode.cpp`.
+- **The words** live in `engine/graph/descriptions/` (one file per group of palette sections:
+  `UtilityDynamics`, `Filters`, `Pitch`, `Modulation`, `Drive`, `TimePerformance`;
+  `Descriptions.cpp` holds the lookup), not in the DSP files, so they read and edit as one text.
+  Each entry is (type, variant): a variant's own entry, then the type's shared entry (variant
+  "", for params all its variants share, e.g. every Overdrive's Drive / Pre-emphasis / Tone),
+  then the spec's inline text, then a `*` entry (Sync, Subdivision, Sync mode). File slots are
+  `file:<slot>` ids. Blocks whose output is a mod signal, sources with no input (Metronome, Drum
+  Sampler) and the Pitch Tracker override the common params' texts where they mean something else.
+- **Content:** all 101 blocks / variants and every parameter (~740 plus the common ones),
+  written for a young tubist: short, concrete, with units. Sources from PROGRESS / PLAN_EFFECTS:
+  the `sousa_fx_generator` name and rating, Airwindows / JClones (MIT), papers (Dattorro,
+  Zavalishin, McLeod NSDF, RBJ cookbook), or "Written for TubaRig".
+- **Inspector help panel** (`app/editor/Inspector`): the bottom ~30 % of the inspector
+  (96–180 px), under a rule; the parameter rows scroll above it. Hovering a row shows its name,
+  its range and default (numeric params), and its description; hovering a file-slot row its
+  description; hovering the header (block name / type + variant) the block's description and
+  its "Source:" line (dim). Nothing hovered: a one-line hint. Text wraps and clips to the
+  panel with `text::fillLines`; colours from `theme::colors`. `mouseMove` / `mouseExit`
+  (YUP's `Component` has both); the hovered row updates after a wheel scroll too.
+
+**Gates.** `just test` (+ `Catalog.EveryBlockIsDescribed`: every block, variant, param and file
+slot has a description and every block has sources, within panel-friendly lengths (param ≤ 240
+characters, description + sources ≤ 420); and every description entry names a registered
+block and only parameters it has, so renamed params can't leave stale text), `just rtsan`
+clean, `just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps` 60.0 fps (paint
+1.00 ms mean). Seen in the app (full-screen control, `--no-audio`): the panel under the Delay's
+rows shows the hint, then Feedback's range, default and text on hover, and the Delay Digital
+description with its dim "Source:" line over the header. Not checked: the light theme, file-slot
+rows, very long texts at the panel's minimum height.
+
+**Try.** `just run`, select a block (e.g. the Delay): point at **Feedback**: the panel at the
+bottom says what it does, with its range and default. Point at the block's name at the top:
+what the effect does and where its algorithm comes from. Point at a Drum Sampler's sample rows.
+Try both themes.
+
+**Gotchas for next session.**
+- **A new block or param needs its text** in `engine/graph/descriptions/` (or inline in its
+  spec); `Catalog.EveryBlockIsDescribed` fails until it has one.
+- Keep texts short: the inspector is 240 px wide (~33 characters a line); the panel shows
+  ~6–13 lines and clips the rest.
+- `BlockInfo::description` / `sources` set by a block win over the table; the table wins over a
+  ParamSpec's inline description (so a family can say what a common param means for it).
+
+## 8j. Synced factory Performances & verification — 2026-12-07
+
+The last sub-step of milestone 8 (PLAN_TEMPO). Two new factory Performances, the first saved as
+v2 (with their `tempo`); the five v1 factory files are unchanged on disk.
+
+**Built.**
+- **Synced Wobble** (140 BPM): Input → Filter SVF (24 dB LP 160 Hz, res 55 %, drive 9 dB) ← LFO
+  Classic (Sync, 1/8, Sync mode Lock) → Stutter (1/16, autopan 40 %, both outlets) → Delay Dub
+  (Sync, 1/4., feedback 45 %, mix 25 %) → Output.
+  - Left stick up steps the wobble 1/4 → 1/8 → 1/16 (a Scale onto the LFO's `subdiv`; Lock puts
+    each change on the grid). RT: wobble depth 2–5 octaves. Right stick up: echo mix 25–60 %.
+  - Hold RB: stutter. Tap A: filter on/off. Tap B: delay on/off.
+  - Start or D-pad up: tap tempo (Transport `tap`). View: play/stop.
+- **Dub + Looper Jam** (90 BPM): Input → Gain → EQ (HP 40, +2 dB at 700) → Stutter → Delay Dub
+  (Sync, 1/4., feedback 55 %, mix 30 %) → Plate (2.5 s, 18 %) → Looper Overdub (loop + dry) →
+  Output; a Drum Sampler beside it straight into the Output (drums aren't looped; pads at −4/−6 dB,
+  tom roll 1/16).
+  - A: the looper's one button (tap record / close / overdub / play, double tap stop, hold undo or
+    clear). D-pad down kick, up snare, left clap, right tom (rolls while held).
+  - Hold LB: stutter. Left stick up: dub feedback 45–92 %. RT: echo mix 30–70 %. Tap B: plate
+    on/off. Start: tap tempo. View: play/stop.
+- Differences from the plan's sketch (PLAN_TEMPO 8j note): the Jam uses the one-button Overdub
+  looper (no separate Stop/Clear buttons, §7 #10), so B toggles the plate; the Subdivision binding
+  block isn't used for the wobble (its inlet is an Index, a stick is a Value).
+- The files were written by a script (not saved by the app), like the 5c ones.
+
+**Gates.** All in one clean pass: `just test` (+ `Presets.SyncedFactoryPerformances`: both load
+with their tempo and every Target resolved; the left stick lands the LFO on 1/4, 1/8, 1/16; RB
+holds the stutter; four Start taps 0.5 s apart give 120 BPM; the D-pad drives pads 1–4; A records
+on the next bar and a second A closes the loop and plays; `Presets.FactoryPresetsLoadAndPlay` now
+covers all seven, the five v1 files migrating as before), `just rtsan` clean (the factory
+presets tick under RTSan), `just drift-test` PASS, `just swap-test` PASS (swap and edit at
+32/64/128), `just canvas-fps` 60.0 fps (paint 1.01 ms). **Not yet done: the human play-test** with
+tuba, Xbox controller and Link.
+
+**Try.** `just run`, View: perform, Load perf... → **Synced Wobble**: play low notes, push the
+left stick up in steps, hold RB for stutters, tap Start in time to set the tempo (or turn on Link
+with Live). Then **Dub + Looper Jam**: tap a beat on the D-pad, tap A to record a phrase on the
+next bar, tap A again to close it, tap A to overdub, hold LB for stutters, push the left stick up
+for dub throws.
+
+**Gotchas for next session.**
+- Loading either preset sets the toolbar tempo (140 / 90 BPM) unless Link has peers.
+- The Jam's looper quantizes to the bar while the transport plays; stopped, its first loop sets
+  the tempo (Auto) and starts the transport.
+- Milestone 8's planned sub-steps are all built; what's left is the human play-test.
+

@@ -94,7 +94,8 @@ TubaRig/                # repo root: github.com/Sousastep/TubaRig (public)
   CMakePresets.json     # default (Xcode), rtsan (Ninja + Homebrew llvm)
   AGENTS.md             # agent rules (§9); points at PLAN.md
   CLAUDE.md             # loaded by Claude Code every session: @AGENTS.md, @PROGRESS.md, just targets
-  PROGRESS.md           # one short entry per finished sub-step (§8)
+  PROGRESS.md           # one short entry per finished sub-step (§8), standing gotchas
+  PROGRESS_HISTORY.md   # older PROGRESS entries, read on demand (not loaded)
   YUP_UPSTREAM.md       # YUP bugs, feature requests, patches to send upstream (§9.1)
   LICENSE               # GPL-2.0-or-later
   third_party/yup/      # submodule, pinned
