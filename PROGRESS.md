@@ -4055,7 +4055,7 @@ human's program that drives WS2812B LEDs through a Teensy.
   boolean as the T/F tag, or no argument. No bundles. `OscOutRequest` / `OscOutQueue` (address,
   host, port, type, value; trivially copyable), `describeOsc`, `isValidOscAddress`.
 - **OscSend** binding block (palette section **OSC**): in `value`, `send` (Trigger); settings
-  `address` (default /tubarig/value), `host` (127.0.0.1), `port` (9000), `type`
+  `address` (default /tubarig/value), `host` (127.0.0.1), `port` (9000), `arg_type`
   (float | int | bool | none), `mode` (change: sends whenever the value changes, at most `rate_hz`
   times a second, default 60, 0 = every change, the last value always arriving; trigger: only on
   `send`), and `send` always sends at once. Bad addresses, ports and choices are compile errors.
@@ -4082,7 +4082,7 @@ their LED program).
 **Try.** `just run`, View: bindings. Drop an **OscSend** (OSC), set its address (e.g.
 /leds/brightness) and port to what your LED program listens on; wire AnalogTrigger right → its
 `value`. Squeeze RT: the monitor shows `OSC  127.0.0.1:9000` with the values going out.
-For one-shot messages: `type` none, `mode` trigger, Button press → `send`.
+For one-shot messages: `arg_type` none, `mode` trigger, Button press → `send`.
 
 **Gotchas for next session.**
 - One argument per message. Several values (e.g. r, g, b) need several OscSend blocks, or a
@@ -4090,3 +4090,12 @@ For one-shot messages: `type` none, `mode` trigger, Button press → `send`.
 - A host name is resolved on the sender thread for each message; an unknown host only counts a
   failure (`OscOutput::getFailures()`, not shown in the UI yet).
 - OSC Send ticks with the bindings: nothing is sent with power off or `--no-audio`.
+
+**Fix (2026-12-13), found by the human:** choosing OscSend's Type turned the block into a block of
+type "float" (or int, bool, none): binding settings are stored as properties of the block's tree,
+beside its own `id`, `type`, `x`, `y`, so a setting named `type` overwrote the block's type, the
+bindings stopped compiling and every live value on the canvas went blank. The setting is now
+**`arg_type`** (same choices). New test `OscBindings.SettingsNeverOverwriteTheBlocksOwnProperties`:
+no block's setting may be named id, type, x or y, and setting arg_type through the editor keeps the
+block an OscSend. Checked by the human before the fix: MIDI works, and OscSend at its default
+type reaches Max.

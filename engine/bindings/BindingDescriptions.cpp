@@ -289,7 +289,7 @@ const std::vector<Block>& all()
           { { "address", "The OSC address, starting with / (e.g. /leds/brightness)." },
             { "host", "The computer to send to: 127.0.0.1 is this Mac; or another computer's name or IP address." },
             { "port", "The UDP port the other program listens on, 1 to 65535." },
-            { "type", "float: the value as is. int: rounded to a whole number. bool: true above 0.5. none: no value, just "
+            { "arg_type", "float: the value as is. int: rounded to a whole number. bool: true above 0.5. none: no value, just "
                       "the address (a go message)." },
             { "mode", "change: sends whenever the value changes. trigger: only when send fires." },
             { "rate_hz", "change mode: at most this many messages a second (the last value always arrives). 0 = every change." },

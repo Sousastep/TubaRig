@@ -109,7 +109,7 @@ TEST (OscBindings, RegisteredDescribedAndRefusingBadSettings)
     EXPECT_EQ (bedits::summary (m.findBlock ("o")), "/tubarig/value 9000");
 
     for (const auto& [key, value] : std::vector<std::pair<std::string, std::string>> {
-             { "address", "nope" }, { "address", "/a b" }, { "port", "0" }, { "port", "70000" }, { "type", "string" }, { "mode", "x" } })
+             { "address", "nope" }, { "address", "/a b" }, { "port", "0" }, { "port", "70000" }, { "arg_type", "string" }, { "mode", "x" } })
     {
         Harness h;
         h.add ("o", "OscSend", { { key, value } });
@@ -159,7 +159,7 @@ TEST (OscBindings, ChangeModeSendsChangesAtMostRateHzWithTheLastValueArriving)
     // rate 0: every change
     Harness g;
     g.add ("t", "AnalogTrigger", { { "side", "right" } });
-    g.add ("o", "OscSend", { { "rate_hz", "0" }, { "type", "int" } });
+    g.add ("o", "OscSend", { { "rate_hz", "0" }, { "arg_type", "int" } });
     g.wire ("t", 0, "o", 0);
     g.compile();
     g.tick();
@@ -178,7 +178,7 @@ TEST (OscBindings, TriggerModeAndTheSendInlet)
     h.add ("t", "AnalogTrigger", { { "side", "right" } });
     h.add ("b", "Button");
     h.add ("press", "Toggle");  // unused, keeps ids apart
-    h.add ("o", "OscSend", { { "mode", "trigger" }, { "type", "none" }, { "address", "/go" } });
+    h.add ("o", "OscSend", { { "mode", "trigger" }, { "arg_type", "none" }, { "address", "/go" } });
     h.wire ("t", 0, "o", 0);
     h.wire ("b", 1, "o", 1);  // Button press (Trigger) -> send
     h.compile();

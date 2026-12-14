@@ -16,7 +16,7 @@ using K = SettingSpec::Kind;
 
 /** Sends `value` as /address <value> to host:port. mode change: whenever the value changes, at
     most rate_hz times a second (0 = every change), the last value always arriving; mode trigger:
-    only on `send`. A `send` trigger always sends at once. type float (the value), int (rounded),
+    only on `send`. A `send` trigger always sends at once. arg_type float (the value), int (rounded),
     bool (T above 0.5, else F) or none (no argument, e.g. a "go" message). */
 class OscSendBlock final : public BindingBlock
 {
@@ -29,7 +29,7 @@ public:
                                           { { "address", K::text, "", 0.0f, "/tubarig/value", true },
                                             { "host", K::text, "", 0.0f, "127.0.0.1" },
                                             { "port", K::number, "", 9000.0f, "", true },
-                                            { "type", K::choice, "float|int|bool|none" },
+                                            { "arg_type", K::choice, "float|int|bool|none" },
                                             { "mode", K::choice, "change|trigger" },
                                             { "rate_hz", K::number, "", 60.0f } },
                                           "sends a value as an OSC message (UDP) to another program", "OSC" };
@@ -49,11 +49,11 @@ public:
         copyText (c.text, address);
         copyText (c.text2, host);
         c.num[0] = port;
-        const auto type = s.str ("type", "float"), mode = s.str ("mode", "change");
+        const auto type = s.str ("arg_type", "float"), mode = s.str ("mode", "change");
         const char* types[] = { "float", "int", "bool", "none" };
         const auto t = std::find (std::begin (types), std::end (types), type);
         if (t == std::end (types))
-            return "type: unknown value '" + type + "'";
+            return "arg_type: unknown value '" + type + "'";
         if (mode != "change" && mode != "trigger")
             return "mode: unknown value '" + mode + "'";
         c.num[1] = static_cast<float> (t - std::begin (types));
