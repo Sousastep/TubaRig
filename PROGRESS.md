@@ -4043,3 +4043,50 @@ monitor shows `out  ch1 Note On C2 vel 100`. For the tuba as a synth: **EngineIn
 - Note Out follows the tracked pitch note by note; a glide becomes a run of notes (no pitch bend out).
 - Power off releases sounding notes, but a Note Out whose gate stays on doesn't resend at power on.
 - Unplugging an output with notes sounding can't send their offs (the device is gone).
+
+## 10c. OSC out — 2026-12-13
+
+OSC input waits until a user asks for it (the human's call); this is send only, for e.g. the
+human's program that drives WS2812B LEDs through a Teensy.
+
+**Built.**
+- `engine/io/Osc.h/.cpp`: YUP has no OSC module (YUP_UPSTREAM.md), so TubaRig encodes OSC 1.0
+  messages itself: address and type tags padded to 4 bytes, big-endian float32 / int32 (rounded),
+  boolean as the T/F tag, or no argument. No bundles. `OscOutRequest` / `OscOutQueue` (address,
+  host, port, type, value; trivially copyable), `describeOsc`, `isValidOscAddress`.
+- **OscSend** binding block (palette section **OSC**): in `value`, `send` (Trigger); settings
+  `address` (default /tubarig/value), `host` (127.0.0.1), `port` (9000), `type`
+  (float | int | bool | none), `mode` (change: sends whenever the value changes, at most `rate_hz`
+  times a second, default 60, 0 = every change, the last value always arriving; trigger: only on
+  `send`), and `send` always sends at once. Bad addresses, ports and choices are compile errors.
+- `Engine::setOscOutQueue`, `BindingEnvironment::osc`, `TickContext::sendOsc`.
+- App: `app/io/OscOutput`, a sender thread (2 ms) that encodes and sends each message with a
+  `yup::DatagramSocket`; the monitor under the gamepad view gets one entry per destination
+  ("OSC  127.0.0.1:9000") once something has been sent there, with the sent messages.
+- The settings panel shows a text setting's default (dim) when it isn't set.
+- YUP_UPSTREAM.md: no OSC module; the stock Audio settings window's MIDI section does nothing in
+  TubaRig.
+
+**Gates.** `just test` (+5 `Osc.*` / `OscBindings.*`: exact bytes for float, int, T, F and no
+argument, a 4-character address getting 4 zero bytes, refusals; registry, label, bad settings
+refused; change mode: once at start, nothing while unchanged, 9-11 messages over a 100 ms sweep at
+100 Hz with the final value arriving, every change at rate 0; trigger mode and the send inlet, one
+per press; through `Engine::process`, an Interval sending 9 messages in 1 s), `just rtsan` clean,
+`just swap-test` PASS (32/64/128), `just canvas-fps 5 --no-audio` PASS. Seen in the app (full-screen
+control, `--no-audio`): the MIDI... button, the MIDI and OSC palette sections, the MIDI Devices
+window (two USB MIDI Device ports as inputs and outputs, TubaRig virtual ticked), ticking an input
+adds it to the monitor under the controller view ("(nothing yet)"); unticked again after. Not
+checked: real MIDI traffic, OSC reaching another program (the human checks with the SoftStep2 and
+their LED program).
+
+**Try.** `just run`, View: bindings. Drop an **OscSend** (OSC), set its address (e.g.
+/leds/brightness) and port to what your LED program listens on; wire AnalogTrigger right → its
+`value`. Squeeze RT: the monitor shows `OSC  127.0.0.1:9000` with the values going out.
+For one-shot messages: `type` none, `mode` trigger, Button press → `send`.
+
+**Gotchas for next session.**
+- One argument per message. Several values (e.g. r, g, b) need several OscSend blocks, or a
+  multi-argument block later.
+- A host name is resolved on the sender thread for each message; an unknown host only counts a
+  failure (`OscOutput::getFailures()`, not shown in the UI yet).
+- OSC Send ticks with the bindings: nothing is sent with power off or `--no-audio`.

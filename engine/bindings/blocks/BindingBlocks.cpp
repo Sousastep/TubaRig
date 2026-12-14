@@ -2,6 +2,7 @@
 // The mini-rig binding blocks (PLAN.md §4.2; semantics PLAN_APPENDIX §A3, §A4).
 #include "engine/bindings/BindingBlock.h"
 #include "engine/bindings/blocks/MidiBindingBlocks.h"
+#include "engine/bindings/blocks/OscBindingBlocks.h"
 #include "engine/bindings/blocks/TempoBindingBlocks.h"
 #include "engine/bindings/blocks/UtilityBindingBlocks.h"
 
@@ -812,6 +813,8 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             entry<DeadzoneBlock>(), entry<SplitAxesBlock>(),                     // Gamepad
         };
         for (auto& e : midiBindingEntries())                                     // MIDI
+            v.push_back (std::move (e));
+        for (auto& e : oscBindingEntries())                                      // OSC
             v.push_back (std::move (e));
         for (auto& e : std::vector<Entry> {
             entry<ScaleBlock>(), entry<CurveBlock>(), entry<SmoothBlock>(),      // Shape

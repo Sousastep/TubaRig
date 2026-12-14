@@ -283,6 +283,18 @@ const std::vector<Block>& all()
             { "program", "The program when the program inlet isn't wired, 1 to 128." },
             { "in:trigger", "Sends when this goes on." },
             { "in:program", "Which program, as an index: 0 is program 1." } } },
+        // OSC
+        { "OscSend", "Sends a value to another program as an OSC message over the network (UDP): e.g. to a program "
+                     "driving LEDs.",
+          { { "address", "The OSC address, starting with / (e.g. /leds/brightness)." },
+            { "host", "The computer to send to: 127.0.0.1 is this Mac; or another computer's name or IP address." },
+            { "port", "The UDP port the other program listens on, 1 to 65535." },
+            { "type", "float: the value as is. int: rounded to a whole number. bool: true above 0.5. none: no value, just "
+                      "the address (a go message)." },
+            { "mode", "change: sends whenever the value changes. trigger: only when send fires." },
+            { "rate_hz", "change mode: at most this many messages a second (the last value always arrives). 0 = every change." },
+            { "in:value", "The value to send." },
+            { "in:send", "Sends now, whatever the mode." } } },
     };
     return t;
 }

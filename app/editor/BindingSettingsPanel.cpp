@@ -156,7 +156,7 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
             else if (spec.kind == SettingSpec::Kind::midiIn || spec.kind == SettingSpec::Kind::midiOut)
                 v = yup::String (spec.defText);
             else
-                v = spec.kind == SettingSpec::Kind::text ? "" : "(choose)";
+                v = spec.kind == SettingSpec::Kind::text ? yup::String (spec.defText) : "(choose)";
         }
         g.setStrokeColor (ink);
         g.strokeRect (r);

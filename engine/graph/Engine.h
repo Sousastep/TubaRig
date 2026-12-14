@@ -111,6 +111,8 @@ public:
     /** Where MIDI output blocks' requests go (the app's sender thread pops them). Like
         setRumbleQueue: any thread; null (the default) drops them. */
     void setMidiOutQueue (MidiOutQueue* queue) noexcept { midiOutQueue.store (queue, std::memory_order_release); }
+    /** Where OSC Send blocks' messages go (the app's OSC sender thread). Same rules. */
+    void setOscOutQueue (OscOutQueue* queue) noexcept { oscOutQueue.store (queue, std::memory_order_release); }
 
     /** false: every change swaps hard, without fades or ring-out (swap-test reference). */
     void setSwapFades (bool enabled);
@@ -251,6 +253,7 @@ private:
     GraphActionQueue graphActions;  // audio -> main
     std::atomic<RumbleQueue*> rumbleQueue { nullptr };  // audio -> gamepad poll thread
     std::atomic<MidiOutQueue*> midiOutQueue { nullptr };  // audio -> MIDI sender thread
+    std::atomic<OscOutQueue*> oscOutQueue { nullptr };    // audio -> OSC sender thread
     const ControllerState idlePad {};
 
     // Power (PLAN.md §5)

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "app/io/MidiDevices.h"
+#include "app/io/OscOutput.h"
 
 #include <yup_gui_widgets/yup_gui_widgets.h>
 
@@ -9,12 +10,12 @@ namespace tubarig
 {
 
 /** Below the gamepad view (PLAN_MIDI_OSC.md): every open MIDI device, its name and its last
-    messages as text, incoming ("in") and outgoing ("out"). Hidden in Split view, like the
-    gamepad view. Reads MidiDevices on the main thread. */
+    messages as text, incoming ("in") and outgoing ("out"), then each OSC destination something
+    was sent to. Hidden in Split view, like the gamepad view. Main thread. */
 class MidiMonitorView final : public yup::Component
 {
 public:
-    explicit MidiMonitorView (const MidiDevices& devices);
+    MidiMonitorView (const MidiDevices& devices, const OscOutput& osc);
 
     /** The height it needs for its devices (0 = none open). */
     float getPreferredHeight() const;
@@ -24,7 +25,10 @@ public:
     static constexpr float headerHeight = 18.0f, lineHeight = 13.0f, gap = 8.0f;
 
 private:
+    std::vector<const MidiDevices::MonitorDevice*> entries() const;
+
     const MidiDevices& devices;
+    const OscOutput& osc;
 };
 
 } // namespace tubarig

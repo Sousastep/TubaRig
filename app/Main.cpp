@@ -15,6 +15,7 @@
 #include "app/audio/LatencyProbe.h"
 #include "app/io/GamepadInput.h"
 #include "app/io/MidiDevices.h"
+#include "app/io/OscOutput.h"
 #include "app/editor/BindingEditor.h"
 #include "app/editor/RigEditor.h"
 #include "engine/graph/RigEdits.h"
@@ -140,10 +141,11 @@ class MainComponent final : public yup::Component
     , private yup::Timer
 {
 public:
-    MainComponent (AudioEngine& audioEngine, GamepadInput& gamepadInput, MidiDevices& midiDevices, RigSession& rigSession)
+    MainComponent (AudioEngine& audioEngine, GamepadInput& gamepadInput, MidiDevices& midiDevices, OscOutput& oscOutput, RigSession& rigSession)
         : audio (audioEngine)
         , gamepad (gamepadInput)
         , midi (midiDevices)
+        , osc (oscOutput)
         , rig (rigSession)
         , meterBank (audioEngine.getEngine())
         , rigEditor (rigSession, audioEngine.getEngine(), meterBank)
@@ -151,7 +153,7 @@ public:
         , gainStrip (rigSession, meterBank)
         , activeBindings (rigSession, audioEngine.getEngine())
         , gamepadView (gamepadInput.getState())
-        , midiMonitor (midiDevices)
+        , midiMonitor (midiDevices, oscOutput)
         , transportBar (audioEngine.getEngine())
     {
         addAndMakeVisible (transportBar);
@@ -852,8 +854,11 @@ private:
         // still, except what the gamepad, the clock or the user moves
         if (gamepad.pollUi() > 0 && gamepadView.isShowing())
             gamepadView.repaint();
-        if (midi.pollUi() > 0 && midiMonitor.isShowing())
+        const auto oscEntries = osc.getMonitor().size();
+        if ((midi.pollUi() + osc.pollUi()) > 0 && midiMonitor.isShowing())
             midiMonitor.repaint();
+        if (osc.getMonitor().size() != oscEntries)
+            resized();  // a new OSC destination: the monitor grows
         if (rig.getBindingRevision() != midiOwnersRevision)
         {
             // Notes a deleted MIDI Note Out block left sounding stop
@@ -934,6 +939,7 @@ private:
     AudioEngine& audio;
     GamepadInput& gamepad;
     MidiDevices& midi;
+    OscOutput& osc;
     RigSession& rig;
     MeterBank meterBank;
     RigEditor rigEditor;
@@ -1002,9 +1008,9 @@ class MainWindow final : public yup::DocumentWindow
                        , private yup::Timer
 {
 public:
-    MainWindow (AudioEngine& audio, GamepadInput& gamepad, MidiDevices& midi, RigSession& rig)
+    MainWindow (AudioEngine& audio, GamepadInput& gamepad, MidiDevices& midi, OscOutput& osc, RigSession& rig)
         : yup::DocumentWindow (yup::ComponentNative::Options().withResizableWindow (true), tubarig::theme::colors.paper)
-        , content (audio, gamepad, midi, rig)
+        , content (audio, gamepad, midi, osc, rig)
         , panes (content)
     {
         setTitle ("TubaRig");
@@ -1435,6 +1441,7 @@ public:
         audio->getEngine().setRumbleQueue (&rumbleQueue);
         midi = std::make_unique<tubarig::MidiDevices> (audio->getEngine());
         audio->setMidiQueues (&midi->getAudioQueues());
+        osc = std::make_unique<tubarig::OscOutput> (audio->getEngine());
 
         rig = std::make_unique<tubarig::RigSession> (audio->getEngine());
         if (const auto rigPath = argValue ("--rig"); rigPath.isNotEmpty())
@@ -1467,7 +1474,7 @@ public:
                 yup::Logger::outputDebugString ("TubaRig: audio device error: " + error);
         }
 
-        window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *midi, *rig);
+        window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *midi, *osc, *rig);
         window->centreWithSize ({ tubarig::windowbounds::defaultWidth, tubarig::windowbounds::defaultHeight });
         window->setVisible (true);
         // The benchmark modes keep the default size and never touch the user's saved bounds
@@ -1510,6 +1517,7 @@ public:
             window->saveBounds();
         window.reset();
         audio.reset();  // the audio callback stops reading the MIDI queues
+        osc.reset();
         midi.reset();
         rig.reset();
         gamepad.reset();
@@ -1521,6 +1529,7 @@ private:
     std::unique_ptr<tubarig::GamepadInput> gamepad;
     std::unique_ptr<tubarig::AudioEngine> audio;
     std::unique_ptr<tubarig::MidiDevices> midi;
+    std::unique_ptr<tubarig::OscOutput> osc;
     std::unique_ptr<tubarig::RigSession> rig;
     std::unique_ptr<tubarig::MainWindow> window;
     std::unique_ptr<tubarig::GamepadRateRun> rateRun;

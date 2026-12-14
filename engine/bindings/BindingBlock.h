@@ -7,6 +7,7 @@
 #include "engine/core/Tempo.h"
 #include "engine/io/ControllerState.h"
 #include "engine/io/Midi.h"
+#include "engine/io/Osc.h"
 #include "engine/io/Rumble.h"
 #include "engine/io/SpscQueue.h"
 
@@ -136,6 +137,7 @@ struct BindingEnvironment
     RumbleQueue* rumble = nullptr;                // Rumble requests for the gamepad thread (null = dropped)
     const MidiInputState* midi = nullptr;         // MIDI input devices (null = none: MIDI blocks read idle)
     MidiOutQueue* midiOut = nullptr;              // MIDI output requests for the sender thread (null = dropped)
+    OscOutQueue* osc = nullptr;                   // OSC messages for the sender thread (null = dropped)
 };
 
 /** What a tick sees. Audio thread. */
@@ -153,6 +155,7 @@ struct TickContext
     RumbleQueue* rumble = nullptr;  // Rumble requests for the gamepad thread (null = dropped)
     const MidiInputState* midi = nullptr;  // MIDI input devices (null = none)
     MidiOutQueue* midiOut = nullptr;       // MIDI output requests (null = dropped)
+    OscOutQueue* osc = nullptr;            // OSC messages (null = dropped)
 
     void write (int slot, float value, Combine mode, float priority) const noexcept;
 
@@ -175,6 +178,13 @@ struct TickContext
     {
         if (midiOut != nullptr)
             midiOut->push (request);
+    }
+
+    /** Queues an OSC message for the sender thread (dropped if there is no queue or it is full). */
+    void sendOsc (const OscOutRequest& request) const noexcept
+    {
+        if (osc != nullptr)
+            osc->push (request);
     }
 };
 

@@ -14,7 +14,7 @@ void BindingProgram::tick (const ControllerState& pad, float dt, GraphActionQueu
     for (auto& s : slots)
         s.written = false;
 
-    const TickContext ctx { pad, dt, slots.data(), actions, *env.tempo, *env.analysis, env.tempoSink, env.time, env.samples, env.rumble, env.midi, env.midiOut };
+    const TickContext ctx { pad, dt, slots.data(), actions, *env.tempo, *env.analysis, env.tempoSink, env.time, env.samples, env.rumble, env.midi, env.midiOut, env.osc };
     for (auto& step : steps)
         step.block->tick (step.config, inputs.data() + step.firstInput, outputs.data() + step.firstOutput, ctx);
 

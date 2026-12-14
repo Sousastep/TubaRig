@@ -7,14 +7,25 @@
 namespace tubarig
 {
 
-MidiMonitorView::MidiMonitorView (const MidiDevices& d)
+MidiMonitorView::MidiMonitorView (const MidiDevices& d, const OscOutput& o)
     : devices (d)
+    , osc (o)
 {
+}
+
+std::vector<const MidiDevices::MonitorDevice*> MidiMonitorView::entries() const
+{
+    std::vector<const MidiDevices::MonitorDevice*> v;
+    for (const auto& m : devices.getMonitor())
+        v.push_back (&m);
+    for (const auto& m : osc.getMonitor())
+        v.push_back (&m);
+    return v;
 }
 
 float MidiMonitorView::getPreferredHeight() const
 {
-    const auto n = static_cast<float> (devices.getMonitor().size());
+    const auto n = static_cast<float> (entries().size());
     return n == 0.0f ? 0.0f : n * (headerHeight + MidiDevices::monitorLines * lineHeight + gap) + 4.0f;
 }
 
@@ -31,12 +42,13 @@ void MidiMonitorView::paint (yup::Graphics& g)
     const auto nameFont = t->getDefaultFont().withHeight (12.0f);
     const auto lineFont = t->getDefaultMonospaceFont().withHeight (10.5f);
     float y = 6.0f;
-    for (const auto& m : devices.getMonitor())
+    for (const auto* entry : entries())
     {
+        const auto& m = *entry;
         if (y >= getHeight())
             break;
         g.setFillColor (c.ink);
-        text::fillLine (g, "MIDI  " + m.name, nameFont, { 10.0f, y, getWidth() - 20.0f, headerHeight }, yup::Justification::centerLeft);
+        text::fillLine (g, m.name.startsWith ("OSC") ? m.name : "MIDI  " + m.name, nameFont, { 10.0f, y, getWidth() - 20.0f, headerHeight }, yup::Justification::centerLeft);
         y += headerHeight;
         float ly = y;
         for (const auto& line : m.lines)

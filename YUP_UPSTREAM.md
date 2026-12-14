@@ -110,3 +110,21 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: on a decorated top-level window, `setBounds()` takes the outer frame (`SDLComponentNative::setBounds` subtracts `SDL_GetWindowBordersSize` before sizing and placing the SDL window) and `getBounds()` returns that frame afterwards; but once the user moves or resizes the window, `handleMoved`/`handleResized` store SDL's client-area position and size. So `getBounds()` means two things, and an app that saves `getBounds()` and restores it with `setBounds()` creeps by the title bar each restart. There's also no API for the frame margins, or for the `SDL_Window` behind a component.
 - Our workaround: `MainWindow::frameBounds()` (`app/Main.cpp`) finds the `SDL_Window` whose Cocoa window pointer is `getNativeHandle()` and builds the frame from `SDL_GetWindowPosition`/`SDL_GetWindowSize` + `SDL_GetWindowBordersSize` (macOS only; elsewhere it falls back to `getBounds()`). Used to save `window-bounds.json`.
 - Suggested message: `DocumentWindow::getBounds()` is the outer frame after `setBounds()` but the client area after the user moves/resizes the window (handleMoved/handleResized store SDL's client rect), so save/restore of window bounds drifts by the title bar. Could both be the same space (ideally the frame, as `setBounds` takes), or could there be `getFrameBounds()`/`setFrameBounds()`?
+
+## No OSC module
+- Kind: missing feature
+- Status: open
+- Upstream? yes
+- YUP commit: d138723b
+- What happens / what we need: JUCE's `juce_osc` didn't come over, so there is no OSC encoder, decoder, sender or receiver.
+- Our workaround: `engine/io/Osc.cpp` encodes OSC 1.0 messages (one argument or none, no bundles); `app/io/OscOutput` sends them with `yup::DatagramSocket` (PLAN_MIDI_OSC.md 10c). OSC input isn't built.
+- Suggested message: Is an OSC module (like juce_osc: OSCSender/OSCReceiver, messages and bundles) planned? We send OSC from TubaRig with our own encoder over DatagramSocket for now.
+
+## Stock Audio settings window has its own MIDI section
+- Kind: missing feature
+- Status: open
+- Upstream? yes
+- YUP commit: d138723b
+- What happens / what we need: `AudioDeviceManagerWindow` shows MIDI inputs (and an output) for the AudioDeviceManager's own MIDI callbacks. TubaRig opens MIDI devices itself (one callback per device, so bindings can tell devices on the same channel apart), so that section does nothing in TubaRig and may confuse users.
+- Our workaround: none; TubaRig's MIDI... window is where devices are switched on (PLAN_MIDI_OSC.md).
+- Suggested message: Could `AudioDeviceManagerPanel` take an option to hide its MIDI section, for apps that manage MIDI devices themselves?
