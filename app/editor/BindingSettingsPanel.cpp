@@ -153,6 +153,8 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
                 v = yup::String (spec.defaultChoice());
             else if (spec.kind == SettingSpec::Kind::number)
                 v = yup::String (spec.def, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+            else if (spec.kind == SettingSpec::Kind::midiIn || spec.kind == SettingSpec::Kind::midiOut)
+                v = yup::String (spec.defText);
             else
                 v = spec.kind == SettingSpec::Kind::text ? "" : "(choose)";
         }
@@ -169,7 +171,10 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
     if (std::find (unresolved.begin(), unresolved.end(), id) != unresolved.end())
     {
         g.setFillColor (red);
-        text::fillLine (g, yup::String ("no ") + prop (block, "node") + "." + prop (block, "param") + " in the rig: does nothing", font,
+        const bool midi = std::any_of (info->settings.begin(), info->settings.end(), [] (const SettingSpec& sp)
+                                       { return sp.kind == SettingSpec::Kind::midiIn || sp.kind == SettingSpec::Kind::midiOut; });
+        text::fillLine (g, midi ? yup::String ("MIDI device ") + prop (block, "device") + " isn't on: does nothing"
+                                : yup::String ("no ") + prop (block, "node") + "." + prop (block, "param") + " in the rig: does nothing", font,
                           { 10.0f, y + 4.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
     }
     paintHelp (g, font, info);
@@ -418,6 +423,23 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
             }
             break;
         }
+        case SettingSpec::Kind::midiIn:
+        case SettingSpec::Kind::midiOut:
+        {
+            const bool input = spec.kind == SettingSpec::Kind::midiIn;
+            if (input)
+                items.push_back ({ "any", "any device" });
+            if (midiDevices)
+                for (const auto& d : midiDevices (input))
+                    items.push_back ({ "\x01" + d.identifier + "\x01" + d.name, d.name });
+            const auto current = prop (block, spec.key);
+            if (! current.empty() && current != "any"
+                && std::none_of (items.begin(), items.end(), [&] (const auto& i) { return i.second == current; }))
+                items.push_back ({ "\x01" + prop (block, "device_id") + "\x01" + current, current + "  (not on)" });
+            if (items.empty())
+                items.push_back ({ "", "(switch a device on with MIDI...)" });
+            break;
+        }
         case SettingSpec::Kind::number:
         case SettingSpec::Kind::text: break;
     }
@@ -427,7 +449,7 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
     const auto current = valueOf (spec).toStdString();
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (area));
     for (std::size_t i = 0; i < items.size(); ++i)
-        menu->addItem (yup::String (items[i].second), static_cast<int> (i) + 1, true, items[i].first == current);
+        menu->addItem (yup::String (items[i].second), static_cast<int> (i) + 1, true, items[i].first == current || (! current.empty() && items[i].second == current));
     menu->show ([this, spec, items] (int chosen)
     {
         if (chosen > 0)
@@ -437,7 +459,19 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
 
 void BindingSettingsPanel::set (const SettingSpec& spec, const yup::var& value)
 {
-    if (spec.kind == SettingSpec::Kind::node)
+    if (spec.kind == SettingSpec::Kind::midiIn || spec.kind == SettingSpec::Kind::midiOut)
+    {
+        // A device: "any", or "\x01<identifier>\x01<name>" from the menu; the name is shown and
+        // matched when the identifier isn't open (same model, another unit)
+        const auto v = value.toString();
+        if (v.isEmpty())
+            return;
+        const bool chosen = v.startsWithChar (1);
+        const auto identifier = chosen ? v.fromFirstOccurrenceOf ("\x01", false, false).upToFirstOccurrenceOf ("\x01", false, false) : yup::String();
+        const auto name = chosen ? v.fromLastOccurrenceOf ("\x01", false, false) : v;
+        bedits::set (session.getBindingsForEdit(), id, { { spec.key, name }, { "device_id", identifier } });
+    }
+    else if (spec.kind == SettingSpec::Kind::node)
     {
         // Record the node's type too, so the Target can fall back to it (§A7)
         const auto node = session.getModel().findNode (value.toString());

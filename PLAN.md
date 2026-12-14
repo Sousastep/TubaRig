@@ -9,7 +9,7 @@
 
 **How to use this plan.** This file is the core: what to build first and the rules for building it. `PLAN_APPENDIX.md` holds the full catalogs (44 binding blocks, 40 effect families), detailed mechanisms and later milestones. Read an appendix section only when a task needs it; each section below says which one.
 
-**Out of scope for now:** visuals/VFX, MIDI controllers (design for them, don't build them), mobile, hosting third-party plugins, YDSP (§A10).
+**Out of scope for now:** visuals/VFX, mobile, hosting third-party plugins, YDSP (§A10). (MIDI and OSC: milestone 10, `PLAN_MIDI_OSC.md`.)
 
 ---
 

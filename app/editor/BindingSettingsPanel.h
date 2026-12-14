@@ -27,6 +27,8 @@ public:
     /** A block type hovered in the palette ("" = none). */
     void showPaletteHelp (const std::string& type);
     std::function<void()> onCommitted;
+    /** The MIDI devices to offer for a device setting (inputs, or outputs). Set by the app. */
+    std::function<std::vector<IoDevice> (bool inputs)> midiDevices;
 
     void paint (yup::Graphics& g) override;
     void resized() override;

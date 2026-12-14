@@ -14,7 +14,7 @@ void BindingProgram::tick (const ControllerState& pad, float dt, GraphActionQueu
     for (auto& s : slots)
         s.written = false;
 
-    const TickContext ctx { pad, dt, slots.data(), actions, *env.tempo, *env.analysis, env.tempoSink, env.time, env.samples, env.rumble };
+    const TickContext ctx { pad, dt, slots.data(), actions, *env.tempo, *env.analysis, env.tempoSink, env.time, env.samples, env.rumble, env.midi, env.midiOut };
     for (auto& step : steps)
         step.block->tick (step.config, inputs.data() + step.firstInput, outputs.data() + step.firstOutput, ctx);
 
@@ -83,7 +83,7 @@ std::pair<EffectNode*, int> resolveTarget (const std::vector<std::pair<std::stri
 }
 } // namespace
 
-BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, State& state, const RenderPlan& plan)
+BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, State& state, const RenderPlan& plan, const IoDirectory* io)
 {
     Result result;
     const auto fail = [&result] (std::string message)
@@ -185,6 +185,27 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
             const auto src = index[w->from];
             program->inputs[static_cast<std::size_t> (step.firstInput + w->toPort)] = &program->outputs[static_cast<std::size_t> (firstOutput[src] + w->fromPort)];
             step.config.connected |= 1u << static_cast<unsigned> (w->toPort);
+        }
+
+        step.config.owner = midiOwner (b.id);
+        for (const auto& spec : block->info().settings)
+        {
+            if (spec.kind != SettingSpec::Kind::midiIn && spec.kind != SettingSpec::Kind::midiOut)
+                continue;
+            // A MIDI device: by identifier, then name; "any" input listens to every device
+            const bool input = spec.kind == SettingSpec::Kind::midiIn;
+            const auto name = b.settings.str (spec.key, spec.defText), identifier = b.settings.str ("device_id", "");
+            int slot = -1;
+            if (input && (name.empty() || name == "any"))
+                slot = MidiInputState::anyDevice;
+            else if (io != nullptr)
+                slot = IoDirectory::find (input ? io->midiIn : io->midiOut, identifier, name);
+            step.config.device = slot;
+            if (slot < 0)
+            {
+                result.unresolved.push_back (b.id);
+                result.warnings += "bindings: " + b.id + ": MIDI device '" + name + "' isn't on; it does nothing\n";
+            }
         }
 
         if (b.type == "Target")

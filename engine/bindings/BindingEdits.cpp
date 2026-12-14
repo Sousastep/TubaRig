@@ -337,6 +337,8 @@ std::string summary (const yup::DataTree& block)
         auto v = str (block, yup::Identifier (spec.key));
         if (v.empty() && spec.kind == SettingSpec::Kind::choice)
             v = spec.defaultChoice();
+        if (v.empty() && (spec.kind == SettingSpec::Kind::midiIn || spec.kind == SettingSpec::Kind::midiOut))
+            v = spec.defText;
         if (v.empty() && spec.kind == SettingSpec::Kind::number)
         {
             char text[32];

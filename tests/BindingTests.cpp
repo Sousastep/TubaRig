@@ -534,7 +534,7 @@ TEST (BindingEdits, RefusalsLabelsAndStyles)
         EXPECT_EQ (e.create()->configure ({}, config).empty(), std::string (e.type) != "GraphAction") << e.type;  // GraphAction needs a node
         // ...and sits in a named palette section (none are left ungrouped)
         const std::string group = info->group;
-        EXPECT_TRUE (group == "Gamepad" || group == "Shape" || group == "Logic" || group == "Rig" || group == "Tempo" || group == "Utility")
+        EXPECT_TRUE (group == "Gamepad" || group == "MIDI" || group == "OSC" || group == "Shape" || group == "Logic" || group == "Rig" || group == "Tempo" || group == "Utility")
             << e.type << ": '" << group << "'";
     }
     EXPECT_STREQ (bedits::infoForType ("Rumble")->group, "Gamepad");

@@ -105,6 +105,13 @@ public:
         audio callback (or be unset first). */
     void setRumbleQueue (RumbleQueue* queue) noexcept { rumbleQueue.store (queue, std::memory_order_release); }
 
+    /** The MIDI devices open now (PLAN_MIDI_OSC.md), for the bindings' device settings. A change
+        recompiles the bindings (a device plugged in resolves its blocks). Main thread. */
+    void setIoDirectory (IoDirectory directory);
+    /** Where MIDI output blocks' requests go (the app's sender thread pops them). Like
+        setRumbleQueue: any thread; null (the default) drops them. */
+    void setMidiOutQueue (MidiOutQueue* queue) noexcept { midiOutQueue.store (queue, std::memory_order_release); }
+
     /** false: every change swaps hard, without fades or ring-out (swap-test reference). */
     void setSwapFades (bool enabled);
 
@@ -130,9 +137,9 @@ public:
     int getCpuGuardWaits() const noexcept { return cpuGuardWaits.load(); }
 
     /** Audio thread. Any n; split internally into chunks of at most maxBlockSize. Runs the
-        bindings once (reading pad, if given) before the plan. */
+        bindings once (reading pad and midi, if given) before the plan. */
     void process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n,
-                  const ControllerState* pad = nullptr) noexcept TUBARIG_NONBLOCKING;
+                  const ControllerState* pad = nullptr, const MidiInputState* midi = nullptr) noexcept TUBARIG_NONBLOCKING;
 
     /** Non-audio thread: free retired snapshots (call from a UI timer). */
     void collectGarbage();
@@ -221,6 +228,7 @@ private:
     const RenderPlan* livePlan = nullptr;  // the plan in `current` (owned by it; replaced only under compileLock)
     RigDescription currentRig;
     BindingDescription currentBindings;
+    IoDirectory ioDirectory;  // under compileLock
     BindingCompiler::State bindingState;
     std::string bindingError;
     std::vector<std::string> unresolvedTargets;
@@ -242,6 +250,7 @@ private:
 
     GraphActionQueue graphActions;  // audio -> main
     std::atomic<RumbleQueue*> rumbleQueue { nullptr };  // audio -> gamepad poll thread
+    std::atomic<MidiOutQueue*> midiOutQueue { nullptr };  // audio -> MIDI sender thread
     const ControllerState idlePad {};
 
     // Power (PLAN.md §5)

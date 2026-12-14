@@ -6,6 +6,9 @@
 #include "app/editor/BindingSettingsPanel.h"
 #include "engine/bindings/BindingEdits.h"
 
+#include <map>
+#include <set>
+
 namespace tubarig
 {
 
@@ -29,6 +32,10 @@ public:
     bool isLearning() const noexcept { return learning; }
     /** Call with the UI gamepad state every frame: drops a Source for a control that moved. */
     void learnFromGamepad (const ControllerState& pad);
+    /** Learn from a MIDI input message (PLAN_MIDI_OSC.md): a note, a CC that moves (two
+        different values), a bend past a quarter, a program change or pressure drops its
+        MIDI block, tied to that device and channel. Each control is learnt once per Learn. */
+    void learnFromMidi (const IoDevice& device, const MidiInEvent& e);
     /** Drops a Target for this Rig parameter (normalized mode). */
     void learnTarget (const std::string& node, const std::string& param);
     /** Called after a Learn drop (e.g. to show a status line). */
@@ -60,7 +67,7 @@ private:
     void paintValues (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
     void showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen);
     yup::Point<float> learnSpot (bool source) const;
-    std::string add (const std::string& type, yup::Point<float> at, std::initializer_list<std::pair<const char*, yup::var>> blockSettings);
+    std::string add (const std::string& type, yup::Point<float> at, const std::vector<std::pair<std::string, yup::var>>& blockSettings);
 
     void arrange (int how);  // 0 align, 1 distribute horizontally, 2 vertically
 
@@ -89,6 +96,8 @@ private:
     int pastes = 0;
     yup::PopupMenu::Ptr menu;
     bool learning = false, waitForRest = false;
+    std::map<std::string, int> midiFirstValue;  // Learn: a CC's first value, by device/channel/number
+    std::set<std::string> midiLearnt;           // Learn: controls already learnt
 };
 
 } // namespace tubarig

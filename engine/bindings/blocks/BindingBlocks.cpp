@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The mini-rig binding blocks (PLAN.md §4.2; semantics PLAN_APPENDIX §A3, §A4).
 #include "engine/bindings/BindingBlock.h"
+#include "engine/bindings/blocks/MidiBindingBlocks.h"
 #include "engine/bindings/blocks/TempoBindingBlocks.h"
 #include "engine/bindings/blocks/UtilityBindingBlocks.h"
 
@@ -809,11 +810,16 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             // Palette sections in this order (Rumble, listed with the utilities, joins Gamepad)
             entry<ButtonBlock>(), entry<AnalogTriggerBlock>(), entry<StickBlock>(), entry<DPadBlock>(),
             entry<DeadzoneBlock>(), entry<SplitAxesBlock>(),                     // Gamepad
+        };
+        for (auto& e : midiBindingEntries())                                     // MIDI
+            v.push_back (std::move (e));
+        for (auto& e : std::vector<Entry> {
             entry<ScaleBlock>(), entry<CurveBlock>(), entry<SmoothBlock>(),      // Shape
             entry<ToggleBlock>(), entry<LongPressBlock>(), entry<LogicBlock>(), entry<SelectBlock>(),
             entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
             entry<TargetBlock>(), entry<GraphActionBlock>(),                    // Rig
-        };
+         })
+            v.push_back (std::move (e));
         for (auto& e : tempoBindingEntries())
             v.push_back (std::move (e));
         for (auto& e : utilityBindingEntries())

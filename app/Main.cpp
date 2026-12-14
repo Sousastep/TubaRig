@@ -14,12 +14,15 @@
 #include "app/RigSession.h"
 #include "app/audio/LatencyProbe.h"
 #include "app/io/GamepadInput.h"
+#include "app/io/MidiDevices.h"
 #include "app/editor/BindingEditor.h"
 #include "app/editor/RigEditor.h"
 #include "engine/graph/RigEdits.h"
 #include "app/ui/GainStrip.h"
 #include "app/ui/ActiveBindings.h"
 #include "app/ui/GamepadView.h"
+#include "app/ui/MidiMonitorView.h"
+#include "app/ui/MidiWindow.h"
 #include "app/ui/PaneZoom.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
@@ -137,9 +140,10 @@ class MainComponent final : public yup::Component
     , private yup::Timer
 {
 public:
-    MainComponent (AudioEngine& audioEngine, GamepadInput& gamepadInput, RigSession& rigSession)
+    MainComponent (AudioEngine& audioEngine, GamepadInput& gamepadInput, MidiDevices& midiDevices, RigSession& rigSession)
         : audio (audioEngine)
         , gamepad (gamepadInput)
+        , midi (midiDevices)
         , rig (rigSession)
         , meterBank (audioEngine.getEngine())
         , rigEditor (rigSession, audioEngine.getEngine(), meterBank)
@@ -147,6 +151,7 @@ public:
         , gainStrip (rigSession, meterBank)
         , activeBindings (rigSession, audioEngine.getEngine())
         , gamepadView (gamepadInput.getState())
+        , midiMonitor (midiDevices)
         , transportBar (audioEngine.getEngine())
     {
         addAndMakeVisible (transportBar);
@@ -182,6 +187,20 @@ public:
         settingsButton.setButtonText ("Audio...");
         settingsButton.onClick = [this] { showAudioSettings(); };
         addAndMakeVisible (settingsButton);
+        midiButton.setButtonText ("MIDI...");
+        midiButton.onClick = [this] { showMidiSettings(); };
+        addAndMakeVisible (midiButton);
+
+        // MIDI devices: Learn, the monitor, the bindings' device menus
+        midi.onInput = [this] (const IoDevice& device, const MidiInEvent& e) { bindingEditor.learnFromMidi (device, e); };
+        midi.onDevicesChanged = [this]
+        {
+            resized();
+            midiMonitor.repaint();
+            if (midiWindow != nullptr)
+                midiWindow->refresh();
+        };
+        bindingEditor.getSettingsPanel().midiDevices = [this] (bool inputs) { return midi.getOpen (inputs); };
 
         loadButton.setButtonText ("Load rig...");
         loadButton.onClick = [this] { chooseRig(); };
@@ -208,6 +227,7 @@ public:
         });
 
         addAndMakeVisible (gamepadView);
+        addAndMakeVisible (midiMonitor);
         addAndMakeVisible (gainStrip);
 
         overflowButton.setButtonText (">>");
@@ -251,7 +271,7 @@ public:
             const float z = zooms[performPane];
             zoom::setBounds (gainStrip, area.removeFromBottom (std::max (strip, area.getHeight() * 0.5f)), z);
             zoom::setBounds (activeBindings, area, z);
-            gamepadView.setBounds (right);
+            layoutController (right);
         }
         else
         {
@@ -263,7 +283,7 @@ public:
                 zoom::setBounds (panel, right, zooms[inspectorPane]);
             }
             else
-                gamepadView.setBounds (right);
+                layoutController (right);
         }
         if (split)
         {
@@ -277,6 +297,14 @@ public:
             rigEditor.setBounds (area);
             bindingEditor.setBounds (area);
         }
+    }
+
+    /** The gamepad view, with the MIDI monitor under it (at most half the column). */
+    void layoutController (yup::Rectangle<float> r)
+    {
+        const float h = std::min (midiMonitor.getPreferredHeight(), std::round (r.getHeight() * 0.5f));
+        midiMonitor.setBounds (r.removeFromBottom (h));
+        gamepadView.setBounds (r);
     }
 
     /** Zooms the pane under a point (this component's coordinates): +1 in, -1 out, 0 back to 100 %.
@@ -485,6 +513,7 @@ private:
         bindingEditor.setVisible (v == View::bindings || (split && v != View::perform));
         activeBindings.setVisible (v == View::perform);
         gamepadView.setVisible (! split || v == View::perform);
+        midiMonitor.setVisible (! split || v == View::perform);
         updateViewButtons();
         resized();
         repaint();
@@ -573,7 +602,7 @@ private:
         {
             float w = 90.0f + 8.0f + 110.0f + 8.0f + 110.0f + 16.0f + 120.0f + 16.0f
                     + tubarig::TransportBar::widthFor (transportMask (mask)) + 8.0f + 100.0f;
-            if ((mask & hideAudio) == 0) w += 80.0f + 8.0f;
+            if ((mask & hideAudio) == 0) w += 2.0f * (80.0f + 8.0f);
             if ((mask & hideStatus) == 0) w += 16.0f + statusWidth;
             if ((mask & hideTheme) == 0) w += 8.0f + 90.0f;
             if (mask != 0) w += 8.0f + 32.0f;
@@ -593,6 +622,12 @@ private:
         if (settingsButton.isVisible())
         {
             settingsButton.setBounds (bar.removeFromLeft (80.0f));
+            bar.removeFromLeft (8.0f);
+        }
+        midiButton.setVisible (settingsButton.isVisible());
+        if (midiButton.isVisible())
+        {
+            midiButton.setBounds (bar.removeFromLeft (80.0f));
             bar.removeFromLeft (8.0f);
         }
         loadButton.setBounds (bar.removeFromLeft (110.0f));
@@ -623,7 +658,7 @@ private:
 
     void showOverflowMenu()
     {
-        constexpr int statusId = 1, themeLightId = 2, themeDarkId = 3, themeHcId = 4, followContrastId = 5, audioId = 6, transportFirst = 100;
+        constexpr int statusId = 1, themeLightId = 2, themeDarkId = 3, themeHcId = 4, followContrastId = 5, audioId = 6, midiId = 7, transportFirst = 100;
         overflowMenu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (overflowButton.getBounds()));
         if (hiddenItems & hideStatus)
         {
@@ -632,7 +667,10 @@ private:
         }
         transportBar.addMenuItems (*overflowMenu, transportMask (hiddenItems), transportFirst);
         if (hiddenItems & hideAudio)
+        {
             overflowMenu->addItem ("Audio settings...", audioId);
+            overflowMenu->addItem ("MIDI devices...", midiId);
+        }
         if (hiddenItems & hideTheme)
         {
             const auto m = tubarig::theme::mode();
@@ -668,6 +706,8 @@ private:
             }
             else if (chosen == audioId)
                 showAudioSettings();
+            else if (chosen == midiId)
+                showMidiSettings();
             else if (chosen >= transportFirst)
                 transportBar.handleMenuItem (chosen, transportFirst);
         });
@@ -812,6 +852,8 @@ private:
         // still, except what the gamepad, the clock or the user moves
         if (gamepad.pollUi() > 0 && gamepadView.isShowing())
             gamepadView.repaint();
+        if (midi.pollUi() > 0 && midiMonitor.isShowing())
+            midiMonitor.repaint();
         transportBar.update();
         if (statusText() != laidOutStatus)
         {
@@ -863,8 +905,18 @@ private:
         settingsWindow->toFront (true);
     }
 
+    void showMidiSettings()
+    {
+        if (midiWindow == nullptr)
+            midiWindow = std::make_unique<MidiWindow> (midi);
+        midiWindow->refresh();
+        midiWindow->setVisible (true);
+        midiWindow->toFront (true);
+    }
+
     AudioEngine& audio;
     GamepadInput& gamepad;
+    MidiDevices& midi;
     RigSession& rig;
     MeterBank meterBank;
     RigEditor rigEditor;
@@ -872,9 +924,10 @@ private:
     GainStrip gainStrip;
     ActiveBindings activeBindings;
     GamepadView gamepadView;
+    MidiMonitorView midiMonitor;
     tubarig::TransportBar transportBar;
     View view = View::rig;
-    yup::TextButton powerButton, settingsButton, loadButton, saveButton, learnButton, themeButton, overflowButton;
+    yup::TextButton powerButton, settingsButton, midiButton, loadButton, saveButton, learnButton, themeButton, overflowButton;
     ViewButton viewButton;
     bool split = false;
     int hiddenItems = 0;
@@ -885,6 +938,7 @@ private:
     double flashUntil = 0.0;
     yup::FileChooser::Ptr chooser;
     std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
+    std::unique_ptr<MidiWindow> midiWindow;
     bool redrawing = true, forceRedraw = false;
     int gainStripRevision = -1;
     int outputsRevision = -1;
@@ -929,9 +983,9 @@ class MainWindow final : public yup::DocumentWindow
                        , private yup::Timer
 {
 public:
-    MainWindow (AudioEngine& audio, GamepadInput& gamepad, RigSession& rig)
+    MainWindow (AudioEngine& audio, GamepadInput& gamepad, MidiDevices& midi, RigSession& rig)
         : yup::DocumentWindow (yup::ComponentNative::Options().withResizableWindow (true), tubarig::theme::colors.paper)
-        , content (audio, gamepad, rig)
+        , content (audio, gamepad, midi, rig)
         , panes (content)
     {
         setTitle ("TubaRig");
@@ -1360,6 +1414,8 @@ public:
         gamepad = std::make_unique<tubarig::GamepadInput> (gamepadQueue, rumbleQueue);
         audio = std::make_unique<tubarig::AudioEngine> (gamepadQueue);
         audio->getEngine().setRumbleQueue (&rumbleQueue);
+        midi = std::make_unique<tubarig::MidiDevices> (audio->getEngine());
+        audio->setMidiQueues (&midi->getAudioQueues());
 
         rig = std::make_unique<tubarig::RigSession> (audio->getEngine());
         if (const auto rigPath = argValue ("--rig"); rigPath.isNotEmpty())
@@ -1392,7 +1448,7 @@ public:
                 yup::Logger::outputDebugString ("TubaRig: audio device error: " + error);
         }
 
-        window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *rig);
+        window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *midi, *rig);
         window->centreWithSize ({ tubarig::windowbounds::defaultWidth, tubarig::windowbounds::defaultHeight });
         window->setVisible (true);
         // The benchmark modes keep the default size and never touch the user's saved bounds
@@ -1434,7 +1490,8 @@ public:
         if (window != nullptr)
             window->saveBounds();
         window.reset();
-        audio.reset();
+        audio.reset();  // the audio callback stops reading the MIDI queues
+        midi.reset();
         rig.reset();
         gamepad.reset();
     }
@@ -1444,6 +1501,7 @@ private:
     tubarig::RumbleQueue rumbleQueue;  // Rumble binding block -> gamepad poll thread
     std::unique_ptr<tubarig::GamepadInput> gamepad;
     std::unique_ptr<tubarig::AudioEngine> audio;
+    std::unique_ptr<tubarig::MidiDevices> midi;
     std::unique_ptr<tubarig::RigSession> rig;
     std::unique_ptr<tubarig::MainWindow> window;
     std::unique_ptr<tubarig::GamepadRateRun> rateRun;

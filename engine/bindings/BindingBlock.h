@@ -6,6 +6,7 @@
 #include "engine/core/EffectNode.h"
 #include "engine/core/Tempo.h"
 #include "engine/io/ControllerState.h"
+#include "engine/io/Midi.h"
 #include "engine/io/Rumble.h"
 #include "engine/io/SpscQueue.h"
 
@@ -48,7 +49,7 @@ struct BindingPort
 /** One setting a block reads in configure(), for the Binding editor's settings panel. */
 struct SettingSpec
 {
-    enum class Kind { choice, number, node, param, arg, text };
+    enum class Kind { choice, number, node, param, arg, text, midiIn, midiOut };  // midiIn/Out: a device menu (stores `device` and `device_id`)
     const char* key;
     Kind kind;
     const char* choices = "";  // choice: "a|b|c" (first = default, unless defText names one)
@@ -98,6 +99,10 @@ struct BlockConfig
     unsigned connected = 0;     // bit per input that has a wire
     GraphAction action;         // Graph Action: the request to send
     const LooperSource* looper = nullptr;  // LooperState: the Looper it reads (null = unresolved)
+    int device = -1;            // MIDI blocks: the device slot (MidiInputState::anyDevice = any; -1 = not open: idle)
+    std::uint32_t owner = 0;    // midiOwner (block id): tags what a sink sends
+    std::array<char, 64> text {};   // OSC Send: the address
+    std::array<char, 48> text2 {};  // OSC Send: the host
 };
 
 /** A block's settings as given in the model: strings, numbers parsed on demand. */
@@ -129,6 +134,8 @@ struct BindingEnvironment
     double time = 0.0;                            // seconds since prepare(), at sample 0 of this tick
     int samples = 0;                              // samples this tick covers (0 = unknown)
     RumbleQueue* rumble = nullptr;                // Rumble requests for the gamepad thread (null = dropped)
+    const MidiInputState* midi = nullptr;         // MIDI input devices (null = none: MIDI blocks read idle)
+    MidiOutQueue* midiOut = nullptr;              // MIDI output requests for the sender thread (null = dropped)
 };
 
 /** What a tick sees. Audio thread. */
@@ -144,6 +151,8 @@ struct TickContext
     double time;  // seconds since prepare(), at sample 0 of this tick
     int samples;  // samples this tick covers
     RumbleQueue* rumble = nullptr;  // Rumble requests for the gamepad thread (null = dropped)
+    const MidiInputState* midi = nullptr;  // MIDI input devices (null = none)
+    MidiOutQueue* midiOut = nullptr;       // MIDI output requests (null = dropped)
 
     void write (int slot, float value, Combine mode, float priority) const noexcept;
 
@@ -159,6 +168,13 @@ struct TickContext
     {
         if (rumble != nullptr)
             rumble->push (request);
+    }
+
+    /** Queues a MIDI message for the sender thread (dropped if there is no queue or it is full). */
+    void sendMidi (const MidiOutRequest& request) const noexcept
+    {
+        if (midiOut != nullptr)
+            midiOut->push (request);
     }
 };
 

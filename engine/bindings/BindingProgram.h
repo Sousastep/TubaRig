@@ -67,7 +67,9 @@ public:
         std::vector<std::string> unresolved;  // ids of Targets that compile to no-ops
     };
 
-    static Result compile (const BindingDescription& bindings, State& state, const RenderPlan& plan);
+    /** io: the MIDI devices open now (null = none: MIDI blocks naming a device are unresolved;
+        "any" input still resolves). */
+    static Result compile (const BindingDescription& bindings, State& state, const RenderPlan& plan, const IoDirectory* io = nullptr);
 };
 
 } // namespace tubarig

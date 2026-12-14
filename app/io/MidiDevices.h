@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "engine/graph/Engine.h"
+#include "engine/io/Midi.h"
+
+#include <yup_audio_devices/yup_audio_devices.h>
+
+#include <array>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <vector>
+
+namespace tubarig
+{
+
+/** The MIDI devices TubaRig uses (PLAN_MIDI_OSC.md), switched on and off in the MIDI... window
+    and saved in Application Support/TubaRig/midi-devices.json.
+
+    Inputs: each switched-on, connected input is opened with its own callback and gets a slot
+    (0..15, kept for the session). The callback (a CoreMIDI thread) pushes each short message
+    into the slot's two SPSC queues: one the audio thread drains into its MidiInputState
+    (AudioEngine), one the UI drains (pollUi(): the monitor and Learn). A device that goes away
+    (or is switched off) sends a "released" marker (size 0) down the audio queue, so its held
+    notes let go.
+
+    The Engine gets the open devices as an IoDirectory whenever they change, so binding blocks
+    naming a device resolve (or go red) at once. Hot-plug follows MidiDeviceListConnection. */
+class MidiDevices
+{
+public:
+    explicit MidiDevices (Engine& engine);
+    ~MidiDevices();
+
+    /** One row of the MIDI... window. Main thread. */
+    struct Row
+    {
+        yup::String name, identifier;
+        bool input = false, enabled = false, connected = false;
+    };
+    std::vector<Row> getRows() const;
+    /** The devices open now (for the bindings' device menus). Main thread. */
+    std::vector<IoDevice> getOpen (bool inputs) const;
+    void setEnabled (bool input, const yup::String& identifier, const yup::String& name, bool enabled);
+
+    /** Main thread: drains the UI queues into the monitor (and onInput). Returns how many
+        messages arrived. */
+    int pollUi();
+
+    /** Main thread: an input message, for Learn. */
+    std::function<void (const IoDevice& device, const MidiInEvent& e)> onInput;
+    /** Main thread: devices appeared, went away, or were switched on or off. */
+    std::function<void()> onDevicesChanged;
+
+    /** The monitor: every open device, its recent messages, newest last. Main thread. */
+    struct MonitorDevice
+    {
+        yup::String name;
+        std::deque<yup::String> lines;
+    };
+    const std::vector<MonitorDevice>& getMonitor() const noexcept { return monitor; }
+    static constexpr int monitorLines = 6;
+
+    /** The audio thread's queues, one per input slot (drained by AudioEngine). */
+    std::array<MidiInQueue, maxMidiInputs>& getAudioQueues() noexcept { return audioQueues; }
+
+    static yup::File getSettingsFile();
+
+private:
+    struct OpenInput;
+    void refresh();  // open what is enabled and connected, close the rest; publish
+    void publish();
+    void load();
+    void save() const;
+    void addLine (const yup::String& device, const yup::String& line);
+    int slotFor (const yup::String& identifier);
+
+    Engine& engine;
+    std::array<MidiInQueue, maxMidiInputs> audioQueues;
+    std::array<MidiInQueue, maxMidiInputs> uiQueues;
+
+    struct Saved
+    {
+        yup::String identifier, name;
+    };
+    std::vector<Saved> enabledInputs;
+    std::map<yup::String, int> inputSlots;  // identifier -> slot, kept for the session
+    std::vector<std::unique_ptr<OpenInput>> openInputs;
+    std::vector<MonitorDevice> monitor;
+    yup::MidiDeviceListConnection listConnection;
+};
+
+} // namespace tubarig

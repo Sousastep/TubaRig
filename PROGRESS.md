@@ -3936,3 +3936,68 @@ near idle. `just run-release` for playing.
 - A bindings file Target whose `node_type` fallback named a variant isn't affected (fallbacks use
   the type), but a Graph Action `variant name` naming `Shifter` or `Pitch-hold crush` now
   finds nothing (none in the factory presets).
+
+## 10a. MIDI in: devices, MIDI... window, monitor, input blocks, Learn — 2026-12-13
+
+First sub-step of milestone 10 (`PLAN_MIDI_OSC.md`, from the human's answers: inputs CC, notes,
+bend, program, pressure; no relative encoders, NRPN or 14-bit; no MIDI clock; bindings only).
+
+**Built.**
+- `engine/io/Midi.h/.cpp`: `MidiInEvent`, `MidiInQueue` (SPSC), `IoDirectory` (open devices:
+  identifier, name, slot; `find` matches the identifier, then the name), `MidiInputState`: per
+  device slot (16) and channel, plus an **any device** slot and an **omni** channel that every
+  event also updates: CC values and counts, held notes (aggregates count holders), velocities,
+  note on/off counts, bend (-1..1), channel and poly pressure, program and its count. All notes
+  off / all sound off release a channel; `releaseDevice()`. Clock, sysex and active sensing are
+  ignored. `describeMidi()` for the monitor ("ch1 CC 7 = 64", "ch2 Note On C3 vel 100": middle C
+  is C3). `midiOwner()` (FNV-1a of a block id, for 10b).
+- Binding blocks, palette section **MIDI** (after Gamepad; `engine/bindings/blocks/MidiBindingBlocks`):
+  **MidiCC** (value 0..1, `changed`), **MidiNote** (note or any: gate, velocity, note, press,
+  release; a tap inside one tick still gives press, release and one tick of gate; any note's
+  release fires when the last note lets go), **MidiBend**, **MidiProgram** (index 0 = program 1,
+  `changed`), **MidiPressure** (channel or poly; poly note -1 = the last note). Every block has
+  `device` (a new `SettingSpec::Kind::midiIn`: "any" by default; stores `device` and `device_id`)
+  and `channel` (omni, ch1..ch16). Triggers come from the event counters (never on the first
+  look, a recompile or a change of what it reads).
+- The compiler resolves device settings against the Engine's `IoDirectory` (identifier first,
+  then name; "any" always resolves). A device that isn't on makes the block idle and **red**
+  (unresolved, like a Target); `Engine::setIoDirectory()` recompiles the bindings, so plugging
+  the device in turns it back on. `BlockConfig::device`, `owner`; `BindingEnvironment::midi`;
+  `Engine::process (…, pad, midi)`.
+- App: `app/io/MidiDevices` opens each switched-on, connected input with its own callback (a
+  CoreMIDI thread) and a slot kept for the session; the callback pushes into the slot's audio
+  queue (AudioEngine drains it into its `MidiInputState` every block) and UI queue (monitor,
+  Learn). A device that goes away (or is switched off) sends a "released" marker, so its notes
+  let go. Hot-plug via `MidiDeviceListConnection`. Saved in `midi-devices.json`.
+- **MIDI...** toolbar button beside Audio... (both go into `>>` together): `app/ui/MidiWindow`,
+  one row per input with an on/off box; devices switched on but not connected stay listed, greyed.
+- **Monitor** (`app/ui/MidiMonitorView`) under the gamepad view (at most half the column): each
+  open device's name and its last 6 messages. Hidden in Split view, like the gamepad view.
+- **Learn** (`BindingEditor::learnFromMidi`): a note, a CC that moves (two different values), a
+  bend past a quarter, a program change or pressure drops its block with that device, identifier
+  and channel; each control once per Learn.
+- Settings panel: a device menu ("any device", the open devices, the current one marked
+  "(not on)" when it isn't); a red MIDI block says "MIDI device X isn't on".
+
+**Gates.** `just test` (+8 `Midi.*` / `MidiBindings.*`: the state's devices, channels and
+aggregates, velocity-0 note-ons, all notes off, device release, bend extremes, ignored clock and
+bad slots; monitor text; registry, labels, a bad channel refused; two devices with the same name
+on the same channel told apart by identifier, a third by name, any, an unplugged one red and
+resolved when it appears; CC `changed` once per message, not on the first look or a recompile;
+notes held, velocity, any note, taps inside a tick; bend, program, pressure, no MIDI = idle; all
+five through `Engine::process` with `setIoDirectory` resolving), `just rtsan` clean (that engine
+test runs under RTSan), `just swap-test` PASS, `just canvas-fps 5 --no-audio` 60.1 fps (paint
+1.25 ms). Not checked with hardware (no MIDI device connected this session): the human checks
+with the SoftStep2.
+
+**Try.** `just run`, plug in the SoftStep2, click **MIDI...** and tick it: it appears under the
+controller view, and pressing keys shows their messages there. View: bindings, Learn on, press a
+SoftStep key (a note or CC, depending on its preset): a MidiNote / MidiCC block drops for that
+device and channel; wire it to a Target.
+
+**Gotchas for next session.**
+- YUP's stock Audio settings window has a MIDI inputs section of its own (AudioDeviceManager's);
+  TubaRig doesn't use it. Switch devices on in MIDI... instead.
+- A message reaches the bindings on the next device block (≤ 1.3 ms at 64 samples).
+- MIDI input slots are kept for the session; more than 16 different inputs switched on in one
+  session reuse closed slots.

@@ -4,11 +4,13 @@
 #include "app/io/GamepadInput.h"
 #include "engine/graph/Engine.h"
 #include "engine/io/ControllerState.h"
+#include "engine/io/Midi.h"
 
 #include <yup_audio_devices/yup_audio_devices.h>
 
 #include <array>
 #include <atomic>
+#include <memory>
 #include <vector>
 
 namespace tubarig
@@ -47,6 +49,10 @@ public:
     yup::AudioDeviceManager& getDeviceManager() noexcept { return deviceManager; }
     Engine& getEngine() noexcept { return engine; }
 
+    /** The MIDI input queues, one per device slot (MidiDevices), drained each block into the
+        MidiInputState the bindings read. Set before audio starts; null = no MIDI. */
+    void setMidiQueues (std::array<MidiInQueue, maxMidiInputs>* queues) noexcept { midiQueues.store (queues, std::memory_order_release); }
+
     /** Number of gamepad events the audio thread has drained (for diagnostics). */
     std::uint64_t getGamepadEventsDrained() const noexcept { return eventsDrained.load (std::memory_order_relaxed); }
 
@@ -68,6 +74,8 @@ private:
     yup::AudioDeviceManager deviceManager;
     GamepadQueue& gamepadQueue;
     ControllerState audioControllerState;  // audio thread only
+    std::atomic<std::array<MidiInQueue, maxMidiInputs>*> midiQueues { nullptr };
+    std::unique_ptr<MidiInputState> midiState = std::make_unique<MidiInputState>();  // audio thread only
     std::atomic<std::uint64_t> eventsDrained { 0 };
     bool started = false;
 

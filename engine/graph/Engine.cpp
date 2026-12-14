@@ -173,6 +173,23 @@ void Engine::setBindings (BindingDescription bindings)
     queueSignal.notify_one();
 }
 
+void Engine::setIoDirectory (IoDirectory directory)
+{
+    bool queue = false;
+    {
+        const std::lock_guard<std::mutex> guard (compileLock);
+        ioDirectory = std::move (directory);
+        queue = powered.load (std::memory_order_acquire) && ! currentBindings.blocks.empty();
+    }
+    if (! queue)
+        return;
+    {
+        const std::lock_guard<std::mutex> guard (queueLock);
+        recompilePending = true;
+    }
+    queueSignal.notify_one();
+}
+
 std::string Engine::getBindingError() const
 {
     const std::lock_guard<std::mutex> guard (compileLock);
@@ -416,7 +433,7 @@ std::string Engine::compileAndPublish (const RigDescription* newRig)
                 unresolvedTargets.clear();
                 if (! currentBindings.blocks.empty())
                 {
-                    auto b = BindingCompiler::compile (currentBindings, bindingState, *result.plan);
+                    auto b = BindingCompiler::compile (currentBindings, bindingState, *result.plan, &ioDirectory);
                     bindingError = b.error;
                     unresolvedTargets = b.unresolved;
                     lastWarnings += b.warnings + (b.error.empty() ? "" : b.error + "\n");
@@ -478,7 +495,7 @@ std::string Engine::getLastWarnings() const
 
 //==============================================================================
 void Engine::process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n,
-                      const ControllerState* pad) noexcept TUBARIG_NONBLOCKING
+                      const ControllerState* pad, const MidiInputState* midi) noexcept TUBARIG_NONBLOCKING
 {
     const yup::ScopedNoDenormals noDenormals;
 
@@ -546,6 +563,8 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
             env.time = static_cast<double> (tempoClock.getSampleCount()) / plan.sampleRate;
             env.samples = n;
             env.rumble = rumbleQueue.load (std::memory_order_acquire);
+            env.midi = midi;
+            env.midiOut = midiOutQueue.load (std::memory_order_acquire);
             bindingTempoCommands.clear();
             snapshot->bindings->tick (pad != nullptr ? *pad : idlePad, static_cast<float> (n / plan.sampleRate), &graphActions, env);
             LinkBridge::Leads bindingLeads;

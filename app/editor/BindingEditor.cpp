@@ -235,7 +235,7 @@ void BindingEditor::paint (yup::Graphics& g)
     else if (learning)
         message = "LEARN: move a gamepad control to add its source, or click a parameter in the Rig view to add a target", colour = blue;
     else if (! unresolved.empty())
-        message = yup::String (static_cast<int> (unresolved.size())) + " target(s) not found in the rig (red): they do nothing", colour = red;
+        message = yup::String (static_cast<int> (unresolved.size())) + " block(s) red: target not in the rig, or MIDI device not on; they do nothing", colour = red;
     else
         message = "drag blocks from the palette; outlet -> inlet to wire; right-click for Add";
     g.setFillColor (colour);
@@ -466,7 +466,7 @@ void BindingEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> 
     });
 }
 
-std::string BindingEditor::add (const std::string& type, yup::Point<float> at, std::initializer_list<std::pair<const char*, yup::var>> blockSettings)
+std::string BindingEditor::add (const std::string& type, yup::Point<float> at, const std::vector<std::pair<std::string, yup::var>>& blockSettings)
 {
     auto& model = session.getBindingsForEdit();
     if (bedits::infoForType (type) == nullptr)
@@ -475,7 +475,7 @@ std::string BindingEditor::add (const std::string& type, yup::Point<float> at, s
     model.getUndoManager().beginNewTransaction ("Add " + yup::String (type));  // one undo step with its settings
     model.addBlock (yup::String (id), yup::String (type), at.getX(), at.getY());
     for (const auto& [key, value] : blockSettings)
-        model.set (yup::String (id), key, value);
+        model.set (yup::String (id), yup::String (key), value);
     model.getUndoManager().beginNewTransaction();
     commit();
     canvas.setSelection ({ id });
@@ -488,6 +488,8 @@ std::string BindingEditor::add (const std::string& type, yup::Point<float> at, s
 void BindingEditor::setLearning (bool shouldLearn)
 {
     learning = shouldLearn;
+    midiFirstValue.clear();
+    midiLearnt.clear();
     waitForRest = true;  // a control already held when learning starts isn't learnt
     repaint();
 }
@@ -565,6 +567,64 @@ void BindingEditor::learnFromGamepad (const ControllerState& pad)
         if (onLearned)
             onLearned ("learned " + what);
     }
+}
+
+void BindingEditor::learnFromMidi (const IoDevice& device, const MidiInEvent& e)
+{
+    if (! learning || e.size == 0 || e.status < 0x80 || e.status >= 0xf0)
+        return;
+    const int type = e.status & 0xf0, ch = e.status & 0x0f;
+    const int d1 = e.data1 & 0x7f, d2 = e.data2 & 0x7f;
+    const auto key = [&] (const char* what, int number) { return device.identifier + "/" + what + "/" + std::to_string (ch) + "/" + std::to_string (number); };
+    const auto channel = yup::String ("ch") + yup::String (ch + 1);
+
+    std::string blockType, learntKey;
+    std::vector<std::pair<const char*, yup::var>> extra;
+    yup::String what;
+    if (type == 0x90 && d2 > 0)
+    {
+        blockType = "MidiNote", learntKey = key ("note", d1);
+        extra = { { "note", d1 } };
+        what = yup::String ("note ") + midiNoteName (d1);
+    }
+    else if (type == 0xb0)
+    {
+        // Moved, not just touched: a second, different value
+        const auto k = key ("cc", d1);
+        const auto first = midiFirstValue.find (k);
+        if (first == midiFirstValue.end())
+        {
+            midiFirstValue[k] = d2;
+            return;
+        }
+        if (first->second == d2)
+            return;
+        blockType = "MidiCC", learntKey = k;
+        extra = { { "cc", d1 } };
+        what = yup::String ("CC ") + yup::String (d1);
+    }
+    else if (type == 0xe0 && std::abs ((d1 | (d2 << 7)) - 8192) > 2048)
+        blockType = "MidiBend", learntKey = key ("bend", 0), what = "pitch bend";
+    else if (type == 0xc0)
+        blockType = "MidiProgram", learntKey = key ("program", 0), what = "program change";
+    else if (type == 0xd0 && d1 > 32)
+        blockType = "MidiPressure", learntKey = key ("pressure", 0), what = "pressure";
+    else if (type == 0xa0 && d2 > 32)
+    {
+        blockType = "MidiPressure", learntKey = key ("poly", d1);
+        extra = { { "source", "poly" }, { "note", d1 } };
+        what = yup::String ("poly pressure ") + midiNoteName (d1);
+    }
+    if (blockType.empty() || ! midiLearnt.insert (learntKey).second)
+        return;
+
+    std::vector<std::pair<std::string, yup::var>> blockSettings { { "device", yup::String (device.name) }, { "device_id", yup::String (device.identifier) },
+                                                                  { "channel", channel } };
+    for (const auto& [k, v] : extra)
+        blockSettings.push_back ({ k, v });
+    add (blockType, learnSpot (true), blockSettings);
+    if (onLearned)
+        onLearned ("learned " + yup::String (device.name) + " " + channel + " " + what);
 }
 
 void BindingEditor::learnTarget (const std::string& node, const std::string& param)
