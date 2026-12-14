@@ -652,8 +652,7 @@ BlockInfo NoiseGate::info() const
 {
     BlockInfo b;
     b.type = "Noise Gate";
-    b.variant = "Gate";
-    b.inputs = { { "in", PortSpec::autoChannels } };
+        b.inputs = { { "in", PortSpec::autoChannels } };
     b.outputs = { { "out", PortSpec::autoChannels }, PortSpec::modulation ("isGating") };
     b.params = {
         { "threshold_db", "Threshold", -80.0f, 0.0f, -45.0f, Taper::linear, "dB", lin, 20.0f, "threshold" },

@@ -36,8 +36,8 @@ public:
     /** The drop preview's label (the box as it will appear); unset = the item's label. */
     std::function<yup::String (const Item& item)> previewLabel;
 
-    /** Whether a new block of this item can be inserted into a cord (blue) or not (red). */
-    std::function<bool (const Item& item, int cord)> canDropOnCord;
+    /** Of the cords a new block of this item touches, the ones it can be inserted into (blue). */
+    std::function<std::vector<int> (const Item& item, const std::vector<int>& touched)> canDropOnCords;
 
     /** The item under the pointer changed (nullptr: none), for the editors' hover help. */
     std::function<void (const Item* item)> onHover;

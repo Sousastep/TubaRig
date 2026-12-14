@@ -65,8 +65,10 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     };
     canvas.canConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
     { return edits::canWire (session.getModel(), from, fp, to, tp); };
-    canvas.canDropOnCord = [this] (const std::string& id, int cord) { return edits::canInsertOnCord (session.getModel(), id, cord); };
-    palette.canDropOnCord = [this] (const Palette::Item& item, int cord) { return edits::canInsertTypeOnCord (session.getModel(), item.type, cord); };
+    canvas.canDropOnCords = [this] (const std::string& id, const std::vector<int>& touched)
+    { return edits::insertableCords (session.getModel(), id, touched); };
+    palette.canDropOnCords = [this] (const Palette::Item& item, const std::vector<int>& touched)
+    { return edits::insertableCordsForType (session.getModel(), item.type, touched); };
     canvas.onExtract = [this] (const std::string& id)
     {
         if (! edits::canExtract (session.getModel(), id) || ! edits::extractBlock (session.getModelForEdit(), id))
@@ -99,9 +101,9 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
         session.commit (false);  // positions don't change the sound
         shownRevision = session.getRevision();
     };
-    canvas.onDroppedOnCord = [this] (const std::string& id, int cord)
+    canvas.onDroppedOnCords = [this] (const std::string& id, const std::vector<int>& cords)
     {
-        if (edits::insertOnCord (session.getModelForEdit(), id, cord))
+        if (edits::insertOnCords (session.getModelForEdit(), id, cords))
             commit();
     };
     canvas.onDelete = [this] (const std::vector<std::string>& ids)
@@ -241,17 +243,21 @@ void RigEditor::rebuild()
         }
     }
     canvas.setContent (std::move (boxes), std::move (cords));
-    if (first)
+    if ((first && centreFirst) || (centrePending && canvas.getWidth() > 0.0f))
+    {
         canvas.centreOnBoxes();
+        centrePending = false;
+    }
 }
 
-void RigEditor::update()
+void RigEditor::update (bool live)
 {
     if (session.getRevision() != shownRevision)
         rebuild();
     const auto& sel = canvas.getSelection();
     inspector.show (sel.size() == 1 ? *sel.begin() : std::string());
-    canvas.repaint();
+    if (live)
+        canvas.repaint();  // meters, analysis, looper readouts
 }
 
 void RigEditor::undo()
@@ -539,8 +545,8 @@ void RigEditor::dropFromPalette (const std::string& type, const std::string& var
     const auto id = edits::addBlock (model, type, entry->variant, std::round (at.getX() - size.getWidth() * 0.5f),
                                      std::round (at.getY() - size.getHeight() * 0.5f));
 
-    if (const int cord = canvas.getDropCord(); cord >= 0 && ! id.empty())
-        edits::insertOnCord (model, id, cord);
+    if (const auto drop = canvas.getDropCords(); ! drop.empty() && ! id.empty())
+        edits::insertOnCords (model, id, drop);
     commit();
 }
 

@@ -28,8 +28,10 @@ class RigEditor final : public yup::Component
 public:
     RigEditor (RigSession& session, Engine& engine, MeterBank& meters);
 
-    /** Main thread, 60 Hz (after MeterBank::update()): rebuilds the canvas if the rig changed. */
-    void update();
+    /** Main thread, 60 Hz (after MeterBank::update()): rebuilds the canvas if the rig changed.
+        live: the meters and analysis are moving (power on, audio running), so the canvas
+        repaints every frame; otherwise only when something changes. */
+    void update (bool live = true);
 
     void undo();
     void redo();
@@ -47,6 +49,12 @@ public:
 
     void resized() override;
     void paint (yup::Graphics& g) override;
+
+    /** Where the canvas is scrolled to, restored at launch: the first rebuild keeps this
+        instead of centring the boxes. centreNextRebuild(): a loaded file centres its boxes
+        when it is next shown. */
+    void restoreCanvasOffset (yup::Point<float> offset) { canvas.setOffset (offset); centreFirst = false; }
+    void centreNextRebuild() noexcept { centrePending = true; }
 
 private:
     void rebuild();
@@ -74,6 +82,7 @@ private:
     Inspector inspector;
     Palette palette;
     int shownRevision = -1;
+    bool centreFirst = true, centrePending = false;
     edits::Clip clipboard;
     int pastes = 0;
     yup::PopupMenu::Ptr menu;

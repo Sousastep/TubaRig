@@ -128,9 +128,9 @@ void Palette::mouseDrag (const yup::MouseEvent& e)
     if (canvas.getLocalBounds().contains (p))
     {
         const auto item = *dragging;
-        std::function<bool (int)> allowed;
-        if (canDropOnCord)
-            allowed = [this, item] (int cord) { return canDropOnCord (item, cord); };
+        Canvas::DropFilter allowed;
+        if (canDropOnCords)
+            allowed = [this, item] (const std::vector<int>& touched) { return canDropOnCords (item, touched); };
         canvas.setDropPreview (previewLabel ? previewLabel (item) : yup::String (item.label), p, std::move (allowed));
     }
     else
@@ -142,7 +142,7 @@ void Palette::mouseUp (const yup::MouseEvent& e)
     if (dragging == nullptr)
         return;
     const auto p = canvas.getLocalPoint (this, e.getPosition());
-    // Drop first: the editor reads the highlighted cord (getDropCord) before the preview goes
+    // Drop first: the editor reads the highlighted cords (getDropCords) before the preview goes
     if (canvas.getLocalBounds().contains (p) && onDrop)
         onDrop (*dragging, p);
     canvas.setDropPreview (std::nullopt, p);

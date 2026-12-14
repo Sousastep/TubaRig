@@ -21,6 +21,14 @@ bool insertOnCord (BindingModel& model, const std::string& id, int wireIndex);
 bool canInsertOnCord (const BindingModel& model, const std::string& id, int wireIndex);
 bool canInsertTypeOnCord (const BindingModel& model, const std::string& type, int wireIndex);
 
+/** A box dropped on several wires at once: of the touched wires (nearest first), the ones it
+    can go into together (each fits; all from the same outlet, since its inlet 0 takes one
+    wire), greedily. insertOnCords() wires that source into inlet 0 and outlet 0 into every
+    target, in one undo step; false (no change) unless all of them can go together. */
+std::vector<int> insertableCords (const BindingModel& model, const std::string& id, const std::vector<int>& touched);
+std::vector<int> insertableCordsForType (const BindingModel& model, const std::string& type, const std::vector<int>& touched);
+bool insertOnCords (BindingModel& model, const std::string& id, const std::vector<int>& wireIndices);
+
 /** Shift-drag out of a wire (as in Max): removes the block's wires and wires what fed its
     first inlet to what its first outlet fed, where the types connect. Only when the block
     has wires and all of them are on inlet 0 / outlet 0. False (no change) otherwise. */

@@ -3,6 +3,7 @@
 
 #include <cstdio>
 
+#include <algorithm>
 #include <map>
 #include <set>
 
@@ -141,18 +142,72 @@ bool canInsertOnCord (const BindingModel& model, const std::string& id, int wire
     return fitsWire (model, *info, wireIndex);
 }
 
+namespace
+{
+/** The touched wires a block of this kind can go into together: each must fit, and all must
+    come from the same outlet (an inlet takes one wire, so the block's inlet 0 has one source;
+    its outlet 0 then feeds every target). Greedy, in the given order. */
+std::vector<int> pickWires (const BindingModel& model, const BindingBlockInfo& info, const std::vector<int>& touched)
+{
+    const auto all = wires (model);
+    std::vector<int> chosen;
+    for (const int w : touched)
+    {
+        if (std::find (chosen.begin(), chosen.end(), w) != chosen.end() || ! fitsWire (model, info, w))
+            continue;
+        const auto& wire = all[static_cast<std::size_t> (w)];
+        if (! chosen.empty())
+        {
+            const auto& first = all[static_cast<std::size_t> (chosen.front())];
+            if (str (wire, bids::from) != str (first, bids::from) || num (wire, bids::fromPort) != num (first, bids::fromPort))
+                continue;
+        }
+        chosen.push_back (w);
+    }
+    return chosen;
+}
+} // namespace
+
+std::vector<int> insertableCords (const BindingModel& model, const std::string& id, const std::vector<int>& touched)
+{
+    const auto* info = infoFor (model, id);
+    if (info == nullptr)
+        return {};
+    for (const auto& w : wires (model))
+        if (str (w, bids::from) == id || str (w, bids::to) == id)
+            return {};
+    return pickWires (model, *info, touched);
+}
+
+std::vector<int> insertableCordsForType (const BindingModel& model, const std::string& type, const std::vector<int>& touched)
+{
+    const auto* info = infoForType (type);
+    return info != nullptr ? pickWires (model, *info, touched) : std::vector<int> {};
+}
+
+bool insertOnCords (BindingModel& model, const std::string& id, const std::vector<int>& wireIndices)
+{
+    if (wireIndices.empty() || insertableCords (model, id, wireIndices).size() != wireIndices.size())
+        return false;
+    const auto all = wires (model);
+    const auto from = str (all[static_cast<std::size_t> (wireIndices.front())], bids::from);
+    const int fp = num (all[static_cast<std::size_t> (wireIndices.front())], bids::fromPort);
+    std::vector<std::pair<std::string, int>> targets;
+    for (const int w : wireIndices)
+        targets.emplace_back (str (all[static_cast<std::size_t> (w)], bids::to), num (all[static_cast<std::size_t> (w)], bids::toPort));
+
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), wireIndices.size() > 1 ? "Insert on wires" : "Insert on wire");
+    for (const int w : wireIndices)
+        removeChild (model, all[static_cast<std::size_t> (w)]);
+    addWire (model, from, fp, id, 0);
+    for (const auto& [to, tp] : targets)
+        addWire (model, id, 0, to, tp);
+    return true;
+}
+
 bool insertOnCord (BindingModel& model, const std::string& id, int wireIndex)
 {
-    if (! canInsertOnCord (model, id, wireIndex))
-        return false;
-    const auto w = wires (model)[static_cast<std::size_t> (wireIndex)];
-    const auto from = str (w, bids::from), to = str (w, bids::to);
-    const int fp = num (w, bids::fromPort), tp = num (w, bids::toPort);
-    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Insert on wire");
-    removeChild (model, w);
-    addWire (model, from, fp, id, 0);
-    addWire (model, id, 0, to, tp);
-    return true;
+    return canInsertOnCord (model, id, wireIndex) && insertOnCords (model, id, { wireIndex });
 }
 
 bool canExtract (const BindingModel& model, const std::string& id)

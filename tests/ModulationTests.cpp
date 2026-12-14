@@ -277,7 +277,7 @@ TEST (Modulation, KindsNeverMix)
     m.addNode ("gain", "Gain");
     m.addNode ("out", "Output");
     m.addNode ("lfo", "LFO", "Classic");
-    m.addNode ("env", "Env Follower", "Follower");
+    m.addNode ("env", "Env Follower", "");
     m.addNode ("g2", "Gain");
     EXPECT_TRUE (edits::connect (m, "in", 0, "gain", 0));
     EXPECT_TRUE (edits::connect (m, "gain", 0, "out", 0));

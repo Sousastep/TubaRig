@@ -96,11 +96,13 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
 
     canvas.canConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
     { return bedits::canWire (session.getBindings(), from, fp, to, tp); };
-    canvas.canDropOnCord = [this] (const std::string& id, int wire) { return bedits::canInsertOnCord (session.getBindings(), id, wire); };
-    palette.canDropOnCord = [this] (const Palette::Item& item, int wire) { return bedits::canInsertTypeOnCord (session.getBindings(), item.type, wire); };
-    canvas.onDroppedOnCord = [this] (const std::string& id, int wire)
+    canvas.canDropOnCords = [this] (const std::string& id, const std::vector<int>& touched)
+    { return bedits::insertableCords (session.getBindings(), id, touched); };
+    palette.canDropOnCords = [this] (const Palette::Item& item, const std::vector<int>& touched)
+    { return bedits::insertableCordsForType (session.getBindings(), item.type, touched); };
+    canvas.onDroppedOnCords = [this] (const std::string& id, const std::vector<int>& wires)
     {
-        if (bedits::insertOnCord (session.getBindingsForEdit(), id, wire))
+        if (bedits::insertOnCords (session.getBindingsForEdit(), id, wires))
             commit();
     };
     canvas.onExtract = [this] (const std::string& id)
@@ -114,14 +116,14 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     palette.onDrop = [this] (const Palette::Item& item, yup::Point<float> p)
     {
         const auto& type = item.type;
-        // Centred on the drop point, like the preview; into the wire it lit blue, if any
-        const int wire = canvas.getDropCord();
+        // Centred on the drop point, like the preview; into the wires it lit blue, if any
+        const auto drop = canvas.getDropCords();
         CanvasBox probe;
         probe.label = yup::String (type);
         const auto size = canvas.boxBounds (probe);
         const auto at = canvas.screenToCanvas (p);
         const auto id = add (type, { std::round (at.getX() - size.getWidth() * 0.5f), std::round (at.getY() - size.getHeight() * 0.5f) }, {});
-        if (wire >= 0 && ! id.empty() && bedits::insertOnCord (session.getBindingsForEdit(), id, wire))
+        if (! drop.empty() && ! id.empty() && bedits::insertOnCords (session.getBindingsForEdit(), id, drop))
             commit();
     };
     settings.onCommitted = [this] { rebuild(); canvas.takeKeyboardFocus(); };
@@ -280,11 +282,14 @@ void BindingEditor::rebuild()
         }
     }
     canvas.setContent (std::move (boxes), std::move (cords));
-    if (first)
+    if ((first && centreFirst) || (centrePending && canvas.getWidth() > 0.0f))
+    {
         canvas.centreOnBoxes();
+        centrePending = false;
+    }
 }
 
-void BindingEditor::update()
+void BindingEditor::update (bool live)
 {
     auto nowUnresolved = engine.getUnresolvedTargets();
     if (session.getBindingRevision() != shownRevision || nowUnresolved != unresolved)
@@ -293,7 +298,16 @@ void BindingEditor::update()
         rebuild();
         repaint();
     }
-    values = engine.getBindingValues();
+    // The number boxes repaint when a value moves (or a square's blink starts or ends)
+    auto nowValues = engine.getBindingValues();
+    const auto sameSignals = [] (const std::vector<Signal>& a, const std::vector<Signal>& b)
+    {
+        return std::equal (a.begin(), a.end(), b.begin(), b.end(), [] (const Signal& x, const Signal& y) { return x.x == y.x && x.y == y.y; });
+    };
+    bool changed = live || nowValues.size() != values.size();
+    for (auto a = nowValues.begin(), b = values.begin(); ! changed && a != nowValues.end(); ++a, ++b)
+        changed = a->first != b->first || ! sameSignals (a->second, b->second);
+    values = std::move (nowValues);
     // A changed edge count means the value went on since the last frame: hold its square lit.
     // A count back at 0 is a recompile (counts restart), not a pulse.
     const double now = yup::Time::getMillisecondCounterHiRes();
@@ -311,9 +325,15 @@ void BindingEditor::update()
     }
     for (auto it = blinks.begin(); it != blinks.end();)
         it = edges.count (it->first) != 0 ? std::next (it) : blinks.erase (it);
+    bool lit = false;
+    for (const auto& [id, bs] : blinks)
+        for (const auto& b : bs)
+            lit = lit || b.litUntil > now;
     const auto& sel = canvas.getSelection();
     settings.show (sel.size() == 1 ? *sel.begin() : std::string());
-    canvas.repaint();
+    if (changed || lit || wasLit)
+        canvas.repaint();
+    wasLit = lit;
 }
 
 void BindingEditor::paintValues (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r)

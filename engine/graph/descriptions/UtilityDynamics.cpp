@@ -121,7 +121,7 @@ void addModulators (std::vector<Block>& b)
                                 "swing, 100 % a hard 3:1." },
                      { "swing_subdiv", "The span that gets swung: 1/4 swings the two halves of each beat (swung 8ths)." },
                      modTrimOut, modBypass } });
-    b.push_back ({ "Env Follower", "Follower",
+    b.push_back ({ "Env Follower", "",
                    "Turns how loud you play into a control signal (orange outlet): play loud and it rises. Use it to open a "
                    "filter, duck a sound or swell an effect.",
                    "Written for TubaRig.",
@@ -229,7 +229,7 @@ void addDynamics (std::vector<Block>& b)
                      { "ceiling_db", "The level it clips at, in dBFS." },
                      { "mode", "Boost: louder and clipped. Match: same level, clipped. Clip Only: you hear just what is removed." } } });
 
-    b.push_back ({ "Noise Gate", "Gate",
+    b.push_back ({ "Noise Gate", "",
                    "Silences the sound when you're not playing, removing room, breath and valve noise. Orange outlet: 1 when "
                    "the gate is shut.",
                    "Written for TubaRig.",

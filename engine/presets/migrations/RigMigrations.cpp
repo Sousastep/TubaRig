@@ -11,6 +11,7 @@ const std::vector<Migration>& rigMigrations()
         { 2, "DJ Filter Sweep: low-pass left, high-pass right (flip Sweep and Mod depth)", rigV2ToV3 },
         { 3, "Filter SVF becomes its own type, Multimode Filter (JB LPF is the default Filter)", rigV3ToV4 },
         { 4, "dry outlet 0, wet outlet 1: Stutter and Looper swap; Delay, Granular and Octaver split (mix goes)", rigV4ToV5 },
+        { 5, "drop variant names that repeat their type (Noise Gate, Env Follower; Pitch Shifter Two-tap, Bitcrusher Pitch-hold)", rigV5ToV6 },
     };
     return all;
 }

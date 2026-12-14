@@ -115,8 +115,9 @@ void Canvas::setContent (std::vector<CanvasBox> newBoxes, std::vector<CanvasCord
             boxes[static_cast<std::size_t> (i)].pos = now;
             dragStart.emplace_back (i, start);
         }
-    if (hoverCord >= static_cast<int> (cords.size()))
-        hoverCord = -1;
+    const auto outOfRange = [n = static_cast<int> (cords.size())] (int c) { return c >= n; };
+    hoverCords.erase (std::remove_if (hoverCords.begin(), hoverCords.end(), outOfRange), hoverCords.end());
+    dropCords.erase (std::remove_if (dropCords.begin(), dropCords.end(), outOfRange), dropCords.end());
     for (auto it = selection.begin(); it != selection.end();)
         it = findBox (*it) < 0 ? selection.erase (it) : std::next (it);
     if (selectedCord >= static_cast<int> (cords.size()))
@@ -244,11 +245,10 @@ int Canvas::cordAt (yup::Point<float> screen) const
     return best;
 }
 
-int Canvas::cordTouching (yup::Rectangle<float> screen, const std::string& ignoreBox) const
+std::vector<int> Canvas::cordsTouching (yup::Rectangle<float> screen, const std::string& ignoreBox) const
 {
     const auto area = screen.enlarged (2.0f);
-    int best = -1;
-    float bestDist = 0.0f;
+    std::vector<std::pair<float, int>> touched;
     for (std::size_t i = 0; i < cords.size(); ++i)
     {
         if (! ignoreBox.empty() && (cords[i].from == ignoreBox || cords[i].to == ignoreBox))
@@ -258,16 +258,15 @@ int Canvas::cordTouching (yup::Rectangle<float> screen, const std::string& ignor
             continue;
         const auto p0 = canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], cords[i].fromPort));
         const auto p1 = canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], cords[i].toPort));
-        if (! segmentTouchesRect (p0, p1, area))
-            continue;
-        // Several cords touched: the one nearest the box's centre
-        if (const float d = distanceToSegment (area.getCenter(), p0, p1); best < 0 || d < bestDist)
-        {
-            bestDist = d;
-            best = static_cast<int> (i);
-        }
+        if (segmentTouchesRect (p0, p1, area))
+            touched.emplace_back (distanceToSegment (area.getCenter(), p0, p1), static_cast<int> (i));
     }
-    return best;
+    // Nearest the box's centre first: the editor picks greedily in this order
+    std::sort (touched.begin(), touched.end());
+    std::vector<int> result;
+    for (const auto& t : touched)
+        result.push_back (t.second);
+    return result;
 }
 
 yup::Rectangle<float> Canvas::previewBounds() const
@@ -279,13 +278,12 @@ yup::Rectangle<float> Canvas::previewBounds() const
     return { previewScreen.getX() - w * 0.5f, previewScreen.getY() - h * 0.5f, w, h };
 }
 
-void Canvas::setDropPreview (std::optional<yup::String> label, yup::Point<float> screen, std::function<bool (int cord)> allowed)
+void Canvas::setDropPreview (std::optional<yup::String> label, yup::Point<float> screen, DropFilter allowed)
 {
     previewLabel = std::move (label);
     previewScreen = screen;
-    previewAllowed = std::move (allowed);
-    hoverCord = previewLabel.has_value() && onDroppedOnCord ? cordTouching (previewBounds()) : -1;
-    hoverAllowed = hoverCord >= 0 && (! previewAllowed || previewAllowed (hoverCord));
+    hoverCords = previewLabel.has_value() && onDroppedOnCords ? cordsTouching (previewBounds()) : std::vector<int> {};
+    dropCords = hoverCords.empty() ? std::vector<int> {} : (allowed ? allowed (hoverCords) : std::vector<int> { hoverCords.front() });
     repaint();
 }
 
@@ -372,10 +370,31 @@ void Canvas::setTooltipPort (std::optional<PortHit> port, yup::Point<float> at)
     const bool same = port.has_value() == tipPort.has_value()
                    && (! port.has_value() || (port->box == tipPort->box && port->port == tipPort->port && port->isInput == tipPort->isInput));
     if (same)
+    {
+        // Same port: the tooltip keeps clear of the pointer as it moves over the port
+        if (tipPort.has_value() && tipAt != at)
+        {
+            tipAt = at;
+            if (tipShown)
+                repaint();
+        }
         return;
+    }
     tipPort = port;
     tipAt = at;
     tipSince = yup::Time::getMillisecondCounterHiRes();
+    tipShown = false;
+    // The canvas only repaints when something changes: wake once when the tooltip is due
+    if (port.has_value())
+        startTimer (static_cast<int> (tooltipDelayMs) + 5);
+    else
+        stopTimer();
+    repaint();
+}
+
+void Canvas::timerCallback()
+{
+    stopTimer();
     repaint();
 }
 
@@ -391,7 +410,8 @@ void Canvas::mouseExit (const yup::MouseEvent&)
 
 void Canvas::paintTooltip (yup::Graphics& g)
 {
-    if (! tipPort.has_value() || interaction != Interaction::idle || ! portHelp
+    tipShown = false;
+    if (! tipPort.has_value() || (interaction != Interaction::idle && interaction != Interaction::draggingWire) || ! portHelp
         || yup::Time::getMillisecondCounterHiRes() - tipSince < tooltipDelayMs
         || tipPort->box < 0 || tipPort->box >= static_cast<int> (boxes.size()))
         return;
@@ -399,19 +419,26 @@ void Canvas::paintTooltip (yup::Graphics& g)
     if (title.isEmpty())
         return;
 
-    // A box beside the port: below an outlet, above an inlet; kept inside the view
+    // A box beside the port: below an outlet, above an inlet; kept inside the view and clear
+    // of the pointer (the arrow hangs down and right of its tip, ~20 px at the default size)
     const float width = std::min (260.0f, getWidth() - 16.0f), pad = 6.0f;
     const auto bodyFont = font.withHeight (11.0f), titleFont = font.withHeight (12.0f);
     const float line = text::lineHeight (bodyFont);
     const int lines = body.isEmpty() ? 0 : std::min (8, text::numLines (body, bodyFont, width - 2.0f * pad));
     const float height = pad * 2.0f + text::lineHeight (titleFont) + (lines > 0 ? 3.0f + static_cast<float> (lines) * line : 0.0f);
     const auto port = portScreenPos (*tipPort);
-    float x = std::clamp (port.getX() - 12.0f, 8.0f, std::max (8.0f, getWidth() - width - 8.0f));
-    float y = tipPort->isInput ? port.getY() - height - 10.0f : port.getY() + 10.0f;
+    constexpr float pointerBelow = 26.0f, pointerAbove = 8.0f;
+    const float below = std::max (port.getY() + 10.0f, tipAt.getY() + pointerBelow);
+    const float above = std::min (port.getY() - 10.0f, tipAt.getY() - pointerAbove) - height;
+    float x = std::clamp (std::min (port.getX(), tipAt.getX()) - 12.0f, 8.0f, std::max (8.0f, getWidth() - width - 8.0f));
+    float y = tipPort->isInput ? above : below;
     if (y < 4.0f)
-        y = port.getY() + 10.0f;
+        y = below;
     if (y + height > getHeight() - 4.0f)
-        y = std::max (4.0f, port.getY() - height - 10.0f);
+        y = above >= 4.0f ? above : std::max (4.0f, getHeight() - height - 4.0f);
+    if (y < tipAt.getY() + pointerBelow && y + height > tipAt.getY() - pointerAbove)
+        x = std::clamp (tipAt.getX() + 20.0f, 8.0f, std::max (8.0f, getWidth() - width - 8.0f));  // no room: beside the arrow
+    tipShown = true;
     const yup::Rectangle<float> r (x, y, width, height);
     g.setFillColor (paper);
     g.fillRect (r);
@@ -525,10 +552,11 @@ void Canvas::paintContent (yup::Graphics& g)
         const int a = findBox (c.from), b = findBox (c.to);
         if (a < 0 || b < 0)
             continue;
-        const bool hovered = static_cast<int> (i) == hoverCord;
+        const bool hovered = std::find (hoverCords.begin(), hoverCords.end(), static_cast<int> (i)) != hoverCords.end();
+        const bool allowed = hovered && std::find (dropCords.begin(), dropCords.end(), static_cast<int> (i)) != dropCords.end();
         const bool lit = static_cast<int> (i) == selectedCord || hovered;
-        g.setStrokeColor (hovered && ! hoverAllowed ? red : (lit ? blue : (c.style == CordStyle::mod ? modColor : ink)));
-        g.setStrokeWidth ((c.style == CordStyle::audio ? 2.0f : 1.0f) * std::max (1.0f, zoom) + (static_cast<int> (i) == hoverCord ? 1.0f : 0.0f));
+        g.setStrokeColor (hovered && ! allowed ? red : (lit ? blue : (c.style == CordStyle::mod ? modColor : ink)));
+        g.setStrokeWidth ((c.style == CordStyle::audio ? 2.0f : 1.0f) * std::max (1.0f, zoom) + (hovered ? 1.0f : 0.0f));
         strokeStyled (g, canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], c.fromPort)),
                       canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], c.toPort)), c.style, zoom);
     }
@@ -702,16 +730,20 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
             for (const auto& [i, start] : dragStart)
                 boxes[static_cast<std::size_t> (i)].pos = { std::round (start.getX() + delta.getX()), std::round (start.getY() + delta.getY()) };
 
-            // A lone box touching a cord: blue if mouse-up inserts it there, red if it can't
-            hoverCord = -1;
-            hoverAllowed = false;
-            if (dragStart.size() == 1 && onDroppedOnCord)
+            // A lone box touching cords: each lights blue if mouse-up inserts it there, red if not
+            hoverCords.clear();
+            dropCords.clear();
+            if (dragStart.size() == 1 && onDroppedOnCords)
             {
                 const auto& box = boxes[static_cast<std::size_t> (dragStart.front().first)];
-                hoverCord = cordTouching (boxScreenBounds (box), box.id);
-                if (hoverCord >= 0)
-                    hoverAllowed = canDropOnCord ? canDropOnCord (box.id, hoverCord)
-                                                 : (! boxHasCords (box.id) && box.numInputs > 0 && box.numOutputs > 0);
+                hoverCords = cordsTouching (boxScreenBounds (box), box.id);
+                if (! hoverCords.empty())
+                {
+                    if (canDropOnCords)
+                        dropCords = canDropOnCords (box.id, hoverCords);
+                    else if (! boxHasCords (box.id) && box.numInputs > 0 && box.numOutputs > 0)
+                        dropCords = { hoverCords.front() };
+                }
             }
             break;
         }
@@ -730,8 +762,15 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
         }
 
         case Interaction::draggingWire:
+        {
             wireTarget = wireTargetAt (pos);
+            // Port help while choosing where the cord goes (not for the port it starts from)
+            auto port = portHelp ? portAt (pos) : std::nullopt;
+            if (port.has_value() && port->box == wireFrom.box && port->port == wireFrom.port && port->isInput == wireFrom.isInput)
+                port.reset();
+            setTooltipPort (port, pos);
             break;
+        }
 
         case Interaction::idle:
             break;
@@ -775,6 +814,8 @@ void Canvas::mouseUp (const yup::MouseEvent& e)
     const auto pos = e.getPosition();
     const auto was = interaction;
     interaction = Interaction::idle;
+    if (was == Interaction::draggingWire)
+        setTooltipPort (std::nullopt, {});
 
     if (was == Interaction::draggingWire)
     {
@@ -800,14 +841,13 @@ void Canvas::mouseUp (const yup::MouseEvent& e)
                 selection.insert (shiftDownId);
             shiftDownId.clear();
         }
-        const int cord = hoverAllowed ? hoverCord : -1;
+        const auto drop = std::exchange (dropCords, {});
         const std::string id = dragStart.size() == 1 ? boxes[static_cast<std::size_t> (dragStart.front().first)].id : std::string();
-        hoverCord = -1;
-        hoverAllowed = false;
+        hoverCords.clear();
         if (! moved.empty() && onMoved)
             onMoved (moved);
-        if (cord >= 0 && ! id.empty() && onDroppedOnCord)
-            onDroppedOnCord (id, cord);
+        if (! drop.empty() && ! id.empty() && onDroppedOnCords)
+            onDroppedOnCords (id, drop);
     }
     repaint();
 }

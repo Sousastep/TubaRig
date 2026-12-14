@@ -170,14 +170,14 @@ TEST (PitchShifter, PsolaVoicesLandOnTheirIntervals)
 TEST (PitchShifter, ShifterMovesByItsRatio)
 {
     const auto in = sine (220.0, 1.0);
-    const auto up = run ("Pitch Shifter", "Shifter", {}, in, 220.0);  // +12
+    const auto up = run ("Pitch Shifter", "Two-tap", {}, in, 220.0);  // +12
     EXPECT_GT (db (levelAt (up, 440.0)), db (0.25) - 1.0);
     EXPECT_LT (db (levelAt (up, 220.0)), db (0.25) - 40.0);
-    const auto down = run ("Pitch Shifter", "Shifter", { { "semitones", -12.0f } }, in, 220.0);
+    const auto down = run ("Pitch Shifter", "Two-tap", { { "semitones", -12.0f } }, in, 220.0);
     EXPECT_GT (db (levelAt (down, 110.0)), db (0.25) - 1.0);
     // Pitch-synchronous: no tap-rate sidebands; at 0 semitones the taps don't comb
     EXPECT_LT (db (levelAt (up, 465.0)), db (0.25) - 40.0);
-    EXPECT_NEAR (db (levelAt (run ("Pitch Shifter", "Shifter", { { "semitones", 0.0f } }, in, 220.0), 220.0)), db (0.25), 0.1);
+    EXPECT_NEAR (db (levelAt (run ("Pitch Shifter", "Two-tap", { { "semitones", 0.0f } }, in, 220.0), 220.0)), db (0.25), 0.1);
 }
 
 // Frequency shifters move every partial by Hz; the mod inlet adds mod_depth Hz

@@ -22,7 +22,7 @@ public:
     BindingEditor (RigSession& session, Engine& engine);
 
     /** Main thread, 60 Hz. */
-    void update();
+    void update (bool live = true);
 
     /** Learn (PLAN.md §5). */
     void setLearning (bool shouldLearn);
@@ -47,6 +47,12 @@ public:
     void resized() override;
     void paint (yup::Graphics& g) override;
 
+    /** Where the canvas is scrolled to, restored at launch: the first rebuild keeps this
+        instead of centring the boxes. centreNextRebuild(): a loaded file centres its boxes
+        when it is next shown. */
+    void restoreCanvasOffset (yup::Point<float> offset) { canvas.setOffset (offset); centreFirst = false; }
+    void centreNextRebuild() noexcept { centrePending = true; }
+
 private:
     void rebuild();
     void commit();
@@ -66,6 +72,7 @@ private:
     BindingSettingsPanel settings;
     Palette palette;
     int shownRevision = -1;
+    bool centreFirst = true, centrePending = false;
     std::vector<std::string> unresolved;
     std::map<std::string, std::vector<Signal>> values;
     /** Squares (Gates, Triggers) stay lit at least this long after the value goes on, so a
@@ -77,6 +84,7 @@ private:
         double litUntil = 0.0;
     };
     std::map<std::string, std::vector<Blink>> blinks;
+    bool wasLit = false;  // a square was lit last frame: repaint once more as it goes out
     bedits::Clip clipboard;
     int pastes = 0;
     yup::PopupMenu::Ptr menu;

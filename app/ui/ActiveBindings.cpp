@@ -39,15 +39,30 @@ void ActiveBindings::update()
                 row.movedAt = std::abs (old.param.normalized - row.param.normalized) > 1.0e-4f ? now : old.movedAt;
         next.push_back (std::move (row));
     }
+    // Repaint only when a row changes, while one is highlighted (moving, then a second
+    // after) and once as the last highlight goes out
+    bool changed = next.size() != rows.size(), highlighted = false;
+    for (std::size_t i = 0; i < next.size(); ++i)
+    {
+        highlighted = highlighted || now - next[i].movedAt < holdMs;
+        changed = changed || next[i].param.node != rows[i].param.node || next[i].param.param != rows[i].param.param
+               || next[i].param.value != rows[i].param.value;
+    }
     rows = std::move (next);
 
-    missing.clear();
+    std::vector<std::string> nowMissing;
     for (const auto& id : engine.getUnresolvedTargets())
     {
         const auto block = session.getBindings().findBlock (yup::String (id));
-        missing.push_back (id + ": " + block.getProperty ("node").toString().toStdString() + "." + block.getProperty ("param").toString().toStdString());
+        nowMissing.push_back (id + ": " + block.getProperty ("node").toString().toStdString() + "." + block.getProperty ("param").toString().toStdString());
     }
-    repaint();
+    changed = changed || nowMissing != missing || session.getRevision() != shownRevision || session.getBindingRevision() != shownBindingRevision;
+    shownRevision = session.getRevision();
+    shownBindingRevision = session.getBindingRevision();
+    missing = std::move (nowMissing);
+    if (changed || highlighted || wasHighlighted)
+        repaint();
+    wasHighlighted = highlighted;
 }
 
 void ActiveBindings::paint (yup::Graphics& g)

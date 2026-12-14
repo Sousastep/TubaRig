@@ -156,3 +156,42 @@ TEST (RigEdits, ShiftDragExtractAndDropChecks)
     ASSERT_TRUE (m.getUndoManager().undo());     // one undo step
     EXPECT_EQ (m.toJsonString(), before);
 }
+
+// A box dropped on several cords goes into all it can: their sources mix into its inlet, its
+// outlet feeds every target; cords that would loop with the others are left (lit red).
+TEST (RigEdits, InsertOnSeveralCords)
+{
+    RigModel m;
+    for (const char* t : { "Input", "Gain", "EQ", "Output" })
+        edits::addBlock (m, t, {}, 0, 0);
+    ASSERT_TRUE (edits::connect (m, "input", 0, "gain", 0));
+    ASSERT_TRUE (edits::connect (m, "gain", 0, "output", 0));
+    ASSERT_TRUE (edits::connect (m, "input", 0, "eq", 0));
+    ASSERT_TRUE (edits::connect (m, "eq", 0, "output", 0));
+    const auto r = edits::addBlock (m, "Reverb", {}, 0, 0);
+
+    // Two parallel cords into the same target: both
+    const std::vector<int> both { cordIndex (m, "gain", "output"), cordIndex (m, "eq", "output") };
+    EXPECT_EQ (edits::insertableCords (m, r, both), both);
+    EXPECT_EQ (edits::insertableCordsForType (m, "Delay", both), both);
+    // Two cords in series: only the first (the second would loop through the box)
+    const std::vector<int> series { cordIndex (m, "input", "gain"), cordIndex (m, "gain", "output") };
+    EXPECT_EQ (edits::insertableCords (m, r, series), std::vector<int> { series[0] });
+    EXPECT_FALSE (edits::insertOnCords (m, r, series));
+    EXPECT_EQ (edits::insertableCordsForType (m, "Output", both), std::vector<int> {});  // no outlet
+
+    const auto before = m.toJsonString();
+    ASSERT_TRUE (edits::insertOnCords (m, r, both));
+    EXPECT_EQ (cordList (m), "input>gain input>eq gain>reverb reverb>output eq>reverb ");
+    EXPECT_TRUE (edits::insertableCords (m, r, { 0 }).empty());  // wired now
+    ASSERT_TRUE (m.getUndoManager().undo());  // one undo step
+    EXPECT_EQ (m.toJsonString(), before);
+
+    // A dry/wet block sends both outlets to every target, once each
+    const auto d = edits::addBlock (m, "Delay", {}, 0, 0);
+    ASSERT_TRUE (edits::insertOnCords (m, d, { cordIndex (m, "gain", "output"), cordIndex (m, "eq", "output") }));
+    int toOutput = 0;
+    for (const auto& c : edits::cords (m))
+        toOutput += c.getProperty (ids::from).toString() == "delay" && c.getProperty (ids::to).toString() == "output" ? 1 : 0;
+    EXPECT_EQ (toOutput, 2);
+}

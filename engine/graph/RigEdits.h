@@ -62,6 +62,15 @@ bool insertOnCord (RigModel& model, const std::string& id, int cordIndex);
 bool canInsertOnCord (const RigModel& model, const std::string& id, int cordIndex);
 bool canInsertTypeOnCord (const RigModel& model, const std::string& type, int cordIndex);
 
+/** A box dropped on several cords at once: of the touched cords (indices, nearest first), the
+    ones it can go into together (each of the right kind; together they must not loop), chosen
+    greedily in that order. insertOnCords() puts an unconnected block into all of them in one
+    undo step: every cord's source feeds inlet 0 (they mix), outlet 0 (and a dry/wet block's
+    outlet 1) feeds every cord's target. False (no change) unless all of them can go together. */
+std::vector<int> insertableCords (const RigModel& model, const std::string& id, const std::vector<int>& touched);
+std::vector<int> insertableCordsForType (const RigModel& model, const std::string& type, const std::vector<int>& touched);
+bool insertOnCords (RigModel& model, const std::string& id, const std::vector<int>& cordIndices);
+
 /** Shift-drag out of a cord (as in Max): removes the block's cords and wires what fed its
     first inlet straight to what its first outlet fed (where the port kinds match). Only when the block has cords and all
     of them are on inlet 0 / outlet 0 (or outlet 1, the wet, of a dry/wet block). False (no change) otherwise. */

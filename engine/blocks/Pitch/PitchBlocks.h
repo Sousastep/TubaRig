@@ -248,7 +248,7 @@ public:
 
 protected:
     const char* familyName() const override { return "Pitch Shifter"; }
-    const char* variantName() const override { return "Shifter"; }
+    const char* variantName() const override { return "Two-tap"; }
     std::vector<ParamSpec> paramSpecs() const override;
     void prepareCore() override;
     void resetCore() noexcept override;

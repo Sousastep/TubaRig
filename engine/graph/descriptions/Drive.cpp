@@ -153,7 +153,7 @@ void addDrive (std::vector<Block>& b)
                      { "swell_div", "How many swells per cycle." },
                      { "xover_hz", "Below this frequency, in Hz, the sound isn't folded." } } });
 
-    b.push_back ({ "Bitcrusher", "Pitch-hold crush",
+    b.push_back ({ "Bitcrusher", "Pitch-hold",
                    "Lo-fi crunch: fewer bits and a stepped sample rate locked to your note, so it stays in tune.",
                    "sousa_fx_generator bitcrush_pitch_hold (rated 4, the human's own).",
                    { { "bits", "How many bits are kept (1-16). Fewer = crunchier." },

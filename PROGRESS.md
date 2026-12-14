@@ -3866,3 +3866,73 @@ Target `rissetdrop.drop` (absolute).
 (was 35 %), Capture Live (was Freeze), Dry mode Gated (was Thru). So a fresh RissetDrop
 replaces the live sound during a drop and keeps re-capturing it. Tests that relied on the old
 defaults now set them explicitly. `just build`, `just test`, `just rtsan` pass.
+
+## Batch 5: tooltips, multi-cable drops, view memory, doubled names, idle CPU — 2026-12-13
+
+Seven notes from the human, with their answers (multi-cable drops mix the sources and feed
+every target; the canvas scroll is restored at launch only; all doubled names; a Release run).
+
+**Built.**
+- **Port tooltips while dragging a cable:** resting on a port while dragging a cord shows its
+  tooltip (not the port the cord starts from).
+- **Tooltips clear the pointer:** placed from the pointer as well as the port: below an outlet,
+  at least 26 px under the pointer's tip (the arrow hangs ~20 px down and right of it), above
+  an inlet; flipped at the view's edges, beside the arrow if neither fits.
+- **Multi-cable drops (both views):** a dragged box or palette preview lights every cable its
+  outline touches: blue where mouse-up inserts it, red where not. Release inserts into all the
+  blue ones in one undo step (`edits::insertableCords` / `insertOnCords`, `bedits::` the same;
+  `Canvas::onDroppedOnCords`, `canDropOnCords`, `getDropCords`).
+  - Rig: each cable's source feeds inlet 0 (they mix), outlet 0 (and a dry/wet block's outlet
+    1) feeds each target, no duplicates. Chosen greedily, nearest the box's centre first; a
+    cable that would loop with those already chosen (two cables in series) stays red.
+  - Bindings: an inlet takes one wire, so only wires from the same outlet as the nearest go
+    blue (that source feeds inlet 0, outlet 0 feeds every target).
+- **The view and canvas scroll persist:** `view-state.txt` in Application Support (view, split
+  or single, both canvases' offsets), written on quit, restored at launch; zoom was already in
+  `ui-zoom.txt`. `--rig` / `--bindings` centre their canvas instead, and a file loaded with
+  Load... centres its canvas when it is next shown (`centreNextRebuild()`); `--view` still
+  overrides the saved view. The benchmark modes neither read nor write it.
+- **Learn** sits on the right of the toolbar, left of Theme (left of `>>` when Theme overflows).
+- **Doubled names gone** (rig schema **v6**, `rig_v5_to_v6.cpp`): `Noise Gate` and `Env
+  Follower` have no variant (were `Gate`, `Follower`); Pitch Shifter `Shifter` is now
+  **Two-tap**; Bitcrusher `Pitch-hold crush` is now **Pitch-hold**. Old rigs (and the
+  Performances' embedded rigs) migrate on load.
+- **Idle CPU:** the main window no longer repaints itself whole 60 times a second.
+  - The canvases repaint every frame only while the engine runs (power on and audio started),
+    else when something changes. The Bindings canvas repaints when a value moves or a square
+    blinks; Active Bindings when a row changes or is highlighted; the Gain Strip while live or
+    when the rig changes; the transport strip when the lit beat cell or a readout changes; the
+    gamepad view on gamepad events. Port tooltips use a one-shot timer.
+  - The gamepad thread sleeps 10 ms between polls while no gamepad is open (1 ms with one).
+  - The benchmarks (`canvas-fps`, `gamepad-rate`'s redraw phase) still repaint everything
+    every frame (`setRedrawing (true)`), as the worst case.
+- **`just run-release`:** builds the app in Release (`build/Release/TubaRig.app`), signs it as
+  `just build` does (same identity, so the Microphone permission stays) and opens it.
+
+**Gates.** `just build` (0 warnings), `just test` pass (+ `RigEdits.InsertOnSeveralCords`:
+parallel cords both, series cords only the first, no outlet none, one undo step, a dry/wet
+block's two outlets to every target once; `BindingEdits.InsertOnSeveralWires`: same-outlet
+wires only, one undo step; `Presets.DoubledVariantNamesMigrate`), `just rtsan` clean (0
+warnings), `just swap-test` PASS (swap and edit at 32/64/128), `just canvas-fps 5 --no-audio`
+59.6 fps PASS (paint 1.22 ms). CPU, Debug build, `--no-audio` (static, like power off), measured
+with `top`: **~3 %** of a core idle, against ~35 % for the same app repainting the whole window
+every frame (`--canvas-fps`, its 20-box rig: the old behaviour). Seen in the app: Learn sits
+left of Theme. Not checked in the app: tooltips while dragging and their placement, multi-cable
+highlighting and drops, the view and scroll restored after a relaunch, `just run-release`, CPU
+with power on and audio running.
+
+**Try.** `just run`. Drag a cable from an outlet and rest on an inlet: its tooltip shows, clear
+of the pointer. Build two parallel paths into one Output and drag a Reverb across both cables:
+both light blue; drop: both paths feed the Reverb, which feeds the Output (Cmd+Z undoes it in one
+step). Drag a box across two cables in series: the second lights red. Switch to Split view, scroll
+both canvases, quit, relaunch: same view, same place. Power off: Activity Monitor shows TubaRig
+near idle. `just run-release` for playing.
+
+**Gotchas for next session.**
+- Anything that paints engine state must now repaint itself (or be covered by the editors'
+  `live` repaint): the main window no longer repaints everything each frame.
+- `view-state.txt` holds screen offsets: a much smaller window at the next launch can leave the
+  boxes off screen (scroll back; the clamp lets the view return).
+- A bindings file Target whose `node_type` fallback named a variant isn't affected (fallbacks use
+  the type), but a Graph Action `variant name` naming `Shifter` or `Pitch-hold crush` now
+  finds nothing (none in the factory presets).

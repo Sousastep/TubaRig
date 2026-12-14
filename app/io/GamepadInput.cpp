@@ -82,7 +82,9 @@ void GamepadInput::run()
         for (RumbleRequest r; rumbleQueue.pop (r);)
             playRumble (r);
 
-        std::this_thread::sleep_for (std::chrono::microseconds (1000));
+        // 1 kHz while a gamepad is open (its reports come every 8 ms); with none, hot-plug
+        // only needs a look every 10 ms, so the thread mostly sleeps
+        std::this_thread::sleep_for (std::chrono::microseconds (open.empty() ? 10000 : 1000));
     }
 
     SDL_RemoveEventWatch (eventWatch, this);

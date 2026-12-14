@@ -136,10 +136,18 @@ void TransportBar::update()
     const auto now = engine.getTempoSnapshot();
     const bool structural = now.playing != shown.playing || now.beatsPerBar != shown.beatsPerBar || now.bpm != shown.bpm
                             || now.linkEnabled != shown.linkEnabled || now.linkPeers != shown.linkPeers;
+    // Only the lit beat cell moves between those changes: repaint when it does
+    const auto cellOf = [] (const TempoSnapshot& t)
+    {
+        const int beats = std::clamp (t.beatsPerBar, minBeatsPerBar, maxBeatsPerBar);
+        return t.playing ? static_cast<int> (t.barPhase * beats) % beats : -1;
+    };
+    const bool cellMoved = cellOf (now) != cellOf (shown);
     shown = now;
     if (structural)
         updateButtons();
-    repaint();
+    if (structural || cellMoved)
+        repaint();
 }
 
 namespace

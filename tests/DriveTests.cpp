@@ -270,7 +270,7 @@ TEST (Drive, FoldAndCrushInlets)
 {
     const std::vector<std::tuple<const char*, const char*, double>> blocks {
         { "Wavefolder", "Buchla 259", 220.0 }, { "Wavefolder", "Chebyshev", 220.0 },
-        { "Wavefolder", "Liquid", 440.0 }, { "Bitcrusher", "Pitch-hold crush", 220.0 },
+        { "Wavefolder", "Liquid", 440.0 }, { "Bitcrusher", "Pitch-hold", 220.0 },
     };
     for (const auto& [type, variant, f] : blocks)
     {
@@ -329,20 +329,20 @@ TEST (Wavefolder, LiquidKeepsTheLows)
     EXPECT_LT (thdOf (30.0), thdOf (880.0) - 10.0);
 }
 
-// Pitch-hold crush: locked to 16 x the pitch, every alias is a harmonic of the note; a free
+// Pitch-hold: locked to 16 x the pitch, every alias is a harmonic of the note; a free
 // clock puts them between; silence stays exactly silent
 TEST (Bitcrusher, PitchLockPutsAliasesOnHarmonics)
 {
     const auto in = sine (110.0, 1.0, 0.25);
-    NodeRunner locked ("Bitcrusher", "Pitch-hold crush", { { "bits", 16.0f } }, sr, 64, 2);
+    NodeRunner locked ("Bitcrusher", "Pitch-hold", { { "bits", 16.0f } }, sr, 64, 2);
     locked.analysis = tubaAt (110.0);
     const auto a = locked.run (in);
     EXPECT_GT (db (levelAt (a, 1650.0)), db (levelAt (a, 110.0)) - 40.0);  // 1760 - 110, harmonic 15
     EXPECT_LT (db (levelAt (a, 1590.0)), db (levelAt (a, 110.0)) - 60.0);
-    NodeRunner free ("Bitcrusher", "Pitch-hold crush", { { "bits", 16.0f }, { "pitch_lock", 0.0f }, { "hold_hz", 1700.0f } }, sr, 64, 2);
+    NodeRunner free ("Bitcrusher", "Pitch-hold", { { "bits", 16.0f }, { "pitch_lock", 0.0f }, { "hold_hz", 1700.0f } }, sr, 64, 2);
     const auto b = free.run (in);
     EXPECT_GT (db (levelAt (b, 1590.0)), db (levelAt (b, 110.0)) - 40.0);  // 1700 - 110
-    NodeRunner quiet ("Bitcrusher", "Pitch-hold crush", { { "bits", 2.0f } }, sr, 64, 2);
+    NodeRunner quiet ("Bitcrusher", "Pitch-hold", { { "bits", 2.0f } }, sr, 64, 2);
     const auto s = quiet.run (std::vector<float> (4800, 0.0f));
     EXPECT_TRUE (std::all_of (s.begin(), s.end(), [] (float v) { return v == 0.0f; }));
 }

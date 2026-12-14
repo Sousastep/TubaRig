@@ -18,7 +18,7 @@ struct Kind;
             File { id, path }          one per file slot not at its default (a sample)
           Cord { from, fromPort, to, toPort }
 
-    Saved as *.tubarig.json: { "schemaVersion": 5, "kind": "rig", "rig": <DataTree JSON> };
+    Saved as *.tubarig.json: { "schemaVersion": 6, "kind": "rig", "rig": <DataTree JSON> };
     older files are migrated on load (engine/presets/).
     Main thread only. */
 class RigModel
@@ -29,7 +29,7 @@ public:
         v4: Filter SVF is its own type, Multimode Filter (rig_v3_to_v4.cpp).
         v5: dry outlet 0, wet outlet 1 on Stutter, Looper, Delay, Granular, Octaver; their mix
         knobs go (rig_v4_to_v5.cpp). */
-    static constexpr int schemaVersion = 5;
+    static constexpr int schemaVersion = 6;
     static const presets::Kind& presetKind();
 
     RigModel();

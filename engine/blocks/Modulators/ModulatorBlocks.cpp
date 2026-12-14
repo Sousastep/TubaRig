@@ -198,8 +198,7 @@ BlockInfo EnvelopeFollowerBlock::info() const
 {
     BlockInfo b;
     b.type = "Env Follower";
-    b.variant = "Follower";
-    b.inputs = { { "side", PortSpec::autoChannels } };
+        b.inputs = { { "side", PortSpec::autoChannels } };
     b.outputs = { PortSpec::modulation ("out") };
     const auto lin = SmoothMode::linear, mul = SmoothMode::multiplicative;
     b.params = {

@@ -24,6 +24,13 @@ run: build
 run-no-audio: build
     open build/Debug/TubaRig.app --args --no-audio
 
+# Build the app optimised (Release, build/Release/TubaRig.app) and launch it: the effects
+# use far less CPU than in the Debug build. Same signing, so the Microphone permission stays.
+run-release: _configured
+    cmake --build --preset default --config Release --target TubaRig
+    ./scripts/codesign-app.sh build/Release/TubaRig.app
+    open build/Release/TubaRig.app
+
 # GoogleTest suite
 test: build
     ctest --preset default

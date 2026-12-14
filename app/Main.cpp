@@ -231,8 +231,10 @@ public:
             showView (View::perform);
     }
 
-    /** Live redraw at 60 Hz on or off (off = idle phase of just gamepad-rate). */
-    void setRedrawing (bool shouldRedraw) { redrawing = shouldRedraw; }
+    /** Live redraw on or off (off = idle phase of just gamepad-rate). On, the benchmarks
+        (gamepad-rate's redraw phase, canvas-fps) repaint the whole window every frame;
+        normally only what changed repaints. */
+    void setRedrawing (bool shouldRedraw) { redrawing = shouldRedraw; forceRedraw = shouldRedraw; }
 
     void resized() override
     {
@@ -375,6 +377,33 @@ public:
         zooms[rigCanvasPane] = rigEditor.getCanvas().getZoom();
         zooms[bindingCanvasPane] = bindingEditor.getCanvas().getZoom();
         saveZooms();
+        if (viewStateRestored)
+            saveViewState();
+    }
+
+    /** At launch: the view (rig, bindings, perform; split) and both canvases' scroll from
+        view-state.txt; a canvas whose file came from the command line (--rig, --bindings)
+        centres instead. The benchmark modes don't call it, so they neither read nor write it. */
+    void restoreViewState (bool keepRigCentred, bool keepBindingsCentred)
+    {
+        viewStateRestored = true;
+        const auto t = yup::StringArray::fromTokens (viewStateFile().loadFileAsString(), true);
+        if (t.size() < 6)
+            return;
+        if (! keepRigCentred)
+            rigEditor.restoreCanvasOffset ({ t[2].getFloatValue(), t[3].getFloatValue() });
+        if (! keepBindingsCentred)
+            bindingEditor.restoreCanvasOffset ({ t[4].getFloatValue(), t[5].getFloatValue() });
+        const auto v = t[0] == "bindings" ? View::bindings : t[0] == "perform" ? View::perform : View::rig;
+        if (t[1] == "split" && v != View::perform)
+        {
+            view = v;
+            setSplit (true);
+        }
+        else
+        {
+            showView (v);
+        }
     }
 
 private:
@@ -387,6 +416,21 @@ private:
     float zooms[numPanes] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
 
     static yup::File zoomFile() { return AudioEngine::getSettingsDirectory().getChildFile ("ui-zoom.txt"); }
+    static yup::File viewStateFile() { return AudioEngine::getSettingsDirectory().getChildFile ("view-state.txt"); }
+    bool viewStateRestored = false;
+
+    /** "<view> <split|single> <rig x> <rig y> <bindings x> <bindings y>" (canvas scroll offsets). */
+    void saveViewState()
+    {
+        const auto r = rigEditor.getCanvas().getOffset(), b = bindingEditor.getCanvas().getOffset();
+        yup::String text;
+        text << (view == View::bindings ? "bindings" : view == View::perform ? "perform" : "rig") << " " << (split ? "split" : "single") << " "
+             << yup::String (r.getX(), 1) << " " << yup::String (r.getY(), 1) << " " << yup::String (b.getX(), 1) << " "
+             << yup::String (b.getY(), 1);
+        const auto file = viewStateFile();
+        file.getParentDirectory().createDirectory();
+        file.replaceWithText (text);
+    }
 
     void loadZooms()
     {
@@ -527,8 +571,8 @@ private:
         const float statusWidth = tubarig::text::width (laidOutStatus, font) + 4.0f;
         const auto needed = [&] (int mask)
         {
-            float w = 90.0f + 8.0f + 110.0f + 8.0f + 110.0f + 16.0f + 120.0f + 8.0f + 100.0f + 16.0f
-                    + tubarig::TransportBar::widthFor (transportMask (mask));
+            float w = 90.0f + 8.0f + 110.0f + 8.0f + 110.0f + 16.0f + 120.0f + 16.0f
+                    + tubarig::TransportBar::widthFor (transportMask (mask)) + 8.0f + 100.0f;
             if ((mask & hideAudio) == 0) w += 80.0f + 8.0f;
             if ((mask & hideStatus) == 0) w += 16.0f + statusWidth;
             if ((mask & hideTheme) == 0) w += 8.0f + 90.0f;
@@ -556,8 +600,6 @@ private:
         saveButton.setBounds (bar.removeFromLeft (110.0f));
         bar.removeFromLeft (16.0f);
         viewButton.setBounds (bar.removeFromLeft (120.0f));
-        bar.removeFromLeft (8.0f);
-        learnButton.setBounds (bar.removeFromLeft (100.0f));
         bar.removeFromLeft (16.0f);
         transportBar.setHiddenParts (transportMask (hiddenItems));
         transportBar.setBounds (bar.removeFromLeft (tubarig::TransportBar::widthFor (transportMask (hiddenItems))));
@@ -574,6 +616,8 @@ private:
             themeButton.setBounds (bar.removeFromRight (90.0f));
             bar.removeFromRight (8.0f);
         }
+        learnButton.setBounds (bar.removeFromRight (100.0f));  // right side, left of Theme
+        bar.removeFromRight (8.0f);
         statusArea = (hiddenItems & hideStatus) == 0 ? bar.withTrimmedLeft (16.0f) : yup::Rectangle<float>();
     }
 
@@ -641,6 +685,7 @@ private:
     {
         bindingEditor.setLearning (learn);
         updateViewButtons();
+        repaint();  // the High Contrast accent bar under Learn
     }
 
     void updateThemeButton()
@@ -713,6 +758,14 @@ private:
                                                : rig.loadFile (results[0]);
             if (r.failed())
                 flash (r.getErrorMessage());
+            else
+            {
+                // A newly loaded file is centred on screen (the saved scroll is for launch only)
+                if (v != View::bindings)
+                    rigEditor.centreNextRebuild();
+                if (v != View::rig)
+                    bindingEditor.centreNextRebuild();
+            }
             repaint();
         });
     }
@@ -755,7 +808,10 @@ private:
 
     void timerCallback() override
     {
-        gamepad.pollUi();
+        // Nothing repaints unless it changed: with power off (meters frozen) the window is
+        // still, except what the gamepad, the clock or the user moves
+        if (gamepad.pollUi() > 0 && gamepadView.isShowing())
+            gamepadView.repaint();
         transportBar.update();
         if (statusText() != laidOutStatus)
         {
@@ -773,22 +829,26 @@ private:
 
         if (redrawing)
         {
+            // Meters, analysis and binding values move only while the engine runs
+            const bool live = (audio.isStarted() && audio.getEngine().isPowered()) || forceRedraw;
             meterBank.update();
             if (rigEditor.isVisible())
-                rigEditor.update();
+                rigEditor.update (live);
             if (bindingEditor.isVisible())
-                bindingEditor.update();
+                bindingEditor.update (forceRedraw);
             if (activeBindings.isVisible())
                 activeBindings.update();
-            gainStrip.repaint();
+            if (live || rig.getRevision() != gainStripRevision)
+                gainStrip.repaint();
+            gainStripRevision = rig.getRevision();
         }
         GraphAction action;
         while (audio.getEngine().popGraphAction (action))
             rig.applyGraphAction (action);
         audio.getEngine().collectGarbage();
 
-        if (redrawing)
-            repaint();
+        if (forceRedraw)
+            repaint();  // benchmarks: the whole window every frame
     }
 
     void showAudioSettings()
@@ -825,7 +885,8 @@ private:
     double flashUntil = 0.0;
     yup::FileChooser::Ptr chooser;
     std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
-    bool redrawing = true;
+    bool redrawing = true, forceRedraw = false;
+    int gainStripRevision = -1;
     int outputsRevision = -1;
 };
 
@@ -1109,6 +1170,7 @@ public:
 
         rigSession.setAutoSave (false);  // never replace the user's current rig
         rigSession.loadJson (m.toJsonString());
+        content.setRedrawing (true);  // the worst case: every frame, whether or not anything moved
         std::printf ("canvas-fps: %d boxes, %zu cords; settling...\n", static_cast<int> (chain.size()), chain.size() - 1);
         std::fflush (stdout);
         startTimer (1500);
@@ -1335,7 +1397,10 @@ public:
         window->setVisible (true);
         // The benchmark modes keep the default size and never touch the user's saved bounds
         if (! args.contains ("--canvas-fps") && ! args.contains ("--gamepad-rate"))
+        {
             window->restoreBounds();
+            window->getContent().restoreViewState (args.contains ("--rig"), args.contains ("--bindings"));
+        }
 
         window->getContent().showView (argValue ("--view"));
 

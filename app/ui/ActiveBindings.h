@@ -33,6 +33,8 @@ private:
     Engine& engine;
     std::vector<Row> rows;
     std::vector<std::string> missing;  // "t3: delay.feedback"
+    bool wasHighlighted = false;
+    int shownRevision = -1, shownBindingRevision = -1;  // the name and notes change with a load
 };
 
 } // namespace tubarig

@@ -94,7 +94,7 @@ private:
     double aLow = 0.0, aDc = 0.0;
 };
 
-/** Bitcrusher Pitch-hold crush (bitcrush_pitch_hold [4]; Werner DAFx-13, Parker et al.
+/** Bitcrusher Pitch-hold (bitcrush_pitch_hold [4]; Werner DAFx-13, Parker et al.
     DAFx-16): requantize to Bits (mid-tread: silence stays silence), held by a clock locked to
     Pitch ratio x the tuba's pitch (7b, held between notes), so the aliasing folds onto
     harmonics; Free rate when unlocked or before the first note. Each step lands at its
@@ -108,7 +108,7 @@ public:
 
 protected:
     const char* familyName() const override { return "Bitcrusher"; }
-    const char* variantName() const override { return "Pitch-hold crush"; }
+    const char* variantName() const override { return "Pitch-hold"; }
     const char* modInletName() const override { return "crush"; }
     int oversampling() const override { return 1; }
     int coreLatency() const override { return 1; }

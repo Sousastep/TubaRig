@@ -631,3 +631,37 @@ TEST (BindingEdits, InsertOnWireAndExtract)
     ASSERT_TRUE (bedits::extractBlock (m, "curve"));
     EXPECT_GE (wireIndex ("splitaxes", "target"), 0);     // Value -> Value joined
 }
+
+// A box dropped on several wires: only wires from one outlet can share its inlet (an inlet takes
+// one wire); it then feeds every target.
+TEST (BindingEdits, InsertOnSeveralWires)
+{
+    BindingModel m;
+    for (const char* t : { "AnalogTrigger", "Scale", "Curve", "AnalogTrigger", "Target", "Smooth" })
+        bedits::addBlock (m, t, 0, 0);
+    ASSERT_TRUE (bedits::connect (m, "analogtrigger", 0, "scale", 0));
+    ASSERT_TRUE (bedits::connect (m, "analogtrigger", 0, "curve", 0));
+    ASSERT_TRUE (bedits::connect (m, "analogtrigger2", 0, "target", 0));
+    const auto wireIndex = [&] (const char* from, const char* to)
+    {
+        const auto all = bedits::wires (m);
+        for (std::size_t i = 0; i < all.size(); ++i)
+            if (all[i].getProperty (bids::from).toString() == from && all[i].getProperty (bids::to).toString() == to)
+                return static_cast<int> (i);
+        return -1;
+    };
+    const int a = wireIndex ("analogtrigger", "scale"), b = wireIndex ("analogtrigger", "curve"), c = wireIndex ("analogtrigger2", "target");
+    EXPECT_EQ (bedits::insertableCords (m, "smooth", { a, c, b }), (std::vector<int> { a, b }));  // c has another source
+    EXPECT_EQ (bedits::insertableCordsForType (m, "Smooth", { c, a }), std::vector<int> { c });
+    EXPECT_FALSE (bedits::insertOnCords (m, "smooth", { a, c }));
+
+    const auto before = m.toJsonString();
+    ASSERT_TRUE (bedits::insertOnCords (m, "smooth", { a, b }));
+    EXPECT_GE (wireIndex ("analogtrigger", "smooth"), 0);
+    EXPECT_GE (wireIndex ("smooth", "scale"), 0);
+    EXPECT_GE (wireIndex ("smooth", "curve"), 0);
+    EXPECT_EQ (wireIndex ("analogtrigger", "scale"), -1);
+    EXPECT_EQ (bedits::wires (m).size(), 4u);
+    ASSERT_TRUE (m.getUndoManager().undo());  // one undo step
+    EXPECT_EQ (m.toJsonString(), before);
+}

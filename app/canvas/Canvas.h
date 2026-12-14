@@ -48,7 +48,8 @@ struct CanvasCord
     AudioGraphModel. One component paints everything (no child per box), so 20+ boxes
     with meters stay cheap. Edits are reported through the callbacks; the owner changes
     its model and calls setContent() again. */
-class Canvas : public yup::Component
+class Canvas : public yup::Component,
+               private yup::Timer
 {
 public:
     Canvas();
@@ -79,13 +80,21 @@ public:
     /** Index of the cord under a screen point, or -1. */
     int cordAt (yup::Point<float> screen) const;
 
-    /** Palette drag preview: a box outline centred on a screen point (nullopt hides it). If
-        the editor inserts on cords (onDroppedOnCord is set), the cord the outline touches
-        is highlighted: blue if `allowed` (cord index) says a drop inserts there, else red. */
-    void setDropPreview (std::optional<yup::String> label, yup::Point<float> screen, std::function<bool (int cord)> allowed = {});
+    /** Of the cords a dropped box touches (nearest its centre first), the ones it would go into. */
+    using DropFilter = std::function<std::vector<int> (const std::vector<int>& touched)>;
 
-    /** The cord highlighted blue for a drop (palette preview or a dragged box), or -1. */
-    int getDropCord() const noexcept { return hoverAllowed ? hoverCord : -1; }
+    /** Palette drag preview: a box outline centred on a screen point (nullopt hides it). If
+        the editor inserts on cords (onDroppedOnCords is set), every cord the outline touches
+        is highlighted: blue if `allowed` keeps it (a drop inserts there), else red. Unset:
+        only the nearest. */
+    void setDropPreview (std::optional<yup::String> label, yup::Point<float> screen, DropFilter allowed = {});
+
+    /** The cords highlighted blue for a drop (palette preview or a dragged box). */
+    const std::vector<int>& getDropCords() const noexcept { return dropCords; }
+
+    /** The scroll position (screen offset of the canvas origin), for saving and restoring. */
+    yup::Point<float> getOffset() const noexcept { return offset; }
+    void setOffset (yup::Point<float> newOffset) { offset = newOffset; repaint(); }
 
     /** Scrolls so the boxes' bounding box is centred (at the current zoom). */
     void centreOnBoxes();
@@ -107,8 +116,8 @@ public:
     std::function<void()> onActivated;
 
     /** Hover tooltip for a port: its title and description ("" title: none). Shown after the
-        pointer rests on the port for tooltipDelayMs; the canvas repaints every frame (editors
-        call repaint() at 60 Hz), so it appears on time. */
+        pointer rests on the port for tooltipDelayMs (a one-shot timer repaints then), also
+        while dragging a cord; placed clear of the pointer. */
     std::function<std::pair<yup::String, yup::String> (const std::string& boxId, bool isInput, int port)> portHelp;
     static constexpr double tooltipDelayMs = 500.0;
 
@@ -119,9 +128,11 @@ public:
     std::function<bool (const std::string& from, int fromPort, const std::string& to, int toPort)> canConnect;
     std::function<void (int cordIndex)> onDisconnect;
     std::function<void (const std::vector<std::pair<std::string, yup::Point<float>>>& moved)> onMoved;
-    std::function<void (const std::string& id, int cordIndex)> onDroppedOnCord;
-    /** Whether a dragged box can be inserted into a cord (blue) or not (red). */
-    std::function<bool (const std::string& id, int cordIndex)> canDropOnCord;
+    /** A lone dragged box dropped on cords: the blue ones (all inserted in one edit). */
+    std::function<void (const std::string& id, const std::vector<int>& cords)> onDroppedOnCords;
+    /** Of the cords a dragged box touches (nearest first), the ones it can go into (blue);
+        the rest light red. Unset: the nearest, if the box is unconnected. */
+    std::function<std::vector<int> (const std::string& id, const std::vector<int>& touched)> canDropOnCords;
     /** Shift-drag a box: pull it out of its cords and join them (as in Max). Return true if
         it was pulled out; false and the drag is an ordinary shift-select drag. */
     std::function<bool (const std::string& id)> onExtract;
@@ -161,7 +172,7 @@ private:
     float labelWidth (const CanvasBox& box) const;
     std::optional<PortHit> wireTargetAt (yup::Point<float> screen) const;
     bool wireAllowed (const PortHit& target) const;
-    int cordTouching (yup::Rectangle<float> screen, const std::string& ignoreBox = {}) const;
+    std::vector<int> cordsTouching (yup::Rectangle<float> screen, const std::string& ignoreBox = {}) const;
     void startBoxDrag();
     yup::Rectangle<float> previewBounds() const;
     void clampOffset (yup::Point<float> previous);
@@ -183,16 +194,17 @@ private:
     yup::Point<float> downScreen, lastScreen, panStart;
     std::vector<std::pair<int, yup::Point<float>>> dragStart;  // box index, start pos
     PortHit wireFrom;
-    int hoverCord = -1;  // drop target while dragging a box or a palette item
-    bool hoverAllowed = false;  // blue (inserts) or red (can't)
-    std::function<bool (int)> previewAllowed;
+    std::vector<int> hoverCords;  // cords touched while dragging a box or a palette item
+    std::vector<int> dropCords;   // of those, the ones a drop inserts into (blue; the rest red)
     std::string shiftDownId;  // shift-press on a box: select toggle on click, extract on drag
     std::optional<PortHit> wireTarget;  // port under a dragged cord
     static constexpr float scrollMargin = 60.0f;  // screen px past the furthest boxes
 
     std::optional<PortHit> tipPort;  // the port under the resting pointer
-    yup::Point<float> tipAt;
+    yup::Point<float> tipAt;  // the pointer
     double tipSince = 0.0;
+    bool tipShown = false;  // drawn in the last paint
+    void timerCallback() override;
 
     PaintStats stats;
     void paintContent (yup::Graphics& g);

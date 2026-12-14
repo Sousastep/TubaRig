@@ -317,24 +317,116 @@ bool extractBlock (RigModel& model, const std::string& id)
     return true;
 }
 
-bool insertOnCord (RigModel& model, const std::string& id, int cordIndex)
+namespace
 {
-    if (! canInsertOnCord (model, id, cordIndex))
+/** The touched cords a block of this kind can go into together, greedily in the given order:
+    each must match the block's inlet 0 / outlet 0 kind, and the result must not loop (one of
+    the cords' targets reaching one of their sources once those cords are gone). */
+std::vector<int> pickCords (const RigModel& model, const CatalogEntry& entry, const std::vector<int>& touched)
+{
+    const auto all = cords (model);
+    std::vector<CordRef> refs;
+    for (const auto& c : all)
+        refs.push_back (cordOf (c));
+
+    const auto loops = [&refs] (const std::vector<int>& chosen)
+    {
+        const std::set<int> gone (chosen.begin(), chosen.end());
+        std::multimap<std::string, std::string> next;
+        for (std::size_t i = 0; i < refs.size(); ++i)
+            if (gone.count (static_cast<int> (i)) == 0)
+                next.emplace (refs[i].from, refs[i].to);
+        std::set<std::string> sources;
+        for (const int c : chosen)
+            sources.insert (refs[static_cast<std::size_t> (c)].from);
+        for (const int c : chosen)
+        {
+            std::set<std::string> seen;
+            std::vector<std::string> stack { refs[static_cast<std::size_t> (c)].to };
+            while (! stack.empty())
+            {
+                const auto n = stack.back();
+                stack.pop_back();
+                if (sources.count (n) != 0)
+                    return true;
+                if (! seen.insert (n).second)
+                    continue;
+                const auto [b, e] = next.equal_range (n);
+                for (auto it = b; it != e; ++it)
+                    stack.push_back (it->second);
+            }
+        }
+        return false;
+    };
+
+    std::vector<int> chosen;
+    for (const int c : touched)
+    {
+        if (c < 0 || c >= static_cast<int> (refs.size()) || std::find (chosen.begin(), chosen.end(), c) != chosen.end())
+            continue;
+        const auto& cord = refs[static_cast<std::size_t> (c)];
+        PortKind kind {};
+        if (! outKind (model, cord.from, cord.fromPort, kind) || ! fitsCord (entry, kind))
+            continue;
+        chosen.push_back (c);
+        if (loops (chosen))
+            chosen.pop_back();
+    }
+    return chosen;
+}
+} // namespace
+
+std::vector<int> insertableCords (const RigModel& model, const std::string& id, const std::vector<int>& touched)
+{
+    const auto* entry = entryFor (model, id);
+    if (entry == nullptr)
+        return {};
+    for (const auto& c : cords (model))
+        if (str (c, ids::from) == id || str (c, ids::to) == id)
+            return {};
+    return pickCords (model, *entry, touched);
+}
+
+std::vector<int> insertableCordsForType (const RigModel& model, const std::string& type, const std::vector<int>& touched)
+{
+    const auto* entry = findCatalogEntry (type, {});
+    return entry != nullptr ? pickCords (model, *entry, touched) : std::vector<int> {};
+}
+
+bool insertOnCords (RigModel& model, const std::string& id, const std::vector<int>& cordIndices)
+{
+    if (cordIndices.empty() || insertableCords (model, id, cordIndices).size() != cordIndices.size())
         return false;
     const auto all = cords (model);
-    const auto cord = cordOf (all[static_cast<std::size_t> (cordIndex)]);
-    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Insert on cord");
+    std::vector<CordRef> refs;
+    for (const int c : cordIndices)
+        refs.push_back (cordOf (all[static_cast<std::size_t> (c)]));
+
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), cordIndices.size() > 1 ? "Insert on cords" : "Insert on cord");
     {
         auto tree = model.getTree();
         auto tx = tree.beginTransaction (&model.getUndoManager());
-        tx.removeChild (all[static_cast<std::size_t> (cordIndex)]);
+        for (const int c : cordIndices)
+            tx.removeChild (all[static_cast<std::size_t> (c)]);
     }
-    addCord (model, cord.from, cord.fromPort, id, 0);
-    addCord (model, id, 0, cord.to, cord.toPort);
-    // A dry/wet block (Delay, Octaver, Stutter...) sends both its dry and its wet onward
-    if (const auto* entry = entryFor (model, id); entry != nullptr && entry->dryWet && sameKind (model, id, 1, cord.to, cord.toPort))
-        addCord (model, id, 1, cord.to, cord.toPort);
+    // Every source into inlet 0 (they mix), outlet 0 into every target
+    const auto* entry = entryFor (model, id);
+    for (const auto& cord : refs)
+    {
+        if (! hasCord (model, cord.from, cord.fromPort, id, 0))
+            addCord (model, cord.from, cord.fromPort, id, 0);
+        if (! hasCord (model, id, 0, cord.to, cord.toPort))
+            addCord (model, id, 0, cord.to, cord.toPort);
+        // A dry/wet block (Delay, Octaver, Stutter...) sends both its dry and its wet onward
+        if (entry != nullptr && entry->dryWet && sameKind (model, id, 1, cord.to, cord.toPort) && ! hasCord (model, id, 1, cord.to, cord.toPort))
+            addCord (model, id, 1, cord.to, cord.toPort);
+    }
     return true;
+}
+
+bool insertOnCord (RigModel& model, const std::string& id, int cordIndex)
+{
+    return canInsertOnCord (model, id, cordIndex) && insertOnCords (model, id, { cordIndex });
 }
 
 bool canWire (const RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)

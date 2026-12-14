@@ -168,7 +168,7 @@ TEST (NoiseGate, OpensClosesHysteresisAndLowNotes)
         const double t = static_cast<double> (i) / sr;
         in[i] = static_cast<float> (noise + (t > 0.1 && t < 0.4 ? 0.1 * std::sin (2.0 * pi * 110.0 * t) : 0.0));
     }
-    NodeRunner gate ("Noise Gate", "Gate", {}, sr, 64);
+    NodeRunner gate ("Noise Gate", "", {}, sr, 64);
     const auto out = gate.run (in);
     EXPECT_NEAR (rmsDb (out, 0.15, 0.35), rmsDb (in, 0.15, 0.35), 0.01);       // open: unity
     EXPECT_LT (rmsDb (out, 0.8, 1.0), rmsDb (in, 0.8, 1.0) - 60.0);              // shut on the noise
@@ -179,12 +179,12 @@ TEST (NoiseGate, OpensClosesHysteresisAndLowNotes)
 
     // Hysteresis: -48 dBFS (between -45 open and -51 close) doesn't open a shut gate, but holds an open one
     const auto between = tone (110.0, 0.6, [] (double) { return fromDb (-48.0); });
-    EXPECT_LT (rmsDb (NodeRunner ("Noise Gate", "Gate", {}, sr, 64).run (between), 0.3, 0.6), -48.0 - 3.01 - 60.0);
+    EXPECT_LT (rmsDb (NodeRunner ("Noise Gate", "", {}, sr, 64).run (between), 0.3, 0.6), -48.0 - 3.01 - 60.0);
     const auto dropped = tone (110.0, 1.0, [] (double t) { return t < 0.2 ? 0.1 : fromDb (-48.0); });
-    EXPECT_NEAR (rmsDb (NodeRunner ("Noise Gate", "Gate", {}, sr, 64).run (dropped), 0.6, 1.0), -48.0 - 3.01, 0.05);
+    EXPECT_NEAR (rmsDb (NodeRunner ("Noise Gate", "", {}, sr, 64).run (dropped), 0.6, 1.0), -48.0 - 3.01, 0.05);
 
     // A 30 Hz note at -40 dBFS with no hold: the 25 ms peak hold rides its quiet half-cycles
-    NodeRunner low ("Noise Gate", "Gate", { { "hold_ms", 0.0f } }, sr, 64);
+    NodeRunner low ("Noise Gate", "", { { "hold_ms", 0.0f } }, sr, 64);
     low.run (tone (30.0, 1.0, [] (double) { return 0.01; }));
     EXPECT_LT (*std::max_element (low.modOut().begin() + static_cast<std::ptrdiff_t> (0.1 * sr), low.modOut().end()), 0.001f);
 }

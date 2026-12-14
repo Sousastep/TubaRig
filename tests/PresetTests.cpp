@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <map>
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/RigDescription.h"
 #include "engine/graph/RigEdits.h"
@@ -77,11 +78,14 @@ TEST (Presets, OldFilesLoadAndMigrate)
         ASSERT_TRUE (RigModel::loadFromFile (f, m).wasOk());
         // Content untouched, except DJ Filter Sweep's sign flip (v3; checked in DjFilterSweepMigrates)
         // and Filter SVF's new type (v4; checked in FilterSvfBecomesMultimode), and the dry/wet
-        // outlets (v5; checked in DryWetOutletsMigrate)
+        // outlets (v5; checked in DryWetOutletsMigrate), and the doubled variant names (v6;
+        // checked in DoubledVariantNamesMigrate)
         const auto text = f.loadFileAsString();
         const bool dryWet = text.contains ("\"Delay\"") || text.contains ("\"Granular\"") || text.contains ("\"Octaver\"")
                          || text.contains ("\"Stutter\"") || text.contains ("\"Looper\"");
-        if (! text.contains ("\"DJ Filter\"") && ! text.contains ("\"SVF\"") && ! dryWet)
+        const bool doubled = text.contains ("\"Noise Gate\"") || text.contains ("\"Env Follower\"") || text.contains ("\"Pitch Shifter\"")
+                          || text.contains ("\"Bitcrusher\"");
+        if (! text.contains ("\"DJ Filter\"") && ! text.contains ("\"SVF\"") && ! dryWet && ! doubled)
             EXPECT_TRUE (m.getTree().isEquivalentTo (yup::DataTree::fromJson (raw.getProperty ("rig", {}))));
 
         const auto saved = m.toJsonString();
@@ -318,6 +322,29 @@ TEST (Presets, DryWetOutletsMigrate)
         wetCords += c.fromPort == 1 ? 1 : 0;
     EXPECT_EQ (stutterToDelay, 1);  // the stutter outlet fed the delay: now port 1
     EXPECT_EQ (wetCords, 5);        // its five echoes in series
+}
+
+// v6: variant names that repeated their type go (Noise Gate, Env Follower) or change (Pitch
+// Shifter Two-tap, Bitcrusher Pitch-hold); other variants of those types stay.
+TEST (Presets, DoubledVariantNamesMigrate)
+{
+    const char* v5 = R"({ "schemaVersion": 5, "kind": "rig", "rig": { "type": "Rig", "properties": {}, "children": [
+        { "type": "Node", "properties": { "id": "g", "type": "Noise Gate", "variant": "Gate" }, "children": [] },
+        { "type": "Node", "properties": { "id": "e", "type": "Env Follower", "variant": "Follower" }, "children": [] },
+        { "type": "Node", "properties": { "id": "p", "type": "Pitch Shifter", "variant": "Shifter" }, "children": [] },
+        { "type": "Node", "properties": { "id": "i", "type": "Pitch Shifter", "variant": "Interval" }, "children": [] },
+        { "type": "Node", "properties": { "id": "b", "type": "Bitcrusher", "variant": "Pitch-hold crush" }, "children": [] } ] } })";
+    RigModel m;
+    ASSERT_TRUE (RigModel::fromJsonString (v5, m).wasOk());
+    std::map<std::string, std::string> variants;
+    for (const auto& n : RigDescription::fromModel (m).nodes)
+        variants[n.id] = n.variant;
+    EXPECT_EQ (variants["g"], "");
+    EXPECT_EQ (variants["e"], "");
+    EXPECT_EQ (variants["p"], "Two-tap");
+    EXPECT_EQ (variants["i"], "Interval");
+    EXPECT_EQ (variants["b"], "Pitch-hold");
+
 }
 
 TEST (Presets, RefusesWhatItCannotRead)

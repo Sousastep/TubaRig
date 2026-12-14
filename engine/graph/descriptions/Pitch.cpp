@@ -82,7 +82,7 @@ void addPitch (std::vector<Block>& b)
                      { "degree2", "Voice 2, in scale steps above your note. Off = one voice only." },
                      { "glide_ms", "How long the voices slide to a new note, in milliseconds." },
                      { "tuning", "Equal: like a piano. Just: pure intervals that ring smoother." } } });
-    b.push_back ({ "Pitch Shifter", "Shifter",
+    b.push_back ({ "Pitch Shifter", "Two-tap",
                    "Shifts your whole sound up or down by up to two octaves.",
                    "Written for TubaRig (pitch-synchronous two-tap delay shifter).",
                    { { "semitones", "How far to shift, in semitones: +12 an octave up, -12 an octave down." },
