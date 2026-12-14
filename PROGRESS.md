@@ -4097,5 +4097,5 @@ beside its own `id`, `type`, `x`, `y`, so a setting named `type` overwrote the b
 bindings stopped compiling and every live value on the canvas went blank. The setting is now
 **`arg_type`** (same choices). New test `OscBindings.SettingsNeverOverwriteTheBlocksOwnProperties`:
 no block's setting may be named id, type, x or y, and setting arg_type through the editor keeps the
-block an OscSend. Checked by the human before the fix: MIDI works, and OscSend at its default
-type reaches Max.
+block an OscSend. Checked by the human: MIDI works, and after the fix all four arg_types (float,
+int, bool, none) reach Max.
