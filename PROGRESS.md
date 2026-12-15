@@ -1501,10 +1501,10 @@ fine drag; Split view only for the reveal; a fading ring, held steady with Reduc
 **Gates.** `just build` 0 warnings; `just test` pass (+ `Bindings.BoundParamsNameTheirTargets`:
 two Targets on Mix and one on Decay name exactly their blocks; the node-type fallback test checks
 an unresolved Target isn't named); `just rtsan` clean; `just swap-test` PASS (32/64/128);
-`just canvas-fps 5 --no-audio` 60.0 fps (paint 0.99 ms). **Not checked in the app:** full-screen
-clicks were blocked by Lunar's overlay window this session, so the ring, the reveal and
-Option-click haven't been seen. The canvas code has no headless test (the test target doesn't
-link `app/`).
+`just canvas-fps 5 --no-audio` 60.0 fps (paint 0.99 ms). Checked by the human in the app: a
+blue param click opens Split view and flashes its Target, Option-click learns, Learn drops flash.
+(The agent's own full-screen check was blocked by Lunar's overlay window; the canvas code has no
+headless test, as the test target doesn't link `app/`.)
 
 **Try.** `just run` (Rig view, Learn off). Click a blue param in the Inspector (e.g. Filter JB LPF
 Cutoff): Split view opens and its Target(s) glow on the Bindings canvas, fading in 1.5 s.
