@@ -347,6 +347,7 @@ Each ends with gates green and a short demo note.
 - **Ableton Live Link** (<https://github.com/Ableton/link>): share tempo, beat phase and start/stop with Live and other Link apps on the network. The Clock block follows or leads the Link session; the audio thread reads Link's realtime-safe session state each block. **License:** Link is GPLv2+; TubaRig is GPL-2.0-or-later for exactly this reason, so Link can be built in directly.
 - **MIDI and OSC:** built in milestone 10 (`PLAN_MIDI_OSC.md`): MIDI in and out, OSC out. OSC in waits for a request.
 - **More gamepads:** DualSense (gyro, touchpad), Switch Pro, 8BitDo via SDL mappings (`gamecontrollerdb.txt`).
+- **Performance capture and replay:** first-class capture and replay of an optional take containing dry microphone audio, raw controller trajectories, button events, tempo and transport information, the initial rig and binding configuration, and relevant parameter changes — a single capability supporting several otherwise independent activities.
 
 ---
 
