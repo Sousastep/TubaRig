@@ -154,6 +154,8 @@ public:
         int latency = 0;
     };
     std::vector<NodeView> getNodes() const;
+    /** Main thread view of the rig's cords as last compiled, with their compensation delays. */
+    std::vector<RigCompiler::State::CompiledCord> getCords() const;
 
     std::string getLastError() const;
     std::string getLastWarnings() const;
@@ -238,6 +240,7 @@ private:
     int maxBlock = 0;
     std::string lastError, lastWarnings;
     std::vector<NodeView> nodeViews;
+    std::vector<RigCompiler::State::CompiledCord> cordViews;
     float cpuBudget = 0.7f;
     mutable std::map<std::string, float> typeCosts;  // "type/variant" -> last seen ns per sample
     std::atomic<int> cpuGuardWaits { 0 };

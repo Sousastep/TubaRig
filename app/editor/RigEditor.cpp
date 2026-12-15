@@ -113,6 +113,7 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     };
     canvas.onVariantClicked = [this] (const std::string& id, yup::Rectangle<float> area) { showVariantMenu (id, area); };
     canvas.onBackgroundMenu = [this] (yup::Point<float> pos, yup::Point<float> screen) { showAddMenu (pos, screen); };
+    canvas.onCordMenu = [this] (int cord, yup::Point<float> screen) { showCordMenu (cord, screen); };
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintMeters (g, box, r); };
     canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
     {
@@ -239,7 +240,7 @@ void RigEditor::rebuild()
             const bool mod = entry != nullptr && fromPort >= 0 && fromPort < entry->numOutputs
                           && entry->outputKinds[static_cast<std::size_t> (fromPort)] == PortKind::mod;
             cords.push_back ({ from, fromPort, prop (c, ids::to), static_cast<int> (c.getProperty (ids::toPort)),
-                               mod ? CordStyle::mod : CordStyle::audio });
+                               mod ? CordStyle::mod : CordStyle::audio, ! edits::compensates (c) });
         }
     }
     canvas.setContent (std::move (boxes), std::move (cords));
@@ -386,10 +387,10 @@ void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectan
         g.fillRect (x, r.getBottom() - h, w, h);
         x += w + 1.0f;
     }
-    if (m->grDb >= 0.0f)  // gain reduction: down from the top, 0..24 dB
+    if (m->grShare >= 0.0f)  // gain reduction: down from the top, 0..24 dB (a Gate: how closed)
     {
         g.setFillColor (theme::colors.mod);
-        g.fillRect (x, r.getY(), w, r.getHeight() * std::min (1.0f, m->grDb / 24.0f));
+        g.fillRect (x, r.getY(), w, r.getHeight() * m->grShare);
         x += w + 1.0f;
     }
     if (const auto* looper = dynamic_cast<const LooperSource*> (m->node.get()))
@@ -566,6 +567,41 @@ void RigEditor::showVariantMenu (const std::string& id, yup::Rectangle<float> ar
         if (chosen <= 0)
             return;
         edits::setVariant (session.getModelForEdit(), id, variants[static_cast<std::size_t> (chosen - 1)]);
+        commit();
+    });
+}
+
+void RigEditor::showCordMenu (int cordIndex, yup::Point<float> screen)
+{
+    const auto all = edits::cords (session.getModel());
+    if (cordIndex < 0 || cordIndex >= static_cast<int> (all.size()))
+        return;
+    const auto& cord = all[static_cast<std::size_t> (cordIndex)];
+    const bool on = edits::compensates (cord);
+
+    // On: say how much delay it adds now (as last compiled)
+    yup::String label ("Latency compensation");
+    if (on)
+    {
+        const auto from = prop (cord, ids::from), to = prop (cord, ids::to);
+        const int fromPort = static_cast<int> (cord.getProperty (ids::fromPort)), toPort = static_cast<int> (cord.getProperty (ids::toPort));
+        for (const auto& c : engine.getCords())
+            if (c.cord.from == from && c.cord.to == to && c.cord.fromPort == fromPort && c.cord.toPort == toPort)
+            {
+                const double sr = engine.getSampleRate();
+                label << (c.delay <= 0 || sr <= 0.0 ? yup::String (" (adds none)")
+                                                   : " (adds " + yup::String (1000.0 * c.delay / sr, 1) + " ms)");
+                break;
+            }
+    }
+
+    menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
+    menu->addItem (label, 1, true, on);
+    menu->show ([this, cordIndex, on] (int chosen)
+    {
+        if (chosen != 1)
+            return;
+        edits::setCompensation (session.getModelForEdit(), cordIndex, ! on);
         commit();
     });
 }

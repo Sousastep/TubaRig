@@ -540,6 +540,22 @@ void Canvas::paint (yup::Graphics& g)
     stats.maxMs = std::max (stats.maxMs, ms);
 }
 
+void Canvas::paintBreakMark (yup::Graphics& g, yup::Point<float> from, yup::Point<float> to) const
+{
+    // Two short parallel ticks across the cord, 16 px before the inlet (or mid-cord if short)
+    const float dx = to.getX() - from.getX(), dy = to.getY() - from.getY();
+    const float len = std::sqrt (dx * dx + dy * dy);
+    if (len < 1.0f)
+        return;
+    const float ux = dx / len, uy = dy / len;
+    const float back = std::min (16.0f * zoom, 0.5f * len), half = 5.0f * zoom, gap = 2.5f * zoom;
+    for (const float k : { -gap, gap })
+    {
+        const float cx = to.getX() - ux * (back + k), cy = to.getY() - uy * (back + k);
+        g.strokeLine (yup::Point<float> (cx - uy * half, cy + ux * half), yup::Point<float> (cx + uy * half, cy - ux * half));
+    }
+}
+
 void Canvas::paintContent (yup::Graphics& g)
 {
     g.setFillColor (paper);
@@ -557,8 +573,11 @@ void Canvas::paintContent (yup::Graphics& g)
         const bool lit = static_cast<int> (i) == selectedCord || hovered;
         g.setStrokeColor (hovered && ! allowed ? red : (lit ? blue : (c.style == CordStyle::mod ? modColor : ink)));
         g.setStrokeWidth ((c.style == CordStyle::audio ? 2.0f : 1.0f) * std::max (1.0f, zoom) + (hovered ? 1.0f : 0.0f));
-        strokeStyled (g, canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], c.fromPort)),
-                      canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], c.toPort)), c.style, zoom);
+        const auto from = canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], c.fromPort));
+        const auto to = canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], c.toPort));
+        strokeStyled (g, from, to, c.style, zoom);
+        if (c.uncompensated)
+            paintBreakMark (g, from, to);
     }
 
     for (const auto& box : boxes)
@@ -625,7 +644,16 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
 
     if (e.isRightButtonDown())
     {
-        if (onBackgroundMenu && boxAt (pos) < 0)
+        if (boxAt (pos) >= 0)
+            return;
+        if (const int c = cordAt (pos); c >= 0 && onCordMenu)
+        {
+            selectedCord = c;
+            selection.clear();
+            repaint();
+            onCordMenu (c, pos);
+        }
+        else if (onBackgroundMenu)
             onBackgroundMenu (screenToCanvas (pos), pos);
         return;
     }

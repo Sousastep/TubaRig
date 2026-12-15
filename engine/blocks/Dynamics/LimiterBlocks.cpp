@@ -24,7 +24,7 @@ BlockInfo CleanLimiter::info() const
     BlockInfo b;
     b.type = "Limiter";
     b.variant = "Clean";
-    b.inputs = { { "in", PortSpec::autoChannels } };
+    b.inputs = { mainInlet(), sidechainInlet() };
     b.outputs = { { "out", PortSpec::autoChannels }, grOutlet() };
     b.params = {
         { "gain_db", "Gain", -24.0f, 36.0f, 0.0f, Taper::linear, "dB", lin, 20.0f, "gain" },
@@ -57,8 +57,8 @@ void CleanLimiter::prepare (double sampleRate, int maxBlockSize)
     allocateGainReduction (maxBlockSize);
     prepareGainReductionFollower (sr);
     const int maxWindow = lookaheadSamples (2);
-    for (auto& r : ring)
-        r.assign (static_cast<std::size_t> (maxLatencySamples() + taps + 1), 0.0f);
+    for (auto* r : { &ring[0], &ring[1], &keyRing[0], &keyRing[1] })
+        r->assign (static_cast<std::size_t> (maxLatencySamples() + taps + 1), 0.0f);
     for (int j = 0; j < 2; ++j)
     {
         held[static_cast<std::size_t> (j)].prepare (maxWindow);
@@ -101,8 +101,8 @@ void CleanLimiter::restartWindows (int length) noexcept
 
 void CleanLimiter::reset() noexcept
 {
-    for (auto& r : ring)
-        std::fill (r.begin(), r.end(), 0.0f);
+    for (auto* r : { &ring[0], &ring[1], &keyRing[0], &keyRing[1] })
+        std::fill (r->begin(), r->end(), 0.0f);
     ringPos = 0;
     tap = oldTap = latencySamples();
     fade = 0;
@@ -122,6 +122,10 @@ void CleanLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcept
     auto& out = *audio.outputs[0];
     const int numCh = std::min (2, out.getNumChannels());
     const int inCh = in.getNumChannels();
+    const bool keyed = isKeyed (audio);
+    const auto& key = keyInput (audio);
+    const int keyCh = key.getNumChannels();
+    const int detCh = keyed ? std::max (numCh, keyCh) : numCh;
 
     // Maximize: Threshold raises the input and the limit sits at 0 dBFS; Gain moves to the output
     const bool maxi = getParam (maximize) >= 0.5f;
@@ -146,6 +150,10 @@ void CleanLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcept
     }
     const int size = static_cast<int> (ring[0].size());
     const auto at = [&] (int c, int back) { return static_cast<double> (ring[static_cast<std::size_t> (c)][static_cast<std::size_t> ((ringPos - back + size) % size)]); };
+    // The detector reads the sidechain's ring when it is wired (with the same Gain)
+    const auto det = [&] (int c, int back) {
+        return keyed ? static_cast<double> (keyRing[static_cast<std::size_t> (c)][static_cast<std::size_t> ((ringPos - back + size) % size)]) : at (c, back);
+    };
 
     for (int i = 0; i < n; ++i)
     {
@@ -156,8 +164,13 @@ void CleanLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcept
         const double limitDb = ceilingDbNow + (mode == softClip ? 3.0 : 0.0);
 
         for (int ch = 0; ch < 2; ++ch)
+        {
             ring[static_cast<std::size_t> (ch)][static_cast<std::size_t> (ringPos)] =
                 static_cast<float> (static_cast<double> (in.channel (std::min (ch, inCh - 1))[i]) * pre);
+            if (keyed)
+                keyRing[static_cast<std::size_t> (ch)][static_cast<std::size_t> (ringPos)] =
+                    static_cast<float> (static_cast<double> (key.channel (std::min (ch, keyCh - 1))[i]) * pre);
+        }
 
         // Detector: the sample detectorDelay back (and, for True Peak, the three points
         // between it and the next), as L/R or M/S levels
@@ -174,20 +187,21 @@ void CleanLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcept
                 peakB = std::max (peakB, std::abs (r));
             }
         };
-        measure (at (0, detectorDelay), at (numCh > 1 ? 1 : 0, detectorDelay));
+        const int second = detCh > 1 ? 1 : 0;
+        measure (det (0, detectorDelay), det (second, detectorDelay));
         if (mode == truePeak)
             for (const auto& h : phase)
             {
                 double l = 0.0, r = 0.0;
                 for (int k = 0; k < taps; ++k)
                 {
-                    l += h[static_cast<std::size_t> (k)] * at (0, k);
-                    r += h[static_cast<std::size_t> (k)] * at (numCh > 1 ? 1 : 0, k);
+                    l += h[static_cast<std::size_t> (k)] * det (0, k);
+                    r += h[static_cast<std::size_t> (k)] * det (second, k);
                 }
                 measure (l, r);
             }
         if (numCh < 2)
-            peakB = peakA;
+            peakB = peakA = std::max (peakA, peakB);  // a mono block keyed by a stereo sidechain hears both
 
         std::array<double, 2> need { std::max (0.0, toDb (peakA) - limitDb), std::max (0.0, toDb (peakB) - limitDb) };
         const double most = std::max (need[0], need[1]);
@@ -261,8 +275,7 @@ void CleanLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcept
         grBuffer[static_cast<std::size_t> (i)] = static_cast<float> (-toDb (numCh > 1 ? std::min (gain[0], gain[1]) : gain[0]));
         ringPos = (ringPos + 1) % size;
     }
-    followGainReduction (n);
-    publishGainReduction (audio, n);
+    publishGainReduction (audio, n, true);
 }
 
 //==============================================================================
@@ -271,7 +284,7 @@ BlockInfo BrickwallLimiter::info() const
     BlockInfo b;
     b.type = "Limiter";
     b.variant = "Brickwall";
-    b.inputs = { { "in", PortSpec::autoChannels } };
+    b.inputs = { mainInlet(), sidechainInlet() };
     b.outputs = { { "out", PortSpec::autoChannels }, grOutlet() };
     b.params = {
         { "gain_db", "Gain", 0.0f, 20.0f, 5.0f, Taper::linear, "dB", lin, 20.0f, "gain" },
@@ -320,6 +333,10 @@ void BrickwallLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcep
     auto& out = *audio.outputs[0];
     const int numCh = std::min (2, out.getNumChannels());
     const int inCh = in.getNumChannels();
+    const bool keyed = isKeyed (audio);
+    const auto& key = keyInput (audio);
+    const int keyCh = key.getNumChannels();
+    const int detCh = keyed ? std::min (2, std::max (numCh, keyCh)) : numCh;
     gainSmooth.setTarget (getParam (gainDb));
     ceilingSmooth.setTarget (getParam (ceilingDb));
     constexpr double tiny = 1.0e-20;
@@ -328,13 +345,17 @@ void BrickwallLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcep
     {
         const double t = fromDb (-static_cast<double> (gainSmooth.next()));
         const double master = fromDb (static_cast<double> (ceilingSmooth.next())) / t;
-        std::array<double, 2> x {};
+        std::array<double, 2> x {}, kx {};
         for (int ch = 0; ch < numCh; ++ch)
             x[static_cast<std::size_t> (ch)] = static_cast<double> (in.channel (std::min (ch, inCh - 1))[i]);
+        for (int ch = 0; ch < detCh; ++ch)
+            kx[static_cast<std::size_t> (ch)] = static_cast<double> (key.channel (std::min (ch, keyCh - 1))[i]);
         const auto level = [&] (const std::array<double, 2>& v) { return std::max (std::abs (v[0]), std::abs (v[1])); };
 
+        // Passes 1-3 detect on the key (the input, or the sidechain carried through the same
+        // gains); the audio gets their gains. Pass 4, the final clip, is on the audio.
         // Pass 1: release-held reduction, secondary release, 100 Hz attack filter
-        const double i1 = std::max (1.0 - t / (level (x) + tiny), tiny);
+        const double i1 = std::max (1.0 - t / (level (kx) + tiny), tiny);
         iA = std::max (iA * kA, i1);
         iB = std::max (iB * kB, i1);
         if (iA >= iB)
@@ -347,15 +368,16 @@ void BrickwallLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcep
         fx1 = iX;
         fy1 = filtered;
         const double gr1 = 1.0 - filtered;
-        std::array<double, 2> y { x[0] * gr1, x[1] * gr1 };
+        std::array<double, 2> y { x[0] * gr1, x[1] * gr1 }, ky { kx[0] * gr1, kx[1] * gr1 };
 
         // Pass 2: cubic soft knee over the threshold
         double gr2 = 1.0;
-        if (const double l2 = level (y); l2 >= t)
+        if (const double l2 = level (ky); l2 >= t)
         {
             const double i2 = 1.0 - t / l2;
             gr2 = 1.0 - i2 * i2 * i2;
             y = { y[0] * gr2, y[1] * gr2 };
+            ky = { ky[0] * gr2, ky[1] * gr2 };
         }
 
         // Pass 3: 3 ms lookahead, program-dependent release
@@ -367,7 +389,7 @@ void BrickwallLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcep
             slot = static_cast<float> (y[ch]);
         }
         head = (head + 1) % delaySize;
-        const double i3 = std::max (1.0 - t / (level (y) + tiny), tiny);
+        const double i3 = std::max (1.0 - t / (level (ky) + tiny), tiny);
         iC = std::max (iC * kC, i3);
         iD = std::max (iD * kD, i3);
         if (iC >= iD)
@@ -385,8 +407,7 @@ void BrickwallLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcep
             out.channel (ch)[i] = static_cast<float> (delayed[static_cast<std::size_t> (ch)] * gr4 * master);
         grBuffer[static_cast<std::size_t> (i)] = static_cast<float> (-toDb (gr1 * gr2 * gr3 * gr4));
     }
-    followGainReduction (n);
-    publishGainReduction (audio, n);
+    publishGainReduction (audio, n, true);
 }
 
 //==============================================================================
@@ -395,7 +416,7 @@ BlockInfo ModernLimiter::info() const
     BlockInfo b;
     b.type = "Limiter";
     b.variant = "Modern";
-    b.inputs = { { "in", PortSpec::autoChannels } };
+    b.inputs = { mainInlet(), sidechainInlet() };
     b.outputs = { { "out", PortSpec::autoChannels }, grOutlet() };
     b.params = {
         { "gain_db", "Input gain", -18.0f, 18.0f, 0.0f, Taper::linear, "dB", lin, 20.0f, "gain" },
@@ -465,6 +486,9 @@ void ModernLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcept
     auto& out = *audio.outputs[0];
     const int numCh = std::min (2, out.getNumChannels());
     const int inCh = in.getNumChannels();
+    const bool keyed = isKeyed (audio);
+    const auto& key = keyInput (audio);
+    const int keyCh = key.getNumChannels();
     gainSmooth.setTarget (getParam (gainDb));
     ceilingSmooth.setTarget (getParam (ceilingDb));
     const int delaySize = lookaheadLength - 1;
@@ -478,8 +502,12 @@ void ModernLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcept
         for (int ch = 0; ch < numCh; ++ch)
         {
             x[static_cast<std::size_t> (ch)] = static_cast<double> (in.channel (std::min (ch, inCh - 1))[i]) * g;
-            level = std::max (level, std::abs (x[static_cast<std::size_t> (ch)]));
+            if (! keyed)
+                level = std::max (level, std::abs (x[static_cast<std::size_t> (ch)]));
         }
+        if (keyed)  // the sidechain, with the same Input gain
+            for (int ch = 0; ch < std::min (2, std::max (numCh, keyCh)); ++ch)
+                level = std::max (level, std::abs (static_cast<double> (key.channel (std::min (ch, keyCh - 1))[i]) * g));
         const double fast = level <= t ? 1.0 : t / level;
         double grx = std::min (fast, slowGain (fast));
 
@@ -499,8 +527,7 @@ void ModernLimiter::process (AudioPorts& audio, ControlPorts&, int n) noexcept
         head = (head + 1) % delaySize;
         grBuffer[static_cast<std::size_t> (i)] = static_cast<float> (-toDb (grx));
     }
-    followGainReduction (n);
-    publishGainReduction (audio, n);
+    publishGainReduction (audio, n, true);
 }
 
 //==============================================================================
@@ -652,7 +679,7 @@ BlockInfo NoiseGate::info() const
 {
     BlockInfo b;
     b.type = "Noise Gate";
-        b.inputs = { { "in", PortSpec::autoChannels } };
+        b.inputs = { mainInlet(), sidechainInlet() };
     b.outputs = { { "out", PortSpec::autoChannels }, PortSpec::modulation ("isGating") };
     b.params = {
         { "threshold_db", "Threshold", -80.0f, 0.0f, -45.0f, Taper::linear, "dB", lin, 20.0f, "threshold" },
@@ -691,6 +718,9 @@ void NoiseGate::process (AudioPorts& audio, ControlPorts&, int n) noexcept
     auto& out = *audio.outputs[0];
     const int numCh = out.getNumChannels();
     const int inCh = in.getNumChannels();
+    const auto& key = keyInput (audio);
+    const int keyCh = key.getNumChannels();
+    const int detCh = isKeyed (audio) ? keyCh : numCh;
     float* gating = audio.numOutputs > 1 ? audio.outputs[1]->channel (0) : nullptr;
 
     const double t = static_cast<double> (getParam (thresholdDb));
@@ -705,8 +735,8 @@ void NoiseGate::process (AudioPorts& audio, ControlPorts&, int n) noexcept
     {
         // Linked peak, held 25 ms (longer than half a cycle of the lowest notes), then 5 ms decay
         double level = 0.0;
-        for (int ch = 0; ch < numCh; ++ch)
-            level = std::max (level, static_cast<double> (std::abs (in.channel (std::min (ch, inCh - 1))[i])));
+        for (int ch = 0; ch < detCh; ++ch)
+            level = std::max (level, static_cast<double> (std::abs (key.channel (std::min (ch, keyCh - 1))[i])));
         if (level >= detector)
         {
             detector = level;
@@ -750,7 +780,7 @@ BlockInfo LdrTransientShaper::info() const
     BlockInfo b;
     b.type = "Transient Shaper";
     b.variant = "LDR";
-    b.inputs = { { "in", PortSpec::autoChannels } };
+    b.inputs = { mainInlet(), sidechainInlet() };
     b.outputs = { { "out", PortSpec::autoChannels }, grOutlet() };
     b.params = {
         { "amount", "Amount", 0.0f, 3.5f, 0.35f, Taper::linear, "", lin, 20.0f, "amount" },
@@ -804,7 +834,8 @@ void LdrTransientShaper::controlTick() noexcept
 
 double LdrTransientShaper::tickCore (double& left, double& right) noexcept
 {
-    const double eL = left * left, eR = right * right;
+    const double dL = keyed ? keyLeft : left, dR = keyed ? keyRight : right;
+    const double eL = dL * dL, eR = dR * dR;
     shortL += ((eL > shortL) ? alphaUp : alphaDown) * (eL - shortL);
     shortR += ((eR > shortR) ? alphaUp : alphaDown) * (eR - shortR);
     longL += alphaLong * (eL - longL);

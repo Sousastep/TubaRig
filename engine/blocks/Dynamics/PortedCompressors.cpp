@@ -21,6 +21,7 @@ void OversampledCompressor::prepare (double sampleRate, int maxBlockSize)
     yup::HalfbandOversamplerDesign design;
     design.filterType = yup::HalfbandFilterType::polyphaseIIR;
     os.prepare (sampleRate, maxPortChannels, maxBlockSize, design);
+    keyOs.prepare (sampleRate, maxPortChannels, maxBlockSize, design);
     prepareCore();
     latency = os.getLatencyInSamples() + coreLatency();
     for (auto& r : dryRing)
@@ -32,6 +33,8 @@ void OversampledCompressor::prepare (double sampleRate, int maxBlockSize)
 void OversampledCompressor::reset() noexcept
 {
     os.reset();
+    keyOs.reset();
+    wasKeyed = false;
     for (auto& r : dryRing)
         std::fill (r.begin(), r.end(), 0.0f);
     ringPos = 0;
@@ -51,6 +54,24 @@ void OversampledCompressor::process (AudioPorts& audio, ControlPorts&, int n) no
     os.upsample (ins, numCh, n);
     float* l = os.getOversampledChannelData (0);
     float* r = numCh > 1 ? os.getOversampledChannelData (1) : nullptr;
+
+    // The sidechain, upsampled alongside (its filter starts clean each time it is wired)
+    keyed = isKeyed (audio);
+    const float* kl = nullptr;
+    const float* kr = nullptr;
+    if (keyed)
+    {
+        if (! wasKeyed)
+            keyOs.reset();
+        const auto& key = *audio.inputs[1];
+        const int keyCh = std::max (numCh, key.getNumChannels());
+        const float* keys[maxPortChannels] { key.channel (0), key.channel (1) };
+        keyOs.upsample (keys, keyCh, n);
+        kl = keyOs.getOversampledChannelData (0);
+        kr = keyCh > 1 ? keyOs.getOversampledChannelData (1) : nullptr;
+    }
+    wasKeyed = keyed;
+
     for (int i = 0; i < n; ++i)
     {
         controlTick();
@@ -60,6 +81,11 @@ void OversampledCompressor::process (AudioPorts& audio, ControlPorts&, int n) no
             const int j = 2 * i + k;
             double left = static_cast<double> (l[j]);
             double right = r != nullptr ? static_cast<double> (r[j]) : left;
+            if (kl != nullptr)
+            {
+                keyLeft = static_cast<double> (kl[j]);
+                keyRight = kr != nullptr ? static_cast<double> (kr[j]) : keyLeft;
+            }
             gr = std::max (gr, tickCore (left, right));
             l[j] = static_cast<float> (left);
             if (r != nullptr)
@@ -86,9 +112,7 @@ void OversampledCompressor::process (AudioPorts& audio, ControlPorts&, int n) no
         }
         ringPos = readPos;
     }
-    if (followGr)
-        followGainReduction (n);
-    publishGainReduction (audio, n);
+    publishGainReduction (audio, n, followGr);
 }
 
 //==============================================================================
@@ -97,7 +121,7 @@ BlockInfo VariMuCompressor::info() const
     BlockInfo b;
     b.type = "Compressor";
     b.variant = "Vari-mu";
-    b.inputs = { { "in", PortSpec::autoChannels } };
+    b.inputs = { mainInlet(), sidechainInlet() };
     b.outputs = { { "out", PortSpec::autoChannels }, grOutlet() };
     const auto lin = SmoothMode::linear;
     b.params = {
@@ -115,7 +139,7 @@ BlockInfo VariMuCompressor::info() const
 
 void VariMuCompressor::resetCore() noexcept
 {
-    vct = vcu = vcv = yPrevL = yPrevR = 0.0;
+    vct = vcu = vcv = yPrevL = yPrevR = kPrevL = kPrevR = 0.0;
     hf.fill (0.0);
     dcX.fill (0.0);
     dcY.fill (0.0);
@@ -195,8 +219,10 @@ double varimuAmp (double x, double gain, double harm) noexcept
 double VariMuCompressor::tickCore (double& left, double& right) noexcept
 {
     const double dt = 1.0 / osRate;
-    // One sidechain for both channels, from the larger output (stereo-linked)
-    const double fb = std::abs (yPrevL) >= std::abs (yPrevR) ? yPrevL : yPrevR;
+    // One sidechain for both channels, from the larger output (stereo-linked). Keyed, it
+    // hears what the output would be if the key were the input: the same feedback loop,
+    // so a key that is the input changes nothing
+    const double fb = std::abs (kPrevL) >= std::abs (kPrevR) ? kPrevL : kPrevR;
     const double i = sidechainCurrent (fb, scScale, phiDcPrime, vct);
     const double dct = i * chargeScale - vct / tauRelFast - gcu * (vct - vcu) - gcv * (vct - vcv);
     vct = std::clamp (vct + dt * dct, 0.0, 60.0);
@@ -208,6 +234,8 @@ double VariMuCompressor::tickCore (double& left, double& right) noexcept
     const double g = varimuGain (vct);
     yPrevL = varimuAmp (left * inGain, g, harm);
     yPrevR = varimuAmp (right * inGain, g, harm);
+    kPrevL = keyed ? varimuAmp (keyLeft * inGain, g, harm) : yPrevL;
+    kPrevR = keyed ? varimuAmp (keyRight * inGain, g, harm) : yPrevR;
 
     // Output transformer: gentle HF roll-off and DC block, then the level compensation
     double* ys[2] = { &left, &right };
@@ -229,7 +257,7 @@ BlockInfo OptoCompressor::info() const
     BlockInfo b;
     b.type = "Compressor";
     b.variant = "Opto";
-    b.inputs = { { "in", PortSpec::autoChannels } };
+    b.inputs = { mainInlet(), sidechainInlet() };
     b.outputs = { { "out", PortSpec::autoChannels }, grOutlet() };
     const auto lin = SmoothMode::linear;
     b.params = {
@@ -425,8 +453,8 @@ double OptoCompressor::gainReductionStage (double input) noexcept
 double OptoCompressor::tickCore (double& left, double& right) noexcept
 {
     const double inL = left, inR = right;
-    double scL = peak[0].tick (highShelf[0].tick (lowShelf[0].tick (inL)));
-    double scR = peak[1].tick (highShelf[1].tick (lowShelf[1].tick (inR)));
+    double scL = peak[0].tick (highShelf[0].tick (lowShelf[0].tick (keyed ? keyLeft : inL)));
+    double scR = peak[1].tick (highShelf[1].tick (lowShelf[1].tick (keyed ? keyRight : inR)));
 
     rmsL += (scL * scL - rmsL) * rmsK;
     rmsR += (scR * scR - rmsR) * rmsK;

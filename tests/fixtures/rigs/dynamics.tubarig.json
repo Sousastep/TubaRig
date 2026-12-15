@@ -179,6 +179,34 @@
           "to": "trem",
           "toPort": 0
         }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "vca",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "varimu",
+          "toPort": 1,
+          "compensate": false
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "opto",
+          "toPort": 1
+        }
       }
     ]
   }

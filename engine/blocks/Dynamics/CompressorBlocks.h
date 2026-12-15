@@ -109,10 +109,16 @@ protected:
     float mixValue() const noexcept { return mixParam() < 0 ? 1.0f : getParam (mixParam()) * 0.01f; }
 
     double osRate = 96000.0;
-    bool followGr = false;  // the gr outlet follows the reduction (followGainReduction)
+    bool followGr = false;  // the gr outlet follows the reduction (publishGainReduction's follower)
+    /** For tickCore(): whether the sidechain is wired, and its oversampled sample (the right
+        is the left when the key is mono). Upsampled by the same filter as the audio, so a key
+        that is the input gives the same result as no key. */
+    bool keyed = false;
+    double keyLeft = 0.0, keyRight = 0.0;
 
 private:
-    yup::HalfbandOversampler<float, 2> os;
+    yup::HalfbandOversampler<float, 2> os, keyOs;
+    bool wasKeyed = false;
     std::array<std::vector<float>, maxPortChannels> dryRing;
     int latency = 0, ringPos = 0;
     LinearSmoother mixSmooth;
@@ -142,7 +148,7 @@ private:
     double tickCore (double& left, double& right) noexcept override;
     int mixParam() const noexcept override { return mix; }
 
-    double vct = 0.0, vcu = 0.0, vcv = 0.0, yPrevL = 0.0, yPrevR = 0.0;
+    double vct = 0.0, vcu = 0.0, vcv = 0.0, yPrevL = 0.0, yPrevR = 0.0, kPrevL = 0.0, kPrevR = 0.0;
     std::array<double, 2> hf {}, dcX {}, dcY {};
     // Per block
     double inGain = 1.0, phiDcPrime = 1.2, scScale = 1.0, chargeScale = 1.0, tauRelFast = 0.1, gcu = 0.0, gcv = 0.0;

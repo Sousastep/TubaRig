@@ -237,7 +237,8 @@ void addDynamics (std::vector<Block>& b)
 
     b.push_back ({ "Noise Gate", "",
                    "Silences the sound when you're not playing, removing room, breath and valve noise. Orange outlet: 1 when "
-                   "the gate is shut.",
+                   "the gate is shut. Its sidechain inlet, wired straight from the Input with latency compensation off, opens "
+                   "it ahead of a late place in the chain (lookahead).",
                    "Written for TubaRig.",
                    { { "threshold_db", "The level, in dB, above which the gate opens. Set it just above the noise." },
                      { "hysteresis_db", "How far below the threshold it must drop to close again, in dB, so it doesn't chatter." },

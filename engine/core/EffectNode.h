@@ -30,15 +30,20 @@ enum class PortKind { audio, mod };
 
 /** A port. channels: 1 = mono, 2 = stereo, autoChannels = as many as the widest source
     feeding it (an output port marked auto follows input port 0). Mod ports are mono.
-    Audio ports come before mod ports, so port 0 is the audio path when there is one. */
+    Audio ports come before mod ports, so port 0 is the audio path when there is one.
+    A sidechain inlet is an audio inlet that only a detector hears (the Dynamics blocks'
+    key): a cord into it never fades on a swap (a fade would read as a level change), and
+    the block knows whether a cord feeds it (AudioPorts::connected). */
 struct PortSpec
 {
     static constexpr int autoChannels = 0;
     const char* name;
     int channels = autoChannels;
     PortKind kind = PortKind::audio;
+    bool sidechain = false;
 
     static PortSpec modulation (const char* portName) noexcept { return { portName, 1, PortKind::mod }; }
+    static PortSpec sidechainInput (const char* portName) noexcept { return { portName, autoChannels, PortKind::audio, true }; }
 };
 
 /** A file a block loads (a sample), named by a node's `File` child in the Rig (PLAN_TEMPO 8i).
@@ -103,6 +108,7 @@ struct AudioPorts
 {
     static constexpr int maxPorts = 4;
     const ChannelBuffer* inputs[maxPorts] {};
+    bool connected[maxPorts] {};  // a cord (live, or from a block fading out) feeds the inlet
     int numInputs = 0;
     ChannelBuffer* outputs[maxPorts] {};
     int numOutputs = 0;
@@ -163,8 +169,11 @@ public:
     virtual bool isFileMissing (int slot) const noexcept { (void) slot; return false; }
 
     /** Dynamics blocks: the largest gain reduction (dB, >= 0) since the last call, for the
-        UI's GR meter (one reader). -1 = not a dynamics block. */
+        UI's GR meter (one reader); -2 = no audio block since the last call (hold the last
+        reading); -1 = not a dynamics block. */
     virtual float takeGainReductionDb() noexcept { return -1.0f; }
+    /** The reduction a full GR meter shows (dB): 24 dB, or a Gate's range. */
+    virtual float gainReductionMeterRangeDb() const noexcept { return 24.0f; }
 
     //==============================================================================
     /** Called once after construction (by the registry): builds the parameter table. */

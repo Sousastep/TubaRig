@@ -10,6 +10,8 @@ namespace
 {
 const Param grOut { "out:gr", "Gain reduction (orange, 0 to 1 over 0 to 24 dB): how hard it is turning the sound down right now. "
                               "Wire it into a Gain's mod inlet to duck something else." };
+const Param sidechainIn { "in:sidechain", "Sidechain (optional): what it listens to instead of its input. Unwired, it listens "
+                                          "to its input. Right-click this cord to turn latency compensation off: lookahead." };
 const Param modOut { "out:out", "The wave (orange, 0 to 1). Wire it into an orange inlet: a filter's cutoff, a Gain's mod, a "
                                 "Crossfade's mix..." };
 } // namespace
@@ -41,12 +43,14 @@ const std::vector<Block>& portEntries()
         { "Env Follower", "", "", "",
           { { "in:side", "Sidechain: the sound to follow when Source is Sidechain (ignored when Source is Tuba)." },
             { "out:out", "How loud it is (orange, 0 to 1): wire it into an orange inlet to follow your playing." } } },
-        { "Compressor", "", "", "", { grOut } },
-        { "Limiter", "", "", "", { grOut } },
+        { "Compressor", "", "", "", { sidechainIn, grOut } },
+        { "Limiter", "", "", "", { sidechainIn, grOut } },
         { "Transient Shaper", "", "", "",
-          { { "out:gr", "How much it is cutting right now (orange, 0 to 1 over 0 to 24 dB). Only the cuts, not the boosts." } } },
+          { sidechainIn,
+            { "out:gr", "How much it is cutting right now (orange, 0 to 1 over 0 to 24 dB). Only the cuts, not the boosts." } } },
         { "Noise Gate", "", "", "",
-          { { "out:isGating", "1 while the gate is shut, 0 while it is open (orange): wire it in for a \"when I stop "
+          { sidechainIn,
+            { "out:isGating", "1 while the gate is shut, 0 while it is open (orange): wire it in for a \"when I stop "
                               "playing\" move." } } },
         { "Delay", "", "", "",
           { { "out:dry", "Dry (left): your sound, untouched (Delay send doesn't change it). Wire it AND the wet outlet onward." },

@@ -154,6 +154,7 @@ void RenderPlan::process (DeviceIO& device, int n, const AnalysisContext& analys
                 applyEnvelope (step.outEnv, port.mix, g, n);
 
             ports.inputs[p] = &port.mix;
+            ports.connected[p] = port.connected;
         }
 
         for (int p = 0; p < step.numOutputs; ++p)

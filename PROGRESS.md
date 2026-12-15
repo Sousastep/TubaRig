@@ -41,6 +41,9 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-13
   from it (`maxLatencySamples()` sizes the bypass ring); a binding moving it misaligns parallel
   paths until the next compile. Group delay isn't latency (`latencyMeasurable` false).
 - Ghosts never change live nodes' port widths; a ghost's latency isn't compensated.
+- A sidechain inlet: `PortSpec::sidechainInput()` (port 1 on Dynamics blocks); the block checks
+  `AudioPorts::connected` (an unwired input is a silent buffer, not null). Cords have a
+  `compensate` flag: off, no delay and the target doesn't wait for them.
 - A new mod destination: mod inlets after the audio ones, a bipolar `mod_depth`-role param,
   clamp what it reads (fan-in can sum above 1).
 - Variant swaps copy params by role tag within a family, whatever the units (a copy clamps).
@@ -1369,3 +1372,64 @@ it on the next line of the grid. The Metronome's inspector has no Bypass row; Ac
 - The saw's wraps on dotted rates can fall exactly on a sample (e.g. 1/8. at 120 BPM / 48 kHz);
   rounding then moves a wrap by a sample from span to span (tests allow it).
 - A block that should lose bypass: `hasBypass = false` and its own toggle in `bypassParam`.
+
+## Batch 7: sidechain inlets, per-cord latency compensation, unsmoothed GR meters — 2026-12-15
+
+Three notes from the human, with their answers (no sidechain on the Clipper; the cord marker is
+a break mark; new cords start compensated; the Gate's meter shows how closed it is).
+
+**Built.**
+- **Sidechain inlet** (port 1, `sidechain`) on every Dynamics block but Limiter Clipper: Compressor
+  Clean, VCA, Vari-mu, Opto; Limiter Clean, Brickwall, Modern; Noise Gate; Transient Shaper LDR.
+  - Unwired, nothing changes. Wired, only the detector hears it (linked: the louder channel; a
+    mono block keyed in stereo hears both). Audio, Mix, bypass and the `gr` outlet are unchanged.
+  - The key gets the same processing the input gets before detection: Clean's SC high-pass,
+    VCA's, Opto's voicing, the limiters' Gain, the lookahead, the 2x upsampler (a second one,
+    `keyOs`). Vari-mu (a feedback design) hears what its output would be if the key were the
+    input. So **a key that is the block's own input sounds bit-identical to no key** (tested).
+    In trim stays on the main input only.
+  - `PortSpec::sidechain` / `sidechainInput()`; `AudioPorts::connected[p]` (a cord of the rig or
+    a ghost link feeds it; a cord fading out doesn't count); `DynamicsBlock::isKeyed()`,
+    `keyInput()`. A new cord into a sidechain inlet gets no swap fade (it would read as a level
+    dip); removing one switches straight back to the input.
+- **Latency compensation per cord** (Rig canvas): right-click a cord: "Latency compensation
+  (adds 10.0 ms)", ticked by default. Off, the cord gets no delay and its target doesn't wait
+  for it (`RigDescription::Cord::compensate`, compiler step 5/6). One undo step
+  (`edits::setCompensation`); saved as `"compensate": false` only when off (no migration);
+  paste keeps it. Drawn with a **break mark**, two short ticks across the cord 16 px before its
+  inlet. `Engine::getCords()` gives the compiled delays.
+- **GR meters unsmoothed:** the meter shows the most reduction since the last frame, with no
+  decay (was ×0.85 a frame, ~330 ms to fall from 24 dB), held when no audio block arrived. The
+  limiters', LDR's and Clipper's meters read the raw reduction; only the `gr` outlet keeps its
+  1 ms / 50 ms follower (`publishGainReduction (audio, n, follow)`). The **Gate's meter** is how
+  closed it is (full = its Range; `gainReductionMeterRangeDb()`), like its `isGating` outlet.
+- Port tooltip for the sidechain inlet (all four types); the Gate's description says how to use
+  it as lookahead. Fixtures `dynamics` and `limiters` gain sidechain cords from the Input (some
+  uncompensated), rendered by `just rtsan`.
+
+**Gates.** `just build` (0 warnings), `just test` pass (+9: `Sidechain.*` the catalog, keyed by
+its own input = unwired within 1e-6 for all nine, a silent key keeps the gate shut and the others
+from reducing, a loud key compresses a quiet input, unwiring returns to the input;
+`CordCompensation.*` 0 vs 480 samples of delay, the main path sets the latency, the burst passes
+the gate whole when the key is early and loses its start when not, a block fed only by an
+uncompensated cord starts at 0, saved / loaded / undone / pasted; `GainReductionMeter.*` the
+meter shows the raw step while the outlet follows, no-reading sentinel, the Gate's range),
+`just rtsan` clean (0 warnings), `just swap-test` PASS (one earlier run failed on a single
+181 %-of-budget block, timing jitter; three reruns clean), `just canvas-fps 5 --no-audio`
+60.0 fps (paint 1.11 ms). Not checked in the app: the cord menu, the break mark, the meters.
+Not heard yet.
+
+**Try.** `just run`. Put a Noise Gate late in the chain (after a Clean Compressor with Lookahead
+10 ms, or a Limiter), wire the Input also into the Gate's right inlet (`sidechain`), right-click
+that cord and untick Latency compensation: a break mark appears, and the gate now opens before
+each note reaches it, so attacks come through whole. Watch any compressor's or limiter's GR bar:
+it now drops as fast as the gain comes back. The Gate's bar fills as it closes, all the way down.
+
+**Gotchas for next session.**
+- A limiter keyed by something quieter than its input no longer holds its ceiling (Modern went
+  +1.9 dBFS in the limiters fixture); Clean and Brickwall still clip at it.
+- The 2x blocks' key runs through its own upsampler: a key wired mid-stream starts it from
+  silence (a few samples of transient in the detector).
+- Inserting a block on an uncompensated cord, or extracting one, makes compensated cords
+  (the flag isn't carried over).
+- Vari-mu idles at about 0.3 dB of reduction on silence (its model), keyed or not.

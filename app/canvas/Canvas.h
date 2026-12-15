@@ -35,6 +35,9 @@ struct CanvasCord
     std::string to;
     int toPort = 0;
     CordStyle style = CordStyle::audio;
+    /** Latency compensation off (Rig cords): drawn with a break mark, two short ticks across
+        the cord near its inlet. */
+    bool uncompensated = false;
 };
 
 /** The shared editor canvas in the Pure Data look (PLAN.md §5): white page, 1-px black
@@ -141,6 +144,8 @@ public:
     std::function<bool (const yup::KeyPress& key)> onKey;
     std::function<void (const std::string& id, yup::Rectangle<float> screenArea)> onVariantClicked;
     std::function<void (yup::Point<float> canvasPos, yup::Point<float> screen)> onBackgroundMenu;
+    /** Right-click on a cord (not over a box): the cord is selected first. */
+    std::function<void (int cordIndex, yup::Point<float> screen)> onCordMenu;
 
     /** Extra painting per box after it is drawn (meters beside it). */
     std::function<void (yup::Graphics&, const CanvasBox&, yup::Rectangle<float> screen)> paintBoxExtras;
@@ -167,6 +172,7 @@ private:
     int boxAt (yup::Point<float> screen) const;
     std::optional<PortHit> portAt (yup::Point<float> screen) const;
     yup::Point<float> portScreenPos (const PortHit& p) const;
+    void paintBreakMark (yup::Graphics& g, yup::Point<float> from, yup::Point<float> to) const;
     bool boxHasCords (const std::string& id) const;
     int findBox (const std::string& id) const;
     float labelWidth (const CanvasBox& box) const;

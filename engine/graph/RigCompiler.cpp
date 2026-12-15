@@ -491,7 +491,8 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
                 if (e.to != v || e.toPort != static_cast<int> (p) || (e.kind != Kind::graph && ! isGhost))
                     continue;
                 widest = std::max (widest, outChannels[static_cast<std::size_t> (e.from)][static_cast<std::size_t> (e.fromPort)]);
-                if (e.kind == Kind::graph)
+                // A cord with latency compensation off neither waits nor makes the block wait
+                if (e.kind == Kind::graph && rig.cords[static_cast<std::size_t> (e.cord)].compensate)
                     maxArrival = std::max (maxArrival, outLatency[static_cast<std::size_t> (e.from)]);
             }
             ins[p] = info.inputs[p].channels == PortSpec::autoChannels ? widest : info.inputs[p].channels;
@@ -516,7 +517,7 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
         const Edge e = edges[ei];
         const auto& c = rig.cords[static_cast<std::size_t> (e.cord)];
         const bool bothKept = kept (c.from) && kept (c.to);
-        const int delay = arrival[static_cast<std::size_t> (e.to)] - outLatency[static_cast<std::size_t> (e.from)];
+        const int delay = c.compensate ? std::max (0, arrival[static_cast<std::size_t> (e.to)] - outLatency[static_cast<std::size_t> (e.from)]) : 0;
 
         std::shared_ptr<CompensationDelay> line;
         if (delay > 0)
@@ -538,8 +539,12 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
             continue;  // cords at a new node ride on the node's own fade
 
         const auto old = std::find_if (state.cords.begin(), state.cords.end(), [&c] (const auto& oc) { return sameCord (oc.cord, c); });
+        const bool sidechain = infoOf (e.to).inputs[static_cast<std::size_t> (e.toPort)].sidechain;
         if (old == state.cords.end())
         {
+            // Only a detector hears a sidechain inlet: a fade would read as a level change
+            if (sidechain)
+                continue;
             // A cord that appeared between kept nodes (a delete closing the gap): fade it in
             // under the policy of a block that just went away next to it
             TailPolicy policy = TailPolicy::crossfade;
@@ -642,6 +647,7 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
                 }
                 plan->sources.push_back (src);
                 ++port.numSources;
+                port.connected = port.connected || e.kind != Kind::removed;
             }
 
             plan->inputPorts.push_back (std::move (port));

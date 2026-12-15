@@ -12,53 +12,74 @@
 namespace tubarig
 {
 
-/** Base of the Dynamics blocks: audio in, audio out, and a `gr` mod outlet carrying the gain
-    reduction (0..1 over 0..24 dB), plus the UI's GR meter (takeGainReductionDb()).
+/** Base of the Dynamics blocks: audio in, an optional sidechain in, audio out, and a `gr` mod
+    outlet carrying the gain reduction (0..1 over 0..24 dB), plus the UI's GR meter
+    (takeGainReductionDb()).
     Detection is stereo-linked in every block (PLAN_EFFECTS §4 Dynamics): one gain for both
     channels, so the image never shifts. A block fills grBuffer (dB, >= 0) per sample in
-    process() and calls publishGainReduction() at the end. */
+    process() and calls publishGainReduction() at the end.
+    The sidechain inlet (port 1, `sidechain`): when a cord feeds it, only the detector hears it
+    (keyInput()); unwired, the detector hears the main input, as before. The key gets the
+    block's own input gain where the main input does (a limiter's Gain), never the In trim. */
 class DynamicsBlock : public EffectNode
 {
 public:
     static constexpr float grModRangeDb = 24.0f;
+    static constexpr float noReading = -2.0f;
 
-    float takeGainReductionDb() noexcept override { return shownGr.exchange (0.0f, std::memory_order_relaxed); }
+    /** The largest reduction (dB) since the last call: exact, no smoothing (the `gr` outlet's
+        follower isn't in it). noReading when no audio block ran since. */
+    float takeGainReductionDb() noexcept override { return shownGr.exchange (noReading, std::memory_order_relaxed); }
 
 protected:
     static PortSpec grOutlet() { return PortSpec::modulation ("gr"); }
+    static PortSpec mainInlet() { return { "in", PortSpec::autoChannels }; }
+    static PortSpec sidechainInlet() { return PortSpec::sidechainInput ("sidechain"); }
+
+    /** True when a cord feeds the sidechain inlet. */
+    static bool isKeyed (const AudioPorts& audio) noexcept { return audio.numInputs > 1 && audio.connected[1]; }
+    /** What the detector hears: the sidechain when wired, else the main input (after In trim). */
+    static const ChannelBuffer& keyInput (const AudioPorts& audio) noexcept { return isKeyed (audio) ? *audio.inputs[1] : *audio.inputs[0]; }
 
     void allocateGainReduction (int maxBlockSize) { grBuffer.assign (static_cast<std::size_t> (std::max (1, maxBlockSize)), 0.0f); }
 
-    void publishGainReduction (AudioPorts& audio, int n) noexcept
+    /** The meter reads grBuffer as it is; then, with `follow`, the `gr` outlet gets it through
+        the 1 ms / 50 ms follower (limiters' and clippers' reduction can jump within a
+        sample; the outlet is a control signal: conformance lets a mod outlet move at most
+        0.05 a sample). */
+    void publishGainReduction (AudioPorts& audio, int n, bool follow = false) noexcept
     {
         float peak = 0.0f;
-        float* mod = audio.numOutputs > 1 ? audio.outputs[1]->channel (0) : nullptr;
         for (int i = 0; i < n; ++i)
-        {
-            const float gr = std::max (0.0f, grBuffer[static_cast<std::size_t> (i)]);
-            peak = std::max (peak, gr);
-            if (mod != nullptr)
-                mod[i] = std::min (1.0f, gr / grModRangeDb);
-        }
+            peak = std::max (peak, grBuffer[static_cast<std::size_t> (i)]);
         showGainReduction (peak);
+        if (follow)
+            followGainReduction (n);
+        float* mod = audio.numOutputs > 1 ? audio.outputs[1]->channel (0) : nullptr;
+        if (mod != nullptr)
+            for (int i = 0; i < n; ++i)
+                mod[i] = std::min (1.0f, std::max (0.0f, grBuffer[static_cast<std::size_t> (i)]) / grModRangeDb);
     }
 
     /** For the meter only (a block that writes its own mod outlet, like the Gate). */
     void showGainReduction (float peakDb) noexcept
     {
+        peakDb = std::max (0.0f, peakDb);
         if (peakDb > shownGr.load (std::memory_order_relaxed))
             shownGr.store (peakDb, std::memory_order_relaxed);
     }
 
-    /** Limiters' and clippers' reduction can jump within a sample; the `gr` outlet is a
-        control signal, so it follows the reduction with a 1 ms attack and 50 ms release
-        (conformance: a mod outlet moves at most 0.05 a sample). Runs over grBuffer in place. */
     void prepareGainReductionFollower (double sampleRate) noexcept
     {
         grAttack = 1.0 - std::exp (-1.0 / (0.001 * sampleRate));
         grRelease = 1.0 - std::exp (-1.0 / (0.05 * sampleRate));
         grFollow = 0.0;
     }
+
+    std::vector<float> grBuffer;
+    double grFollow = 0.0, grAttack = 1.0, grRelease = 1.0;
+
+private:
     void followGainReduction (int n) noexcept
     {
         for (int i = 0; i < n; ++i)
@@ -70,11 +91,7 @@ protected:
         }
     }
 
-    std::vector<float> grBuffer;
-    double grFollow = 0.0, grAttack = 1.0, grRelease = 1.0;
-
-private:
-    std::atomic<float> shownGr { 0.0f };
+    std::atomic<float> shownGr { noReading };
 };
 
 namespace dynamics

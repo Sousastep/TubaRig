@@ -154,6 +154,16 @@ void addCord (RigModel& model, const std::string& from, int fromPort, const std:
 {
     model.connect (yup::String (from), fromPort, yup::String (to), toPort);
 }
+
+/** Inside the caller's undo transaction. */
+void writeCompensation (RigModel& model, yup::DataTree cord, bool on)
+{
+    auto tx = cord.beginTransaction (&model.getUndoManager());
+    if (on)
+        tx.removeProperty (ids::compensate);
+    else
+        tx.setProperty (ids::compensate, false);
+}
 } // namespace
 
 std::vector<yup::DataTree> cords (const RigModel& model)
@@ -467,6 +477,20 @@ void disconnect (RigModel& model, int cordIndex)
     tx.removeChild (all[static_cast<std::size_t> (cordIndex)]);
 }
 
+bool compensates (const yup::DataTree& cord)
+{
+    return static_cast<bool> (cord.getProperty (ids::compensate, true));
+}
+
+void setCompensation (RigModel& model, int cordIndex, bool on)
+{
+    const auto all = cords (model);
+    if (cordIndex < 0 || cordIndex >= static_cast<int> (all.size()) || compensates (all[static_cast<std::size_t> (cordIndex)]) == on)
+        return;
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), on ? "Latency compensation on" : "Latency compensation off");
+    writeCompensation (model, all[static_cast<std::size_t> (cordIndex)], on);
+}
+
 void setVariant (RigModel& model, const std::string& id, const std::string& variant)
 {
     auto node = model.findNode (yup::String (id));
@@ -585,6 +609,8 @@ std::vector<std::string> pasteBlocks (RigModel& model, const Clip& clip, float d
     {
         const auto r = cordOf (c);
         addCord (model, renamed[r.from], r.fromPort, renamed[r.to], r.toPort);
+        if (! compensates (c))
+            writeCompensation (model, cords (model).back(), false);
     }
     return added;
 }

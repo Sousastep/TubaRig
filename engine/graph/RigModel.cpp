@@ -41,7 +41,8 @@ const char* schemaJson = R"({
         "from": { "type": "string", "required": true },
         "fromPort": { "type": "number", "default": 0, "minimum": 0 },
         "to": { "type": "string", "required": true },
-        "toPort": { "type": "number", "default": 0, "minimum": 0 }
+        "toPort": { "type": "number", "default": 0, "minimum": 0 },
+        "compensate": { "type": "boolean", "default": true }
       }
     }
   }
@@ -287,6 +288,7 @@ RigDescription RigDescription::fromModel (const RigModel& model)
             cord.to = c.getProperty (ids::to).toString().toStdString();
             cord.fromPort = static_cast<int> (c.getProperty (ids::fromPort, 0));
             cord.toPort = static_cast<int> (c.getProperty (ids::toPort, 0));
+            cord.compensate = static_cast<bool> (c.getProperty (ids::compensate, true));
             d.cords.push_back (std::move (cord));
         }
     }

@@ -25,6 +25,10 @@ struct RigDescription
     {
         std::string from, to;
         int fromPort = 0, toPort = 0;
+        /** Latency compensation (on by default): off, the cord gets no delay and its target
+            doesn't wait for it (a sidechain fed straight from the input: the chain's latency
+            becomes the detector's lookahead). */
+        bool compensate = true;
     };
 
     std::vector<Node> nodes;

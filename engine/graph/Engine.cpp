@@ -444,6 +444,7 @@ std::string Engine::compileAndPublish (const RigDescription* newRig)
                 for (std::size_t i = 0; i < result.plan->steps.size(); ++i)
                     if (result.plan->steps[i].ghost == nullptr)
                         nodeViews.push_back ({ result.plan->nodeIds[i], result.plan->nodes[i], result.plan->steps[i].latency });
+                cordViews = compileState.cords;
                 publish (std::move (result.plan), std::move (program));
             }
         }
@@ -479,6 +480,12 @@ std::vector<Engine::NodeView> Engine::getNodes() const
 {
     const std::lock_guard<std::mutex> guard (compileLock);
     return nodeViews;
+}
+
+std::vector<RigCompiler::State::CompiledCord> Engine::getCords() const
+{
+    const std::lock_guard<std::mutex> guard (compileLock);
+    return cordViews;
 }
 
 std::string Engine::getLastError() const

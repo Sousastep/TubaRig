@@ -15,7 +15,7 @@ BlockInfo CleanCompressor::info() const
     BlockInfo b;
     b.type = "Compressor";
     b.variant = "Clean";
-    b.inputs = { { "in", PortSpec::autoChannels } };
+    b.inputs = { mainInlet(), sidechainInlet() };
     b.outputs = { { "out", PortSpec::autoChannels }, grOutlet() };
     const auto lin = SmoothMode::linear, mul = SmoothMode::multiplicative;
     b.params = {
@@ -83,6 +83,9 @@ void CleanCompressor::process (AudioPorts& audio, ControlPorts&, int n) noexcept
     auto& out = *audio.outputs[0];
     const int numCh = out.getNumChannels();
     const int inCh = in.getNumChannels();
+    const auto& key = keyInput (audio);
+    const int keyCh = key.getNumChannels();
+    const int detCh = isKeyed (audio) ? keyCh : numCh;
 
     thresholdSmooth.setTarget (getParam (threshold));
     kneeSmooth.setTarget (getParam (kneeDb));
@@ -111,11 +114,11 @@ void CleanCompressor::process (AudioPorts& audio, ControlPorts&, int n) noexcept
 
     for (int i = 0; i < n; ++i)
     {
-        // Detector, on the undelayed input (that's what lookahead means)
+        // Detector, on the undelayed input or sidechain (that's what lookahead means)
         double level = 0.0;
-        for (int ch = 0; ch < numCh; ++ch)
+        for (int ch = 0; ch < detCh; ++ch)
         {
-            const double x = static_cast<double> (in.channel (std::min (ch, inCh - 1))[i]);
+            const double x = static_cast<double> (key.channel (std::min (ch, keyCh - 1))[i]);
             const double h = scFilter[static_cast<std::size_t> (ch)].tick (x, hp).hp;
             level = std::max (level, mode == rms ? h * h : std::abs (h));
         }
@@ -186,7 +189,7 @@ BlockInfo VcaCompressor::info() const
     BlockInfo b;
     b.type = "Compressor";
     b.variant = "VCA";
-    b.inputs = { { "in", PortSpec::autoChannels } };
+    b.inputs = { mainInlet(), sidechainInlet() };
     b.outputs = { { "out", PortSpec::autoChannels }, grOutlet() };
     const auto lin = SmoothMode::linear, mul = SmoothMode::multiplicative;
     b.params = {
@@ -247,6 +250,9 @@ void VcaCompressor::process (AudioPorts& audio, ControlPorts&, int n) noexcept
     auto& out = *audio.outputs[0];
     const int numCh = out.getNumChannels();
     const int inCh = in.getNumChannels();
+    const auto& key = keyInput (audio);
+    const int keyCh = key.getNumChannels();
+    const int detCh = isKeyed (audio) ? keyCh : numCh;
 
     thresholdSmooth.setTarget (getParam (threshold));
     ratioSmooth.setTarget (getParam (ratio));
@@ -263,9 +269,9 @@ void VcaCompressor::process (AudioPorts& audio, ControlPorts&, int n) noexcept
     for (int i = 0; i < n; ++i)
     {
         double peakLevel = 0.0;
-        for (int ch = 0; ch < numCh; ++ch)
+        for (int ch = 0; ch < detCh; ++ch)
         {
-            const double x = static_cast<double> (in.channel (std::min (ch, inCh - 1))[i]);
+            const double x = static_cast<double> (key.channel (std::min (ch, keyCh - 1))[i]);
             auto& low = scLow[static_cast<std::size_t> (ch)];
             low += gSc * (x - low);
             peakLevel = std::max (peakLevel, std::abs (x - low));

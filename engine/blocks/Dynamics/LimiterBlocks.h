@@ -120,7 +120,7 @@ private:
     static constexpr int taps = 12;
     double sr = 48000.0;
     std::array<std::array<double, taps>, 3> phase {};  // 1/4, 2/4, 3/4 interpolators
-    std::array<std::vector<float>, 2> ring;
+    std::array<std::vector<float>, 2> ring, keyRing;
     std::array<dynamics::SlidingMax, 2> held;
     std::array<dynamics::MovingAverage, 2> smoothGain;
     std::array<double, 2> env {}, envSlow {}, gain { 1.0, 1.0 }, clipPrev {};
@@ -245,13 +245,16 @@ private:
     threshold, closes below threshold - hysteresis once the hold has run out; attack is the
     time to open, release the time to close, each a straight line in dB between 0 and the
     range (how far it closes; -80 dB = shut). The `gating` mod
-    outlet is how closed it is (0 open .. 1 closed). */
+    outlet is how closed it is (0 open .. 1 closed), and so is its GR meter. A wired
+    sidechain inlet is what it listens to. */
 class NoiseGate final : public DynamicsBlock
 {
 public:
     enum Param { thresholdDb, hysteresisDb, attackMs, holdMs, releaseMs, rangeDb };
 
     BlockInfo info() const override;
+    /** A full meter is fully closed: the meter shows how closed the gate is, like `gating`. */
+    float gainReductionMeterRangeDb() const noexcept override { return std::max (0.01f, -getParam (rangeDb)); }
     void prepare (double sampleRate, int maxBlockSize) override;
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;

@@ -90,6 +90,11 @@ bool connect (RigModel& model, const std::string& from, int fromPort, const std:
 /** Removes the cord at index cordIndex (among the Cord children). */
 void disconnect (RigModel& model, int cordIndex);
 
+/** Latency compensation on one cord (on by default; see RigDescription::Cord::compensate).
+    One undo step; nothing happens if it is already so. */
+void setCompensation (RigModel& model, int cordIndex, bool on);
+bool compensates (const yup::DataTree& cord);
+
 /** Variant dropdown: the compiler hot-swaps the block (PLAN.md §6). */
 void setVariant (RigModel& model, const std::string& id, const std::string& variant);
 

@@ -34,8 +34,15 @@ void MeterBank::update()
             m.outPeak = out.fresh ? out.last : m.outPeak;
         else
             m.outPeak = std::max (out.peak, m.outPeak * decay);
+        // Gain reduction: the most since the last frame, unsmoothed (it follows the gain both
+        // ways); held if no audio block arrived since. As a share of the meter's range
         const float gr = v.node->takeGainReductionDb();
-        m.grDb = gr < 0.0f ? -1.0f : std::max (gr, std::max (0.0f, m.grDb) * 0.85f);
+        if (gr == -1.0f)
+            m.grShare = -1.0f;
+        else if (gr >= 0.0f)
+            m.grShare = std::clamp (gr / v.node->gainReductionMeterRangeDb(), 0.0f, 1.0f);
+        else if (m.grShare < 0.0f)
+            m.grShare = 0.0f;
         const auto& level = v.node->getInfo().outputs.empty() ? in : out;
         m.levelRms = level.rms > m.levelRms || m.modulator ? level.rms : m.levelRms + (level.rms - m.levelRms) * 0.15f;
         if (m.modulator)
