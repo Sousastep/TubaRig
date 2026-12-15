@@ -64,6 +64,7 @@ BlockInfo StutterBlock::info() const
         tempo::subdivParam (5),  // 1/8
         toggleParam ("reverse", "Reverse", 0.0f, "reverse"),
         percentParam ("accel", "Accel", -100.0f, 0.0f, "accel"),
+        percentParam ("relock", "Re-lock", 0.0f, relock::defaultPct, "relock"),
         percentParam ("autopan", "Autopan", 0.0f, 0.0f, "width"),
         dry,
         { "wet_db", "Wet level", -24.0f, 3.0f, -2.0f, Taper::decibels, "dB", SmoothMode::none, 20.0f, "wet_level" },
@@ -93,12 +94,13 @@ void StutterBlock::prepare (double sampleRate, int)
     delayStep = 1.0 / std::max (1.0, scatterRampSeconds * sr);
 
     const double ramp = rampSeconds * sr;
-    for (auto* s : { &baseRate, &pllGain, &effRate, &panDepth })
+    for (auto* s : { &baseRate, &effRate, &panDepth })
         s->setTimes (ramp, ramp);
+    loopGain.setSamples (0.010 * sr);
     enableRamp.setTimes (enableSeconds * sr, enableSeconds * sr);
     stairDepth.setSamples (0.010 * sr);
     wetGain.setSamples (0.010 * sr);
-    pllHold = std::max (1L, std::lround (pllHoldSeconds * sr));
+    holdSamples = std::max (1L, std::lround (relock::holdSeconds * sr));
 
     offsetSmooth.prepare (sr, 150.0f);
     for (auto* s : { &windowSmooth, &dipSmooth, &gatedSmooth, &bandpassMix })
@@ -122,9 +124,11 @@ void StutterBlock::reset() noexcept
     frozen = false;
 
     baseRate.reset (1.0);
-    pllGain.reset (1.0);
     effRate.reset (1.0);
-    pllTimer = pllHold;
+    loopGain.reset (0.0);
+    holdTimer = holdSamples;
+    unlocked = snapReady = false;
+    u = lastError = 0.0;
     prevGrainGate = true;
     panSecond = false;
     reversed = false;
@@ -229,6 +233,10 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
     gatedSmooth.setTarget (getParam (dryMode) < 0.5f ? 1.0f : 0.0f);
     bandpassMix.setTarget (getParam (bandpass) >= 0.5f ? 1.0f : 0.0f);
 
+    // The re-lock loop at the grain rate (the subdivision playing)
+    relock::Loop loop;
+    loop.set (std::max (1.0e-4, activeBeats * 60.0 / bpm), static_cast<double> (getParam (Param::relock)), sr);
+
     const std::int64_t delayTarget = scatterOn ? std::lround (scatterSeconds * sr) : 0;
     if (delayTarget != delayTo)
     {
@@ -285,21 +293,66 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
         const double mBaseTarget = noAccel ? 1.0 : (a < 0.5 ? mMin + 4.0 * a * a * (1.0 - mMin) : 1.0 + (2.0 * a - 1.0) * (2.0 * a - 1.0));
         const double mBase = baseRate.process (mBaseTarget);
 
-        // ... steered by the PLL, which engages 200 ms after accel returns to 0 %
-        if (! noAccel)
-            pllTimer = 0;
-        else if (pllTimer < pllHold)
-            ++pllTimer;
-        const double g = pllGain.process (pllTimer >= pllHold ? 1.0 : 0.0);
-        const double err = phiStutter - prevPhiRef;
-        const double u = std::clamp (-0.4 * std::tan (pi * (g * err - 1.0)), -0.9, 0.9);
-        const double mEff = effRate.process (mBase - u);
-
         double dRef = (b - prevBeat) / activeBeats;
         dRef -= std::round (dRef);
         prevBeat = b;
+        const double phiRef = tempo::frac ((b + offBeats) / activeBeats);
         const double prevPhi = phiStutter;
-        phiStutter = tempo::frac (phiStutter + dRef / std::max (1.0e-6, mEff));
+
+        // ... and the re-lock loop (as LFO JB's), 200 ms after accel returns to 0 %
+        double mEff = 1.0;  // the grain length's multiplier (1 / speed)
+        if (! noAccel)
+        {
+            // Accelerating / decelerating: free-running at the accel speed
+            if (holdTimer >= holdSamples)
+                effRate.reset (1.0 / (1.0 + u));  // from the loop's speed (or the grid's): no step
+            unlocked = true;
+            snapReady = false;
+            holdTimer = 0;
+            loopGain.reset (0.0);
+            mEff = std::max (1.0e-6, effRate.process (mBase));
+            u = 1.0 / mEff - 1.0;
+            phiStutter = tempo::frac (phiStutter + dRef / mEff);
+        }
+        else if (unlocked && holdTimer < holdSamples)
+        {
+            // Back at 0 %: the tempo's speed (the rate ramps), held 200 ms off the grid
+            ++holdTimer;
+            mEff = std::max (1.0e-6, effRate.process (mBase));
+            u = std::clamp (1.0 / mEff - 1.0, relock::minSpeed - 1.0, relock::maxSpeed - 1.0);
+            phiStutter = tempo::frac (phiStutter + dRef / mEff);
+        }
+        else if (unlocked)
+        {
+            // The loop pulls the grains back onto the grid; once close, the next wrap snaps
+            const double g = loopGain.process (1.0);
+            phiStutter = tempo::frac (phiStutter + dRef * (1.0 + u));
+            double err = phiStutter - phiRef;
+            err -= std::round (err);
+            u = loop.step (u, err, g);
+            mEff = 1.0 / (1.0 + u);
+            snapReady = snapReady || relock::Loop::canSnap (g, err, u);
+            // Close enough: snap where the grain and the grid have both crossed the line (the
+            // window is closed there). If the grid crosses first, the snap is this grain's wrap
+            const bool phiWrapped = phiStutter - prevPhi < -0.5, refWrapped = phiRef - prevPhiRef < -0.5;
+            if (snapReady && (phiWrapped || refWrapped) && phiRef < 0.5)
+            {
+                unlocked = snapReady = false;
+                phiStutter = phiRef;
+                u = 0.0;
+                loopGain.reset (0.0);
+                effRate.reset (1.0);
+            }
+        }
+        else
+        {
+            // On the grid
+            phiStutter = phiRef;
+            u = 0.0;
+            holdTimer = holdSamples;
+            loopGain.reset (0.0);
+            effRate.reset (1.0);
+        }
         const double dPhi = phiStutter - prevPhi;
 
         // Grain wrap: latch the subdivision (muting the change over the window), reverse, the
@@ -307,7 +360,8 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
         if (dPhi < -0.5)
         {
             const double newBeats = subdivisionBeats (reqSubdiv, bpb);
-            if (newBeats != activeBeats)
+            const bool newLength = newBeats != activeBeats;
+            if (newLength)
                 muteRamp = 1.0;
             activeSubdiv = reqSubdiv;
             activeBeats = newBeats;
@@ -317,8 +371,20 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
             panSecond = ! panSecond;
             if (on)
                 stairStep = (stairStep + 1) % stairSteps (activeSubdiv);
+            // A new subdivision at accel 0 % while re-locking: snap onto the grid here (muted)
+            if (noAccel && unlocked && newLength)
+            {
+                unlocked = snapReady = false;
+                u = 0.0;
+                loopGain.reset (0.0);
+                effRate.reset (1.0);
+            }
+            if (! unlocked)
+                phiStutter = tempo::frac ((b + offBeats) / activeBeats);
         }
         prevPhiRef = tempo::frac ((b + offBeats) / activeBeats);
+        lastError = phiStutter - prevPhiRef;
+        lastError -= std::round (lastError);
 
         // The enable latches one sample after a grain wrap
         const bool grainGate = dPhi > -0.5;

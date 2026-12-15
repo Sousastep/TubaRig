@@ -185,7 +185,7 @@ struct Relock
     int lockedAtBlock = -1;
 };
 
-Relock relock (float relockPct, double seconds, NodeRunner** keep = nullptr, double accelSeconds = 0.38)
+Relock runRelock (float relockPct, double seconds, NodeRunner** keep = nullptr, double accelSeconds = 0.38)
 {
     static thread_local std::unique_ptr<NodeRunner> runner;
     runner = std::make_unique<NodeRunner> ("LFO", "JB", std::vector<std::pair<const char*, float>> { { "relock", relockPct } }, 48000.0, 64);
@@ -222,7 +222,7 @@ TEST (JbLfo, RelockDampingFromCriticalToUnstable)
     EXPECT_DOUBLE_EQ (J::relockDamping (100.0), -0.25);
 
     // 0 %: critically damped, glides in without crossing the grid, locks within 3 s
-    const auto critical = relock (0.0f, 6.0);
+    const auto critical = runRelock (0.0f, 6.0);
     ASSERT_GT (std::abs (critical.engageErr), 0.1);
     ASSERT_GE (critical.lockedAtBlock, 0);
     EXPECT_LT (critical.lockedAtBlock * 64, 3 * 48000);
@@ -232,7 +232,7 @@ TEST (JbLfo, RelockDampingFromCriticalToUnstable)
         EXPECT_GT (critical.err[k] * sign, -0.003) << "overshoot at block " << k;
 
     // 40 %: overshoots (crosses the grid by more than the snap), then locks
-    const auto under = relock (40.0f, 8.0);
+    const auto under = runRelock (40.0f, 8.0);
     ASSERT_GE (under.lockedAtBlock, 0);
     double overshoot = 0.0;
     for (std::size_t k = 151; k < under.err.size(); ++k)
@@ -242,7 +242,7 @@ TEST (JbLfo, RelockDampingFromCriticalToUnstable)
     // 80 % (no damping) and 100 % (unstable): never settle
     for (const float pct : { 80.0f, 100.0f })
     {
-        const auto wild = relock (pct, 10.0);
+        const auto wild = runRelock (pct, 10.0);
         EXPECT_LT (wild.lockedAtBlock, 0) << pct;
         double late = 0.0;
         for (std::size_t k = wild.err.size() - 1500; k < wild.err.size(); ++k)
@@ -255,7 +255,7 @@ TEST (JbLfo, AfterRelockSubdivChangesLockAtOnce)
 {
     // Re-locked: a subdiv change is instant again
     NodeRunner* r = nullptr;
-    const auto res = relock (0.0f, 4.0, &r);
+    const auto res = runRelock (0.0f, 4.0, &r);
     ASSERT_GE (res.lockedAtBlock, 0);
     r->set ("subdiv", 6.0f);
     const auto out = r->run (silence (0.5, 48000.0));
@@ -266,7 +266,7 @@ TEST (JbLfo, AfterRelockSubdivChangesLockAtOnce)
 
     // Still re-locking (80 %: never settles): a subdiv change snaps onto the new grid
     NodeRunner* w = nullptr;
-    const auto wild = relock (80.0f, 1.5, &w);
+    const auto wild = runRelock (80.0f, 1.5, &w);
     ASSERT_LT (wild.lockedAtBlock, 0);
     w->set ("subdiv", 5.0f);
     const auto snapped = w->run (silence (0.3, 48000.0));

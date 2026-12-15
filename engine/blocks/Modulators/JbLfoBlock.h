@@ -6,6 +6,7 @@
 
 #include "engine/blocks/Modulators/LfoOutputStage.h"
 #include "engine/core/EffectNode.h"
+#include "engine/dsp/Relock.h"
 #include "engine/dsp/RnboHelpers.h"
 #include "engine/dsp/TempoSync.h"
 
@@ -77,7 +78,7 @@ public:
     static double accelMultiplier (double accelPct, double subdivSec) noexcept;
 
     /** The loop's damping ratio for Re-lock (0..100 %): 1 .. -0.25. */
-    static double relockDamping (double pct) noexcept { return 1.0 - 1.25 * pct * 0.01; }
+    static double relockDamping (double pct) noexcept { return relock::damping (pct); }
 
     /** True while the PLL is away from the grid (accelerating, holding or re-locking). */
     bool isUnlocked() const noexcept { return unlocked; }

@@ -2,6 +2,7 @@
 // 8e: tempo-synced Delay variants; the Stutter block (jb.stutter).
 #include "NodeRunner.h"
 
+#include "engine/blocks/Delay/StutterBlock.h"
 #include "engine/core/Subdivision.h"
 
 #include <gtest/gtest.h>
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <complex>
 #include <iterator>
+#include <memory>
 #include <string_view>
 #include <vector>
 
@@ -303,7 +305,7 @@ TEST (Stutter, PortsParamsAndIdle)
     EXPECT_EQ (info.outputs[1].channels, 2);
     EXPECT_EQ (info.tailPolicy, TailPolicy::ringOut);
     EXPECT_FALSE (info.latencyMeasurable);
-    const char* ids[] = { "active", "subdiv", "reverse", "accel", "autopan", "dry_mode", "wet_db",
+    const char* ids[] = { "active", "subdiv", "reverse", "accel", "relock", "autopan", "dry_mode", "wet_db",
                           "window_ms", "bandpass", "scatter", "offset", "accel_dip", "staircase_latch", "staircase" };
     ASSERT_EQ (info.params.size(), std::size (ids));
     for (std::size_t i = 0; i < std::size (ids); ++i)
@@ -495,6 +497,98 @@ TEST (Stutter, PllRelocksAndIdleAccelIsIgnored)
             EXPECT_NEAR (out.left[s (k + 0.5)], 0.5f, 1.0e-3f) << "beat " << k;
         }
     }
+}
+
+namespace
+{
+/** Stutter engaged at 120 BPM 1/4 on a 110 Hz sine, Accel +50 % for 0.38 s, then back to 0 %:
+    the grain phase's error per 64-sample block for `seconds` after the release. */
+struct StutterRelock
+{
+    std::vector<double> err;
+    std::vector<float> wet;  // the stutter outlet (L) from the release on
+    double engageErr = 0.0;
+    int lockedAtBlock = -1;
+};
+
+StutterRelock stutterRelock (float relockPct, double seconds, std::unique_ptr<NodeRunner>* keep = nullptr)
+{
+    auto r = std::make_unique<NodeRunner> ("Stutter", "", plain ({ { "subdiv", static_cast<float> (sub4) }, { "relock", relockPct } }), sr, 64, 2);
+    auto& st = dynamic_cast<StutterBlock&> (r->getNode());
+    r->set ("active", 1.0f);
+    std::size_t pos = 0;
+    const auto tone = sine (110.0, at (0.9 + seconds) + 64, 0.3);
+    const auto run = [&] (std::size_t n)
+    {
+        const std::vector<float> chunk (tone.begin() + static_cast<long> (pos), tone.begin() + static_cast<long> (pos + n));
+        pos += n;
+        return r->runWet (chunk);
+    };
+    run (at (0.5));
+    r->set ("accel", 50.0f);
+    run (at (0.38));
+    r->set ("accel", 0.0f);
+    StutterRelock res;
+    const auto blocks = static_cast<int> (seconds * sr / 64.0);
+    for (int k = 0; k < blocks; ++k)
+    {
+        const auto w = run (64);
+        res.wet.insert (res.wet.end(), w.begin(), w.end());
+        res.err.push_back (st.getPhaseError());
+        if (res.lockedAtBlock < 0 && ! st.isUnlocked())
+            res.lockedAtBlock = k;
+    }
+    res.engageErr = res.err.size() > 151 ? res.err[151] : 0.0;
+    if (keep != nullptr)
+        *keep = std::move (r);
+    return res;
+}
+} // namespace
+
+// Re-lock works as LFO JB's: 0 % glides in without crossing the grid and snaps (click-free),
+// 40 % overshoots then locks, 80 % and 100 % never settle; a subdivision change while
+// re-locking snaps at its wrap
+TEST (Stutter, RelockDampingAsLfoJb)
+{
+    const auto critical = stutterRelock (0.0f, 6.0);
+    ASSERT_GT (std::abs (critical.engageErr), 0.05);
+    ASSERT_GE (critical.lockedAtBlock, 0);
+    EXPECT_GT (critical.lockedAtBlock * 64, 9600);  // not before the 200 ms hold
+    EXPECT_LT (critical.lockedAtBlock * 64, at (3.5));
+    const double sign = critical.engageErr > 0.0 ? 1.0 : -1.0;
+    for (std::size_t k = 151; k < critical.err.size(); ++k)
+        EXPECT_GT (critical.err[k] * sign, -0.003) << "overshoot at block " << k;
+    for (std::size_t k = static_cast<std::size_t> (critical.lockedAtBlock); k < critical.err.size(); ++k)
+        ASSERT_EQ (critical.err[k], 0.0) << "on the grid after the snap, block " << k;
+    const auto snapAt = static_cast<std::size_t> (critical.lockedAtBlock) * 64;
+    const std::vector<float> aroundSnap (critical.wet.begin() + static_cast<long> (snapAt - 2400), critical.wet.begin() + static_cast<long> (snapAt + 2400));
+    EXPECT_LT (sharpest (aroundSnap), 3.0 * sharpest (sine (110.0, at (0.1), 0.3))) << "the snap clicks";
+
+    const auto under = stutterRelock (40.0f, 8.0);
+    ASSERT_GE (under.lockedAtBlock, 0);
+    double overshoot = 0.0;
+    for (std::size_t k = 151; k < under.err.size(); ++k)
+        overshoot = std::max (overshoot, -under.err[k] * sign);
+    EXPECT_GT (overshoot, 0.01);
+
+    for (const float pct : { 80.0f, 100.0f })
+    {
+        const auto wild = stutterRelock (pct, 10.0);
+        EXPECT_LT (wild.lockedAtBlock, 0) << pct;
+        double late = 0.0;
+        for (std::size_t k = wild.err.size() - 1500; k < wild.err.size(); ++k)
+            late = std::max (late, std::abs (wild.err[k]));
+        EXPECT_GT (late, 0.02) << pct;
+    }
+
+    // Still re-locking (80 %): a new subdivision snaps onto its grid at the next wrap
+    std::unique_ptr<NodeRunner> w;
+    ASSERT_LT (stutterRelock (80.0f, 1.5, &w).lockedAtBlock, 0);
+    w->set ("subdiv", static_cast<float> (sub8));
+    w->runWet (std::vector<float> (at (1.2)));
+    const auto& st = dynamic_cast<StutterBlock&> (w->getNode());
+    EXPECT_FALSE (st.isUnlocked());
+    EXPECT_EQ (st.getPhaseError(), 0.0);
 }
 
 // Scatter (accel 0 %): the buffer never freezes and restarts 10.67 ms (512 samples at 48 kHz)

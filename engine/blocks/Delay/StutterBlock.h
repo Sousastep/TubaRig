@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/core/EffectNode.h"
+#include "engine/dsp/Relock.h"
 #include "engine/dsp/RnboHelpers.h"
 #include "engine/dsp/Svf.h"
 #include "engine/dsp/TempoSync.h"
@@ -34,8 +35,14 @@ using Slide = rnbo::Slide;
       is closed there); `active` fades the wet in or out over 20.8 ms there.
     - `accel` (forced to 0 % while not active): +100 % shortens the grains to 35 ms
       (re-reading the slice faster: higher pitch), −100 % lengthens them to twice the
-      subdivision (an octave down). 200 ms after it returns to 0 % a phase-locked loop pulls
-      the grains back onto the grid. `accel_dip` lowers the wet while grains are short.
+      subdivision (an octave down). Back at 0 %, the grains run at the tempo's speed for 200 ms,
+      then LFO JB's re-lock loop (relock::Loop, at the grain rate) pulls them back onto the
+      grid: `relock` is its damping (0 % critically damped, 40 % (default) a little overshoot,
+      80 % rings on, 100 % unstable). Once within 0.002 grains and 1 % of the tempo's speed, it
+      snaps onto the grid where the grain and the grid have both crossed the next line (the
+      window is closed there); a subdivision change with accel at 0 %
+      snaps at its wrap (muted there). (Replaces jb.stutter's tan() detector, whose 150 ms
+      lags set the damping.) `accel_dip` lowers the wet while grains are short.
     - `scatter` (Boss RC-505 style, only at accel 0 %): the buffer never freezes and restarts
       10.67 ms after each half-note line, so the grains re-slice the live input.
     - `staircase` (with positive accel, or its peak if `staircase_latch`): each grain starts a
@@ -60,7 +67,7 @@ class StutterBlock final : public EffectNode
 public:
     enum Param
     {
-        active, subdiv, reverse, accel, autopan, dryMode, wetDb, windowMs,
+        active, subdiv, reverse, accel, relock, autopan, dryMode, wetDb, windowMs,
         bandpass, scatter, offset, accelDip, staircaseLatch, staircase
     };
 
@@ -68,7 +75,6 @@ public:
     static constexpr double bufferSeconds = 6.0;      // a half note at minBpm
     static constexpr double rampSeconds = 0.150;      // modulation smoothers
     static constexpr double enableSeconds = 1000.0 / 48000.0;  // 20.833 ms (1000 samples at 48 kHz)
-    static constexpr double pllHoldSeconds = 0.200;   // accel at 0 this long before the PLL locks
     static constexpr double scatterSeconds = 512.0 / 48000.0;  // 10.667 ms
     static constexpr double scatterRampSeconds = 0.050;
 
@@ -77,6 +83,12 @@ public:
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;
     float tailEstimateSeconds() const override;
+
+    /** True while the grains are away from the grid (accelerating, holding or re-locking). */
+    bool isUnlocked() const noexcept { return unlocked; }
+
+    /** The grain phase's distance from the grid at the last sample, in grains (-0.5..0.5). */
+    double getPhaseError() const noexcept { return lastError; }
 
 private:
     double readBuffer (const std::vector<float>& buf, double idx, std::int64_t len) const noexcept;
@@ -99,8 +111,11 @@ private:
     int activeSubdiv = 5;
     double activeBeats = 0.5;
     bool reversed = false, prevGrainGate = true, panSecond = false;
-    stutter::RampSmooth baseRate, pllGain, effRate;
-    long pllTimer = 0, pllHold = 1;
+    stutter::RampSmooth baseRate, effRate;
+    stutter::Slide loopGain;
+    long holdTimer = 0, holdSamples = 1;
+    bool unlocked = false, snapReady = false;
+    double u = 0.0, lastError = 0.0;  // the loop's speed offset; the phase error
 
     // Staircase
     bool wasOn = false;

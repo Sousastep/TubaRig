@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "JbLfoBlock.h"
 
+#include "engine/dsp/Relock.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -9,10 +11,7 @@ namespace tubarig
 
 namespace
 {
-constexpr double twoPi = 6.283185307179586;
-
 // Times from the RNBO patches' sample counts at 48 kHz, as seconds (rate-independent)
-constexpr double pllHoldSeconds = 0.200;        // LFO_PLL: delay 200
 constexpr double pllGainSlideSeconds = 0.010;   // slide~ 480 480
 constexpr double effRateRampSeconds = 0.075;    // rampsmooth~ 3600 3600
 constexpr double flipRampSeconds = 0.001;       // rampsmooth~ 48 48
@@ -20,8 +19,6 @@ constexpr double paramSlideSeconds = 0.010;     // slide~ 480 480 (shape, tri-sq
 constexpr float phaseSmoothMs = 20.0f;
 
 constexpr double fastestPeriod = 0.084, slowestPeriod = 8.0;  // Accel +100 % / -100 %
-constexpr double minSpeed = 0.5, maxSpeed = 2.0;              // the PLL's correction limit
-constexpr double snapError = 2.0e-3, snapSpeed = 0.01;        // re-lock snap
 } // namespace
 
 //==============================================================================
@@ -35,7 +32,7 @@ BlockInfo JbLfoBlock::info() const
     b.params = {
         tempo::subdivParam(),
         { "accel", "Accel", -100.0f, 100.0f, 0.0f, Taper::linear, "%", none, 20.0f, "accel" },
-        { "relock", "Re-lock", 0.0f, 100.0f, 40.0f, Taper::linear, "%", none, 20.0f, "relock" },
+        { "relock", "Re-lock", 0.0f, 100.0f, relock::defaultPct, Taper::linear, "%", none, 20.0f, "relock" },
         { "morph", "Shape", -100.0f, 100.0f, 0.0f, Taper::linear, "%", none, 20.0f, "tri_morph" },
         { "tri_square", "Tri-Square", 0.0f, 100.0f, 0.0f, Taper::linear, "%", none, 20.0f, "tri_square" },
         { "pow", "Pow", -100.0f, 100.0f, 0.0f, Taper::linear, "%", none, 20.0f, "pow" },
@@ -56,7 +53,7 @@ BlockInfo JbLfoBlock::info() const
 void JbLfoBlock::prepare (double sampleRate, int)
 {
     sr = sampleRate;
-    holdSamples = static_cast<long> (std::lround (pllHoldSeconds * sr));
+    holdSamples = static_cast<long> (std::lround (relock::holdSeconds * sr));
     gainSlide.setSamples (pllGainSlideSeconds * sr);
     for (auto* s : { &shapeSlide, &triSqSlide, &powSlide, &swingSlide })
         s->setSamples (paramSlideSeconds * sr);
@@ -171,13 +168,9 @@ void JbLfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexc
     const bool noAccel = std::abs (accelPct) < 0.05;
     const double mBase = accelMultiplier (accelPct, subdivSec);
 
-    // The re-lock loop: err'' + 2 zeta w err' + w^2 err = 0, with err' = f u (u: the speed
-    // offset, f: the LFO's rate), so u' = -(w^2 / f) err - 2 zeta w u
-    const double fLfo = 1.0 / subdivSec;
-    const double omega = twoPi * std::clamp (0.5 * fLfo, 0.2, 2.0);
-    const double kErr = omega * omega / fLfo;
-    const double kDamp = 2.0 * relockDamping (static_cast<double> (getParam (relock))) * omega;
-    const double dt = 1.0 / sr;
+    // The re-lock loop (relock::Loop), at the LFO's rate
+    relock::Loop loop;
+    loop.set (subdivSec, static_cast<double> (getParam (Param::relock)), sr);
 
     const int swSub = std::clamp (static_cast<int> (getParam (swingSubdiv)), 0, 3);
     const double span = spanBeats (swSub, bpb);
@@ -262,7 +255,7 @@ void JbLfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexc
             // Back at 0 %: the tempo's speed (75 ms ramp), held 200 ms off the grid
             ++holdTimer;
             const double speed = 1.0 / std::max (1.0e-4, effRate.process (1.0));
-            u = std::clamp (speed - 1.0, minSpeed - 1.0, maxSpeed - 1.0);
+            u = std::clamp (speed - 1.0, relock::minSpeed - 1.0, relock::maxSpeed - 1.0);
             phi = tempo::frac (phi + dRef * speed);
         }
         else if (unlocked)
@@ -272,8 +265,8 @@ void JbLfoBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexc
             phi = tempo::frac (phi + dRef * (1.0 + u));
             double err = phi - phiRef;
             err -= std::round (err);
-            u = std::clamp (u + dt * (-kErr * g * err - kDamp * u), minSpeed - 1.0, maxSpeed - 1.0);
-            if (g > 0.999 && std::abs (err) < snapError && std::abs (u) < snapSpeed)
+            u = loop.step (u, err, g);
+            if (relock::Loop::canSnap (g, err, u))
             {
                 unlocked = false;
                 phi = phiRef;

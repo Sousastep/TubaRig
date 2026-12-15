@@ -1514,3 +1514,38 @@ on, press a gamepad button: its block appears with the same glow.
 **Gotchas for next session.**
 - Option-click and Learn-mode clicks take the click on mouse-down, so Option-drag doesn't drag.
 - A flash started while the Bindings canvas is hidden has usually ended by the time it is shown.
+
+## Stutter Re-lock — 2026-12-15
+
+At the human's request: LFO JB's Re-lock on Stutter, driving its PLL the same way.
+
+**Built.**
+- `engine/dsp/Relock.h` (`relock::Loop`, `damping`, hold, speed limits, snap thresholds): LFO JB's
+  2nd-order re-lock loop, moved out of `JbLfoBlock` (unchanged there) and shared.
+- **Stutter `relock`** ("Re-lock", 0–100 %, default 40 %, role `relock`, after Accel): back at
+  accel 0 % the grains run at the tempo's speed for 200 ms, then the loop (natural frequency half
+  the grain rate, 0.2–2 Hz; 0.5x–2x speed) pulls them onto the grid: 0 % critically damped, 40 %
+  a little overshoot, 80 % rings on, 100 % unstable. It replaces jb.stutter's tan() detector
+  (whose 150 ms lags set the damping). The Stutter is a little slower to re-lock than before at
+  the default (as LFO JB).
+- Stutter's own differences from LFO JB (the grain read must not jump mid-grain):
+  - The snap (within 0.002 grains and 1 % speed) waits until both the grain and the grid have
+    crossed the next line, where the window is closed.
+  - A subdivision change with accel at 0 % now lands on the new grid at its (muted) wrap,
+    instead of gliding in through the loop (it also snaps while re-locking, as LFO JB).
+  - Starting Accel from the loop starts from the loop's speed (no pitch step).
+  - On the grid, the grain phase is now exactly the grid's.
+- `StutterBlock::isUnlocked()`, `getPhaseError()` for tests; Re-lock's help text.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+ `Stutter.RelockDampingAsLfoJb`: 0 % glides
+in without crossing the grid, locks after the hold and within 3.5 s, exactly on the grid after
+the snap and no sharper than 3x a 110 Hz tone around it; 40 % overshoots, then locks; 80 % and
+100 % never settle; a subdivision change at 80 % snaps; the old PLL test passes unchanged; JB LFO
+tests unchanged); `just rtsan` clean; `just swap-test` PASS (32/64/128). Not heard yet.
+
+**Try.** `just run`, Stutter with Active on, push Accel up for a second and let go: at Re-lock
+0 % the repeats glide straight back onto the beat; 40 % swing past it once; 80 % keep swaying;
+100 % wobble wildly until you change the subdivision.
+
+**Gotchas for next session.**
+- Re-lock 80–100 % never snaps back; a subdivision change does (at its wrap).

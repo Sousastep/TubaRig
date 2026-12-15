@@ -78,6 +78,8 @@ void addTimeAndSpace (std::vector<Block>& b)
                      { "reverse", "Plays each repeat backwards." },
                      { "accel", "Speeds the repeats up (+, rising to a buzz) or slows them down (-, an octave lower). Back to 0 "
                                 "% locks onto the beat again." },
+                     { "relock", "How the repeats land back on the beat after Accel: 0 % glides straight in, 40 % overshoots a "
+                                 "bit, 80 % keeps swinging around the beat, 100 % never settles (wild)." },
                      { "autopan", "Moves the repeats between left and right, in %." },
                      { "dry_mode", "Gated: the dry outlet goes quiet while stuttering. Thru: the dry keeps playing." },
                      { "wet_db", "How loud the repeats are, in dB." },
