@@ -466,7 +466,7 @@ void BindingEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> 
     });
 }
 
-std::string BindingEditor::add (const std::string& type, yup::Point<float> at, const std::vector<std::pair<std::string, yup::var>>& blockSettings)
+std::string BindingEditor::add (const std::string& type, yup::Point<float> at, const std::vector<std::pair<std::string, yup::var>>& blockSettings, bool learnt)
 {
     auto& model = session.getBindingsForEdit();
     if (bedits::infoForType (type) == nullptr)
@@ -479,9 +479,18 @@ std::string BindingEditor::add (const std::string& type, yup::Point<float> at, c
     model.getUndoManager().beginNewTransaction();
     commit();
     canvas.setSelection ({ id });
-    if (learning && canvas.isShowing())
-        canvas.reveal ({ id });  // Learn (e.g. in Split view) may drop it outside the visible part
+    if (learnt)
+        highlight ({ id });  // Learn (e.g. in Split view) may drop it outside the visible part
     return id;
+}
+
+void BindingEditor::highlight (const std::set<std::string>& ids)
+{
+    if (session.getBindingRevision() != shownRevision)
+        rebuild();  // hidden editors don't update: the boxes may be stale
+    if (canvas.isShowing())
+        canvas.reveal (ids);
+    canvas.flash (ids);
 }
 
 //==============================================================================
@@ -530,7 +539,7 @@ void BindingEditor::learnFromGamepad (const ControllerState& pad)
                         | (1u << static_cast<unsigned> (GamepadButton::dpadLeft)) | (1u << static_cast<unsigned> (GamepadButton::dpadRight));
     if ((pad.buttons & dpadMask) != 0)
     {
-        add ("DPad", learnSpot (true), {});
+        add ("DPad", learnSpot (true), {}, true);
         what = "D-pad";
     }
     else if (pad.buttons != 0)
@@ -539,7 +548,7 @@ void BindingEditor::learnFromGamepad (const ControllerState& pad)
             if (pad.button (static_cast<GamepadButton> (b)))
                 if (const char* name = buttonName (static_cast<GamepadButton> (b)))
                 {
-                    add ("Button", learnSpot (true), { { "button", yup::String (name) } });
+                    add ("Button", learnSpot (true), { { "button", yup::String (name) } }, true);
                     what = yup::String ("button ") + name;
                     break;
                 }
@@ -551,12 +560,12 @@ void BindingEditor::learnFromGamepad (const ControllerState& pad)
             const float x = pad.axis (right ? GamepadAxis::rightX : GamepadAxis::leftX), y = pad.axis (right ? GamepadAxis::rightY : GamepadAxis::leftY);
             if (std::hypot (x, y) > 0.6f && what.isEmpty())
             {
-                add ("Stick", learnSpot (true), { { "side", right ? "right" : "left" } });
+                add ("Stick", learnSpot (true), { { "side", right ? "right" : "left" } }, true);
                 what = right ? "right stick" : "left stick";
             }
             if (pad.axis (right ? GamepadAxis::rightTrigger : GamepadAxis::leftTrigger) > 0.5f && what.isEmpty())
             {
-                add ("AnalogTrigger", learnSpot (true), { { "side", right ? "right" : "left" } });
+                add ("AnalogTrigger", learnSpot (true), { { "side", right ? "right" : "left" } }, true);
                 what = right ? "right trigger" : "left trigger";
             }
         }
@@ -622,7 +631,7 @@ void BindingEditor::learnFromMidi (const IoDevice& device, const MidiInEvent& e)
                                                                   { "channel", channel } };
     for (const auto& [k, v] : extra)
         blockSettings.push_back ({ k, v });
-    add (blockType, learnSpot (true), blockSettings);
+    add (blockType, learnSpot (true), blockSettings, true);
     if (onLearned)
         onLearned ("learned " + yup::String (device.name) + " " + channel + " " + what);
 }
@@ -631,7 +640,7 @@ void BindingEditor::learnTarget (const std::string& node, const std::string& par
 {
     const auto rigNode = session.getModel().findNode (yup::String (node));
     add ("Target", learnSpot (false), { { "node", yup::String (node) }, { "param", yup::String (param) }, { "mode", "normalized" },
-                                        { "node_type", rigNode.isValid() ? rigNode.getProperty (ids::type) : yup::var ("") } });
+                                        { "node_type", rigNode.isValid() ? rigNode.getProperty (ids::type) : yup::var ("") } }, true);
     if (onLearned)
         onLearned (yup::String ("learned ") + node + "." + param);
 }

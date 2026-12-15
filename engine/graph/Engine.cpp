@@ -246,9 +246,14 @@ std::vector<Engine::BoundParam> Engine::getBoundParams() const
     if (snapshot == nullptr || snapshot->bindings == nullptr || snapshot->plan == nullptr)
         return bound;
     const auto& plan = *snapshot->plan;
-    for (const auto& slot : snapshot->bindings->slots)
+    const auto& program = *snapshot->bindings;
+    for (std::size_t si = 0; si < program.slots.size(); ++si)
     {
+        const auto& slot = program.slots[si];
         BoundParam b;
+        for (std::size_t k = 0; k < program.steps.size(); ++k)
+            if (program.steps[k].config.slot == static_cast<int> (si))
+                b.targets.push_back (program.ids[k]);
         for (std::size_t i = 0; i < plan.nodes.size(); ++i)
             if (plan.nodes[i].get() == slot.node)
                 b.node = plan.nodeIds[i];

@@ -158,6 +158,46 @@ TEST (Bindings, TargetFallsBackToNodeType)
     EXPECT_EQ (bound[0].node, "room");
     EXPECT_EQ (bound[0].param, "mix");
     EXPECT_FLOAT_EQ (bound[0].value, 1.0f);  // absolute: the gate's 1
+    EXPECT_EQ (bound[0].targets, std::vector<std::string> { "typed" });  // the unresolved one writes nothing
+}
+
+// The Inspector reveals the Target blocks behind a bound param: every Target that writes it,
+// by block id, and no Target writing another param
+TEST (Bindings, BoundParamsNameTheirTargets)
+{
+    RigModel rig;
+    edits::addBlock (rig, "Input", {}, 0, 0);
+    edits::addBlock (rig, "Reverb", "Freeverb", 0, 50);
+    edits::addBlock (rig, "Output", {}, 0, 100);
+    edits::connect (rig, "input", 0, "reverb", 0);
+    edits::connect (rig, "reverb", 0, "output", 0);
+
+    BindingModel b;
+    b.addBlock ("btn", "Button");
+    b.set ("btn", "button", "a");
+    for (const char* id : { "mix_a", "mix_b", "decay" })
+    {
+        b.addBlock (id, "Target");
+        b.set (id, "node", "reverb");
+        b.set (id, "param", yup::String (id) == "decay" ? "decay_s" : "mix");
+        b.connect ("btn", 0, id, 0);
+    }
+
+    Engine engine;
+    engine.prepare (rate, block);
+    engine.setBindings (BindingDescription::fromModel (b));
+    std::this_thread::sleep_for (std::chrono::milliseconds (50));
+    ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (rig)), "");
+    const auto bound = engine.getBoundParams();
+    ASSERT_EQ (bound.size(), 2u);
+    for (const auto& p : bound)
+    {
+        EXPECT_EQ (p.node, "reverb");
+        if (p.param == "mix")
+            EXPECT_EQ (std::set<std::string> (p.targets.begin(), p.targets.end()), (std::set<std::string> { "mix_a", "mix_b" }));  // in run order
+        else
+            EXPECT_EQ (p.targets, std::vector<std::string> { "decay" });
+    }
 }
 
 // Gate: each factory preset loads and plays: compiles with every Target resolved, sounds, stays

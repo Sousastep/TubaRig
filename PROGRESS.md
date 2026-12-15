@@ -1474,3 +1474,43 @@ refactor); `just rtsan` clean; `just swap-test` PASS (32/64/128); `just canvas-f
 **Gotchas for next session.**
 - See the new UI standing gotcha: code that draws engine state goes in `drawUpdate()` and may
   run on the render thread (with the message manager lock held).
+
+## Batch 8: bound params reveal their Targets, Option-click learn, Learn flash — 2026-12-15
+
+Three notes from the human, with their answers (Option-click, not Shift: Shift-drag stays the
+fine drag; Split view only for the reveal; a fading ring, held steady with Reduce Motion).
+
+**Built.**
+- **Flash** (`Canvas::flash`, `flashSeconds` 1.5): a 3-px ring in `theme::colors.focus` around
+  the boxes, full for the first half second, then a raised-cosine fade (held full, then gone, with
+  macOS Reduce Motion). It doesn't select. A `FrameAttachment` on the canvas repaints it each frame
+  only while a flash runs.
+- **Learn flashes what it drops:** `BindingEditor::add (…, learnt)`: every Learn drop (gamepad,
+  MIDI, a clicked param) is revealed (when the canvas shows) and flashed via
+  `BindingEditor::highlight (ids)`, which first rebuilds a canvas left stale while hidden.
+- **Option-click an inspector row** learns it, as if Learn were on for that click: a Target
+  drops (`Inspector::onParamClicked` gained `learn`, from `isAltDown`). It doesn't change the view;
+  the status line says "learned node.param".
+- **Click a blue (bound) row** (Learn off): `Inspector::onBoundParamClicked`; the main window
+  switches to Split view if the Bindings canvas isn't showing (the Rig side stays active, the
+  Inspector stays put), then pans to and flashes every Target writing that param. Deferred with
+  `callAsync` (Split view reparents the Inspector during its own click).
+- `Engine::BoundParam::targets`: the ids of the Target blocks that write each bound param (in run
+  order; unresolved Targets write nothing).
+
+**Gates.** `just build` 0 warnings; `just test` pass (+ `Bindings.BoundParamsNameTheirTargets`:
+two Targets on Mix and one on Decay name exactly their blocks; the node-type fallback test checks
+an unresolved Target isn't named); `just rtsan` clean; `just swap-test` PASS (32/64/128);
+`just canvas-fps 5 --no-audio` 60.0 fps (paint 0.99 ms). **Not checked in the app:** full-screen
+clicks were blocked by Lunar's overlay window this session, so the ring, the reveal and
+Option-click haven't been seen. The canvas code has no headless test (the test target doesn't
+link `app/`).
+
+**Try.** `just run` (Rig view, Learn off). Click a blue param in the Inspector (e.g. Filter JB LPF
+Cutoff): Split view opens and its Target(s) glow on the Bindings canvas, fading in 1.5 s.
+Option-click any param: a Target drops (and glows when the Bindings canvas is on screen). Learn
+on, press a gamepad button: its block appears with the same glow.
+
+**Gotchas for next session.**
+- Option-click and Learn-mode clicks take the click on mouse-down, so Option-drag doesn't drag.
+- A flash started while the Bindings canvas is hidden has usually ended by the time it is shown.

@@ -16,13 +16,15 @@ namespace tubarig
 
 /** The inspector (PLAN.md §5): every parameter of the selected block, as Pd-style
     horizontal sliders. Drag a row left/right (shift: fine), double-click for the default,
-    click a toggle, right-click (or ctrl-click) a number to type a value (Return commits,
+    click a toggle, right-click (or ctrl-click) a number to type a value, Option-click a row to
+    learn it (a Target, as with Learn on) (Return commits,
     clamped to the range; a choice param also takes its names). A drag is one undo step: it writes the live node at once for immediate
     sound, and the model, then commits (recompile, which reuses the node) on mouse-up.
 
     A parameter a binding Target drives is outlined in blue and shows the live node's value,
     so it moves while the Target controls it. The pointer can't change it (no drag, click,
-    double-click or typing; the binding would overwrite it at once); its hover help still shows.
+    double-click or typing; the binding would overwrite it at once); its hover help still shows,
+    and a click reveals and flashes its Targets on the Bindings canvas.
 
     An Output block's `first_channel` is a stereo-pair menu (1-2, 3-4, ... of the device, with
     its channel names; 1-2 to 15-16 without a device) instead of a slider.
@@ -51,8 +53,12 @@ public:
     std::function<void()> onCommitted;
 
     /** Learn: called when a parameter row is clicked; return true to take the click
-        (a Target is dropped in the Binding editor) instead of editing. */
-    std::function<bool (const std::string& blockId, const std::string& paramId)> onParamClicked;
+        (a Target is dropped in the Binding editor) instead of editing. `learn` is true for an
+        Option-click, which learns as if Learn were on. */
+    std::function<bool (const std::string& blockId, const std::string& paramId, bool learn)> onParamClicked;
+
+    /** A click on a bound (blue) row that Learn didn't take: show its Targets. */
+    std::function<void (const std::string& blockId, const std::string& paramId)> onBoundParamClicked;
 
     /** The device's output pairs, as AudioEngine::getOutputPairNames() (empty: no device). */
     std::function<std::vector<yup::String>()> outputPairNames;

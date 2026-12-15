@@ -36,8 +36,12 @@ public:
         different values), a bend past a quarter, a program change or pressure drops its
         MIDI block, tied to that device and channel. Each control is learnt once per Learn. */
     void learnFromMidi (const IoDevice& device, const MidiInEvent& e);
-    /** Drops a Target for this Rig parameter (normalized mode). */
+    /** Drops a Target for this Rig parameter (normalized mode), as Learn does (also called
+        with Learn off: Option-click on an inspector row). */
     void learnTarget (const std::string& node, const std::string& param);
+
+    /** Pans the canvas to these blocks (when it's showing) and flashes them. */
+    void highlight (const std::set<std::string>& ids);
     /** Called after a Learn drop (e.g. to show a status line). */
     std::function<void (const yup::String& what)> onLearned;
 
@@ -67,7 +71,8 @@ private:
     void paintValues (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
     void showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen);
     yup::Point<float> learnSpot (bool source) const;
-    std::string add (const std::string& type, yup::Point<float> at, const std::vector<std::pair<std::string, yup::var>>& blockSettings);
+    /** learnt: dropped by Learn, so it is revealed and flashed. */
+    std::string add (const std::string& type, yup::Point<float> at, const std::vector<std::pair<std::string, yup::var>>& blockSettings, bool learnt = false);
 
     void arrange (int how);  // 0 align, 1 distribute horizontally, 2 vertically
 

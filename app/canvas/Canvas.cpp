@@ -342,6 +342,58 @@ void Canvas::reveal (const std::set<std::string>& ids)
     }
 }
 
+void Canvas::flash (const std::set<std::string>& ids)
+{
+    const double now = yup::Time::getMillisecondCounterHiRes();
+    for (const auto& id : ids)
+        if (findBox (id) >= 0)
+            flashes[id] = now;
+    if (! flashes.empty())
+    {
+        flashFrames.setActive (true);
+        repaint();
+    }
+}
+
+std::set<std::string> Canvas::getFlashing() const
+{
+    const double now = yup::Time::getMillisecondCounterHiRes();
+    std::set<std::string> ids;
+    for (const auto& [id, start] : flashes)
+        if (now - start < flashSeconds * 1000.0)
+            ids.insert (id);
+    return ids;
+}
+
+void Canvas::tickFlashes()
+{
+    const double now = yup::Time::getMillisecondCounterHiRes();
+    for (auto it = flashes.begin(); it != flashes.end();)
+        it = now - it->second >= flashSeconds * 1000.0 || findBox (it->first) < 0 ? flashes.erase (it) : std::next (it);
+    if (flashes.empty())
+        flashFrames.setActive (false);
+    repaint();  // the last one: the ring goes
+}
+
+void Canvas::paintFlashes (yup::Graphics& g) const
+{
+    const double now = yup::Time::getMillisecondCounterHiRes();
+    const bool still = theme::reduceMotion();
+    for (const auto& [id, start] : flashes)
+    {
+        const int i = findBox (id);
+        const double t = (now - start) / (flashSeconds * 1000.0);
+        if (i < 0 || t >= 1.0)
+            continue;
+        // Full for the first third, then a smooth fade (none with Reduce Motion)
+        const float fade = still || t < 1.0 / 3.0 ? 1.0f : static_cast<float> (0.5 + 0.5 * std::cos ((t - 1.0 / 3.0) * 1.5 * 3.14159265358979));
+        const float gap = 3.0f * std::max (1.0f, zoom), width = 3.0f * std::max (1.0f, zoom);
+        g.setStrokeColor (theme::colors.focus.withAlpha (fade));
+        g.setStrokeWidth (width);
+        g.strokeRoundedRect (boxScreenBounds (boxes[static_cast<std::size_t> (i)]).enlarged (gap + width * 0.5f), 3.0f + gap);
+    }
+}
+
 void Canvas::zoomBy (float factor, yup::Point<float> about)
 {
     const auto anchor = screenToCanvas (about);
@@ -586,6 +638,7 @@ void Canvas::paintContent (yup::Graphics& g)
         if (paintBoxExtras)
             paintBoxExtras (g, box, boxScreenBounds (box));
     }
+    paintFlashes (g);
 
     if (interaction == Interaction::draggingWire)
     {

@@ -573,14 +573,17 @@ void Inspector::mouseDown (const yup::MouseEvent& e)
             openValueEditor (row);
         return;
     }
-    if (onParamClicked && onParamClicked (id, spec.id))  // Learn: drops a Target, doesn't edit (also on a bound param)
+    // Learn (or Option-click): drops a Target, doesn't edit (also on a bound param)
+    if (onParamClicked && onParamClicked (id, spec.id, e.getModifiers().isAltDown()))
     {
         dragRow = -1;
         return;
     }
-    if (isBound (spec))  // the binding owns it
+    if (isBound (spec))  // the binding owns it: show who drives it
     {
         dragRow = -1;
+        if (onBoundParamClicked)
+            onBoundParamClicked (id, spec.id);
         return;
     }
     if (isOutputPair (spec))

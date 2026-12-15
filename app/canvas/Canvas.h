@@ -4,6 +4,7 @@
 #include <yup_gui_widgets/yup_gui_widgets.h>
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -105,6 +106,14 @@ public:
     /** Pans just enough (at the current zoom) that these boxes show with a margin; nothing if
         they already do or the canvas has no size. Learn calls it for the blocks it drops. */
     void reveal (const std::set<std::string>& ids);
+
+    /** Draws the eye to these boxes: a thick ring in the focus colour that fades out over
+        flashSeconds (held steady, then gone, with macOS Reduce Motion). Doesn't select them.
+        Learn flashes the blocks it drops; the Inspector flashes the Targets of a bound param. */
+    void flash (const std::set<std::string>& ids);
+    static constexpr double flashSeconds = 1.5;
+    /** The boxes still flashing (tests). */
+    std::set<std::string> getFlashing() const;
 
     /** Zooms by a factor about a point (screen, this component's coordinates), as cmd+scroll
         does; kept within 0.25..4. */
@@ -217,6 +226,12 @@ private:
 
     std::optional<yup::String> previewLabel;
     yup::Point<float> previewScreen;
+
+    std::map<std::string, double> flashes;  // box id -> flash start (ms, getMillisecondCounterHiRes)
+    void paintFlashes (yup::Graphics& g) const;
+    void tickFlashes();
+    // Last: repaints the flash every frame while one runs, then lets the window idle
+    yup::FrameAttachment flashFrames { *this, [this] (double) { tickFlashes(); }, false };
 };
 
 } // namespace tubarig

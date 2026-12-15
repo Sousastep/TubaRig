@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <set>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -177,12 +178,32 @@ public:
         addChildComponent (activeBindings);
         bindingEditor.onLearned = [this] (const yup::String& what) { flash (what); };
         rigEditor.getInspector().outputPairNames = [this] { return audio.getOutputPairNames(); };
-        rigEditor.getInspector().onParamClicked = [this] (const std::string& node, const std::string& param)
+        rigEditor.getInspector().onParamClicked = [this] (const std::string& node, const std::string& param, bool learn)
         {
-            if (! bindingEditor.isLearning())
+            if (! bindingEditor.isLearning() && ! learn)
                 return false;
-            bindingEditor.learnTarget (node, param);
+            bindingEditor.learnTarget (node, param);  // Option-click: Learn for this one click
             return true;
+        };
+        rigEditor.getInspector().onBoundParamClicked = [this] (const std::string& node, const std::string& param)
+        {
+            // Show the Targets driving it: in Split view (the Rig side stays active) if the
+            // Bindings canvas isn't on screen
+            std::set<std::string> targets;
+            for (const auto& b : audio.getEngine().getBoundParams())
+                if (b.node == node && b.param == param)
+                    targets.insert (b.targets.begin(), b.targets.end());
+            if (targets.empty())
+                return;
+            // After the click: Split view moves the Inspector to another parent
+            yup::MessageManager::callAsync ([safe = yup::Component::SafePointer<MainComponent> (this), targets]
+            {
+                if (safe == nullptr)
+                    return;
+                if (! safe->bindingEditor.isShowing())
+                    safe->setSplit (true);
+                safe->bindingEditor.highlight (targets);
+            });
         };
         updateViewButtons();
 
