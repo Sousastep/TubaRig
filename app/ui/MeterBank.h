@@ -36,7 +36,9 @@ public:
     {
     }
 
-    void update();
+    /** Reads the slots once per frame; decays and smoothing follow the time since the last
+        frame, so they look the same at any display rate. */
+    void update (double elapsedSeconds);
 
     /** In signal order (the compiled plan's order). */
     const std::vector<std::string>& getOrder() const noexcept { return order; }

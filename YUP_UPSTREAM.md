@@ -14,7 +14,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## macOS main loop pumps SDL at most ~60 Hz
 - Kind: bug
-- Status: wontfix for now. The YUP dev says pumping more often on the message thread would compete with rendering, timers and input, so polling on an app thread is the lighter path. YUP's docs now describe exactly our approach (`SDL_HINT_AUTO_UPDATE_JOYSTICKS` = 0, `SDL_UpdateGamepads` on the thread that started the subsystem). The dev may add a configurable message-thread pump interval on a branch that needs testing on every platform (`dev/granular_message_pump` upstream, not in main as of d138723b); nothing to adopt yet.
+- Status: wontfix for now. The YUP dev says pumping more often on the message thread would compete with rendering, timers and input, so polling on an app thread is the lighter path. YUP's docs now describe exactly our approach (`SDL_HINT_AUTO_UPDATE_JOYSTICKS` = 0, `SDL_UpdateGamepads` on the thread that started the subsystem). The dev may add a configurable message-thread pump interval on a branch that needs testing on every platform (`dev/granular_message_pump` upstream, still not in main as of v3.0.0); nothing to adopt yet.
 - Upstream? unsure (only matters to apps that read input SDL updates in the pump, like gamepads)
 - YUP commit: 660b93a6435f6d88e09ae696f6e1f285dca9dd98
 - What happens / what we need: `MessageManager::runDispatchLoop()` on macOS calls `runNSApplication (1000/60 ms)` before each `loopCallback()` (marked `// TODO`), and the SDL loop callback then sleeps 1 ms. SDL_PumpEvents therefore runs ≤ 60 Hz; we measured gamepad updates bunched at ~40 Hz with gaps up to 72 ms. Anything SDL timestamps at pump time inherits that jitter.
@@ -68,7 +68,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## No platform accessibility layer (NSAccessibility / UIA) in yup_gui
 - Kind: feature request
-- Status: open (still none in YUP d138723b; `ComponentNative::getNativeHandle()` is now documented as the NSWindow on macOS, which the planned overlay needs)
+- Status: open (still none in YUP v3.0.0; `ComponentNative::getNativeHandle()` is now documented as the NSWindow on macOS, which the planned overlay needs)
 - Upstream? yes
 - YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
 - What happens / what we need: `yup_gui` renders all components onto a single SDL3-backed native view and has no accessibility handler or platform bridge (`NSAccessibility` on macOS, UI Automation on Windows). VoiceOver and Accessibility Inspector see an opaque, empty window with no child elements, roles, labels, values, or actions — including stock widgets like `TextButton`, `PopupMenu`, and `AudioDeviceManagerWindow`.
@@ -104,7 +104,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## DocumentWindow bounds switch between frame and client area
 - Kind: bug
-- Status: open
+- Status: open (still in YUP v3.0.0)
 - Upstream? yes
 - YUP commit: d138723b
 - What happens / what we need: on a decorated top-level window, `setBounds()` takes the outer frame (`SDLComponentNative::setBounds` subtracts `SDL_GetWindowBordersSize` before sizing and placing the SDL window) and `getBounds()` returns that frame afterwards; but once the user moves or resizes the window, `handleMoved`/`handleResized` store SDL's client-area position and size. So `getBounds()` means two things, and an app that saves `getBounds()` and restores it with `setBounds()` creeps by the title bar each restart. There's also no API for the frame margins, or for the `SDL_Window` behind a component.
@@ -113,7 +113,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## No OSC module
 - Kind: missing feature
-- Status: open
+- Status: open (still in YUP v3.0.0)
 - Upstream? yes
 - YUP commit: d138723b
 - What happens / what we need: JUCE's `juce_osc` didn't come over, so there is no OSC encoder, decoder, sender or receiver.
@@ -122,9 +122,18 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## Stock Audio settings window has its own MIDI section
 - Kind: missing feature
-- Status: open
+- Status: open (still in YUP v3.0.0)
 - Upstream? yes
 - YUP commit: d138723b
 - What happens / what we need: `AudioDeviceManagerWindow` shows MIDI inputs (and an output) for the AudioDeviceManager's own MIDI callbacks. TubaRig opens MIDI devices itself (one callback per device, so bindings can tell devices on the same channel apart), so that section does nothing in TubaRig and may confuse users.
 - Our workaround: none; TubaRig's MIDI... window is where devices are switched on (PLAN_MIDI_OSC.md).
 - Suggested message: Could `AudioDeviceManagerPanel` take an option to hide its MIDI section, for apps that manage MIDI devices themselves?
+
+## Frame callbacks (FrameAttachment) for drawing engine state
+- Kind: note (no upstream request)
+- Status: supported natively (in YUP since before d138723b; adopted in the v3.0.0 bump)
+- Upstream? no
+- YUP commit: cb65d96a (v3.0.0)
+- What happens / what we need: TubaRig redrew meters, analysis and binding values from a 60 Hz `Timer` on `MainComponent`, so a repaint landed in the frame after the timer fired and the rate was fixed at 60 Hz. YUP 3 replaces `refreshDisplay` with `FrameAttachment`: a callback per frame of the window, run just before the frame collects its repaint areas; a window with no active attachment skips frames with nothing to paint.
+- Our workaround: none any more. `MainComponent::drawUpdate()` runs from a `FrameAttachment` while the engine runs (or a benchmark forces redraws); otherwise the attachment is inactive and the timer calls it to check for changes. On macOS the callback runs on YUP's render thread holding the message manager lock. The timer keeps the work that isn't drawing (graph actions, MIDI, Learn, status).
+- Suggested message: none needed.

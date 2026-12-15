@@ -891,25 +891,37 @@ private:
         }
         bindingEditor.learnFromGamepad (gamepad.getState());
 
-        if (redrawing)
-        {
-            // Meters, analysis and binding values move only while the engine runs
-            const bool live = (audio.isStarted() && audio.getEngine().isPowered()) || forceRedraw;
-            meterBank.update();
-            if (rigEditor.isVisible())
-                rigEditor.update (live);
-            if (bindingEditor.isVisible())
-                bindingEditor.update (forceRedraw);
-            if (activeBindings.isVisible())
-                activeBindings.update();
-            if (live || rig.getRevision() != gainStripRevision)
-                gainStrip.repaint();
-            gainStripRevision = rig.getRevision();
-        }
         GraphAction action;
         while (audio.getEngine().popGraphAction (action))
             rig.applyGraphAction (action);
         audio.getEngine().collectGarbage();
+
+        // Drawing follows the window's frames while the engine runs (or a benchmark forces it);
+        // otherwise the window idles and this timer checks for changes 60 times a second
+        frames.setActive (redrawing && isLive());
+        if (! frames.isActive())
+            drawUpdate (1.0 / 60.0);
+    }
+
+    /** Meters, analysis and binding values move only while the engine runs. */
+    bool isLive() const { return (audio.isStarted() && audio.getEngine().isPowered()) || forceRedraw; }
+
+    /** Everything that draws engine state: on each frame while live, else from the timer. */
+    void drawUpdate (double elapsedSeconds)
+    {
+        if (! redrawing)
+            return;
+        const bool live = isLive();
+        meterBank.update (elapsedSeconds);
+        if (rigEditor.isVisible())
+            rigEditor.update (live);
+        if (bindingEditor.isVisible())
+            bindingEditor.update (forceRedraw);
+        if (activeBindings.isVisible())
+            activeBindings.update();
+        if (live || rig.getRevision() != gainStripRevision)
+            gainStrip.repaint();
+        gainStripRevision = rig.getRevision();
 
         if (forceRedraw)
             repaint();  // benchmarks: the whole window every frame
@@ -967,6 +979,8 @@ private:
     int outputsRevision = -1;
     int midiOwnersRevision = -1;
     bool wasPowered = true;
+    // Last, so it stops before anything it draws goes; inactive until the timer sees the engine run
+    yup::FrameAttachment frames { *this, [this] (double elapsedSeconds) { drawUpdate (elapsedSeconds); }, false };
 };
 
 //==============================================================================
@@ -1273,10 +1287,10 @@ private:
         const double elapsed = (yup::Time::getMillisecondCounterHiRes() - start) / 1000.0;
         const double fps = s.frames / elapsed;
         const double meanMs = s.frames > 0 ? s.totalMs / s.frames : 0.0;
-        std::printf ("canvas-fps: %d boxes on screen, %.1f frames/s over %.1f s (60 Hz requested); paint %.2f ms mean, %.2f ms max; longest gap %.1f ms\n",
+        std::printf ("canvas-fps: %d boxes on screen, %.1f frames/s over %.1f s (every display frame requested); paint %.2f ms mean, %.2f ms max; longest gap %.1f ms\n",
                      static_cast<int> (canvas.getBoxes().size()), fps, elapsed, meanMs, s.maxMs, s.maxGapMs);
         const bool pass = canvas.getBoxes().size() >= 20 && fps >= 59.0 && meanMs < 8.0;
-        std::printf ("canvas-fps: %s\n", pass ? "PASS (>= 60 fps: every 60 Hz frame painted, paint under half a frame)" : "FAIL");
+        std::printf ("canvas-fps: %s\n", pass ? "PASS (>= 59 fps: every display frame painted, paint under half a 60 Hz frame)" : "FAIL");
         std::fflush (stdout);
         auto* app = yup::YUPApplication::getInstance();
         app->setApplicationReturnValue (pass ? 0 : 1);

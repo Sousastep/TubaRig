@@ -89,6 +89,10 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-13
   fail until it has them.
 - Automation clicks and scrolls don't reach YUP windows in the background; UI checks need
   full-screen control (allowed on the mini) or the human.
+- Drawing engine state goes in `MainComponent::drawUpdate()`: per display frame (a
+  `FrameAttachment`) while the engine runs, else from the 60 Hz timer. On macOS the frame call
+  runs on YUP's render thread holding the message manager lock. Scale per-frame decays by its
+  `elapsedSeconds` (as `MeterBank::update`). Non-drawing work stays in `timerCallback()`.
 
 ## Filter JB LPF — 2026-12-08
 
@@ -1433,3 +1437,40 @@ it now drops as fast as the gain comes back. The Gate's bar fills as it closes, 
 - Inserting a block on an uncompensated cord, or extracting one, makes compensated cords
   (the flag isn't carried over).
 - Vari-mu idles at about 0.3 dB of reduction on silence (its model), keyed or not.
+
+## YUP bump to v3.0.0, drawing on frames — 2026-12-15
+
+An upgrade task of its own (AGENTS rule 10). YUP `d138723b` → `v3.0.0` (`cb65d96a`). Only 5 commits:
+almost all of 3.0 (YUI, the module split, `FrameAttachment`, the resizable divider, DataTree
+batch transactions) was already in d138723b. New: a faster `NamedValueSet` (keeps insertion
+order, so saved JSON is unchanged), `SHA256`, a YAML fix, version numbers, YUI tooling.
+`patches/yup/` is still empty.
+
+**Built.**
+- The bump needed no source changes. No workaround became removable: the open entries in
+  `YUP_UPSTREAM.md` (accessibility, the 60 Hz pump, frame vs client bounds, OSC, the Audio
+  window's MIDI section) are all still open at v3.0.0 and say so. No new gaps found.
+- **Drawing on frames** (the human's pick of the refactors YUP 3 offers): `MainComponent`'s
+  meter, canvas, Bindings, Active Bindings and Gain Strip updates moved from the 60 Hz timer to
+  `drawUpdate()`, run by a `yup::FrameAttachment` while the engine runs (or a benchmark forces
+  redraws). The attachment is inactive otherwise, so an idle window skips frames, and the timer
+  then calls `drawUpdate()` itself to catch changes. A repaint made in the frame call lands in
+  that same frame (the timer's landed one frame later). The timer keeps graph actions, garbage,
+  MIDI, Learn, power and status work.
+- `MeterBank::update (elapsedSeconds)`: the peak decay (0.85 per 1/60 s) and the RMS smoothing
+  now follow the time since the last frame, so meters fall at the same speed at any display rate.
+- `canvas-fps` reports "every display frame requested" (it no longer requests 60 Hz itself).
+- Not adopted (the human's call): `ResizableDivider` for Split view, `DataTree::BatchTransaction`
+  for multi-block edits, YUI.
+
+**Gates.** `just configure`, `just build` 0 warnings; `just test` pass (plain bump and with the
+refactor); `just rtsan` clean; `just swap-test` PASS (32/64/128); `just canvas-fps 5 --no-audio`
+60.0 fps (paint 1.02 ms mean, longest gap 18.5 ms) and `just canvas-fps 5` with live audio 60.0 fps
+(paint 0.82 ms). CPU (`top`, Debug): idle `--no-audio` ~3.5 % (was ~3 %), live with audio 76 %
+(was 75–110 %). Not checked by eye: the meters' fall speed.
+
+**Try.** `just run`: everything should look and feel as before; meters fall as before.
+
+**Gotchas for next session.**
+- See the new UI standing gotcha: code that draws engine state goes in `drawUpdate()` and may
+  run on the render thread (with the message manager lock held).
