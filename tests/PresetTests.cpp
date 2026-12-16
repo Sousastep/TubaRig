@@ -323,7 +323,7 @@ TEST (Presets, DryWetOutletsMigrate)
     for (const auto& c : RigDescription::fromModel (echoes).cords)
         wetCords += c.fromPort == 1 ? 1 : 0;
     EXPECT_EQ (stutterToDelay, 1);  // the stutter outlet fed the delay: now port 1
-    EXPECT_EQ (wetCords, 5);        // its five echoes in series
+    EXPECT_EQ (wetCords, 6);        // its six echoes in series
 }
 
 // v6: variant names that repeated their type go (Noise Gate, Env Follower) or change (Pitch

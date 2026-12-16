@@ -55,17 +55,17 @@ private:
 };
 
 /** The Smooth up / Smooth down params every Delay variant shares (role-tagged, so a variant swap
-    keeps them). Read once per block, not smoothed themselves. */
-inline ParamSpec smoothUpParam()
+    keeps them). Read once per block, not smoothed themselves. Delay JB defaults to 2000 ms. */
+inline ParamSpec smoothUpParam (float def = static_cast<float> (TimeGlide::defaultMs))
 {
     return { "smooth_up_ms", "Smooth up", static_cast<float> (TimeGlide::minMs), static_cast<float> (TimeGlide::maxMs),
-             static_cast<float> (TimeGlide::defaultMs), Taper::linear, "ms", SmoothMode::none, 20.0f, "smooth_up" };
+             def, Taper::linear, "ms", SmoothMode::none, 20.0f, "smooth_up" };
 }
 
-inline ParamSpec smoothDownParam()
+inline ParamSpec smoothDownParam (float def = static_cast<float> (TimeGlide::defaultMs))
 {
     return { "smooth_down_ms", "Smooth down", static_cast<float> (TimeGlide::minMs), static_cast<float> (TimeGlide::maxMs),
-             static_cast<float> (TimeGlide::defaultMs), Taper::linear, "ms", SmoothMode::none, 20.0f, "smooth_down" };
+             def, Taper::linear, "ms", SmoothMode::none, 20.0f, "smooth_down" };
 }
 
 } // namespace tubarig

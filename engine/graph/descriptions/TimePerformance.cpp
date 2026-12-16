@@ -25,6 +25,31 @@ void addTimeAndSpace (std::vector<Block>& b)
                                        "tempo changes). While it glides the echoes bend up in pitch, like tape." },
                      { "smooth_down_ms", "How long the echo time takes to glide longer, in ms (Time, Subdivision, Sync or "
                                          "tempo changes). While it glides the echoes bend down in pitch, like tape." } } });
+    b.push_back ({ "Delay", "JB",
+                   "A dub filter delay. The repeats pass a high-pass and a limiter every time round; at full Feedback they "
+                   "swell by Bar boost each bar, whatever the length, into the limiter. Wire the D-pad's pressed gate to "
+                   "Press: a tap changes the length on release with no pitch bend, a long press bends to it. Two outlets: "
+                   "wire the dry and the wet onward.",
+                   "Port of the human's SousaFX gp.filterdelaywrap (RNBO); written for TubaRig.",
+                   { { "feedback", "How much of each echo comes back, in %: 0 = one echo, 100 = 0 dB plus Bar boost (the "
+                                   "loop swells into the limiter)." },
+                     { "bar_boost_db", "At 100 % Feedback, how many dB per bar the echoes swell, in dB. The same per bar at "
+                                       "any echo length: short echoes get a little each, long ones more. 0 = they hold." },
+                     { "hp_hz", "Thins the repeats below this frequency, in Hz, every time round. Its resonance rises "
+                                "a little as it goes up." },
+                     { "filter_enable", "Off: only the fixed 40 Hz cut stays in the loop." },
+                     { "limit_db", "The loudest the repeats may get, in dB: the limiter in the loop." },
+                     { "freeze", "Turn it on and the echoes ring on for a long time (they fade over about 6 s once "
+                                 "Feedback drops) and the filter holds still. It lets go by itself when they have "
+                                 "died away; turn it off and on again to catch the next ones." },
+                     { "kill", "Turn it on to cut the echoes off (30 ms): the loop empties. It comes back when you "
+                               "turn it off, or once the old echoes have gone round once. Made for a QuickRelease "
+                               "binding on the feedback stick." },
+                     { "press", "Wire the D-pad's pressed gate here. A length change while it is on waits: released "
+                                "before Long press, the length crossfades (no pitch bend); held longer, it glides "
+                                "(bends) using Smooth up / Smooth down." },
+                     { "long_ms", "How long a press must be held to glide instead of crossfade, in ms." },
+                     { "quick_ms", "How long a tap's crossfade to the new length takes, in ms." } } });
     b.push_back ({ "Delay", "Digital",
                    "A clean echo. Feedback can go past 100 % for runaway echoes (a limiter keeps them safe), and Freeze holds "
                    "the echoes forever. Two outlets: wire the dry and the wet onward.",

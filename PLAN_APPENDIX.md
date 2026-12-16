@@ -114,6 +114,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | --- | --- |
 | ◆ Logic | AND / OR / XOR / NOT, N inputs |
 | Edge | Gate → `rise` / `fall` Triggers. Built 2026-12-15 (first tick only looks) |
+| QuickRelease | Value let go quickly (falls ≥ `drop` within `window_ms`, ends below `rearm`) → `snap` Trigger, `released` Gate (until the value rises above `rearm`). Built 2026-12-16 for Delay JB's Kill (SousaFX `R_magnitude` delta < −0.22) |
 | ★ Compare | Value vs threshold with hysteresis → Gate |
 | ★ Allow/Deny Latch | set/reset flip-flop with optional "reset only when X". The SousaFX idiom: "allowed after LB pressed, denied after LB released and stick in deadzone." |
 | ★ Gate | passes Value while open; when closed: hold, return to default, or ramp to default. Built 2026-12-10 as **ValueGate**, plus `ignore` (default: changes made while closed never land) |

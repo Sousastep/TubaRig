@@ -7,6 +7,7 @@
 #include "engine/bindings/blocks/UtilityBindingBlocks.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 
@@ -419,6 +420,72 @@ public:
 
 private:
     bool was = false, started = false;
+};
+
+/** A Value let go quickly -> snap (a Trigger) and released (a Gate, on from the snap until the
+    value rises above rearm again). Quick: it fell by at least `drop` within `window_ms` and
+    ended below `rearm`. Easing it back never snaps. The recent maximum is kept in 8 time bins
+    of window / 8 (plus the previous tick, for ticks longer than the window). */
+class QuickReleaseBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("QuickRelease", { { "value", P::value } }, { { "snap", P::trigger }, { "released", P::gate } },
+                          { { "drop", SettingSpec::Kind::number, "", 0.22f },
+                            { "window_ms", SettingSpec::Kind::number, "", 20.0f },
+                            { "rearm", SettingSpec::Kind::number, "", 0.1f } },
+                          "a value let go quickly (e.g. a stick snapping back)", "Logic")
+
+    std::string configure (const BindingSettings& s, BlockConfig& c) const override
+    {
+        c.num[0] = std::clamp (s.num ("drop", 0.22f), 0.01f, 2.0f);
+        c.num[1] = std::clamp (s.num ("window_ms", 20.0f), 1.0f, 500.0f) * 0.001f;
+        c.num[2] = std::clamp (s.num ("rearm", 0.1f), -1.0f, 1.0f);
+        return {};
+    }
+
+    void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext& ctx) noexcept override
+    {
+        const float v = in[0]->x;
+        const double width = static_cast<double> (c.num[1]) / 8.0;
+        out[0].x = 0.0f;
+        if (started)
+        {
+            float recent = previous;
+            const auto now = static_cast<long long> (std::floor (clock / width));
+            for (const auto& b : bins)
+                if (b.index >= now - 8 && b.index <= now)
+                    recent = std::max (recent, b.max);
+            if (! released && recent - v >= c.num[0] && v < c.num[2])
+            {
+                out[0].x = 1.0f;
+                released = true;
+            }
+        }
+        if (released && v > c.num[2])
+            released = false;
+        out[1].x = released ? 1.0f : 0.0f;
+
+        clock += static_cast<double> (ctx.dt);
+        const auto idx = static_cast<long long> (std::floor (clock / width));
+        auto& b = bins[static_cast<std::size_t> (idx & 15)];
+        if (b.index != idx)
+            b = { idx, v };
+        else
+            b.max = std::max (b.max, v);
+        previous = v;
+        started = true;
+    }
+
+private:
+    struct Bin
+    {
+        long long index = -1000;
+        float max = 0.0f;
+    };
+    std::array<Bin, 16> bins {};
+    double clock = 0.0;
+    float previous = 0.0f;
+    bool started = false, released = false;
 };
 
 //==============================================================================
@@ -841,7 +908,7 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             v.push_back (std::move (e));
         for (auto& e : std::vector<Entry> {
             entry<ScaleBlock>(), entry<CurveBlock>(), entry<SmoothBlock>(),      // Shape
-            entry<ToggleBlock>(), entry<LongPressBlock>(), entry<EdgeBlock>(), entry<LogicBlock>(), entry<SelectBlock>(),
+            entry<ToggleBlock>(), entry<LongPressBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(), entry<LogicBlock>(), entry<SelectBlock>(),
             entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
             entry<TargetBlock>(), entry<GraphActionBlock>(),                    // Rig
          })

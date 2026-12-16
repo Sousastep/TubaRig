@@ -71,6 +71,60 @@
       {
         "type": "Node",
         "properties": {
+          "id": "jb",
+          "type": "Delay",
+          "variant": "JB",
+          "x": 0,
+          "y": 180
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 100.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "sync",
+              "value": 1.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "subdiv",
+              "value": 5.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "feedback",
+              "value": 85.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "hp_hz",
+              "value": 250.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "delay_send",
+              "value": -6.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
           "id": "grain",
           "type": "Granular",
           "variant": "Grain cloud",
@@ -138,7 +192,7 @@
         "properties": {
           "from": "dub",
           "fromPort": 0,
-          "to": "grain",
+          "to": "jb",
           "toPort": 0
         }
       },
@@ -148,6 +202,15 @@
           "from": "grain",
           "fromPort": 0,
           "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "jb",
+          "fromPort": 0,
+          "to": "grain",
           "toPort": 0
         }
       }

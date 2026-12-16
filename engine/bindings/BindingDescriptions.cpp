@@ -99,6 +99,15 @@ const std::vector<Block>& all()
           { { "in:in", "The on/off signal to watch (a Value counts as on above 0.5)." },
             { "out:rise", "Fires once on the tick the input turns on." },
             { "out:fall", "Fires once on the tick the input turns off." } } },
+        { "QuickRelease", "Notices a control let go quickly, e.g. a stick snapping back to the middle, as opposed "
+                          "to eased back. Wire released to Delay JB's Kill to cut the echoes off when you let go of "
+                          "the feedback stick.",
+          { { "drop", "How far the value must fall (0..1) within window_ms to count as quick." },
+            { "window_ms", "The time the fall must happen in, in ms." },
+            { "rearm", "The fall must end below this; released turns off again once the value rises above it." },
+            { "in:value", "The value to watch, e.g. a stick axis (0..1)." },
+            { "out:snap", "Fires once when the value is let go quickly." },
+            { "out:released", "On from a quick release until the value rises above rearm again." } } },
         { "Logic", "Combines on/off signals: and (all on), or (any on), xor (an odd number on), not (flips a).",
           { { "op", "and, or, xor over the wired inlets; not flips inlet a." },
             { "in:a", "An on/off input." },

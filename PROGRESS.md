@@ -69,7 +69,7 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-13
 
 **Presets and files**
 - A new migration: `rig_vN_to_vN+1.cpp`, list it in `RigMigrations.cpp`, bump
-  `RigModel::schemaVersion` (now 7), keep an old-version fixture (the fixtures stay v1 on
+  `RigModel::schemaVersion` (now 8), keep an old-version fixture (the fixtures stay v1 on
   purpose; the factory files v1/v2). Bindings have no migrations: a renamed param leaves user
   Targets red.
 - JSON numbers come back as ints when whole, so a loaded DataTree isn't `isEquivalentTo` the one
@@ -1800,3 +1800,66 @@ A rig saved with less than 250 ms reads 250. Tests updated (range, taper; the gl
   250 -> 125 ms jump peaks near 2x speed for a moment). The human chose that over a crossfade.
 - A Target on `smooth_up_ms` / `smooth_down_ms` changes them per block; the glide in flight
   continues with the new time.
+
+## Delay JB (the default Delay), QuickRelease — 2026-12-16
+
+A port of the human's SousaFX `gp.filterdelaywrap` (RNBO), from
+`~/Documents/JB_delay_port/TUBARIG_PORT_PLAN.md` as revised with the human (two review rounds:
+no spread, no mod inlet, tap vs long press in the block, Freeze latch, Kill).
+
+**Built.**
+- **Delay JB** (`engine/blocks/Delay/JbDelayBlock`), **first in the Delay family: the default**.
+  A per-sample loop: the line is read at the echo time minus the limiter's 5 ms lookahead, then a
+  fixed 40 Hz high-pass, the `hp_hz` high-pass (60–2100 Hz, default 92, Q 0.70 → 1.10 with the
+  cutoff, 75 ms log glide; `filter_enable` crossfades 20 ms), Kill, and a stereo-linked lookahead
+  limiter (`limit_db`, sliding-minimum target, 1 ms / 8 ms attack, 60 dB per 200 ms release, a
+  2.3 Hz DC block). Its output is the wet and comes back × feedback, so repeats land exactly on
+  k × the time at any rate and block size.
+  - **Feedback** 0–100 %: the patch's −12..0 dB curve with its quadratic fall to silence, ×
+    **Bar boost** (0–9 dB, default 4.5): at 100 % the loop swells that much per bar at any length.
+    Glides 75 ms each way.
+  - **Press** (the D-pad's `pressed` gate) + **Long press** (250 ms) + **Quick fade** (120 ms): a
+    length change while Press is on waits; released before Long press it crossfades (two taps, no
+    bend); still held it glides from then (Smooth up / down, **default 2000 ms on JB**,
+    `smoothUpParam (def)`). Press off: it glides, as the other Delays. A tap mid-glide crossfades
+    from where the glide is; a change during a crossfade waits (newest wins).
+  - **Freeze** (role `freeze`): its rising edge latches (loop gain capped 0.99, feedback falls
+    over 6075 ms, cutoff held) until the feedback < 0.05 or the wet < −54 dBFS (1.2 s follower),
+    or Kill. Left on it doesn't re-arm.
+  - **Kill**: its rising edge fades the loop out in 30 ms (the tail is gone); back when it goes
+    off, or by itself after one muted loop period (only new playing echoes then).
+  - Fixed from the patch: block-size timing (`feedback~`), the 13 s `rampsmooth~` crawl, 48 kHz
+    constants, the 1100 Hz startup cutoff, the unramped filter switch, the stuck quick-mute sum,
+    the limiter starting muted.
+- **QuickRelease** binding block (Logic, after Edge): `value` → `snap` (Trigger) and `released`
+  (Gate) when the value falls ≥ `drop` (0.22) within `window_ms` (20) and ends below `rearm`
+  (0.1); released until it rises above rearm. For Kill on the feedback stick.
+- **Rig schema v8** (`rig_v7_to_v8.cpp`): a Delay with no variant gets Digital.
+- Descriptions (JB and QuickRelease); the echoes fixture gains a JB (1/8, feedback 85 %) after Dub.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+8: `JbDelay.*` the curve, bar gain, Q,
+default variant; repeats on 1/4, 1/8, 1/16T at 137 BPM within a sample at 44.1/48/96 kHz × blocks
+1/7/333/2048; +4.5 dB per bar at 1/4 and 1/16, 0 dB holds, the limiter at −3 and −12 dB; filters
+and a click-free toggle; tap (no bend, waits while held), long press (still for 250 ms, then
+bends), tap mid-glide and a queued tap, at blocks 1/64/333; Freeze tail, cap, let-go, no re-arm,
+Kill clears; Kill cut, no old tail, back by itself, re-kill; `QuickRelease.*`;
+`Presets.UnsetDelayVariantStaysDigital`; JB in the DryWet and Smooth up/down tables, conformance);
+`just rtsan` clean (echoes fixture renders JB); `just drift-test` PASS; `just swap-test` PASS (a
+first run failed on one 140 %-of-budget block, timing jitter; the rerun's worst was 59 %). Not
+heard, not seen in the app.
+
+**Try.** `just run`, drop a **Delay** (now JB) after the Input. Bindings: DPad → SubdivMap →
+Target `delay.subdiv`, DPad `pressed` → Target `delay.press` (Sync on). Tap a direction: the
+echoes jump to the new length on release, no bend; hold one: after 250 ms they bend there over
+~2 s. Right stick: SplitAxes `up` → Target `delay.feedback` (0..100) and → **QuickRelease**
+`released` → Target `delay.kill`: flick the stick back and the echoes stop; ease it back and they
+ring out. A button → Target `delay.freeze`: press while echoes ring, pull the feedback away, and
+they hang on for seconds.
+
+**Gotchas for next session.**
+- A palette drop, `add_block` (AI) or `BlockRegistry::create ("Delay", "")` now gives JB; tests
+  that relied on Digital's params must name it (BindingTests did).
+- JB's wet is ~2 dB louder than SousaFX (its output volume defaulted to −2 dB; trim_out is 0).
+- Feedback 100 % runs away into the limiter on purpose (+Bar boost per bar).
+- Not done from the plan: an Engine-level test of the D-pad recipe (the params are tested
+  directly), and Freeze holding the cutoff is tested only through the tail's level.

@@ -3,6 +3,7 @@
 
 #include "engine/blocks/Delay/DelayBlock.h"
 #include "engine/blocks/Delay/EchoBlocks.h"
+#include "engine/blocks/Delay/JbDelayBlock.h"
 #include "engine/blocks/Delay/LooperBlock.h"
 #include "engine/blocks/Delay/StutterBlock.h"
 #include "engine/blocks/Dynamics/CompressorBlocks.h"
@@ -151,6 +152,7 @@ BlockRegistry::BlockRegistry()
         { "Wavefolder", "Liquid", &make<LiquidWavefolder>, drive },
         { "Bitcrusher", "Pitch-hold", &make<PitchHoldBitcrusher>, drive },
         { "Cab", "Speaker excursion", &make<SpeakerCab>, drive },
+        { "Delay", "JB", &make<JbDelayBlock>, space },  // the default Delay
         { "Delay", "Digital", &make<DelayBlock>, space },
         { "Delay", "BBD", &make<BbdDelay>, space },
         { "Delay", "Reverse", &make<ReverseDelay>, space },

@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Delay, variant JB: a port of the human's SousaFX gp.filterdelaywrap.rnbopat (Max/RNBO, the
+// human's own work), after JB_delay_port/TUBARIG_PORT_PLAN.md and the human's answers to its
+// review (2026-12-16): no spread and no mod inlet, D-pad tap vs long press decided in the block
+// (`press`), Freeze latches on its rising edge, Kill empties the loop. Hand-written; no RNBO
+// code.
+#pragma once
+
+#include "engine/core/EffectNode.h"
+#include "engine/dsp/DelayLine.h"
+#include "engine/dsp/Svf.h"
+#include "engine/dsp/TempoSync.h"
+#include "engine/dsp/TimeGlide.h"
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <vector>
+
+namespace tubarig
+{
+
+/** Delay JB: a dub filter delay. Two outlets: port 0 `dry` (the input, untouched), port 1 `wet`
+    (only the repeats; follows the input's width).
+
+    The loop, per sample: the line is read at the echo time minus the limiter's 5 ms lookahead,
+    through a fixed 40 Hz high-pass and a sweepable high-pass (`hp_hz`, 60..2100 Hz, its Q rising
+    from 0.70 to 1.10 with the cutoff; `filter_enable` crossfades it in and out over 20 ms), Kill,
+    then a stereo-linked lookahead peak limiter (`limit_db`). Its output is the wet, and comes back
+    into the line x the feedback gain, so the k-th repeat lands exactly at k x the echo time.
+
+    Feedback: the patch's curve, -12..0 dB with a quadratic fall to silence at 0 %, times the bar
+    boost 10^(boost x period / bar / 20): at 100 % the loop swells `bar_boost_db` dB per bar at
+    any echo length. It glides 75 ms each way (6075 ms down while Freeze is latched).
+
+    Echo-time changes (§3.4 of the plan): with `press` off they glide (TimeGlide, Smooth up /
+    Smooth down). A change arriving while `press` is on (the D-pad's held gate) waits: released
+    before `long_ms` it crossfades over `quick_ms` (no pitch bend); still held at `long_ms` it
+    starts gliding then. A change during a crossfade waits for it to end (the newest wins).
+
+    Freeze: its rising edge latches a long tail (loop gain capped at 0.99, feedback release
+    6075 ms, the filter cutoff held) until the feedback falls under 0.05 or the wet under -54 dBFS
+    (1.2 s follower), or Kill. Kill: its rising edge fades the loop out in 30 ms; it fades back in
+    when the param goes off, or once a whole loop period has passed muted (the old tail is gone). */
+class JbDelayBlock final : public EffectNode
+{
+public:
+    enum Param
+    {
+        timeMs,
+        feedback,
+        barBoostDb,
+        hpHz,
+        filterEnable,
+        limitDb,
+        freeze,
+        kill,
+        press,
+        longMs,
+        quickMs,
+        delaySend,
+        sync,
+        subdiv,
+        smoothUp,
+        smoothDown
+    };
+
+    static constexpr double minTimeMs = 10.0, maxTimeMs = 2000.0;
+    static constexpr double maxBufferMs = 4000.0;  // synced times (1 bar at 60 BPM)
+    static constexpr double lookaheadMs = 5.0;
+    static constexpr double hpMinHz = 60.0, hpMaxHz = 2100.0;
+    static constexpr float defaultSmoothMs = 2000.0f;
+
+    /** The patch's feedback curve (0..100 %) as a gain, before the bar boost: 0 at 0 %. */
+    static double feedbackCurve (double percent) noexcept;
+    /** The bar boost for an echo period and a bar length (seconds). */
+    static double barGain (double boostDb, double periodSeconds, double barSeconds) noexcept;
+    /** The loop high-pass's Q at a cutoff. */
+    static double hpQ (double hz) noexcept;
+
+    BlockInfo info() const override;
+    void prepare (double sampleRate, int maxBlockSize) override;
+    void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
+    void reset() noexcept override;
+    float tailEstimateSeconds() const override;
+
+    // For tests
+    bool isFreezeLatched() const noexcept { return latched.load (std::memory_order_relaxed); }
+    bool isKilled() const noexcept { return killing; }
+    bool isCrossfading() const noexcept { return fading; }
+    /** The echo time the read is heading to (the line lag + the lookahead), in samples. */
+    double targetSamples() const noexcept { return applied + static_cast<double> (lookahead); }
+    double currentLoopGain() const noexcept { return fbGain; }
+
+private:
+    struct Channel
+    {
+        SvfState hp40, hp;
+        double dcX = 0.0, dcY = 0.0;
+        std::vector<float> ring;  // the limiter's lookahead
+    };
+
+    double sr = 48000.0;
+    int lookahead = 240;
+    DelayLine line;
+    std::array<Channel, maxPortChannels> ch {};
+    SvfCoeffs hp40Coeffs, hpCoeffs;
+
+    // Echo time (line lag, samples)
+    TimeGlide glide;
+    double glideTarget = 0.0, applied = 0.0;
+    bool snapTime = true;
+    bool fading = false;
+    double fadeTo = 0.0;
+    int fadePos = 0, fadeLen = 1;
+    bool queued = false, queuedXfade = false;
+    double queuedTarget = 0.0;
+    // Press
+    bool pressHeld = false, pressLong = false, hasPending = false;
+    double pressSamples = 0.0, pending = 0.0;
+
+    // Filter
+    double logHz = 0.0, coeffLogHz = -1.0;
+    LinearSmoother enableSmooth, sendSmooth, boostSmooth, limitSmooth;
+
+    // Feedback, Freeze, Kill
+    double fbGain = 0.0;
+    std::atomic<bool> latched { false };
+    bool prevFreeze = false, prevKill = false, killing = false;
+    double killPos = 1.0, mutedSamples = 0.0, maxLagMuted = 0.0;
+    double wetEnv = 0.0;
+
+    // Limiter
+    int ringPos = 0, wantHead = 0, wantSize = 0;
+    std::int64_t wantCount = 0;
+    std::vector<double> wantValue;  // the sliding minimum of the gain each sample needs (a monotonic queue)
+    std::vector<std::int64_t> wantIndex;
+    double envTarget = 1.0, s1 = 1.0, s2 = 1.0;
+    double dcR = 0.9997, attack1 = 1.0, attack2 = 1.0, releaseMul = 1.0;
+
+    tempo::TempoMemo tempoMemo;
+
+    double effectiveMs (const TempoContext& t) const noexcept;
+    void apply (double target, bool crossfade) noexcept;
+    void start (double target, bool crossfade) noexcept;
+    double pushWant (double want) noexcept;
+};
+
+} // namespace tubarig

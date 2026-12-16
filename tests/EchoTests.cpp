@@ -197,8 +197,8 @@ std::pair<double, double> pitchRange (const std::vector<std::pair<double, double
 
 // Smooth up / Smooth down: a shorter echo time glides in Smooth up (the pitch bends up), a longer
 // one in Smooth down (the pitch bends down), critically damped: settled (pitch within 1 %) by
-// 1.5 x its setting, still moving well before. Free time on four variants, a Subdivision change
-// on Digital. Reverse (no steady pitch to read) only has the params.
+// 1.5 x its setting, still moving well before. Free time on five variants, a Subdivision change
+// on Digital and JB. Reverse (no steady pitch to read) only has the params.
 TEST (Delay, SmoothUpAndDownSetTheGlide)
 {
     constexpr double f0 = 500.0, change = 1.0;
@@ -215,6 +215,8 @@ TEST (Delay, SmoothUpAndDownSetTheGlide)
         { "BBD", { { "feedback", 0.0f }, { "clock_mod", 0.0f }, { "hiss_db", -90.0f } }, "time_ms", 200.0f, 400.0f },
         { "Freq-shift spiral", { { "feedback", 0.0f }, { "shift_hz", 0.0f }, { "pingpong", 0.0f } }, "time_ms", 200.0f, 400.0f },
         { "Dub", { { "feedback", 0.0f }, { "smear", 0.0f }, { "pingpong", 0.0f } }, "time_ms", 200.0f, 400.0f },
+        { "JB", { { "feedback", 0.0f } }, "time_ms", 200.0f, 400.0f },
+        { "JB", { { "feedback", 0.0f }, { "sync", 1.0f } }, "subdiv", 5.0f, 4.0f },  // Press off: it glides
     };
     constexpr double up = 500.0, down = 2000.0;
     for (const auto& c : cases)
@@ -258,7 +260,7 @@ TEST (Delay, SmoothUpAndDownSetTheGlide)
         }
     }
 
-    for (const char* v : { "Digital", "BBD", "Reverse", "Freq-shift spiral", "Dub" })
+    for (const char* v : { "JB", "Digital", "BBD", "Reverse", "Freq-shift spiral", "Dub" })
     {
         auto node = BlockRegistry::getInstance().create ("Delay", v);
         ASSERT_NE (node, nullptr) << v;
@@ -270,7 +272,7 @@ TEST (Delay, SmoothUpAndDownSetTheGlide)
             EXPECT_EQ (s.min, 250.0f);
             EXPECT_EQ (s.max, 10000.0f);
             EXPECT_EQ (s.taper, Taper::linear);
-            EXPECT_EQ (s.def, 250.0f);
+            EXPECT_EQ (s.def, std::string (v) == "JB" ? 2000.0f : 250.0f);  // JB: a gradual long-press bend
             EXPECT_STREQ (s.role, id[7] == 'u' ? "smooth_up" : "smooth_down");
         }
     }

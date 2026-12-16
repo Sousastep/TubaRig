@@ -13,6 +13,7 @@ const std::vector<Migration>& rigMigrations()
         { 4, "dry outlet 0, wet outlet 1: Stutter and Looper swap; Delay, Granular and Octaver split (mix goes)", rigV4ToV5 },
         { 5, "drop variant names that repeat their type (Noise Gate, Env Follower; Pitch Shifter Two-tap, Bitcrusher Pitch-hold)", rigV5ToV6 },
         { 6, "LFO Classic Retrigger: Every/Once on a Retrig grid (Bar, Beat move there); Metronome bypass becomes Active off", rigV6ToV7 },
+        { 7, "Delay JB is the default Delay: a Delay with no variant gets Digital", rigV7ToV8 },
     };
     return all;
 }

@@ -25,7 +25,7 @@ struct Rig
     {
         edits::addBlock (model, "Input", {}, 0, 0);
         edits::addBlock (model, "Gain", {}, 0, 50);
-        edits::addBlock (model, "Delay", {}, 0, 100);
+        edits::addBlock (model, "Delay", "Digital", 0, 100);
         edits::addBlock (model, "Output", {}, 0, 150);
         edits::connect (model, "input", 0, "gain", 0);
         edits::connect (model, "gain", 0, "delay", 0);
@@ -270,7 +270,7 @@ TEST (Bindings, TargetModes)
     rig.pad.axes[static_cast<std::size_t> (GamepadAxis::rightTrigger)] = 0.5f;
     rig.run (1.0);
     // time_ms: log taper, halfway between its min and max geometrically
-    const auto* delay = findCatalogEntry ("Delay", {});
+    const auto* delay = findCatalogEntry ("Delay", "Digital");
     const auto& spec = delay->params[0];
     EXPECT_NEAR (rig.param ("delay", "time_ms"), std::sqrt (spec.min * spec.max), 0.01f * spec.max);
     // feedback: starts at its default 40 % (normalized 1/3), + 0.5 x 0.5/s x 1 s = +0.25
@@ -341,7 +341,7 @@ TEST (Bindings, DeletedTargetIsANoOp)
     EXPECT_EQ (rig.param ("gain", "trim_out"), 0.0f);
 
     // Put a delay back: the binding finds it again
-    edits::addBlock (rig.model, "Delay", {}, 0, 100);
+    edits::addBlock (rig.model, "Delay", "Digital", 0, 100);
     edits::insertOnCord (rig.model, "delay", 1);
     ASSERT_EQ (rig.engine.setRigNow (RigDescription::fromModel (rig.model)), "");
     EXPECT_TRUE (rig.engine.getUnresolvedTargets().empty());

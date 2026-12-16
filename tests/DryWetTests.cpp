@@ -83,8 +83,8 @@ struct Fx
     const char* variant;
 };
 
-const Fx echoes[] = { { "Delay", "Digital" }, { "Delay", "BBD" }, { "Delay", "Reverse" }, { "Delay", "Freq-shift spiral" },
-                      { "Delay", "Dub" },     { "Granular", "Grain cloud" } };
+const Fx echoes[] = { { "Delay", "JB" },  { "Delay", "Digital" }, { "Delay", "BBD" },         { "Delay", "Reverse" },
+                      { "Delay", "Freq-shift spiral" }, { "Delay", "Dub" }, { "Granular", "Grain cloud" } };
 const Fx octavers[] = { { "Octaver", "Sub" }, { "Octaver", "Sideband growl" }, { "Octaver", "Octave-up fuzz" } };
 
 AnalysisContext tubaAt (double hz)
