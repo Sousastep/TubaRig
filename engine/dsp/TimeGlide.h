@@ -18,7 +18,7 @@ namespace tubarig
 class TimeGlide
 {
 public:
-    static constexpr double minMs = 20.0, maxMs = 3000.0, defaultMs = 250.0;
+    static constexpr double minMs = 250.0, maxMs = 10000.0, defaultMs = 250.0;
     /** x where 1 - (1 + x) e^-x = 0.99: a critically damped step's 99 % point, in time constants. */
     static constexpr double settleTaus = 6.638352067993813;
 
@@ -59,13 +59,13 @@ private:
 inline ParamSpec smoothUpParam()
 {
     return { "smooth_up_ms", "Smooth up", static_cast<float> (TimeGlide::minMs), static_cast<float> (TimeGlide::maxMs),
-             static_cast<float> (TimeGlide::defaultMs), Taper::logarithmic, "ms", SmoothMode::none, 20.0f, "smooth_up" };
+             static_cast<float> (TimeGlide::defaultMs), Taper::linear, "ms", SmoothMode::none, 20.0f, "smooth_up" };
 }
 
 inline ParamSpec smoothDownParam()
 {
     return { "smooth_down_ms", "Smooth down", static_cast<float> (TimeGlide::minMs), static_cast<float> (TimeGlide::maxMs),
-             static_cast<float> (TimeGlide::defaultMs), Taper::logarithmic, "ms", SmoothMode::none, 20.0f, "smooth_down" };
+             static_cast<float> (TimeGlide::defaultMs), Taper::linear, "ms", SmoothMode::none, 20.0f, "smooth_down" };
 }
 
 } // namespace tubarig

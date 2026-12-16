@@ -1788,10 +1788,15 @@ setting, monotonic, no overshoot, the other direction slower)); `just rtsan` cle
 
 **Try.** `just run`, a Delay with Sync on and feedback 60 %. Switch Subdivision 1/4 -> 1/8: the
 echoes bend up and settle in Smooth up's time; back to 1/4: they bend down over Smooth down.
-Smooth up 20 ms with Smooth down 3000 ms: snaps shorter, sinks slowly longer.
+Smooth up 250 ms with Smooth down 5000 ms: quick shorter, slow sinking longer.
+
+**Follow-up (2026-12-16), after the human listened ("sounds quite good"):** the range is now
+**250–10000 ms, linear** (was 20–3000 ms, log); the default stays 250 ms (now the minimum).
+A rig saved with less than 250 ms reads 250. Tests updated (range, taper; the glide checked at
+250 / 1000 / 10000 ms). `just test`, `just rtsan`, `just swap-test` pass.
 
 **Gotchas for next session.**
-- 20 ms on a big jump is a fast, wide pitch sweep (a 200 ms jump peaks near 25x speed for a
-  moment), not a crossfade: the human chose that over a crossfade.
+- No crossfade: the shortest setting (250 ms) on a big jump is still a quick pitch sweep (a
+  250 -> 125 ms jump peaks near 2x speed for a moment). The human chose that over a crossfade.
 - A Target on `smooth_up_ms` / `smooth_down_ms` changes them per block; the glide in flight
   continues with the new time.

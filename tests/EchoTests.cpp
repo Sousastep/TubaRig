@@ -267,8 +267,9 @@ TEST (Delay, SmoothUpAndDownSetTheGlide)
             const int i = node->findParam (id);
             ASSERT_GE (i, 0) << v << " " << id;
             const auto& s = node->getParamSpecs()[static_cast<std::size_t> (i)];
-            EXPECT_EQ (s.min, 20.0f);
-            EXPECT_EQ (s.max, 3000.0f);
+            EXPECT_EQ (s.min, 250.0f);
+            EXPECT_EQ (s.max, 10000.0f);
+            EXPECT_EQ (s.taper, Taper::linear);
             EXPECT_EQ (s.def, 250.0f);
             EXPECT_STREQ (s.role, id[7] == 'u' ? "smooth_up" : "smooth_down");
         }
@@ -280,7 +281,7 @@ TEST (Delay, SmoothUpAndDownSetTheGlide)
 TEST (Delay, TimeGlideIsCriticallyDamped)
 {
     for (const double rate : { 44100.0, 48000.0, 96000.0 })
-        for (const double ms : { 20.0, 250.0, 3000.0 })
+        for (const double ms : { 250.0, 1000.0, 10000.0 })
         {
             TimeGlide g;
             g.setTimes (ms, ms * 2.0, rate);
