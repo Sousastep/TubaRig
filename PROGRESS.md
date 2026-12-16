@@ -1541,7 +1541,8 @@ At the human's request: LFO JB's Re-lock on Stutter, driving its PLL the same wa
 in without crossing the grid, locks after the hold and within 3.5 s, exactly on the grid after
 the snap and no sharper than 3x a 110 Hz tone around it; 40 % overshoots, then locks; 80 % and
 100 % never settle; a subdivision change at 80 % snaps; the old PLL test passes unchanged; JB LFO
-tests unchanged); `just rtsan` clean; `just swap-test` PASS (32/64/128). Not heard yet.
+tests unchanged); `just rtsan` clean; `just swap-test` PASS (32/64/128). Tested and approved by
+the human in the app.
 
 **Try.** `just run`, Stutter with Active on, push Accel up for a second and let go: at Re-lock
 0 % the repeats glide straight back onto the beat; 40 % swing past it once; 80 % keep swaying;
