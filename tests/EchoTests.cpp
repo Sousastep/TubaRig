@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 7m: Delay variants (BBD, Reverse, Freq-shift spiral, Dub) and Granular (Grain cloud).
 #include "NodeRunner.h"
+#include "engine/dsp/TimeGlide.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <vector>
 
 using namespace tubarig;
@@ -160,4 +162,147 @@ TEST (Granular, GrainCloudPitchAndStability)
     NodeRunner loud ("Granular", "Grain cloud", { { "feedback", 95.0f }, { "time_ms", 10.0f }, { "detune_cents", 0.0f } }, sr, 64, 2);
     const auto z = loud.runWet (sine (220.0, 6.0, 0.25));
     EXPECT_LT (*std::max_element (z.begin(), z.end()), 2.0f);
+}
+
+namespace
+{
+/** Pitch of a tone from its rising zero crossings: (time, Hz), averaged over 8 periods (the
+    BBD's sample-and-hold jitters single crossings). */
+std::vector<std::pair<double, double>> pitchTrack (const std::vector<float>& v)
+{
+    constexpr std::size_t span = 8;
+    std::vector<double> crossings;
+    for (std::size_t i = 1; i < v.size(); ++i)
+        if (v[i - 1] < 0.0f && v[i] >= 0.0f)
+            crossings.push_back ((static_cast<double> (i - 1) + static_cast<double> (v[i - 1]) / static_cast<double> (v[i - 1] - v[i])) / sr);
+    std::vector<std::pair<double, double>> track;
+    for (std::size_t k = span; k < crossings.size(); ++k)
+        track.push_back ({ crossings[k], static_cast<double> (span) / (crossings[k] - crossings[k - span]) });
+    return track;
+}
+
+/** The lowest and highest pitch in from..to seconds. */
+std::pair<double, double> pitchRange (const std::vector<std::pair<double, double>>& track, double from, double to)
+{
+    double lo = 1.0e9, hi = 0.0;
+    for (const auto& [t, f] : track)
+        if (t >= from && t < to)
+        {
+            lo = std::min (lo, f);
+            hi = std::max (hi, f);
+        }
+    return { lo, hi };
+}
+} // namespace
+
+// Smooth up / Smooth down: a shorter echo time glides in Smooth up (the pitch bends up), a longer
+// one in Smooth down (the pitch bends down), critically damped: settled (pitch within 1 %) by
+// 1.5 x its setting, still moving well before. Free time on four variants, a Subdivision change
+// on Digital. Reverse (no steady pitch to read) only has the params.
+TEST (Delay, SmoothUpAndDownSetTheGlide)
+{
+    constexpr double f0 = 500.0, change = 1.0;
+    struct Case
+    {
+        const char* variant;
+        std::vector<std::pair<const char*, float>> params;
+        const char* moves;  // the param changed at `change`
+        float shorter, longer;
+    };
+    const std::vector<Case> cases = {
+        { "Digital", { { "feedback", 0.0f } }, "time_ms", 200.0f, 400.0f },
+        { "Digital", { { "feedback", 0.0f }, { "sync", 1.0f } }, "subdiv", 5.0f, 4.0f },  // 1/8 = 250 ms, 1/4 = 500 ms at 120 BPM
+        { "BBD", { { "feedback", 0.0f }, { "clock_mod", 0.0f }, { "hiss_db", -90.0f } }, "time_ms", 200.0f, 400.0f },
+        { "Freq-shift spiral", { { "feedback", 0.0f }, { "shift_hz", 0.0f }, { "pingpong", 0.0f } }, "time_ms", 200.0f, 400.0f },
+        { "Dub", { { "feedback", 0.0f }, { "smear", 0.0f }, { "pingpong", 0.0f } }, "time_ms", 200.0f, 400.0f },
+    };
+    constexpr double up = 500.0, down = 2000.0;
+    for (const auto& c : cases)
+    {
+        for (const bool shorten : { true, false })
+        {
+            auto params = c.params;
+            params.push_back ({ c.moves, shorten ? c.longer : c.shorter });
+            params.push_back ({ "smooth_up_ms", static_cast<float> (up) });
+            params.push_back ({ "smooth_down_ms", static_cast<float> (down) });
+            NodeRunner r ("Delay", c.variant, params, sr, 64, 2);
+            const auto x = sine (f0, change + 4.0, 0.25);
+            auto y = r.runWet ({ x.begin(), x.begin() + static_cast<std::ptrdiff_t> (at (change)) });
+            r.set (c.moves, shorten ? c.shorter : c.longer);
+            const auto rest = r.runWet ({ x.begin() + static_cast<std::ptrdiff_t> (at (change)), x.end() });
+            y.insert (y.end(), rest.begin(), rest.end());
+
+            const auto track = pitchTrack (y);
+            const double settle = shorten ? up : down;
+            SCOPED_TRACE (std::string (c.variant) + " " + c.moves + (shorten ? " shorter" : " longer"));
+            const auto [loBefore, hiBefore] = pitchRange (track, 0.5, change);
+            EXPECT_NEAR (loBefore, f0, f0 * 0.01);
+            EXPECT_NEAR (hiBefore, f0, f0 * 0.01);
+            const auto [lo, hi] = pitchRange (track, change, change + 0.3 * settle * 0.001);
+            if (shorten)
+            {
+                EXPECT_GT (hi, f0 * 1.3);  // bends up
+                EXPECT_GT (lo, f0 * 0.99);
+            }
+            else
+            {
+                EXPECT_LT (lo, f0 * 0.85);  // bends down
+                EXPECT_LT (hi, f0 * 1.01);
+            }
+            // Still moving at the other direction's settle time when it is the slow one
+            if (! shorten)
+                EXPECT_LT (pitchRange (track, change + up * 0.001, change + up * 0.001 + 0.05).first, f0 * 0.95);
+            const auto [loAfter, hiAfter] = pitchRange (track, change + 1.5 * settle * 0.001, change + 4.0);
+            EXPECT_NEAR (loAfter, f0, f0 * 0.01);
+            EXPECT_NEAR (hiAfter, f0, f0 * 0.01);
+        }
+    }
+
+    for (const char* v : { "Digital", "BBD", "Reverse", "Freq-shift spiral", "Dub" })
+    {
+        auto node = BlockRegistry::getInstance().create ("Delay", v);
+        ASSERT_NE (node, nullptr) << v;
+        for (const char* id : { "smooth_up_ms", "smooth_down_ms" })
+        {
+            const int i = node->findParam (id);
+            ASSERT_GE (i, 0) << v << " " << id;
+            const auto& s = node->getParamSpecs()[static_cast<std::size_t> (i)];
+            EXPECT_EQ (s.min, 20.0f);
+            EXPECT_EQ (s.max, 3000.0f);
+            EXPECT_EQ (s.def, 250.0f);
+            EXPECT_STREQ (s.role, id[7] == 'u' ? "smooth_up" : "smooth_down");
+        }
+    }
+}
+
+// The glide itself: a step settles within 1 % at its setting, never overshoots, and the
+// direction picks the time (shorter = up)
+TEST (Delay, TimeGlideIsCriticallyDamped)
+{
+    for (const double rate : { 44100.0, 48000.0, 96000.0 })
+        for (const double ms : { 20.0, 250.0, 3000.0 })
+        {
+            TimeGlide g;
+            g.setTimes (ms, ms * 2.0, rate);
+            g.snap (100.0);
+            const int n = static_cast<int> (std::lround (ms * 0.001 * rate));
+            double v = 100.0, prev = 100.0;
+            for (int i = 0; i < n; ++i)
+            {
+                v = g.next (0.0);
+                EXPECT_LE (v, prev);
+                EXPECT_GE (v, 0.0);
+                prev = v;
+            }
+            EXPECT_NEAR (v, 1.0, 0.02);  // 1 % of the step left
+            if (ms * 2.0 > TimeGlide::maxMs)
+                continue;
+
+            TimeGlide d;
+            d.setTimes (ms, ms * 2.0, rate);
+            d.snap (0.0);
+            for (int i = 0; i < n; ++i)
+                v = d.next (100.0);
+            EXPECT_LT (v, 90.0);  // longer: the slower Smooth down
+        }
 }

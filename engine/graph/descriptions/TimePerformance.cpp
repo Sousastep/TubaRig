@@ -20,7 +20,11 @@ void addTimeAndSpace (std::vector<Block>& b)
                      { "bypass", "Off: the dry outlet plays your sound; the echoes already going ring out." },
                      { "sync", "Free: Time is in milliseconds. Sync: the echo time locks to the toolbar tempo, using "
                                "Subdivision." },
-                     { "subdiv", "The echo time when Sync is on: 1/4 = one beat, 1/8. = a dotted eighth." } } });
+                     { "subdiv", "The echo time when Sync is on: 1/4 = one beat, 1/8. = a dotted eighth." },
+                     { "smooth_up_ms", "How long the echo time takes to glide shorter, in ms (Time, Subdivision, Sync or "
+                                       "tempo changes). While it glides the echoes bend up in pitch, like tape." },
+                     { "smooth_down_ms", "How long the echo time takes to glide longer, in ms (Time, Subdivision, Sync or "
+                                         "tempo changes). While it glides the echoes bend down in pitch, like tape." } } });
     b.push_back ({ "Delay", "Digital",
                    "A clean echo. Feedback can go past 100 % for runaway echoes (a limiter keeps them safe), and Freeze holds "
                    "the echoes forever. Two outlets: wire the dry and the wet onward.",

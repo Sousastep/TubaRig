@@ -34,6 +34,8 @@ BlockInfo DelayBlock::info() const
         delaySendParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
+        smoothUpParam(),
+        smoothDownParam(),
     };
     b.tailPolicy = TailPolicy::ringOut;
     return b;
@@ -43,8 +45,7 @@ void DelayBlock::prepare (double sampleRate, int)
 {
     sr = sampleRate;
     line.allocate (static_cast<int> (std::ceil (maxBufferMs * 0.001 * sr)) + sub + 8);
-    timeK = 1.0 - std::exp (-1.0 / (0.08 * sr));
-    timeSamples = std::max (minTimeMs, static_cast<double> (getParam (timeMs))) * 0.001 * sr;
+    timeGlide.snap (std::max (minTimeMs, static_cast<double> (getParam (timeMs))) * 0.001 * sr);
     hp.prepare (sr, yup::FilterMode::highpass);
     lp.prepare (sr, yup::FilterMode::lowpass);
     hp.setTarget (getParam (hpHz), 0.7071f, 0.0f);
@@ -101,9 +102,10 @@ void DelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexc
     const double timeTarget = effectiveMs (*control.tempo) * 0.001 * sr;
     if (snapTime)
     {
-        timeSamples = timeTarget;
+        timeGlide.snap (timeTarget);
         snapTime = false;
     }
+    timeGlide.setTimes (static_cast<double> (getParam (smoothUp)), static_cast<double> (getParam (smoothDown)), sr);
     hp.setTarget (getParam (hpHz), 0.7071f, 0.0f);
     lp.setTarget (getParam (lpHz), 0.7071f, 0.0f);
     feedbackGain.setTarget (getParam (feedback) * 0.01f);
@@ -121,8 +123,7 @@ void DelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexc
         float fb[sub], frz[sub], snd[sub];
         for (int i = 0; i < len; ++i)
         {
-            timeSamples += (timeTarget - timeSamples) * timeK;
-            times[i] = timeSamples;
+            times[i] = timeGlide.next (timeTarget);
             fb[i] = feedbackGain.next();
             frz[i] = freezeAmount.next();
             snd[i] = sendGain.next();

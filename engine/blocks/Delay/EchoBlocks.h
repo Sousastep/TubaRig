@@ -5,6 +5,7 @@
 #pragma once
 
 #include "engine/blocks/StereoFxBlock.h"
+#include "engine/dsp/TimeGlide.h"
 
 #include <array>
 #include <cstdint>
@@ -22,14 +23,18 @@ namespace tubarig
     correlation.
     Tempo sync (8e): a variant with `sync` + `subdiv` params (role-tagged, so variant swaps
     keep them) takes its echo time from the subdivision at the engine tempo while synced; the
-    time still glides like its knob (repitch). */
+    time still glides like its knob (repitch).
+    Smooth up / Smooth down (`smooth_up_ms`, `smooth_down_ms`, right after `subdiv`): every
+    echo-time change (knob, Sync, Subdivision, tempo) goes through `timeGlide`, critically
+    damped, settling in Smooth up when the time gets shorter, Smooth down when longer. */
 class EchoBlock : public StereoFxBlock
 {
 protected:
-    /** The index of the variant's `sync` param (its `subdiv` follows it), or -1. */
+    /** The index of the variant's `sync` param (its `subdiv`, `smooth_up_ms` and
+        `smooth_down_ms` follow it), or -1. */
     virtual int syncParamIndex() const { return -1; }
     void beginBlock() noexcept override;
-    /** The echo time (ms) for this sample, in place of next (timeParam): the smoothed knob, or
+    /** The echo time (ms) the glide heads for: the knob (unsmoothed: timeGlide does it), or
         while synced the subdivision at the tempo; clamped to lo..hi. */
     double echoMs (int timeParam, double lo, double hi) noexcept;
     /** The same from the params and the last tempo seen (for tailEstimateSeconds()). */
@@ -57,6 +62,7 @@ protected:
     static constexpr double maxSyncedMs = 4000.0;
 
     bool snapTime = true;  // set by resetCore(): the first sample jumps to the time (no glide)
+    TimeGlide timeGlide;   // the echo time (each variant's units); its times set per block
 
 private:
     tempo::TempoMemo tempoMemo;
@@ -78,7 +84,7 @@ ParamSpec delaySendParam();
 class BbdDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, driveDb, clockModHz, clockMod, hissDb, lowcutHz, delaySend, sync, subdiv };
+    enum Param { timeMs, feedback, driveDb, clockModHz, clockMod, hissDb, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
 
 protected:
     const char* variantName() const override { return "BBD"; }
@@ -110,7 +116,7 @@ private:
 class ReverseDelay final : public EchoBlock
 {
 public:
-    enum Param { sliceMs, feedback, swell, spread, toneHz, lowcutHz, delaySend, sync, subdiv };
+    enum Param { sliceMs, feedback, swell, spread, toneHz, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
 
 protected:
     const char* variantName() const override { return "Reverse"; }
@@ -136,7 +142,7 @@ private:
 class SpiralDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, shiftHz, pingpong, toneHz, lowcutHz, delaySend, sync, subdiv };
+    enum Param { timeMs, feedback, shiftHz, pingpong, toneHz, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
 
 protected:
     const char* variantName() const override { return "Freq-shift spiral"; }
@@ -163,12 +169,12 @@ private:
 /** Delay Dub (dly_dub_echo [4]; de Boer DAFx-01): repeats that darken (tone lowpass) and
     thin (low cut) on every pass, smeared by a diffusion allpass on the way back in, with
     ping-pong cross-feed (above 50 % a mono input alternates sides). The time glides like
-    tape (the head never runs backwards or above double speed). Free time in ms, or synced to
+    tape: TimeGlide, then the head never runs backwards or above double speed. Free time in ms, or synced to
     the tempo (the source's bar subdivisions); output normalised by the loop gain. */
 class DubDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, toneHz, lowcutHz, smear, pingpong, delaySend, sync, subdiv };
+    enum Param { timeMs, feedback, toneHz, lowcutHz, smear, pingpong, delaySend, sync, subdiv, smoothUp, smoothDown };
 
 protected:
     const char* variantName() const override { return "Dub"; }
@@ -183,7 +189,7 @@ protected:
 private:
     std::vector<float> dlyL, dlyR, apL, apR;
     int mask = 0, apMask = 0, wIdx = 0, apIdx = 0;
-    double dSlew = 1.0, slewK = 0.0, lpL = 0.0, lpR = 0.0, hxL = 0.0, hyL = 0.0, hxR = 0.0, hyR = 0.0;
+    double dSlew = 1.0, lpL = 0.0, lpR = 0.0, hxL = 0.0, hyL = 0.0, hxR = 0.0, hyR = 0.0;
     bool started = false;
 };
 

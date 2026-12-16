@@ -1755,3 +1755,43 @@ circuit through every case above); `just rtsan` clean; `just canvas-fps 5 --no-a
 
 **Gotchas for next session.**
 - `is_playing` drops between notes, so a short gap counts as not playing.
+
+## Delay Smooth up / Smooth down — 2026-12-16
+
+At the human's request, with their answers: the five Delay variants only (not Granular); "up"
+is the time getting shorter (the pitch rises); critically damped, replacing the one-pole
+glides; no crossfade, the shortest setting is 20 ms; every echo-time change uses it.
+
+**Built.**
+- `engine/dsp/TimeGlide.h`: `TimeGlide`, a critically damped glide (two equal one-poles in
+  series: a step never overshoots) whose setting is its settle time, to within 1 % of the step
+  (6.64 time constants). The direction picks the time: Smooth up while the target is shorter
+  than where it is, Smooth down while longer. `smoothUpParam()` / `smoothDownParam()`.
+- **Smooth up** (`smooth_up_ms`) and **Smooth down** (`smooth_down_ms`), 20–3000 ms (log),
+  default 250 ms, roles `smooth_up` / `smooth_down` (a variant swap keeps them), right after
+  `subdiv` on Digital, BBD, Reverse (its Slice), Freq-shift spiral and Dub. Read once per block.
+- Every echo-time change goes through it: the Time knob, Sync, Subdivision, the tempo. The
+  old glides are gone (Digital and Spiral 80 ms, BBD 150 ms, Reverse 100 ms one-poles, Dub's
+  52 ms slew), and so is the 20 ms linear smoothing of the Time knob in front of them.
+- Dub keeps its tape limit after the glide (the head never runs backwards or above double
+  speed), so short settings on long jumps are followed as fast as the tape allows.
+- No migration: old rigs get the defaults, so their glides change a little (250 ms to settle,
+  in place of roughly 150–450 ms).
+
+**Gates.** `just build` 0 warnings; `just test` pass (+2: `Delay.SmoothUpAndDownSetTheGlide`
+(Digital free and synced 1/4 -> 1/8, BBD, Spiral, Dub, Smooth up 500 / down 2000 ms: a shorter
+time bends the pitch up and a longer one down, settled within 1 % by 1.5x the setting, a longer
+one still moving at 500 ms; all five have the params, range, default and roles);
+`Delay.TimeGlideIsCriticallyDamped` (at 44.1/48/96 kHz x 20/250/3000 ms: 1 % left at the
+setting, monotonic, no overshoot, the other direction slower)); `just rtsan` clean (0 warnings);
+`just swap-test` PASS (32/64/128); `just drift-test` PASS. Not heard yet.
+
+**Try.** `just run`, a Delay with Sync on and feedback 60 %. Switch Subdivision 1/4 -> 1/8: the
+echoes bend up and settle in Smooth up's time; back to 1/4: they bend down over Smooth down.
+Smooth up 20 ms with Smooth down 3000 ms: snaps shorter, sinks slowly longer.
+
+**Gotchas for next session.**
+- 20 ms on a big jump is a fast, wide pitch sweep (a 200 ms jump peaks near 25x speed for a
+  moment), not a crossfade: the human chose that over a crossfade.
+- A Target on `smooth_up_ms` / `smooth_down_ms` changes them per block; the glide in flight
+  continues with the new time.

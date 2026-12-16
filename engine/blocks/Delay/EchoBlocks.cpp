@@ -78,11 +78,13 @@ void EchoBlock::beginBlock() noexcept
     tempoMemo.store (t);
     const int s = syncParamIndex();
     syncedMsNow = s >= 0 && getParam (s) >= 0.5f ? subdivisionMs (static_cast<int> (getParam (s + 1)), t.bpm, beats.beatsPerBar()) : -1.0;
+    if (s >= 0)
+        timeGlide.setTimes (static_cast<double> (getParam (s + 2)), static_cast<double> (getParam (s + 3)), sr);
 }
 
 double EchoBlock::echoMs (int timeParam, double lo, double hi) noexcept
 {
-    const double knob = static_cast<double> (next (timeParam));
+    const double knob = static_cast<double> (getParam (timeParam));
     return std::clamp (syncedMsNow >= 0.0 ? syncedMsNow : knob, lo, hi);
 }
 
@@ -115,6 +117,8 @@ std::vector<ParamSpec> BbdDelay::paramSpecs() const
         delaySendParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
+        smoothUpParam(),
+        smoothDownParam(),
     };
 }
 
@@ -134,15 +138,15 @@ void BbdDelay::resetCore() noexcept
 
 void BbdDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
 {
-    // The echo time glides like the knob of a real unit (~150 ms)
-    // Synced, the time is the subdivision clamped to the brigade's 600 ms
+    // The echo time glides (Smooth up / down); synced, it is the subdivision clamped to the
+    // brigade's 600 ms
     const double target = echoMs (timeMs, 20.0, 600.0) * 0.001;
     if (snapTime)
     {
-        timeS = target;
+        timeGlide.snap (target);
         snapTime = false;
     }
-    timeS += glide (0.15, sr) * (target - timeS);
+    timeS = timeGlide.next (target);
     lfoPh = modWrap (lfoPh + static_cast<double> (next (clockModHz)) / sr);
     const double depth = static_cast<double> (next (clockMod)) * 0.01 * 0.03;
     const double drv = dbToGain (static_cast<double> (next (driveDb)));
@@ -219,6 +223,8 @@ std::vector<ParamSpec> ReverseDelay::paramSpecs() const
         delaySendParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
+        smoothUpParam(),
+        smoothDownParam(),
     };
 }
 
@@ -249,14 +255,14 @@ void ReverseDelay::resetCore() noexcept
 
 void ReverseDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
 {
-    // Slice length glides (~100 ms), so a change never clicks
+    // Slice length glides (Smooth up / down), so a change never clicks
     const double target = std::clamp (echoMs (sliceMs, 50.0, maxSyncedMs) * 0.001 * sr, 64.0, static_cast<double> (mask) * 0.5 - 4.0);
     if (snapTime)
     {
-        sliceS = target;
+        timeGlide.snap (target);
         snapTime = false;
     }
-    sliceS += glide (0.1, sr) * (target - sliceS);
+    sliceS = timeGlide.next (target);
     const double n = sliceS;
     const double fb = std::clamp (static_cast<double> (next (feedback)) * 0.01, 0.0, 0.95);
     const double sw = std::clamp (static_cast<double> (next (swell)) * 0.01, 0.0, 1.0);
@@ -336,6 +342,8 @@ std::vector<ParamSpec> SpiralDelay::paramSpecs() const
         delaySendParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
+        smoothUpParam(),
+        smoothDownParam(),
     };
 }
 
@@ -365,14 +373,14 @@ void SpiralDelay::resetCore() noexcept
 
 void SpiralDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
 {
-    // Echo time glides (~80 ms, tape-like)
+    // Echo time glides (Smooth up / down, tape-like)
     const double target = std::clamp (echoMs (timeMs, 10.0, maxSyncedMs) * 0.001 * sr, 2.0, static_cast<double> (mask) - 4.0);
     if (snapTime)
     {
-        timeS = target;
+        timeGlide.snap (target);
         snapTime = false;
     }
-    timeS += glide (0.08, sr) * (target - timeS);
+    timeS = timeGlide.next (target);
     const double dL = readLinear (bufL, mask, wIdx, timeS), dR = readLinear (bufR, mask, wIdx, timeS);
     const double fb = std::clamp (static_cast<double> (next (feedback)) * 0.01, 0.0, 0.98);
     const double shift = static_cast<double> (next (shiftHz));
@@ -418,6 +426,8 @@ std::vector<ParamSpec> DubDelay::paramSpecs() const
         delaySendParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
+        smoothUpParam(),
+        smoothDownParam(),
     };
 }
 
@@ -436,7 +446,6 @@ void DubDelay::prepareCore()
     apL.assign (static_cast<std::size_t> (apSize), 0.0f);
     apR.assign (static_cast<std::size_t> (apSize), 0.0f);
     apMask = apSize - 1;
-    slewK = glide (0.052, sr);  // the source's 0.0004 per sample at 48 kHz
 }
 
 void DubDelay::resetCore() noexcept
@@ -450,14 +459,16 @@ void DubDelay::resetCore() noexcept
 
 void DubDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
 {
-    // The read point slews: changes glide like tape, never backwards or above double speed
+    // The read point glides (Smooth up / down) like tape, and never runs backwards or above
+    // double speed (a glide faster than that is followed as fast as the tape allows)
     const double target = std::clamp (echoMs (timeMs, 20.0, maxSyncedMs) * 0.001 * sr, 4.0, static_cast<double> (mask) - 4.0);
     if (! started)
     {
+        timeGlide.snap (target);
         dSlew = target;
         started = true;
     }
-    dSlew += std::clamp (slewK * (target - dSlew), -1.0, 1.0);
+    dSlew += std::clamp (timeGlide.next (target) - dSlew, -1.0, 1.0);
     const auto tap = [&] (const std::vector<float>& b)
     {
         const double rd = static_cast<double> (wIdx) - dSlew + static_cast<double> (mask + 1);
