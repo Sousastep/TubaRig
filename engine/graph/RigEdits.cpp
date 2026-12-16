@@ -614,6 +614,17 @@ std::vector<std::string> pasteBlocks (RigModel& model, const Clip& clip, float d
     }
     return added;
 }
+void replaceAll (RigModel& model, const yup::DataTree& snapshot, const std::string& name)
+{
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), yup::String (name));
+    auto tree = model.getTree();
+    auto tx = tree.beginTransaction (&model.getUndoManager());
+    tx.removeAllChildren();
+    for (int i = 0; i < snapshot.getNumChildren(); ++i)
+        tx.addChild (snapshot.getChild (i).clone());
+    if (snapshot.hasProperty (ids::name))
+        tx.setProperty (ids::name, snapshot.getProperty (ids::name));
+}
 } // namespace edits
 
 } // namespace tubarig

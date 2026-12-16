@@ -42,10 +42,16 @@ user watches each block and cord appear on the canvas and hears it through the h
 - Blocks without coordinates are placed beside what they connect to (`Arrange.h`).
 - The AI button shows a session is connected.
 
+**As built (11b):** if the Rig canvas is hidden, an edit shows it (Split view from the Bindings
+view, else the Rig view). `end_batch` folds a batch by undoing its steps and replaying the end
+state as one step (`edits::replaceAll`); YUP's UndoManager can't merge transactions. A batch
+the user also edited by hand stays as separate steps. `get_rig` marks params a binding drives
+(`driven_by_bindings`: live value and Target ids).
+
 ## 4. Safety (11b)
 
-- The AI can't raise an Output's level by more than a few dB per step; loop checks refuse
-  feedback cords.
+- Any decibel param (except thresholds) rises at most 6 dB per `set_param`; the reply says
+  when it was limited. Loop checks refuse feedback cords.
 - The user can edit at the same time (one thread, no races); the AI re-reads after every call.
 
 ## 5. Later (11d, its own review)

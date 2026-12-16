@@ -769,7 +769,7 @@ private:
         if (! aiControl.setEnabled (on))
             flash ("AI control couldn't start: " + aiControl.getError());
         else
-            flash (on ? "AI control ON: an AI client with tubarig-mcp can now read the rig and bindings"
+            flash (on ? "AI control ON: an AI client with tubarig-mcp can now read and edit the rig"
                       : "AI control off");
         updateViewButtons();
         repaint();  // the High Contrast accent bar under AI
@@ -1038,7 +1038,23 @@ private:
     {
         explicit ControlContext (MainComponent& c) : owner (c) {}
 
-        const RigModel& rig() const override { return owner.rig.getModel(); }
+        RigModel& rig() override { return owner.rig.getModelForEdit(); }
+
+        std::vector<Engine::BoundParam> boundParams() const override { return owner.audio.getEngine().getBoundParams(); }
+
+        void committed (const control::EditReport& report) override
+        {
+            owner.rig.commit (report.recompile);
+            // Show the Rig canvas (beside the bindings in Split view), then the edit on it
+            if (! owner.rigEditor.isShowing())
+            {
+                if (owner.view == View::bindings)
+                    owner.setSplit (true);
+                else
+                    owner.showView (View::rig);
+            }
+            owner.rigEditor.highlight (report.blocks);
+        }
         const BindingModel& bindings() const override { return owner.rig.getBindings(); }
 
         yup::var status() const override

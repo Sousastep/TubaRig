@@ -3,8 +3,10 @@
 
 #include "engine/bindings/BindingModel.h"
 #include "engine/control/ControlProtocol.h"
+#include "engine/graph/Engine.h"
 #include "engine/graph/RigModel.h"
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -23,21 +25,62 @@ struct MeterInfo
     float value = 0.0f;  // a modulator's current output
 };
 
-/** What the tools read. The app implements it over its RigSession, Engine and MeterBank;
-    tests over plain models. */
+/** What an edit changed, for the app to commit and show. */
+struct EditReport
+{
+    std::set<std::string> blocks;  // to reveal and flash (blocks added, changed or wired)
+    bool recompile = true;         // false: positions only
+};
+
+/** What the tools read and edit. The app implements it over its RigSession, Engine and
+    MeterBank; tests over plain models. Main thread. */
 class Context
 {
 public:
     virtual ~Context() = default;
-    virtual const RigModel& rig() const = 0;
+    virtual RigModel& rig() = 0;
     virtual const BindingModel& bindings() const = 0;
     /** The app's part of `status` (power, audio, tempo, errors): an object. */
     virtual yup::var status() const = 0;
     /** In signal order. */
     virtual std::vector<MeterInfo> meters() const = 0;
+    /** Params the bindings drive, with their live values. */
+    virtual std::vector<Engine::BoundParam> boundParams() const { return {}; }
+    /** After every rig edit: save, recompile (if asked) and show it on the canvas. */
+    virtual void committed (const EditReport&) {}
 };
 
-/** Runs one tool. Main thread (it reads the models). */
-Reply handle (const yup::String& tool, const yup::var& args, const Context& context);
+/** Runs the tools (PLAN_AI_CONTROL.md). Keeps the state that spans calls: an open batch.
+    Main thread. */
+class Controller
+{
+public:
+    Reply handle (const yup::String& tool, const yup::var& args, Context& context);
+
+    /** AI control switched off: an open batch is left as separate undo steps. */
+    void reset() noexcept { batch = {}; }
+    bool inBatch() const noexcept { return batch.open; }
+
+    /** The most a decibel param may rise in one set_param (a safety limit on loudness). */
+    static constexpr float maxRiseDb = 6.0f;
+
+private:
+    struct Batch
+    {
+        bool open = false;
+        int aiSteps = 0;          // the batch's edits that changed the rig (one undo step each)
+        bool byHand = false;      // the rig changed between the batch's edits
+        yup::String startJson, lastJson;
+        std::string label;
+        std::set<std::string> touched;
+    };
+    Batch batch;
+
+    Reply edit (const yup::String& tool, const yup::var& args, Context& context);
+    Reply endBatch (Context& context);
+};
+
+/** One-shot reads and edits without batch state (tests, simple callers). */
+Reply handle (const yup::String& tool, const yup::var& args, Context& context);
 
 } // namespace tubarig::control

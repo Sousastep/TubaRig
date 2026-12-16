@@ -55,6 +55,61 @@ const std::vector<Tool>& tools()
           "reduction for dynamics blocks (0..1 of the meter), whether it clipped, and modulators' current "
           "value. Readings only move while the audio runs and power is on.",
           noArgs },
+
+        // Rig edits (11b): each is one undo step, shown on the Rig canvas as it happens
+        { "add_block", "Add an effect block",
+          "Adds an unconnected block to the Rig and returns its id. Give x/y (canvas units; boxes are about "
+          "150 wide, rows about 70 apart, y grows downward) or `near` (a block id: placed just below it), else it "
+          "goes below the lowest block. Then wire it with connect or insert_on_cord.",
+          R"json({"type":"object","properties":{"type":{"type":"string","description":"Block type, as list_effect_blocks names it"},"variant":{"type":"string","description":"Variant; omit for the default"},"x":{"type":"number"},"y":{"type":"number"},"near":{"type":"string","description":"Place it below this block"}},"required":["type"],"additionalProperties":false})json",
+          false },
+        { "delete_blocks", "Delete blocks",
+          "Deletes blocks and their cords, then closes each gap the way the editor does: whatever fed a deleted "
+          "block is wired to whatever it fed (where the port kinds match and it wouldn't loop).",
+          R"json({"type":"object","properties":{"ids":{"type":"array","items":{"type":"string"},"minItems":1}},"required":["ids"],"additionalProperties":false})json",
+          false, true },
+        { "connect", "Connect two blocks",
+          "Adds a cord from an outlet to an inlet (ports count from 0). Audio outlets feed audio inlets, "
+          "modulation outlets feed modulation inlets. Several cords into one inlet are mixed. Refused if it "
+          "exists already or would make a loop.",
+          R"json({"type":"object","properties":{"from":{"type":"string"},"from_port":{"type":"integer","minimum":0,"default":0},"to":{"type":"string"},"to_port":{"type":"integer","minimum":0,"default":0}},"required":["from","to"],"additionalProperties":false})json",
+          false },
+        { "disconnect", "Remove a cord",
+          "Removes one cord: by its index (get_rig), or by its ends (from, to, and ports, default 0).",
+          R"json({"type":"object","properties":{"index":{"type":"integer","minimum":0},"from":{"type":"string"},"from_port":{"type":"integer","minimum":0,"default":0},"to":{"type":"string"},"to_port":{"type":"integer","minimum":0,"default":0}},"additionalProperties":false})json",
+          false, true },
+        { "insert_on_cord", "Insert a block into a cord",
+          "Puts an unconnected block (fresh from add_block) into an existing cord: source -> block -> target, as "
+          "dropping a box on a cord does. A dry/wet block sends both outlets on. Name the cord by index or by "
+          "its ends.",
+          R"json({"type":"object","properties":{"id":{"type":"string","description":"The block to insert"},"index":{"type":"integer","minimum":0},"from":{"type":"string"},"from_port":{"type":"integer","minimum":0,"default":0},"to":{"type":"string"},"to_port":{"type":"integer","minimum":0,"default":0}},"required":["id"],"additionalProperties":false})json",
+          false },
+        { "set_param", "Set a parameter",
+          "Sets a block's parameter: a number in its own units (clamped to its range), a choice by name, or "
+          "true/false for a toggle (\"bypass\" too). For safety a decibel level rises at most 6 dB per call. A "
+          "param a binding drives is overwritten by it (the reply says so).",
+          R"json({"type":"object","properties":{"id":{"type":"string"},"param":{"type":"string"},"value":{"type":["number","string","boolean"]}},"required":["id","param","value"],"additionalProperties":false})json",
+          false },
+        { "set_variant", "Change a block's variant",
+          "Swaps a block to another variant of its type (hot-swapped while playing). Params shared by role carry over.",
+          R"json({"type":"object","properties":{"id":{"type":"string"},"variant":{"type":"string"}},"required":["id","variant"],"additionalProperties":false})json",
+          false },
+        { "move_blocks", "Move blocks",
+          "Moves blocks on the Rig canvas (one undo step). Positions don't change the sound.",
+          R"json({"type":"object","properties":{"moves":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"}},"required":["id","x","y"],"additionalProperties":false}}},"required":["moves"],"additionalProperties":false})json",
+          false },
+        { "undo", "Undo",
+          "Undoes the last Rig edits, yours or the user's (as cmd+Z), `steps` of them (default 1). Not inside a batch.",
+          R"json({"type":"object","properties":{"steps":{"type":"integer","minimum":1,"maximum":50,"default":1}},"additionalProperties":false})json",
+          false, true },
+        { "begin_batch", "Begin a batch of edits",
+          "Starts a group of edits (e.g. building a whole chain). Each edit still shows on the canvas as it "
+          "happens; end_batch folds them into one undo step the user can take back with one cmd+Z.",
+          R"json({"type":"object","properties":{"label":{"type":"string","description":"What the batch does, e.g. 'Add dub delay chain'"}},"additionalProperties":false})json",
+          false },
+        { "end_batch", "End the batch",
+          "Ends the batch begin_batch started, folding its edits into one undo step.",
+          noArgs, false },
     };
     return all;
 }

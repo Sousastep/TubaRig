@@ -11,11 +11,15 @@ namespace tubarig
 
 /** AI control (PLAN_AI_CONTROL.md): while on, listens on 127.0.0.1 for tubarig-mcp and writes
     control.json (port and token, mode 0600) to Application Support; off removes it. Each request
-    runs on the message thread against `context`. Off at every launch. Main thread. */
+    runs on the message thread against `context` through one control::Controller (which keeps an
+    open batch between calls); edits are paced editPaceMs apart. Off at every launch. Main thread. */
 class AiControl
 {
 public:
-    explicit AiControl (const control::Context& context);
+    explicit AiControl (control::Context& context);
+
+    /** The least time between two edits, so the user can follow them on the canvas. */
+    static constexpr int editPaceMs = 150;
     ~AiControl();
 
     /** False if it couldn't start (getError() says why); then it stays off. */
@@ -28,6 +32,7 @@ private:
     control::Reply dispatch (const yup::String& tool, const yup::var& args);
 
     struct Shared;
+    double lastEdit = 0.0;  // server thread
     std::shared_ptr<Shared> shared;
     control::Server server;
     yup::String error;

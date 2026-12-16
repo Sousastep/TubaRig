@@ -23,6 +23,7 @@ struct Tool
     const char* description;
     const char* inputSchema;
     bool readOnly = true;
+    bool destructive = false;  // removes something (MCP destructiveHint); every edit is undoable
 };
 
 const std::vector<Tool>& tools();

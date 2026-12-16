@@ -1606,3 +1606,52 @@ or "which blocks could make a dub siren?".
 - Meters read nothing without audio (`--no-audio`, power off); `get_meters` says why.
 - A new tool needs its entry in `tools()` and a branch in `handle()`; the tests fail otherwise.
 - Next: 11b, the rig edit tools with reveal, flash and pacing.
+
+## 11b. AI control: live rig edits — 2026-12-15
+
+**Built.**
+- Eleven edit tools in `control::Controller` (`engine/control/ControlHandler`), each through
+  the editor's own `edits::` function and one undo step: `add_block` (x/y, `near` a block, or
+  below the lowest; never on top of a box), `delete_blocks` (closes gaps as the editor does),
+  `connect` / `disconnect` (by index or ends), `insert_on_cord`, `set_param` (number, choice
+  name, true/false; clamped), `set_variant`, `move_blocks`, `undo` (steps), `begin_batch` /
+  `end_batch`. Refusals say why (no such block or param with the real ids listed, port ranges,
+  kinds differ, exists, would loop, a block with no outlets, wrong variant with the real ones).
+- **Batches are one undo step:** `end_batch` undoes the batch's own steps and, if that lands
+  exactly on the rig it started from, replays the end state as one step
+  (`edits::replaceAll`). Steps are counted by rig snapshots, not YUP's transaction count (its
+  500 ms grouping timer adds empty transactions). A rig also edited by hand in between keeps
+  separate steps.
+- **Safety:** a decibel param (not thresholds) rises at most 6 dB per call (`limited` in the
+  reply); `set_param` on a param a binding drives warns, naming the Target.
+- `get_rig` gains `driven_by_bindings` per block: live value and Target ids
+  (`Engine::getBoundParams`), so the AI no longer mistakes saved values for live ones.
+- App: each edit commits (`RigSession::commit`, recompiling unless only positions moved),
+  shows the Rig canvas if hidden (Split view from Bindings), and `RigEditor::highlight` pans to
+  and flashes the blocks touched. Edits are paced 150 ms apart on the server thread
+  (`AiControl::editPaceMs`). Turning AI off drops an open batch.
+- The MCP instructions explain the edit workflow; edit tools carry readOnly/destructive hints.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+5 `ControlEdits.*`: add / insert (dry
+and wet both onward) / connect refusals / mod cord / disconnect / delete closing the gap;
+placement never stacks boxes; set_param units, text, toggles, clamping, the 6 dB limit, choice
+names, bound-param warning and `driven_by_bindings`; variant, move (no recompile), undo 3
+steps back to the original; a 6-step batch folds to one step that undoes to the original and
+redoes to the build, a batch with a hand edit doesn't fold and loses nothing); `just rtsan`
+clean; `just swap-test` PASS; `just canvas-fps 5 --no-audio` 60.0 fps (paint 1.14 ms). Live
+(full-screen control, `--no-audio`, the human's Synced Wobble rig): a batch put a Chorus and a
+Phaser between the last Limiter and the Output, set the Phaser's notches, was refused a cord
+out of the Output, was limited +6 dB on a trim; each step panned and flashed on the canvas;
+the batch folded; one `undo` put back the rig file byte for byte. Not tried from a real AI
+client yet.
+
+**Try.** `just run`, AI: ON. Ask Claude: "add a phaser and a reverb before my output, phaser
+slow and deep". Watch the boxes arrive; cmd+Z takes the whole build back.
+
+**Gotchas for next session.**
+- Placement only avoids overlaps: an inserted block can land beside or below its target, so
+  cords may run upward. The AI can `move_blocks`; a smarter layout is a later polish.
+- Each edit saves `current.tubarig.json` and recompiles, as a mouse edit does.
+- A batch longer than the undo history (100 steps) can't fold (the undo runs out); it stays
+  as separate steps.
+- Next: 11c, binding edits (blocks, wires, settings, Targets).

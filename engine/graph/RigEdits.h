@@ -128,6 +128,10 @@ std::vector<std::string> pasteBlocks (RigModel& model, const Clip& clip, float d
 /** True if a path of cords leads from -> to. */
 bool reaches (const RigModel& model, const std::string& from, const std::string& to);
 
+/** Makes the rig's blocks, cords and name those of `snapshot` (a clone of a Rig tree), in one
+    undo step named `name`: AI control folds a batch of its edits into one step with it. */
+void replaceAll (RigModel& model, const yup::DataTree& snapshot, const std::string& name);
+
 /** The Cord children, in order (indices used above). */
 std::vector<yup::DataTree> cords (const RigModel& model);
 } // namespace edits

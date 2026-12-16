@@ -24,7 +24,7 @@ struct FakeContext final : Context
     BindingModel bindingModel;
     std::vector<MeterInfo> meterList;
 
-    const RigModel& rig() const override { return rigModel; }
+    RigModel& rig() override { return rigModel; }
     const BindingModel& bindings() const override { return bindingModel; }
     yup::var status() const override
     {
@@ -33,6 +33,16 @@ struct FakeContext final : Context
         return r;
     }
     std::vector<MeterInfo> meters() const override { return meterList; }
+    std::vector<Engine::BoundParam> boundParams() const override { return bound; }
+    void committed (const EditReport& r) override
+    {
+        ++commits;
+        lastReport = r;
+    }
+
+    std::vector<Engine::BoundParam> bound;
+    int commits = 0;
+    EditReport lastReport;
 };
 
 yup::var args (std::initializer_list<std::pair<const char*, yup::var>> list)
@@ -43,7 +53,7 @@ yup::var args (std::initializer_list<std::pair<const char*, yup::var>> list)
     return a;
 }
 
-yup::var run (const Context& c, const char* tool, const yup::var& a = object())
+yup::var run (Context& c, const char* tool, const yup::var& a = object())
 {
     const auto reply = handle (tool, a, c);
     EXPECT_TRUE (reply.ok) << tool << ": " << reply.error;
@@ -81,7 +91,6 @@ TEST (Control, ToolsAreDescribedAndHandled)
         ASSERT_TRUE (yup::JSON::parse (yup::String (t.inputSchema), schema).wasOk()) << t.name;
         EXPECT_EQ (schema.getProperty ("type", "").toString(), yup::String ("object")) << t.name;
         EXPECT_TRUE (schema.getProperty ("properties", yup::var()).isObject()) << t.name;
-        EXPECT_TRUE (t.readOnly) << t.name << ": 11a only reads";
         EXPECT_EQ (findTool (t.name), &t);
         const auto reply = handle (t.name, object(), c);
         EXPECT_FALSE (reply.error.startsWith ("Unknown tool")) << t.name;
@@ -322,7 +331,7 @@ TEST (Control, StatusAndMeters)
     EXPECT_EQ (static_cast<int> (s.getProperty ("rig", yup::var()).getProperty ("blocks", 0)), 3);
     EXPECT_EQ (static_cast<int> (s.getProperty ("rig", yup::var()).getProperty ("cords", 0)), 2);
     EXPECT_EQ (static_cast<int> (s.getProperty ("bindings", yup::var()).getProperty ("blocks", -1)), 0);
-    EXPECT_EQ (s.getProperty ("can_edit", true), yup::var (false));
+    EXPECT_EQ (s.getProperty ("can_edit", "").toString(), yup::String ("rig"));
 
     const auto m = run (c, "get_meters").getProperty ("blocks", yup::var());
     ASSERT_EQ (m.getArray()->size(), 4);
@@ -383,7 +392,7 @@ TEST (Control, McpSession)
     for (const auto& t : *list.getArray())
     {
         EXPECT_TRUE (t.getProperty ("inputSchema", yup::var()).isObject()) << t.getProperty ("name", "").toString();
-        EXPECT_EQ (t.getProperty ("annotations", yup::var()).getProperty ("readOnlyHint", false), yup::var (true));
+        EXPECT_EQ (t.getProperty ("annotations", yup::var()).getProperty ("readOnlyHint", false), yup::var (findTool (t.getProperty ("name", "").toString())->readOnly));
     }
 
     auto call = ask (R"({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"describe_effect_block","arguments":{"type":"Delay"}}})");
@@ -465,4 +474,301 @@ TEST (Control, LargeRepliesArriveWhole)
     const auto reply = call (server.getEndpoint(), "get_rig", object(), 5000);
     ASSERT_TRUE (reply.ok) << reply.error;
     EXPECT_EQ (reply.result.getProperty ("text", "").toString(), big);
+}
+
+//==============================================================================
+// 11b: rig edits
+
+namespace
+{
+Reply call (Controller& c, FakeContext& ctx, const char* tool, const yup::var& a)
+{
+    return c.handle (tool, a, ctx);
+}
+
+bool hasCord (const RigModel& m, const std::string& from, int fromPort, const std::string& to, int toPort)
+{
+    for (const auto& c : edits::cords (m))
+        if (c.getProperty (ids::from).toString().toStdString() == from && static_cast<int> (c.getProperty (ids::fromPort)) == fromPort
+            && c.getProperty (ids::to).toString().toStdString() == to && static_cast<int> (c.getProperty (ids::toPort)) == toPort)
+            return true;
+    return false;
+}
+
+float paramOf (const RigModel& m, const std::string& id, const std::string& param)
+{
+    const auto node = m.findNode (yup::String (id));
+    for (int i = 0; i < node.getNumChildren(); ++i)
+        if (node.getChild (i).getType() == ids::Param && node.getChild (i).getProperty (ids::id).toString().toStdString() == param)
+            return static_cast<float> (static_cast<double> (node.getChild (i).getProperty (ids::value)));
+    return -999.0f;
+}
+} // namespace
+
+TEST (ControlEdits, AddInsertConnectAndDelete)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+
+    auto r = call (c, ctx, "add_block", args ({ { "type", "Delay" }, { "near", "gain" } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    const auto delay = r.result.getProperty ("id", "").toString().toStdString();
+    EXPECT_EQ (delay, "delay");
+    EXPECT_EQ (ctx.commits, 1);
+    EXPECT_TRUE (ctx.lastReport.blocks.count (delay));
+    EXPECT_TRUE (ctx.lastReport.recompile);
+    EXPECT_EQ (r.result.getProperty ("outlets", yup::var()).size(), 2);  // dry and wet
+
+    // Into the cord gain -> out: both outlets go on
+    r = call (c, ctx, "insert_on_cord", args ({ { "id", yup::String (delay) }, { "from", "gain" }, { "to", "out" } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_TRUE (hasCord (ctx.rigModel, "gain", 0, delay, 0));
+    EXPECT_TRUE (hasCord (ctx.rigModel, delay, 0, "out", 0));
+    EXPECT_TRUE (hasCord (ctx.rigModel, delay, 1, "out", 0));
+    EXPECT_FALSE (hasCord (ctx.rigModel, "gain", 0, "out", 0));
+    EXPECT_FALSE (call (c, ctx, "insert_on_cord", args ({ { "id", yup::String (delay) }, { "index", 0 } })).ok);  // has cords now
+
+    // Refusals say why
+    r = call (c, ctx, "connect", args ({ { "from", yup::String (delay) }, { "to", "gain" } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains ("loop")) << r.error;
+    r = call (c, ctx, "connect", args ({ { "from", "gain" }, { "to", yup::String (delay) } }));
+    EXPECT_TRUE (r.error.contains ("exists")) << r.error;
+    r = call (c, ctx, "connect", args ({ { "from", "gain" }, { "to", "nope" } }));
+    EXPECT_TRUE (r.error.contains ("No block")) << r.error;
+    r = call (c, ctx, "connect", args ({ { "from", "gain" }, { "from_port", 5 }, { "to", "out" } }));
+    EXPECT_TRUE (r.error.contains ("outlet")) << r.error;
+    r = call (c, ctx, "connect", args ({ { "from", "out" }, { "to", "gain" } }));
+    EXPECT_TRUE (r.error.contains ("no outlets")) << r.error;
+    const auto lfo = call (c, ctx, "add_block", args ({ { "type", "LFO" } })).result.getProperty ("id", "").toString().toStdString();
+    r = call (c, ctx, "connect", args ({ { "from", yup::String (lfo) }, { "to", "out" } }));
+    EXPECT_TRUE (r.error.contains ("Kinds differ")) << r.error;
+
+    // A good one: the LFO into the Gain's modulation inlet
+    const auto* gainEntry = findCatalogEntry ("Gain", "");
+    int modInlet = -1;
+    for (int i = 0; i < gainEntry->numInputs; ++i)
+        if (gainEntry->inputKinds[static_cast<std::size_t> (i)] == PortKind::mod)
+            modInlet = i;
+    ASSERT_GE (modInlet, 0);
+    r = call (c, ctx, "connect", args ({ { "from", yup::String (lfo) }, { "to", "gain" }, { "to_port", modInlet } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_TRUE (hasCord (ctx.rigModel, lfo, 0, "gain", modInlet));
+
+    // Disconnect by ends, then by a bad index
+    r = call (c, ctx, "disconnect", args ({ { "from", yup::String (lfo) }, { "to", "gain" }, { "to_port", modInlet } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_FALSE (hasCord (ctx.rigModel, lfo, 0, "gain", modInlet));
+    EXPECT_FALSE (call (c, ctx, "disconnect", args ({ { "index", 99 } })).ok);
+
+    // Delete closes the gap as the editor does
+    r = call (c, ctx, "delete_blocks", args ({ { "ids", yup::Array<yup::var> { yup::var (yup::String (delay)) } } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_FALSE (ctx.rigModel.findNode (yup::String (delay)).isValid());
+    EXPECT_TRUE (hasCord (ctx.rigModel, "gain", 0, "out", 0));
+    EXPECT_TRUE (ctx.lastReport.blocks.count ("gain") && ctx.lastReport.blocks.count ("out"));
+    EXPECT_FALSE (call (c, ctx, "delete_blocks", args ({ { "ids", yup::Array<yup::var> { yup::var ("ghost") } } })).ok);
+
+    // Unknown types get the describe errors
+    r = call (c, ctx, "add_block", args ({ { "type", "delay" } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains ("\"Delay\"")) << r.error;
+}
+
+TEST (ControlEdits, PlacementNeverStacksBoxes)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    std::vector<std::pair<double, double>> placed;
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto r = call (c, ctx, "add_block", args ({ { "type", "Gain" }, { "near", "gain" } }));
+        ASSERT_TRUE (r.ok) << r.error;
+        placed.push_back ({ static_cast<double> (r.result.getProperty ("x", 0)), static_cast<double> (r.result.getProperty ("y", 0)) });
+    }
+    const auto r = call (c, ctx, "add_block", args ({ { "type", "Gain" } }));  // below the lowest
+    placed.push_back ({ static_cast<double> (r.result.getProperty ("x", 0)), static_cast<double> (r.result.getProperty ("y", 0)) });
+    EXPECT_GT (placed.back().second, 160.0);
+    const auto& tree = ctx.rigModel.getTree();
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+        for (int j = i + 1; j < tree.getNumChildren(); ++j)
+        {
+            const auto a = tree.getChild (i), b = tree.getChild (j);
+            if (a.getType() != ids::Node || b.getType() != ids::Node)
+                continue;
+            const bool overlap = std::abs (static_cast<double> (a.getProperty (ids::x)) - static_cast<double> (b.getProperty (ids::x))) < 150.0
+                              && std::abs (static_cast<double> (a.getProperty (ids::y)) - static_cast<double> (b.getProperty (ids::y))) < 45.0;
+            EXPECT_FALSE (overlap) << a.getProperty (ids::id).toString() << " / " << b.getProperty (ids::id).toString();
+        }
+    // Explicit coordinates are kept
+    const auto at = call (c, ctx, "add_block", args ({ { "type", "Gain" }, { "x", 400 }, { "y", -50 } }));
+    EXPECT_EQ (static_cast<double> (at.result.getProperty ("x", 0)), 400.0);
+    EXPECT_EQ (static_cast<double> (at.result.getProperty ("y", 0)), -50.0);
+    EXPECT_FALSE (call (c, ctx, "add_block", args ({ { "type", "Gain" }, { "near", "ghost" } })).ok);
+}
+
+TEST (ControlEdits, SetParamValuesAndSafety)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+
+    // A level rises at most 6 dB per call; lowering is free
+    auto r = call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "gain_db" }, { "value", 12 } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_FLOAT_EQ (paramOf (ctx.rigModel, "gain", "gain_db"), 0.0f);
+    EXPECT_TRUE (r.result.hasProperty ("limited"));
+    EXPECT_EQ (static_cast<double> (r.result.getProperty ("previous", 0)), -6.0);
+    r = call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "gain_db" }, { "value", "-30 dB" } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_FLOAT_EQ (paramOf (ctx.rigModel, "gain", "gain_db"), -30.0f);
+    EXPECT_FALSE (r.result.hasProperty ("limited"));
+
+    // Toggles take true/false; a non-toggle refuses them
+    r = call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "bypass" }, { "value", true } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_FLOAT_EQ (paramOf (ctx.rigModel, "gain", "bypass"), 1.0f);
+    EXPECT_EQ (r.result.getProperty ("value", false), yup::var (true));
+    EXPECT_FALSE (call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "gain_db" }, { "value", true } })).ok);
+
+    // Out of range clamps; unknown params list the real ones
+    float gainMin = 0.0f;
+    for (const auto& p : findCatalogEntry ("Gain", "")->params)
+        if (std::string (p.id) == "gain_db")
+            gainMin = p.min;
+    r = call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "gain_db" }, { "value", -1000 } }));
+    ASSERT_TRUE (r.ok);
+    EXPECT_FLOAT_EQ (paramOf (ctx.rigModel, "gain", "gain_db"), gainMin);
+    r = call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "volume" }, { "value", 1 } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains ("gain_db")) << r.error;
+    EXPECT_FALSE (call (c, ctx, "set_param", args ({ { "id", "ghost" }, { "param", "gain_db" }, { "value", 1 } })).ok);
+
+    // A choice by name; a wrong name lists the choices
+    const CatalogEntry* withChoice = nullptr;
+    const ParamSpec* choice = nullptr;
+    for (const auto& e : blockCatalog())
+        for (const auto& p : e.params)
+            if (choice == nullptr && p.choices != nullptr && p.taper == Taper::integer && p.max - p.min >= 1.0f)
+            {
+                withChoice = &e;
+                choice = &p;
+            }
+    ASSERT_NE (choice, nullptr);
+    const auto id = call (c, ctx, "add_block", args ({ { "type", yup::String (withChoice->type) }, { "variant", yup::String (withChoice->variant) } })).result.getProperty ("id", "").toString();
+    const std::string all (choice->choices);
+    const auto second = all.substr (all.find ('|') + 1, all.find ('|', all.find ('|') + 1) - all.find ('|') - 1);
+    r = call (c, ctx, "set_param", args ({ { "id", id }, { "param", choice->id }, { "value", yup::String (second) } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_FLOAT_EQ (paramOf (ctx.rigModel, id.toStdString(), choice->id), choice->min + 1.0f);
+    r = call (c, ctx, "set_param", args ({ { "id", id }, { "param", choice->id }, { "value", "kazoo" } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains ("choices")) << r.error;
+
+    // A bound param: the reply warns, get_rig shows the live value and its Targets
+    Engine::BoundParam b;
+    b.node = "gain";
+    b.param = "gain_db";
+    b.value = -3.0f;
+    b.targets = { "target7" };
+    ctx.bound = { b };
+    r = call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "gain_db" }, { "value", -12 } }));
+    ASSERT_TRUE (r.ok);
+    EXPECT_TRUE (r.result.getProperty ("warning", "").toString().contains ("target7"));
+    const auto rig = run (ctx, "get_rig");
+    const auto* gain = findById (rig.getProperty ("blocks", yup::var()), "id", "gain");
+    ASSERT_NE (gain, nullptr);
+    const auto driven = gain->getProperty ("driven_by_bindings", yup::var()).getProperty ("gain_db", yup::var());
+    EXPECT_EQ (static_cast<double> (driven.getProperty ("live_value", 0)), -3.0);
+    EXPECT_EQ (driven.getProperty ("targets", yup::var())[0].toString(), yup::String ("target7"));
+}
+
+TEST (ControlEdits, VariantMoveAndUndo)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    const auto start = ctx.rigModel.toJsonString();
+    const auto variants = variantsOf ("Delay");
+    ASSERT_GE (variants.size(), 2u);
+
+    const auto id = call (c, ctx, "add_block", args ({ { "type", "Delay" } })).result.getProperty ("id", "").toString();
+    auto r = call (c, ctx, "set_variant", args ({ { "id", id }, { "variant", yup::String (variants[1]) } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_EQ (ctx.rigModel.findNode (id).getProperty (ids::variant).toString().toStdString(), variants[1]);
+    r = call (c, ctx, "set_variant", args ({ { "id", id }, { "variant", "Kazoo" } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains (yup::String (variants[0]))) << r.error;
+
+    yup::Array<yup::var> moves;
+    auto m = object();
+    set (m, "id", id);
+    set (m, "x", 300);
+    set (m, "y", 10);
+    moves.add (m);
+    r = call (c, ctx, "move_blocks", args ({ { "moves", moves } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_FALSE (ctx.lastReport.recompile);
+    EXPECT_EQ (static_cast<double> (ctx.rigModel.findNode (id).getProperty (ids::x)), 300.0);
+
+    // Three steps back: the rig as it was
+    r = call (c, ctx, "undo", args ({ { "steps", 3 } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_EQ (static_cast<int> (r.result.getProperty ("undone", 0)), 3);
+    EXPECT_EQ (ctx.rigModel.toJsonString(), start);
+    r = call (c, ctx, "undo", object());
+    EXPECT_EQ (static_cast<int> (r.result.getProperty ("undone", -1)), 0);
+}
+
+TEST (ControlEdits, BatchIsOneUndoStep)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    const auto start = ctx.rigModel.toJsonString();
+
+    EXPECT_FALSE (call (c, ctx, "end_batch", object()).ok);
+    ASSERT_TRUE (call (c, ctx, "begin_batch", args ({ { "label", "Dub chain" } })).ok);
+    EXPECT_FALSE (call (c, ctx, "begin_batch", object()).ok);
+    const auto delay = call (c, ctx, "add_block", args ({ { "type", "Delay" }, { "near", "gain" } })).result.getProperty ("id", "").toString();
+    ASSERT_TRUE (call (c, ctx, "insert_on_cord", args ({ { "id", delay }, { "from", "gain" }, { "to", "out" } })).ok);
+    const auto reverb = call (c, ctx, "add_block", args ({ { "type", "Reverb" }, { "near", delay } })).result.getProperty ("id", "").toString();
+    ASSERT_TRUE (call (c, ctx, "connect", args ({ { "from", delay }, { "from_port", 1 }, { "to", reverb } })).ok);
+    ASSERT_TRUE (call (c, ctx, "connect", args ({ { "from", reverb }, { "to", "out" } })).ok);
+    ASSERT_TRUE (call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "gain_db" }, { "value", -10 } })).ok);
+    EXPECT_FALSE (call (c, ctx, "undo", object()).ok);  // not inside a batch
+    const auto built = ctx.rigModel.toJsonString();
+    const int commitsBefore = ctx.commits;
+
+    auto r = call (c, ctx, "end_batch", object());
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_EQ (r.result.getProperty ("folded", false), yup::var (true));
+    EXPECT_EQ (static_cast<int> (r.result.getProperty ("steps", 0)), 6);
+    EXPECT_EQ (ctx.commits, commitsBefore + 1);
+    EXPECT_TRUE (ctx.lastReport.blocks.count (delay.toStdString()) && ctx.lastReport.blocks.count (reverb.toStdString()));
+    EXPECT_EQ (ctx.rigModel.toJsonString(), built);  // the same rig, now one step
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
+    EXPECT_EQ (ctx.rigModel.toJsonString(), start);
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().redo());
+    EXPECT_EQ (ctx.rigModel.toJsonString(), built);
+
+    // The user edits by hand mid-batch: the batch's steps stay separate, nothing is lost
+    ASSERT_TRUE (call (c, ctx, "begin_batch", object()).ok);
+    ASSERT_TRUE (call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "gain_db" }, { "value", -20 } })).ok);
+    edits::moveBlock (ctx.rigModel, "out", 0.0f, 400.0f);  // by hand
+    ASSERT_TRUE (call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "gain_db" }, { "value", -24 } })).ok);
+    const auto mixed = ctx.rigModel.toJsonString();
+    r = call (c, ctx, "end_batch", object());
+    ASSERT_TRUE (r.ok);
+    EXPECT_EQ (r.result.getProperty ("folded", true), yup::var (false));
+    EXPECT_EQ (ctx.rigModel.toJsonString(), mixed);
+    EXPECT_FALSE (c.inBatch());
+
+    // reset() (AI switched off) drops an open batch
+    ASSERT_TRUE (call (c, ctx, "begin_batch", object()).ok);
+    c.reset();
+    EXPECT_FALSE (c.inBatch());
+    EXPECT_FALSE (call (c, ctx, "end_batch", object()).ok);
 }

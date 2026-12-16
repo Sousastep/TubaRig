@@ -261,6 +261,17 @@ void RigEditor::update (bool live)
         canvas.repaint();  // meters, analysis, looper readouts
 }
 
+void RigEditor::highlight (const std::set<std::string>& ids)
+{
+    if (session.getRevision() != shownRevision)
+        rebuild();
+    if (ids.empty())
+        return;
+    if (canvas.isShowing())
+        canvas.reveal (ids);
+    canvas.flash (ids);
+}
+
 void RigEditor::undo()
 {
     if (session.getModelForEdit().getUndoManager().undo())

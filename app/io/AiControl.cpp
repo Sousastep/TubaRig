@@ -30,11 +30,12 @@ bool writePrivateFile (const yup::File& file, const yup::String& text)
 
 struct AiControl::Shared
 {
-    const control::Context* context = nullptr;  // message thread only
+    control::Context* context = nullptr;  // message thread only
+    control::Controller controller;       // message thread only
     std::atomic<bool> closing { false };
 };
 
-AiControl::AiControl (const control::Context& context)
+AiControl::AiControl (control::Context& context)
     : shared (std::make_shared<Shared>())
     , server ([this] (const yup::String& tool, const yup::var& args) { return dispatch (tool, args); })
 {
@@ -60,6 +61,7 @@ bool AiControl::setEnabled (bool on)
         const bool wasClosing = shared->closing.exchange (true);
         server.stop();
         shared->closing = wasClosing;
+        shared->controller.reset();  // an open batch stays as separate undo steps
         file.deleteFile();
         return true;
     }
@@ -87,12 +89,21 @@ control::Reply AiControl::dispatch (const yup::String& tool, const yup::var& arg
         yup::WaitableEvent done;
         control::Reply reply = control::Reply::failure ("TubaRig is closing");
     };
+    // Pace edits so each one can be seen landing on the canvas (this thread waits, not the UI)
+    if (const auto* t = control::findTool (tool); t != nullptr && ! t->readOnly)
+    {
+        const auto wait = lastEdit + editPaceMs - yup::Time::getMillisecondCounterHiRes();
+        if (wait > 0.0)
+            yup::Thread::sleep (static_cast<int> (wait));
+        lastEdit = yup::Time::getMillisecondCounterHiRes();
+    }
+
     auto pending = std::make_shared<Pending>();
     auto state = shared;
     yup::MessageManager::callAsync ([pending, state, tool, args]
     {
         if (state->context != nullptr && ! state->closing)
-            pending->reply = control::handle (tool, args, *state->context);
+            pending->reply = state->controller.handle (tool, args, *state->context);
         pending->done.signal();
     });
     for (int waited = 0; waited < 15000; waited += 50)

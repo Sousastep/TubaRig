@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include <set>
+#include <string>
+
 #include "app/RigSession.h"
 #include "app/canvas/Canvas.h"
 #include "app/canvas/Palette.h"
@@ -35,6 +38,10 @@ public:
 
     void undo();
     void redo();
+
+    /** Pans to (when the canvas shows) and flashes these blocks, after rebuilding a canvas
+        left stale while hidden (AI control's edits). */
+    void highlight (const std::set<std::string>& ids);
 
     Canvas& getCanvas() noexcept { return canvas; }
     Inspector& getInspector() noexcept { return inspector; }
