@@ -69,7 +69,7 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-13
 
 **Presets and files**
 - A new migration: `rig_vN_to_vN+1.cpp`, list it in `RigMigrations.cpp`, bump
-  `RigModel::schemaVersion` (now 8), keep an old-version fixture (the fixtures stay v1 on
+  `RigModel::schemaVersion` (now 9), keep an old-version fixture (the fixtures stay v1 on
   purpose; the factory files v1/v2). Bindings have no migrations: a renamed param leaves user
   Targets red.
 - JSON numbers come back as ints when whole, so a loaded DataTree isn't `isEquivalentTo` the one
@@ -1863,3 +1863,51 @@ they hang on for seconds.
 - Feedback 100 % runs away into the limiter on purpose (+Bar boost per bar).
 - Not done from the plan: an Engine-level test of the D-pad recipe (the params are tested
   directly), and Freeze holding the cutoff is tested only through the tail's level.
+
+## Bar boost and the feedback curve on every Delay; Smooth 8000 / 3000 — 2026-12-16
+
+At the human's request, after playing Delay JB, with their answers (JB's curve on all variants,
+a limiter where a loop had none, Bar boost 4.5 for new blocks and 0 for old rigs).
+
+**Built.**
+- `engine/dsp/DelayFeedback.h` (`delayfb::`): JB's law for the whole family. `curve` (Feedback
+  0..100 % → −12..0 dB, a quadratic fall to silence), `percentFor` (its inverse), `barGain`,
+  `loopGain` (curve × bar boost, capped at 2), `feedbackParam`, `barBoostParam` (0–9 dB, default
+  4.5, role **`bar_boost`**, JB's too), `LoopLimiter` (Digital's: instant attack, 100 ms release,
+  −3 dBFS, no lookahead so the echo times don't move).
+- **Digital, BBD, Reverse, Freq-shift spiral, Dub:** Feedback 0–100 % on the curve (defaults 34,
+  57, 34, 74, 63: their old 40/55/40/70/60 % gains) and **Bar boost** after it, the period being
+  each one's echo time (Reverse: the slice). Digital keeps its limiter, BBD its input clipping;
+  **Reverse, Spiral and Dub get a LoopLimiter** on what recirculates. **Dub's wet is a fixed
+  0.576** (its loop-gain normalisation broke at unity; 0.576 is the old level at 60 %).
+  `EchoBlock::loopGainNow` / `loopGainForTail`; StereoFxBlock has 16 param smoothers (was 12:
+  BBD now has 13 params).
+- **Smooth up 8000 ms, Smooth down 3000 ms** by default on all six (`TimeGlide::defaultUpMs` /
+  `defaultDownMs`). A Delay whose Smooth was never set takes them (no migration, as agreed).
+- **Rig schema v9** (`rig_v8_to_v9.cpp`): the five variants' Feedback becomes the % with the same
+  gain (unset: the old default; ≥ unity: 100 %), Bar boost 0, and Dub's Out trim takes
+  20 log10 (sqrt (1 − fb²) / 0.8), so old rigs play as before (Digital over 100 % and BBD over
+  100 % now hold at unity instead of running away). JB untouched.
+- Feedback and Bar boost help moved to the Delay family's entry; Digital's and BBD's
+  descriptions say Bar boost instead of "past 100 %".
+
+**Gates.** `just build` 0 warnings; `just test` pass (+3: `DelayFeedback.SharedCurveAndParams`
+(curve ↔ percentFor, every variant's Feedback 0–100 role feedback, Bar boost right after it, role
+bar_boost); `DelayFeedback.FullBoostSwellsAndStaysBounded` (100 % + 9 dB: all six still going at
+6 s and under 1.5; Digital swells 4.5 dB per 2 s bar within 1 dB, holds at 0 dB; Spiral at Shift
+0 swells); `Presets.DelayFeedbackMigratesToTheCurve`; the Smooth default checks, Bindings,
+DryWet migration, TimeFx and SyncedDelay tests updated for the new range and glide);
+`just rtsan` clean; `just swap-test` PASS (32/64/128); `just drift-test` PASS. Not heard yet.
+
+**Try.** `just run`, any Delay: Feedback 100 %, then Bar boost 0 (the repeats hold), 4.5 (they
+build over a few bars into the limiter), 9 (fast). Short Subdivisions and long ones swell at the
+same rate per bar. Switch variants: Feedback and Bar boost carry over.
+
+**Gotchas for next session.**
+- Your rig migrates on load (the Dub `delay`: Feedback 45 % → 42.2 %, Out trim +0.95 dB); the
+  backup ring keeps the v8 file.
+- Binding Targets on a Delay's `feedback` now drive the curve %, not a linear %; one written
+  above 100 (factory presets' Scale ranges) clamps to 100. Bindings have no migration.
+- Dub at its defaults hardly swells at some pitches: its ping-pong averages two sides that its
+  diffusers delay differently (11.3 vs 13.1 ms), a comb in the loop. Ping-pong 0 / Smear 0 swells.
+- Reverse's, Spiral's and Dub's new limiter only acts when what recirculates passes −3 dBFS.

@@ -14,6 +14,7 @@ namespace
 constexpr auto lin = SmoothMode::linear;
 constexpr auto mul = SmoothMode::multiplicative;
 constexpr double pi = 3.141592653589793;
+constexpr double dubWetLevel = 0.576;
 
 double dbToGain (double db) { return std::exp (db * 0.11512925464970229); }
 double modWrap (double x) { return x - std::floor (x); }
@@ -77,6 +78,7 @@ void EchoBlock::beginBlock() noexcept
     const auto& t = beats.tempo();
     tempoMemo.store (t);
     const int s = syncParamIndex();
+    barS = beats.beatsPerBar() * 60.0 / std::max (1.0, t.bpm);
     syncedMsNow = s >= 0 && getParam (s) >= 0.5f ? subdivisionMs (static_cast<int> (getParam (s + 1)), t.bpm, beats.beatsPerBar()) : -1.0;
     if (s >= 0)
         timeGlide.setTimes (static_cast<double> (getParam (s + 2)), static_cast<double> (getParam (s + 3)), sr);
@@ -95,6 +97,13 @@ double EchoBlock::echoMsNow (int timeParam, double lo, double hi) const noexcept
     return tempo::syncedMs (synced, static_cast<double> (getParam (timeParam)), synced ? static_cast<int> (getParam (s + 1)) : 0, tempoMemo.context(), lo, hi);
 }
 
+double EchoBlock::loopGainForTail (int feedbackParam, int boostParam, double periodSeconds) const noexcept
+{
+    const auto t = tempoMemo.context();
+    return delayfb::loopGain (static_cast<double> (getParam (feedbackParam)), static_cast<double> (getParam (boostParam)), periodSeconds,
+                              t.beatsPerBar * 60.0 / std::max (1.0, t.bpm));
+}
+
 float EchoBlock::echoTail (double period, double g, double extra)
 {
     if (g >= 0.999)
@@ -108,7 +117,8 @@ std::vector<ParamSpec> BbdDelay::paramSpecs() const
 {
     return {
         { "time_ms", "Time", 20.0f, 600.0f, 300.0f, Taper::logarithmic, "ms", mul, 20.0f, "time" },
-        { "feedback", "Feedback", 0.0f, 110.0f, 55.0f, Taper::linear, "%", lin, 20.0f, "feedback" },
+        delayfb::feedbackParam (57.0f),  // was 55 % linear
+        delayfb::barBoostParam(),
         { "drive_db", "Drive", 0.0f, 24.0f, 6.0f, Taper::linear, "dB", lin, 20.0f, "drive" },
         { "clock_mod_hz", "Clock mod rate", 0.1f, 8.0f, 0.6f, Taper::logarithmic, "Hz", mul, 20.0f, "" },
         { "clock_mod", "Clock mod", 0.0f, 100.0f, 20.0f, Taper::linear, "%", lin, 20.0f, "" },
@@ -124,7 +134,8 @@ std::vector<ParamSpec> BbdDelay::paramSpecs() const
 
 float BbdDelay::tailEstimateSeconds() const
 {
-    return echoTail (echoMsNow (timeMs, 20.0, 600.0) * 0.001, static_cast<double> (getParam (feedback)) * 0.01, 0.2);
+    const double period = echoMsNow (timeMs, 20.0, 600.0) * 0.001;
+    return echoTail (period, loopGainForTail (feedback, barBoostDb, period), 0.2);
 }
 
 void BbdDelay::resetCore() noexcept
@@ -150,7 +161,7 @@ void BbdDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
     lfoPh = modWrap (lfoPh + static_cast<double> (next (clockModHz)) / sr);
     const double depth = static_cast<double> (next (clockMod)) * 0.01 * 0.03;
     const double drv = dbToGain (static_cast<double> (next (driveDb)));
-    const double fbG = std::clamp (static_cast<double> (next (feedback)) * 0.01, 0.0, 1.1);
+    const double fbG = loopGainNow (feedback, barBoostDb, timeS);  // past 1, the input node's clipping bounds it
     const double cutR = dcPole (static_cast<double> (next (lowcutHz)), sr);
     const double hissA = dbToGain (static_cast<double> (next (hissDb)));
     const double avgA = glide (0.01, sr);
@@ -215,7 +226,8 @@ std::vector<ParamSpec> ReverseDelay::paramSpecs() const
 {
     return {
         { "slice_ms", "Slice", 50.0f, 2000.0f, 400.0f, Taper::logarithmic, "ms", mul, 20.0f, "time" },
-        { "feedback", "Feedback", 0.0f, 95.0f, 40.0f, Taper::linear, "%", lin, 20.0f, "feedback" },
+        delayfb::feedbackParam (34.0f),  // was 40 % linear
+        delayfb::barBoostParam(),
         { "swell", "Swell", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "" },
         { "spread", "Spread", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 20.0f, "width" },
         { "tone_hz", "Tone", 500.0f, 16000.0f, 4000.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
@@ -231,7 +243,7 @@ std::vector<ParamSpec> ReverseDelay::paramSpecs() const
 float ReverseDelay::tailEstimateSeconds() const
 {
     const double slice = echoMsNow (sliceMs, 50.0, maxSyncedMs) * 0.001;
-    return echoTail (slice, static_cast<double> (getParam (feedback)) * 0.01, 2.0 * slice);
+    return echoTail (slice, loopGainForTail (feedback, barBoostDb, slice), 2.0 * slice);
 }
 
 void ReverseDelay::prepareCore()
@@ -245,6 +257,8 @@ void ReverseDelay::prepareCore()
 
 void ReverseDelay::resetCore() noexcept
 {
+    limiter.prepare (sr);
+    limiter.reset();
     std::fill (bufL.begin(), bufL.end(), 0.0f);
     std::fill (bufR.begin(), bufR.end(), 0.0f);
     wIdx = 0;
@@ -264,7 +278,7 @@ void ReverseDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
     }
     sliceS = timeGlide.next (target);
     const double n = sliceS;
-    const double fb = std::clamp (static_cast<double> (next (feedback)) * 0.01, 0.0, 0.95);
+    const double fb = loopGainNow (feedback, barBoostDb, n / sr);
     const double sw = std::clamp (static_cast<double> (next (swell)) * 0.01, 0.0, 1.0);
     const double offR = 0.25 * std::clamp (static_cast<double> (next (spread)) * 0.01, 0.0, 1.0);
     const double toneC = onePoleA (static_cast<double> (next (toneHz)), sr);
@@ -286,8 +300,9 @@ void ReverseDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
     const double inR = xr - ixR + cutR * iyR;
     ixR = xr;
     iyR = inR;
-    bufL[static_cast<std::size_t> (wIdx)] = static_cast<float> (inL + fb * fL);
-    bufR[static_cast<std::size_t> (wIdx)] = static_cast<float> (inR + fb * fR);
+    const double fbL = fb * limiter.gain (fb * std::max (std::abs (fL), std::abs (fR)));
+    bufL[static_cast<std::size_t> (wIdx)] = static_cast<float> (inL + fbL * fL);
+    bufR[static_cast<std::size_t> (wIdx)] = static_cast<float> (inR + fbL * fR);
 
     // Short-time time reversal: two Hann heads at 50 % overlap; a head at frame phase u plays
     // the sample recorded 2 u N + 1 ago, sweeping backwards while the writer moves forward
@@ -334,7 +349,8 @@ std::vector<ParamSpec> SpiralDelay::paramSpecs() const
 {
     return {
         { "time_ms", "Time", 10.0f, 2000.0f, 375.0f, Taper::logarithmic, "ms", mul, 20.0f, "time" },
-        { "feedback", "Feedback", 0.0f, 98.0f, 70.0f, Taper::linear, "%", lin, 20.0f, "feedback" },
+        delayfb::feedbackParam (74.0f),  // was 70 % linear
+        delayfb::barBoostParam(),
         { "shift_hz", "Shift", -200.0f, 200.0f, -12.0f, Taper::linear, "Hz", lin, 20.0f, "" },
         { "pingpong", "Ping-pong", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "pingpong" },
         { "tone_hz", "Tone", 500.0f, 16000.0f, 6000.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
@@ -349,7 +365,8 @@ std::vector<ParamSpec> SpiralDelay::paramSpecs() const
 
 float SpiralDelay::tailEstimateSeconds() const
 {
-    return echoTail (echoMsNow (timeMs, 10.0, maxSyncedMs) * 0.001, static_cast<double> (getParam (feedback)) * 0.01, 0.2);
+    const double period = echoMsNow (timeMs, 10.0, maxSyncedMs) * 0.001;
+    return echoTail (period, loopGainForTail (feedback, barBoostDb, period), 0.2);
 }
 
 void SpiralDelay::prepareCore()
@@ -362,6 +379,8 @@ void SpiralDelay::prepareCore()
 
 void SpiralDelay::resetCore() noexcept
 {
+    limiter.prepare (sr);
+    limiter.reset();
     std::fill (bufL.begin(), bufL.end(), 0.0f);
     std::fill (bufR.begin(), bufR.end(), 0.0f);
     hilbert = {};
@@ -382,7 +401,7 @@ void SpiralDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
     }
     timeS = timeGlide.next (target);
     const double dL = readLinear (bufL, mask, wIdx, timeS), dR = readLinear (bufR, mask, wIdx, timeS);
-    const double fb = std::clamp (static_cast<double> (next (feedback)) * 0.01, 0.0, 0.98);
+    const double fbRaw = loopGainNow (feedback, barBoostDb, timeS / sr);
     const double shift = static_cast<double> (next (shiftHz));
     const double pp = std::clamp (static_cast<double> (next (pingpong)) * 0.01, 0.0, 1.0);
     const double toneC = onePoleA (static_cast<double> (next (toneHz)), sr);
@@ -404,10 +423,12 @@ void SpiralDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
     const double sL = hilbert[0].shift (fL, cosW, sinW);
     const double sR = hilbert[1].shift (fR, cosW, sinW);
 
-    // Feedback with ping-pong cross-feed
+    // Feedback with ping-pong cross-feed, limited at -3 dBFS
+    const double backL = (1.0 - pp) * sL + pp * sR, backR = (1.0 - pp) * sR + pp * sL;
+    const double fb = fbRaw * limiter.gain (fbRaw * std::max (std::abs (backL), std::abs (backR)));
     const double mid = 0.5 * (xl + xr);
-    bufL[static_cast<std::size_t> (wIdx)] = static_cast<float> (xl * (1.0 - pp) + mid * pp + fb * ((1.0 - pp) * sL + pp * sR));
-    bufR[static_cast<std::size_t> (wIdx)] = static_cast<float> (xr * (1.0 - pp) + fb * ((1.0 - pp) * sR + pp * sL));
+    bufL[static_cast<std::size_t> (wIdx)] = static_cast<float> (xl * (1.0 - pp) + mid * pp + fb * backL);
+    bufR[static_cast<std::size_t> (wIdx)] = static_cast<float> (xr * (1.0 - pp) + fb * backR);
     wIdx = (wIdx + 1) & mask;
     wl = dL;
     wr = dR;
@@ -418,7 +439,8 @@ std::vector<ParamSpec> DubDelay::paramSpecs() const
 {
     return {
         { "time_ms", "Time", 20.0f, 2000.0f, 500.0f, Taper::logarithmic, "ms", mul, 20.0f, "time" },
-        { "feedback", "Feedback", 0.0f, 95.0f, 60.0f, Taper::linear, "%", lin, 20.0f, "feedback" },
+        delayfb::feedbackParam (63.0f),  // was 60 % linear
+        delayfb::barBoostParam(),
         { "tone_hz", "Tone", 300.0f, 12000.0f, 2200.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
         { "lowcut_hz", "Low cut", 20.0f, 400.0f, 120.0f, Taper::logarithmic, "Hz", mul, 20.0f, "hp" },
         { "smear", "Smear", 0.0f, 100.0f, 25.0f, Taper::linear, "%", lin, 20.0f, "" },
@@ -433,7 +455,8 @@ std::vector<ParamSpec> DubDelay::paramSpecs() const
 
 float DubDelay::tailEstimateSeconds() const
 {
-    return echoTail (echoMsNow (timeMs, 20.0, maxSyncedMs) * 0.001, static_cast<double> (getParam (feedback)) * 0.01, 0.2);
+    const double period = echoMsNow (timeMs, 20.0, maxSyncedMs) * 0.001;
+    return echoTail (period, loopGainForTail (feedback, barBoostDb, period), 0.2);
 }
 
 void DubDelay::prepareCore()
@@ -450,6 +473,8 @@ void DubDelay::prepareCore()
 
 void DubDelay::resetCore() noexcept
 {
+    limiter.prepare (sr);
+    limiter.reset();
     for (auto* b : { &dlyL, &dlyR, &apL, &apR })
         std::fill (b->begin(), b->end(), 0.0f);
     wIdx = apIdx = 0;
@@ -506,17 +531,18 @@ void DubDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
     apIdx = (apIdx + 1) & apMask;
 
     // Cross-feed (ping-pong) and write; above 50 % the input folds to mono into the left line
-    const double fb = std::clamp (static_cast<double> (next (feedback)) * 0.01, 0.0, 0.95);
+    const double fbRaw = loopGainNow (feedback, barBoostDb, dSlew / sr);
     const double ping = std::clamp (static_cast<double> (next (pingpong)) * 0.01, 0.0, 1.0);
     const double pingIn = std::clamp (2.0 * ping - 1.0, 0.0, 1.0);
-    dlyL[static_cast<std::size_t> (wIdx)] = static_cast<float> (xl + pingIn * (0.5 * (xl + xr) - xl) + (sL + ping * (sR - sL)) * fb);
-    dlyR[static_cast<std::size_t> (wIdx)] = static_cast<float> (xr * (1.0 - pingIn) + (sR + ping * (sL - sR)) * fb);
+    const double backL = sL + ping * (sR - sL), backR = sR + ping * (sL - sR);
+    const double fb = fbRaw * limiter.gain (fbRaw * std::max (std::abs (backL), std::abs (backR)));
+    dlyL[static_cast<std::size_t> (wIdx)] = static_cast<float> (xl + pingIn * (0.5 * (xl + xr) - xl) + backL * fb);
+    dlyR[static_cast<std::size_t> (wIdx)] = static_cast<float> (xr * (1.0 - pingIn) + backR * fb);
     wIdx = (wIdx + 1) & mask;
 
-    // The repeats only, normalised by the loop gain
-    const double norm = 0.72 * std::sqrt (std::max (1.0 - fb * fb, 0.0025));
-    wl = fL * norm;
-    wr = fR * norm;
+    // The repeats only, at a fixed level (the source's at its default feedback: 0.72 x sqrt (1 - 0.6^2))
+    wl = fL * dubWetLevel;
+    wr = fR * dubWetLevel;
 }
 
 //==============================================================================

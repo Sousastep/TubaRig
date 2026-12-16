@@ -273,8 +273,8 @@ TEST (Bindings, TargetModes)
     const auto* delay = findCatalogEntry ("Delay", "Digital");
     const auto& spec = delay->params[0];
     EXPECT_NEAR (rig.param ("delay", "time_ms"), std::sqrt (spec.min * spec.max), 0.01f * spec.max);
-    // feedback: starts at its default 40 % (normalized 1/3), + 0.5 x 0.5/s x 1 s = +0.25
-    EXPECT_NEAR (rig.param ("delay", "feedback"), (40.0f / 120.0f + 0.25f) * 120.0f, 1.0f);
+    // feedback: starts at its default 34 % (0..100), + 0.5 x 0.5/s x 1 s = +0.25
+    EXPECT_NEAR (rig.param ("delay", "feedback"), (34.0f / 100.0f + 0.25f) * 100.0f, 1.0f);
 
     b.connect ("rt", 0, "hi", 0);  // absolute 0.5 ms -> clamped to the minimum, and it wins
     ASSERT_EQ (rig.apply (b), "");
@@ -328,7 +328,7 @@ TEST (Bindings, DeletedTargetIsANoOp)
     ASSERT_EQ (rig.apply (b), "");
     rig.pad.axes[static_cast<std::size_t> (GamepadAxis::leftTrigger)] = 0.25f;
     rig.run (0.05);
-    EXPECT_FLOAT_EQ (rig.param ("delay", "feedback"), 30.0f);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "feedback"), 25.0f);
     const auto oldDelay = rig.engine.getNodes()[2].node;
 
     edits::deleteBlocks (rig.model, { "delay" });
@@ -337,7 +337,7 @@ TEST (Bindings, DeletedTargetIsANoOp)
     EXPECT_NE (rig.engine.getLastWarnings().find ("delay.feedback"), std::string::npos);
     rig.pad.axes[static_cast<std::size_t> (GamepadAxis::leftTrigger)] = 1.0f;
     rig.run (1.0);  // the old delay rings out as a ghost; nothing writes to it
-    EXPECT_FLOAT_EQ (oldDelay->getParam (oldDelay->findParam ("feedback")), 30.0f);
+    EXPECT_FLOAT_EQ (oldDelay->getParam (oldDelay->findParam ("feedback")), 25.0f);
     EXPECT_EQ (rig.param ("gain", "trim_out"), 0.0f);
 
     // Put a delay back: the binding finds it again
@@ -346,7 +346,7 @@ TEST (Bindings, DeletedTargetIsANoOp)
     ASSERT_EQ (rig.engine.setRigNow (RigDescription::fromModel (rig.model)), "");
     EXPECT_TRUE (rig.engine.getUnresolvedTargets().empty());
     rig.run (0.05);
-    EXPECT_FLOAT_EQ (rig.param ("delay", "feedback"), 120.0f);
+    EXPECT_FLOAT_EQ (rig.param ("delay", "feedback"), 100.0f);
 }
 
 TEST (Bindings, CompileErrors)

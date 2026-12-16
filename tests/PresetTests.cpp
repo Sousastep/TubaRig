@@ -286,7 +286,7 @@ TEST (Presets, DryWetOutletsMigrate)
     // mix -> the wet's level: 25 % = wet x 0.5 (-6.02 dB); the default 35 % (Dub) = x 0.7
     EXPECT_FALSE (param ("dl", "mix").has_value());
     EXPECT_NEAR (*param ("dl", "trim_out"), -6.0206f, 1.0e-3f);
-    EXPECT_FLOAT_EQ (*param ("dl", "feedback"), 50.0f);
+    EXPECT_NEAR (*param ("dl", "feedback"), 49.8283f, 1.0e-3f);  // v9: 50 % linear on the feedback curve
     EXPECT_FALSE (param ("dl", "delay_send").has_value());
     EXPECT_NEAR (*param ("dub", "trim_out"), -3.0980f, 1.0e-3f);
     // Granular at 3 % (x 0.06, -24.4 dB) with a -10 dB trim: trim stops at -24, the rest is the send

@@ -14,6 +14,7 @@ const std::vector<Migration>& rigMigrations()
         { 5, "drop variant names that repeat their type (Noise Gate, Env Follower; Pitch Shifter Two-tap, Bitcrusher Pitch-hold)", rigV5ToV6 },
         { 6, "LFO Classic Retrigger: Every/Once on a Retrig grid (Bar, Beat move there); Metronome bypass becomes Active off", rigV6ToV7 },
         { 7, "Delay JB is the default Delay: a Delay with no variant gets Digital", rigV7ToV8 },
+        { 8, "every Delay takes JB's Feedback curve and Bar boost (old rigs: same gain, Bar boost 0; Dub's level into Out trim)", rigV8ToV9 },
     };
     return all;
 }

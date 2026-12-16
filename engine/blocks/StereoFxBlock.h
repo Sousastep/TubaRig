@@ -60,7 +60,7 @@ protected:
     tempo::BeatTracker beats;  // the block's tempo (beats.tempo(), beats.beatsPerSample())
 
 private:
-    std::array<LinearSmoother, 12> smooth;
+    std::array<LinearSmoother, 16> smooth;
 };
 
 } // namespace tubarig

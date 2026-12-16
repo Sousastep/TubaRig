@@ -2,6 +2,7 @@
 #include "JbDelayBlock.h"
 #include "EchoBlocks.h"
 
+#include "engine/dsp/DelayFeedback.h"
 #include "engine/dsp/RnboHelpers.h"
 
 #include <algorithm>
@@ -30,27 +31,11 @@ ParamSpec toggle (const char* id, const char* name, float def, const char* role 
 }
 } // namespace
 
-double JbDelayBlock::feedbackCurve (double percent) noexcept
-{
-    const double u = std::clamp (percent * 0.01, 0.0, 1.0);
-    if (u <= 0.0)
-        return 0.0;
-    const double raw = -12.0 + 12.0 * u;  // scale 0 1 -12 0
-    double db = raw;
-    if (raw < -11.0)
-    {
-        // scale -11 -12 -11 -127 2: quadratic in dB down to -127 at 0 %
-        const double norm = (-11.0 - raw);  // 0..1
-        db = -11.0 - 116.0 * norm * norm;
-    }
-    return std::pow (10.0, db / 20.0);
-}
+double JbDelayBlock::feedbackCurve (double percent) noexcept { return delayfb::curve (percent); }
 
 double JbDelayBlock::barGain (double boostDb, double periodSeconds, double barSeconds) noexcept
 {
-    if (barSeconds <= 0.0)
-        return 1.0;
-    return std::pow (10.0, boostDb * (periodSeconds / barSeconds) / 20.0);
+    return delayfb::barGain (boostDb, periodSeconds, barSeconds);
 }
 
 double JbDelayBlock::hpQ (double hz) noexcept
@@ -70,8 +55,8 @@ BlockInfo JbDelayBlock::info() const
     b.dryWetOutputs = true;
     b.params = {
         { "time_ms", "Time", static_cast<float> (minTimeMs), static_cast<float> (maxTimeMs), 375.0f, Taper::logarithmic, "ms", mul, 20.0f, "time" },
-        { "feedback", "Feedback", 0.0f, 100.0f, 50.0f, Taper::linear, "%", lin, 75.0f, "feedback" },
-        { "bar_boost_db", "Bar boost", 0.0f, 9.0f, 4.5f, Taper::linear, "dB", lin, 20.0f, "" },
+        delayfb::feedbackParam (50.0f, 75.0f),
+        delayfb::barBoostParam(),
         { "hp_hz", "Filter cutoff", static_cast<float> (hpMinHz), static_cast<float> (hpMaxHz), 92.0f, Taper::logarithmic, "Hz", mul, 75.0f, "hp" },
         toggle ("filter_enable", "Filter", 1.0f),
         { "limit_db", "Feedback limit", -24.0f, 0.0f, -3.0f, Taper::linear, "dB", lin, 20.0f, "" },
@@ -83,8 +68,8 @@ BlockInfo JbDelayBlock::info() const
         delaySendParam(),
         tempo::syncParam(),
         tempo::subdivParam(),
-        smoothUpParam (defaultSmoothMs),
-        smoothDownParam (defaultSmoothMs),
+        smoothUpParam(),
+        smoothDownParam(),
     };
     b.tailPolicy = TailPolicy::ringOut;
     b.latencyMeasurable = false;

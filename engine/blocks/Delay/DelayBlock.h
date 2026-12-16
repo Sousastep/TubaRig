@@ -11,8 +11,9 @@ namespace tubarig
 {
 
 /** Digital delay (PLAN.md §5). The feedback loop has a high-pass, a low-pass and a peak
-    limiter, so feedback above 100 % swells into a bounded self-oscillation instead of
-    exploding. Freeze mutes the input to the loop and holds what is in it (feedback 100 %,
+    limiter. Feedback is the Delay family's curve (0..100 %, 100 % = 0 dB) times Bar boost
+    (delayfb::loopGain), so at 100 % the loop swells Bar boost dB per bar into the limiter instead
+    of exploding. Freeze mutes the input to the loop and holds what is in it (feedback 100 %,
     filters out of the loop), crossfaded over 20 ms. Delay time glides (TimeGlide: critically
     damped, Smooth up when it gets shorter, Smooth down when longer), which repitches like tape
     while it moves. Mono or stereo.
@@ -23,7 +24,7 @@ namespace tubarig
 class DelayBlock final : public EffectNode
 {
 public:
-    enum Param { timeMs, feedback, hpHz, lpHz, limitDb, freeze, delaySend, sync, subdiv, smoothUp, smoothDown };
+    enum Param { timeMs, feedback, barBoostDb, hpHz, lpHz, limitDb, freeze, delaySend, sync, subdiv, smoothUp, smoothDown };
 
     static constexpr float maxTimeMs = 2000.0f;    // the Time knob
     static constexpr double maxBufferMs = 4000.0;  // synced times (1 bar at 60 BPM)

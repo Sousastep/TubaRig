@@ -18,7 +18,7 @@ namespace tubarig
 class TimeGlide
 {
 public:
-    static constexpr double minMs = 250.0, maxMs = 10000.0, defaultMs = 250.0;
+    static constexpr double minMs = 250.0, maxMs = 10000.0, defaultUpMs = 8000.0, defaultDownMs = 3000.0;
     /** x where 1 - (1 + x) e^-x = 0.99: a critically damped step's 99 % point, in time constants. */
     static constexpr double settleTaus = 6.638352067993813;
 
@@ -55,14 +55,14 @@ private:
 };
 
 /** The Smooth up / Smooth down params every Delay variant shares (role-tagged, so a variant swap
-    keeps them). Read once per block, not smoothed themselves. Delay JB defaults to 2000 ms. */
-inline ParamSpec smoothUpParam (float def = static_cast<float> (TimeGlide::defaultMs))
+    keeps them). Read once per block, not smoothed themselves. */
+inline ParamSpec smoothUpParam (float def = static_cast<float> (TimeGlide::defaultUpMs))
 {
     return { "smooth_up_ms", "Smooth up", static_cast<float> (TimeGlide::minMs), static_cast<float> (TimeGlide::maxMs),
              def, Taper::linear, "ms", SmoothMode::none, 20.0f, "smooth_up" };
 }
 
-inline ParamSpec smoothDownParam (float def = static_cast<float> (TimeGlide::defaultMs))
+inline ParamSpec smoothDownParam (float def = static_cast<float> (TimeGlide::defaultDownMs))
 {
     return { "smooth_down_ms", "Smooth down", static_cast<float> (TimeGlide::minMs), static_cast<float> (TimeGlide::maxMs),
              def, Taper::linear, "ms", SmoothMode::none, 20.0f, "smooth_down" };

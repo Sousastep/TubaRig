@@ -248,7 +248,7 @@ TEST (JbDelay, TapCrossfadesLongPressGlides)
 
         // Tap: 1/4 -> 1/8 pressed for 100 ms
         {
-            NodeRunner r ("Delay", "JB", { { "sync", 1.0f }, { "feedback", 0.0f } }, sr, block, 2);
+            NodeRunner r ("Delay", "JB", { { "sync", 1.0f }, { "feedback", 0.0f }, { "smooth_up_ms", 2000.0f }, { "smooth_down_ms", 2000.0f } }, sr, block, 2);
             std::vector<float> y;
             std::size_t pos = 0;
             runOn (r, x, pos, 1.0, y);
@@ -271,7 +271,7 @@ TEST (JbDelay, TapCrossfadesLongPressGlides)
 
         // Long press: 1/4 -> 1/8, held 600 ms: nothing moves for 250 ms, then it bends up
         {
-            NodeRunner r ("Delay", "JB", { { "sync", 1.0f }, { "feedback", 0.0f } }, sr, block, 2);
+            NodeRunner r ("Delay", "JB", { { "sync", 1.0f }, { "feedback", 0.0f }, { "smooth_up_ms", 2000.0f }, { "smooth_down_ms", 2000.0f } }, sr, block, 2);
             std::vector<float> y;
             std::size_t pos = 0;
             runOn (r, x, pos, 1.0, y);
@@ -294,7 +294,7 @@ TEST (JbDelay, TapCrossfadesLongPressGlides)
         // A tap during a glide: the glide (no press) heads 1/4 -> 1/8; 300 ms in, a tap back to 1/4
         // crossfades from where the glide is, then holds still
         {
-            NodeRunner r ("Delay", "JB", { { "sync", 1.0f }, { "feedback", 0.0f } }, sr, block, 2);
+            NodeRunner r ("Delay", "JB", { { "sync", 1.0f }, { "feedback", 0.0f }, { "smooth_up_ms", 2000.0f }, { "smooth_down_ms", 2000.0f } }, sr, block, 2);
             std::vector<float> y;
             std::size_t pos = 0;
             runOn (r, x, pos, 1.0, y);

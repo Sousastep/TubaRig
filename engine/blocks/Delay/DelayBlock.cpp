@@ -2,6 +2,8 @@
 #include "DelayBlock.h"
 #include "EchoBlocks.h"
 
+#include "engine/dsp/DelayFeedback.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -26,7 +28,8 @@ BlockInfo DelayBlock::info() const
     b.dryWetOutputs = true;
     b.params = {
         { "time_ms", "Time", static_cast<float> (minTimeMs), maxTimeMs, 375.0f, Taper::logarithmic, "ms", mul, 80.0f, "time" },
-        { "feedback", "Feedback", 0.0f, 120.0f, 40.0f, Taper::linear, "%", lin, 20.0f, "feedback" },
+        delayfb::feedbackParam (34.0f),  // was 40 % linear (-8 dB)
+        delayfb::barBoostParam(),
         { "hp_hz", "Feedback HP", 20.0f, 1000.0f, 80.0f, Taper::logarithmic, "Hz", mul, 20.0f, "hp" },
         { "lp_hz", "Feedback LP", 500.0f, 16000.0f, 5000.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
         { "limit_db", "Feedback limit", -24.0f, 0.0f, -3.0f, Taper::linear, "dB", lin, 20.0f, "" },
@@ -55,7 +58,8 @@ void DelayBlock::prepare (double sampleRate, int)
     feedbackGain.prepare (sr, 20.0f);
     freezeAmount.prepare (sr, 20.0f);
     sendGain.prepare (sr, 20.0f);
-    feedbackGain.reset (getParam (feedback) * 0.01f);
+    feedbackGain.reset (static_cast<float> (delayfb::loopGain (static_cast<double> (getParam (feedback)), static_cast<double> (getParam (barBoostDb)),
+                                                              effectiveMs (noTempo) * 0.001, 2.0)));
     freezeAmount.reset (getParam (freeze) >= 0.5f ? 1.0f : 0.0f);
     sendGain.reset (dbToGainOrOff (getParam (delaySend)));
     limiterRelease = static_cast<float> (std::exp (-1.0 / (0.1 * sr)));  // 100 ms
@@ -75,9 +79,12 @@ float DelayBlock::tailEstimateSeconds() const
 {
     if (getParam (freeze) >= 0.5f)
         return 12.0f;
-    const float g = std::clamp (getParam (feedback) * 0.01f, 0.0f, 0.999f);
-    const float repeats = g > 0.0f ? 80.0f / (-20.0f * std::log10 (g)) : 1.0f;  // to -80 dB
-    return std::min (12.0f, (repeats + 1.0f) * static_cast<float> (effectiveMs (tempoMemo.context())) * 0.001f);
+    const auto t = tempoMemo.context();
+    const double period = effectiveMs (t) * 0.001;
+    const auto g = static_cast<float> (std::min (0.999, delayfb::loopGain (static_cast<double> (getParam (feedback)), static_cast<double> (getParam (barBoostDb)),
+                                                                        period, t.beatsPerBar * 60.0 / std::max (1.0, t.bpm))));
+    const float repeats = g > 1.0e-4f ? 80.0f / (-20.0f * std::log10 (g)) : 1.0f;  // to -80 dB
+    return std::min (12.0f, (repeats + 1.0f) * static_cast<float> (period));
 }
 
 double DelayBlock::effectiveMs (const TempoContext& t) const noexcept
@@ -108,7 +115,10 @@ void DelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexc
     timeGlide.setTimes (static_cast<double> (getParam (smoothUp)), static_cast<double> (getParam (smoothDown)), sr);
     hp.setTarget (getParam (hpHz), 0.7071f, 0.0f);
     lp.setTarget (getParam (lpHz), 0.7071f, 0.0f);
-    feedbackGain.setTarget (getParam (feedback) * 0.01f);
+    const auto& tc = *control.tempo;
+    const double bar = (tc.beatsPerBar > 0.0 ? tc.beatsPerBar : 4.0) * 60.0 / std::max (1.0, tc.bpm);
+    feedbackGain.setTarget (static_cast<float> (delayfb::loopGain (static_cast<double> (getParam (feedback)), static_cast<double> (getParam (barBoostDb)),
+                                                                   timeGlide.value() / sr, bar)));
     freezeAmount.setTarget (getParam (freeze) >= 0.5f ? 1.0f : 0.0f);
     sendGain.setTarget (dbToGainOrOff (getParam (delaySend)));
     const float ceiling = dbToGain (getParam (limitDb));

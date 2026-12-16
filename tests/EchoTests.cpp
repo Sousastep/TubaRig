@@ -272,7 +272,7 @@ TEST (Delay, SmoothUpAndDownSetTheGlide)
             EXPECT_EQ (s.min, 250.0f);
             EXPECT_EQ (s.max, 10000.0f);
             EXPECT_EQ (s.taper, Taper::linear);
-            EXPECT_EQ (s.def, std::string (v) == "JB" ? 2000.0f : 250.0f);  // JB: a gradual long-press bend
+            EXPECT_EQ (s.def, id[7] == 'u' ? 8000.0f : 3000.0f);
             EXPECT_STREQ (s.role, id[7] == 'u' ? "smooth_up" : "smooth_down");
         }
     }

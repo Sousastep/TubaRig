@@ -63,7 +63,7 @@ double rt60 (const std::vector<float>& l, const std::vector<float>& r, double sr
 TEST (Delay, EchoesAtTheSetTimeAndDecays)
 {
     const double sr = 48000.0;
-    NodeRunner d ("Delay", "Digital", { { "time_ms", 250.0f }, { "feedback", 50.0f }, { "hp_hz", 20.0f }, { "lp_hz", 16000.0f } }, sr, 64);
+    NodeRunner d ("Delay", "Digital", { { "time_ms", 250.0f }, { "feedback", 50.0f }, { "bar_boost_db", 0.0f }, { "hp_hz", 20.0f }, { "lp_hz", 16000.0f } }, sr, 64);
 
     // A 10 ms Hann-windowed 500 Hz burst: inside the loop filters' passband
     std::vector<float> in (48000, 0.0f);

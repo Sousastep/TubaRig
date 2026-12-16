@@ -11,7 +11,11 @@ void addTimeAndSpace (std::vector<Block>& b)
     b.push_back ({ "Delay", "",
                    "", "",
                    { { "time_ms", "How long the echoes take to come back, in milliseconds (when Sync is off)." },
-                     { "feedback", "How much of each echo comes back again, in %: more = more repeats." },
+                     { "feedback", "How much of each echo comes back, in %: 0 = one echo, 100 = 0 dB plus Bar boost (the "
+                                   "repeats swell into the loop's limiter)." },
+                     { "bar_boost_db", "At 100 % Feedback, how many dB per bar the echoes swell. The same per bar at any "
+                                       "echo length: short echoes get a little each, long ones more. 0 = they hold. Lower "
+                                       "Feedback settings get the same boost, so they ring a little longer." },
                      { "lowcut_hz", "Thins the echoes below this frequency, in Hz, so they don't muddy the low end." },
                      { "tone_hz", "Darkens the echoes above this frequency, in Hz." },
                      { "delay_send", "How much of your sound goes into the delay, in dB (-60 = none). Turn it down and the "
@@ -31,11 +35,7 @@ void addTimeAndSpace (std::vector<Block>& b)
                    "Press: a tap changes the length on release with no pitch bend, a long press bends to it. Two outlets: "
                    "wire the dry and the wet onward.",
                    "Port of the human's SousaFX gp.filterdelaywrap (RNBO); written for TubaRig.",
-                   { { "feedback", "How much of each echo comes back, in %: 0 = one echo, 100 = 0 dB plus Bar boost (the "
-                                   "loop swells into the limiter)." },
-                     { "bar_boost_db", "At 100 % Feedback, how many dB per bar the echoes swell, in dB. The same per bar at "
-                                       "any echo length: short echoes get a little each, long ones more. 0 = they hold." },
-                     { "hp_hz", "Thins the repeats below this frequency, in Hz, every time round. Its resonance rises "
+                   { { "hp_hz", "Thins the repeats below this frequency, in Hz, every time round. Its resonance rises "
                                 "a little as it goes up." },
                      { "filter_enable", "Off: only the fixed 40 Hz cut stays in the loop." },
                      { "limit_db", "The loudest the repeats may get, in dB: the limiter in the loop." },
@@ -51,16 +51,16 @@ void addTimeAndSpace (std::vector<Block>& b)
                      { "long_ms", "How long a press must be held to glide instead of crossfade, in ms." },
                      { "quick_ms", "How long a tap's crossfade to the new length takes, in ms." } } });
     b.push_back ({ "Delay", "Digital",
-                   "A clean echo. Feedback can go past 100 % for runaway echoes (a limiter keeps them safe), and Freeze holds "
-                   "the echoes forever. Two outlets: wire the dry and the wet onward.",
+                   "A clean echo. At full Feedback, Bar boost swells the echoes into a limiter that keeps them safe, and Freeze "
+                   "holds the echoes forever. Two outlets: wire the dry and the wet onward.",
                    "Written for TubaRig.",
                    { { "hp_hz", "Thins each repeat below this frequency, in Hz." },
                      { "lp_hz", "Darkens each repeat above this frequency, in Hz." },
                      { "limit_db", "The loudest the repeating echoes may get, in dB, so high feedback can't blow up." },
                      { "freeze", "Holds the current echoes forever and stops taking in new sound." } } });
     b.push_back ({ "Delay", "BBD",
-                   "An analog bucket-brigade echo: longer echoes get darker and grittier. Feedback past 100 % runs away "
-                   "musically.",
+                   "An analog bucket-brigade echo: longer echoes get darker and grittier. Full Feedback with Bar boost runs "
+                   "away musically (Drive keeps it in check).",
                    "sousa_fx_generator dly_bbd_echo (rated 5, the human's own).",
                    { { "drive_db", "How hard the echoes hit the input, in dB: grit, and it keeps runaway feedback in check." },
                      { "clock_mod_hz", "How fast the clock wobbles, in Hz (chorus-like movement in the echoes)." },

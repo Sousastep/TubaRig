@@ -69,7 +69,6 @@ public:
     static constexpr double maxBufferMs = 4000.0;  // synced times (1 bar at 60 BPM)
     static constexpr double lookaheadMs = 5.0;
     static constexpr double hpMinHz = 60.0, hpMaxHz = 2100.0;
-    static constexpr float defaultSmoothMs = 2000.0f;
 
     /** The patch's feedback curve (0..100 %) as a gain, before the bar boost: 0 at 0 %. */
     static double feedbackCurve (double percent) noexcept;

@@ -243,10 +243,12 @@ TEST (SyncedDelay, BbdSyncedAndClamped)
 // A tempo change glides the time (repitch) and settles on the new subdivision
 TEST (SyncedDelay, FollowsTempoChanges)
 {
-    NodeRunner r ("Delay", "Digital", { { "sync", 1.0f }, { "subdiv", static_cast<float> (sub4) }, { "feedback", 0.0f } }, sr, 64);
+    NodeRunner r ("Delay", "Digital", { { "sync", 1.0f }, { "subdiv", static_cast<float> (sub4) }, { "feedback", 0.0f },
+                                        { "smooth_up_ms", 250.0f }, { "smooth_down_ms", 250.0f } },
+                  sr, 64);
     r.runWet (std::vector<float> (at (1.0)));
     r.tempoClock.setBpm (100.0);
-    r.runWet (std::vector<float> (at (2.0)));  // the ~80 ms glide settles
+    r.runWet (std::vector<float> (at (2.0)));  // the 250 ms glide settles
     std::vector<float> input (at (1.0));
     input[500] = 1.0f;
     const auto y = r.runWet (input);

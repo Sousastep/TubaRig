@@ -5,6 +5,7 @@
 #pragma once
 
 #include "engine/blocks/StereoFxBlock.h"
+#include "engine/dsp/DelayFeedback.h"
 #include "engine/dsp/TimeGlide.h"
 
 #include <array>
@@ -55,6 +56,15 @@ public:
 
 protected:
 
+    /** This sample's loop gain: Feedback on the family curve x Bar boost for an echo `period`
+        (seconds) at the tempo's bar (delayfb::loopGain). Calls next() on both params. */
+    double loopGainNow (int feedbackParam, int boostParam, double periodSeconds) noexcept
+    {
+        return delayfb::loopGain (static_cast<double> (next (feedbackParam)), static_cast<double> (next (boostParam)), periodSeconds, barS);
+    }
+    /** The same from the params and the last tempo seen (for tailEstimateSeconds()). */
+    double loopGainForTail (int feedbackParam, int boostParam, double periodSeconds) const noexcept;
+
     /** Repeats to -80 dB at loop gain g, each `period` seconds, plus `extra` (12 s cap). */
     static float echoTail (double period, double g, double extra = 0.0);
 
@@ -67,6 +77,7 @@ protected:
 private:
     tempo::TempoMemo tempoMemo;
     double syncedMsNow = -1.0;  // this block's synced time, or -1 (free)
+    double barS = 2.0;          // this block's bar, in seconds
     LinearSmoother sendGain;    // delay_send as a gain, ramped linearly (20 ms)
 };
 
@@ -84,7 +95,7 @@ ParamSpec delaySendParam();
 class BbdDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, driveDb, clockModHz, clockMod, hissDb, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
+    enum Param { timeMs, feedback, barBoostDb, driveDb, clockModHz, clockMod, hissDb, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
 
 protected:
     const char* variantName() const override { return "BBD"; }
@@ -116,7 +127,7 @@ private:
 class ReverseDelay final : public EchoBlock
 {
 public:
-    enum Param { sliceMs, feedback, swell, spread, toneHz, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
+    enum Param { sliceMs, feedback, barBoostDb, swell, spread, toneHz, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
 
 protected:
     const char* variantName() const override { return "Reverse"; }
@@ -133,6 +144,7 @@ private:
     int mask = 0, wIdx = 0;
     double sliceS = 1.0, ph = 0.0, lpL = 0.0, lpR = 0.0, hxL = 0.0, hyL = 0.0, hxR = 0.0, hyR = 0.0;
     double ixL = 0.0, iyL = 0.0, ixR = 0.0, iyR = 0.0;
+    delayfb::LoopLimiter limiter;
 };
 
 /** Delay Freq-shift spiral (dly_freqshift_spiral [5]; Wardle DAFx-98, Esqueda et al. DAFx-15):
@@ -142,7 +154,7 @@ private:
 class SpiralDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, shiftHz, pingpong, toneHz, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
+    enum Param { timeMs, feedback, barBoostDb, shiftHz, pingpong, toneHz, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
 
 protected:
     const char* variantName() const override { return "Freq-shift spiral"; }
@@ -164,17 +176,20 @@ private:
     std::array<Hilbert, 2> hilbert {};
     int mask = 0, wIdx = 0;
     double timeS = 1.0, oscPh = 0.0, lpL = 0.0, lpR = 0.0, hxL = 0.0, hyL = 0.0, hxR = 0.0, hyR = 0.0;
+    delayfb::LoopLimiter limiter;
 };
 
 /** Delay Dub (dly_dub_echo [4]; de Boer DAFx-01): repeats that darken (tone lowpass) and
     thin (low cut) on every pass, smeared by a diffusion allpass on the way back in, with
     ping-pong cross-feed (above 50 % a mono input alternates sides). The time glides like
     tape: TimeGlide, then the head never runs backwards or above double speed. Free time in ms, or synced to
-    the tempo (the source's bar subdivisions); output normalised by the loop gain. */
+    the tempo (the source's bar subdivisions). A peak limiter (-3 dBFS) on what recirculates lets
+    100 % + Bar boost swell into it; the wet is a fixed level (the source normalised it by the
+    loop gain, which breaks at unity). */
 class DubDelay final : public EchoBlock
 {
 public:
-    enum Param { timeMs, feedback, toneHz, lowcutHz, smear, pingpong, delaySend, sync, subdiv, smoothUp, smoothDown };
+    enum Param { timeMs, feedback, barBoostDb, toneHz, lowcutHz, smear, pingpong, delaySend, sync, subdiv, smoothUp, smoothDown };
 
 protected:
     const char* variantName() const override { return "Dub"; }
@@ -191,6 +206,7 @@ private:
     int mask = 0, apMask = 0, wIdx = 0, apIdx = 0;
     double dSlew = 1.0, lpL = 0.0, lpR = 0.0, hxL = 0.0, hyL = 0.0, hxR = 0.0, hyR = 0.0;
     bool started = false;
+    delayfb::LoopLimiter limiter;
 };
 
 /** Granular Grain cloud (dly_grain_cloud [5]; López DAFx-98, Sanganeria NIME-13): an
