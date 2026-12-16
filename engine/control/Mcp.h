@@ -22,11 +22,15 @@ public:
         response to something we never asked). */
     yup::String handle (const yup::String& line);
 
+    /** The MCP client's name from initialize's clientInfo ("" until then). */
+    const yup::String& getClientName() const noexcept { return clientName; }
+
     static constexpr const char* latestProtocol = "2025-06-18";
     static const char* instructions();
 
 private:
     Forward forward;
+    yup::String clientName;
 };
 
 } // namespace tubarig::control

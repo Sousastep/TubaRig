@@ -82,19 +82,23 @@ yup::String McpSession::handle (const yup::String& line)
     if (method == "initialize")
     {
         const auto asked = params.getProperty ("protocolVersion", "").toString();
+        const auto info = params.getProperty ("clientInfo", yup::var());
+        clientName = info.getProperty ("title", "").toString();
+        if (clientName.isEmpty())
+            clientName = info.getProperty ("name", "").toString();
         const bool known = asked == "2024-11-05" || asked == "2025-03-26" || asked == latestProtocol;
         auto capabilities = object();
         auto toolCaps = object();
         set (toolCaps, "listChanged", false);
         set (capabilities, "tools", toolCaps);
-        auto info = object();
-        set (info, "name", "tubarig");
-        set (info, "title", "TubaRig");
-        set (info, "version", "0.1.0");
+        auto serverInfo = object();
+        set (serverInfo, "name", "tubarig");
+        set (serverInfo, "title", "TubaRig");
+        set (serverInfo, "version", "0.1.0");
         auto r = object();
         set (r, "protocolVersion", known ? asked : yup::String (latestProtocol));
         set (r, "capabilities", capabilities);
-        set (r, "serverInfo", info);
+        set (r, "serverInfo", serverInfo);
         set (r, "instructions", instructions());
         return response (id, r);
     }

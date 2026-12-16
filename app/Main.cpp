@@ -425,7 +425,7 @@ public:
         }
         if (aiControl.isEnabled() && aiButton.isVisible())
         {
-            g.setFillColor (colors.blue);
+            g.setFillColor (aiClients.empty() ? colors.blue : colors.green);
             g.fillRect (aiButton.getBounds().reduced (6.0f, 0.0f).removeFromBottom (3.0f));
         }
     }
@@ -710,7 +710,9 @@ private:
             overflowMenu->addItem ("MIDI devices...", midiId);
         }
         if (hiddenItems & hideAi)
-            overflowMenu->addItem ("AI control (tubarig-mcp)", aiId, true, aiControl.isEnabled());
+            overflowMenu->addItem (aiClients.empty() ? yup::String ("AI control (tubarig-mcp)")
+                                                     : "AI control (" + yup::String (static_cast<int> (aiClients.size())) + " connected)",
+                                   aiId, true, aiControl.isEnabled());
         if (hiddenItems & hideTheme)
         {
             const auto m = tubarig::theme::mode();
@@ -763,6 +765,28 @@ private:
         repaint();
     }
 
+    /** The AI button reads "AI: live" while a client (a running tubarig-mcp) is connected; a
+        client arriving or leaving shows in the status line. Checked 4 times a second. */
+    void updateAiClients()
+    {
+        if (++aiCheckTicks < 15)
+            return;
+        aiCheckTicks = 0;
+        auto names = aiControl.getClients();
+        std::sort (names.begin(), names.end());
+        if (names == aiClients)
+            return;
+        for (const auto& n : names)
+            if (std::find (aiClients.begin(), aiClients.end(), n) == aiClients.end())
+                flash ("AI client connected: " + n);
+        for (const auto& n : aiClients)
+            if (std::find (names.begin(), names.end(), n) == names.end())
+                flash ("AI client disconnected: " + n);
+        aiClients = std::move (names);
+        updateViewButtons();
+        repaint();  // the High Contrast accent bar under AI
+    }
+
     /** AI control (PLAN_AI_CONTROL.md): tubarig-mcp can reach the app while it's on. */
     void setAiControl (bool on)
     {
@@ -801,7 +825,7 @@ private:
         else
             viewButton.setIndicator (view == View::rig ? 0 : view == View::bindings ? 1 : 2, 1);
         learnButton.setButtonText (bindingEditor.isLearning() ? "Learn: ON" : "Learn: off");
-        aiButton.setButtonText (aiControl.isEnabled() ? "AI: ON" : "AI: off");
+        aiButton.setButtonText (! aiControl.isEnabled() ? "AI: off" : aiClients.empty() ? "AI: ON" : "AI: live");
         loadButton.setButtonText (yup::String ("Load ") + what + "...");
         saveButton.setButtonText (yup::String ("Save ") + what + "...");
     }
@@ -903,6 +927,7 @@ private:
 
     void timerCallback() override
     {
+        updateAiClients();
         // Nothing repaints unless it changed: with power off (meters frozen) the window is
         // still, except what the gamepad, the clock or the user moves
         if (gamepad.pollUi() > 0 && gamepadView.isShowing())
@@ -1128,6 +1153,8 @@ private:
 
         MainComponent& owner;
     };
+    std::vector<yup::String> aiClients;  // connected AI clients' names, sorted
+    int aiCheckTicks = 0;
     ControlContext controlContext { *this };
     AiControl aiControl { controlContext };  // after everything it reads, so it stops first
 

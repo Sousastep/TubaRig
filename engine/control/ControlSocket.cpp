@@ -94,6 +94,8 @@ void Server::stop()
     listener.reset();
     running = false;
     endpoint = {};
+    const std::lock_guard<std::mutex> lock (clientLock);
+    clients.clear();
 }
 
 void Server::run()
@@ -121,19 +123,44 @@ void Server::serve (yup::StreamingSocket& connection)
         reply = Reply::failure ("wrong token: AI control was restarted; try again");
     else
     {
-        ++requests;
-        reply = dispatch (request->tool, request->args);
+        if (request->client.isNotEmpty())
+        {
+            const std::lock_guard<std::mutex> lock (clientLock);
+            if (request->tool == goodbyeTool)
+                clients.erase (request->client);
+            else
+                clients[request->client] = { request->clientName.isNotEmpty() ? request->clientName : yup::String ("AI client"),
+                                             yup::Time::getMillisecondCounterHiRes() };
+        }
+        if (request->tool == heartbeatTool || request->tool == goodbyeTool)
+            reply = Reply::success (true);
+        else
+        {
+            ++requests;
+            reply = dispatch (request->tool, request->args);
+        }
     }
     writeLine (connection, encode (reply));
 }
 
 //==============================================================================
-Reply call (const Endpoint& endpoint, const yup::String& tool, const yup::var& args, int timeoutMs)
+std::vector<yup::String> Server::getClients (int withinMs) const
+{
+    const auto now = yup::Time::getMillisecondCounterHiRes();
+    std::vector<yup::String> names;
+    const std::lock_guard<std::mutex> lock (clientLock);
+    for (const auto& [id, seen] : clients)
+        if (now - seen.atMs <= static_cast<double> (withinMs))
+            names.push_back (seen.name);
+    return names;
+}
+
+Reply call (const Endpoint& endpoint, const yup::String& tool, const yup::var& args, int timeoutMs, const Client& client)
 {
     yup::StreamingSocket socket;
     if (! socket.connect ("127.0.0.1", endpoint.port, 2000))
         return Reply::failure ("can't reach TubaRig");
-    if (! writeLine (socket, encode (Request { endpoint.token, tool, args })))
+    if (! writeLine (socket, encode (Request { endpoint.token, tool, args, client.id, client.name })))
         return Reply::failure ("lost the connection to TubaRig");
     const auto line = readLine (socket, timeoutMs);
     if (! line)

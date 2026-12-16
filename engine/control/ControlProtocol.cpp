@@ -304,6 +304,10 @@ yup::String encode (const Request& r)
     set (o, "token", r.token);
     set (o, "tool", r.tool);
     set (o, "args", r.args.isObject() ? r.args : object());
+    if (r.client.isNotEmpty())
+        set (o, "client", r.client);
+    if (r.clientName.isNotEmpty())
+        set (o, "client_name", r.clientName);
     return toJsonLine (o);
 }
 
@@ -316,6 +320,8 @@ std::optional<Request> decodeRequest (const yup::String& line)
     r.token = v.getProperty ("token", "").toString();
     r.tool = v.getProperty ("tool", "").toString();
     r.args = v.getProperty ("args", yup::var());
+    r.client = v.getProperty ("client", "").toString();
+    r.clientName = v.getProperty ("client_name", "").toString();
     if (! r.args.isObject())
         r.args = object();
     if (r.tool.isEmpty())

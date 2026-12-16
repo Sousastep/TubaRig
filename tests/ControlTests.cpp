@@ -101,7 +101,7 @@ TEST (Control, ToolsAreDescribedAndHandled)
 
 TEST (Control, WireFormatRoundTrips)
 {
-    const Request request { "abc", "describe_effect_block", args ({ { "type", "Delay" } }) };
+    const Request request { "abc", "describe_effect_block", args ({ { "type", "Delay" } }), {}, {} };
     const auto line = encode (request);
     EXPECT_FALSE (line.containsChar ('\n'));
     const auto back = decodeRequest (line);
@@ -967,4 +967,69 @@ TEST (ControlBindings, BatchFoldsEachEditor)
     EXPECT_EQ (ctx.bindingModel.toJsonString(), bindingsStart);
     ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
     EXPECT_EQ (ctx.rigModel.toJsonString(), rigStart);
+}
+
+//==============================================================================
+// The AI button's "connected": heartbeats from each tubarig-mcp
+
+TEST (Control, ServerTracksConnectedClients)
+{
+    std::atomic<int> dispatched { 0 };
+    Server server ([&] (const yup::String&, const yup::var&)
+    {
+        ++dispatched;
+        return Reply::success (true);
+    });
+    ASSERT_TRUE (server.start());
+    const auto endpoint = server.getEndpoint();
+    EXPECT_TRUE (server.getClients().empty());
+
+    // A heartbeat names the client without reaching the tools
+    ASSERT_TRUE (call (endpoint, heartbeatTool, object(), 2000, { "abc", "Claude Code" }).ok);
+    EXPECT_EQ (dispatched.load(), 0);
+    EXPECT_EQ (server.getRequestCount(), 0);
+    auto clients = server.getClients();
+    ASSERT_EQ (clients.size(), 1u);
+    EXPECT_EQ (clients[0], yup::String ("Claude Code"));
+
+    // A tool call counts too; a second process is a second client; no name reads "AI client"
+    ASSERT_TRUE (call (endpoint, "status", object(), 2000, { "def", {} }).ok);
+    EXPECT_EQ (dispatched.load(), 1);
+    clients = server.getClients();
+    ASSERT_EQ (clients.size(), 2u);
+    EXPECT_TRUE (std::find (clients.begin(), clients.end(), yup::String ("AI client")) != clients.end());
+
+    // A wrong token doesn't count
+    Endpoint wrong = endpoint;
+    wrong.token = newToken();
+    call (wrong, heartbeatTool, object(), 2000, { "ghost", "Intruder" });
+    EXPECT_EQ (server.getClients().size(), 2u);
+
+    // Goodbye removes one at once; silence ages the rest out
+    ASSERT_TRUE (call (endpoint, goodbyeTool, object(), 2000, { "def", {} }).ok);
+    EXPECT_EQ (server.getClients().size(), 1u);
+    yup::Thread::sleep (30);
+    EXPECT_TRUE (server.getClients (10).empty());
+    EXPECT_EQ (server.getClients().size(), 1u);
+
+    // Stopping forgets them
+    server.stop();
+    EXPECT_TRUE (server.getClients().empty());
+}
+
+TEST (Control, McpSessionKeepsTheClientsName)
+{
+    McpSession session ([] (const yup::String&, const yup::var&) { return Reply::success (true); });
+    EXPECT_TRUE (session.getClientName().isEmpty());
+    session.handle (R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"claude-code","version":"2.0"}}})");
+    EXPECT_EQ (session.getClientName(), yup::String ("claude-code"));
+    session.handle (R"({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"clientInfo":{"name":"x","title":"Claude Desktop"}}})");
+    EXPECT_EQ (session.getClientName(), yup::String ("Claude Desktop"));  // the title when given
+
+    // The client's id and name travel with each request
+    const Request r { "t", "status", object(), "id42", "Claude Desktop" };
+    const auto back = decodeRequest (encode (r));
+    ASSERT_TRUE (back.has_value());
+    EXPECT_EQ (back->client, yup::String ("id42"));
+    EXPECT_EQ (back->clientName, yup::String ("Claude Desktop"));
 }

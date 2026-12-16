@@ -27,6 +27,9 @@ public:
     bool isEnabled() const noexcept { return server.isRunning(); }
     const yup::String& getError() const noexcept { return error; }
     int getRequestCount() const noexcept { return server.getRequestCount(); }
+    /** The AI clients connected now (tubarig-mcp processes heard from in the last few
+        seconds), by name. Empty while off. */
+    std::vector<yup::String> getClients() const { return server.getClients(); }
 
 private:
     control::Reply dispatch (const yup::String& tool, const yup::var& args);

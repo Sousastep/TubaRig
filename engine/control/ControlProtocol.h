@@ -49,7 +49,22 @@ struct Request
 {
     yup::String token, tool;
     yup::var args;
+    yup::String client, clientName;  // which tubarig-mcp (a random id per process) and its MCP client
 };
+
+/** Who is calling: one tubarig-mcp process (an id it picks) and the MCP client that started it
+    ("claude-code", from initialize's clientInfo). */
+struct Client
+{
+    yup::String id, name;
+};
+
+/** Not a tool: tubarig-mcp sends it every heartbeatMs while it runs, so the app can show that a
+    client is connected (its MCP client keeps it running for the whole session). */
+inline constexpr const char* heartbeatTool = "_heartbeat";
+inline constexpr int heartbeatMs = 2000;
+/** Sent once when tubarig-mcp exits (its MCP client ended the session). */
+inline constexpr const char* goodbyeTool = "_goodbye";
 
 struct Reply
 {

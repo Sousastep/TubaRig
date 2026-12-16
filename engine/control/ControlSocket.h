@@ -5,7 +5,10 @@
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <memory>
+#include <mutex>
+#include <vector>
 
 namespace tubarig::control
 {
@@ -28,6 +31,10 @@ public:
     Endpoint getEndpoint() const { return endpoint; }
     int getRequestCount() const noexcept { return requests.load(); }
 
+    /** The clients heard from (a heartbeat or a tool call) within the last withinMs, by name
+        ("claude-code"; "AI client" when it gave none), one per tubarig-mcp process. Any thread. */
+    std::vector<yup::String> getClients (int withinMs = 3 * heartbeatMs) const;
+
 private:
     void run() override;
     void serve (yup::StreamingSocket& connection);
@@ -37,10 +44,18 @@ private:
     Endpoint endpoint;
     bool running = false;
     std::atomic<int> requests { 0 };
+
+    struct Seen
+    {
+        yup::String name;
+        double atMs = 0.0;
+    };
+    mutable std::mutex clientLock;  // never the audio thread: the server and the UI
+    std::map<yup::String, Seen> clients;
 };
 
 /** Sends one request to a running app and waits for its reply (tubarig-mcp, tests). */
-Reply call (const Endpoint& endpoint, const yup::String& tool, const yup::var& args, int timeoutMs = 15000);
+Reply call (const Endpoint& endpoint, const yup::String& tool, const yup::var& args, int timeoutMs = 15000, const Client& client = {});
 
 /** Reads up to a newline (not included). Nothing on timeout, a closed socket, or a line
     over maxBytes. */

@@ -1701,3 +1701,35 @@ deadzone and a curve on the left stick before the filter cutoff".
 - Milestone 11 is done. 11d (AI-written DSP blocks) is **deferred until the human asks**; the
   investigation is in PLAN_AI_CONTROL.md §5: use YDSP (`yup_dsp_jit`, compiled at runtime), not
   `yup_cmajor` (build time only); needs the macOS allow-jit entitlement.
+
+## AI button shows connected clients — 2026-12-15
+
+At the human's request.
+
+**Built.**
+- `tubarig-mcp` picks a random client id and keeps the MCP client's name from `initialize`
+  (`clientInfo.title`, else `name`, e.g. "claude-code"); every request carries both. A heartbeat
+  thread sends `_heartbeat` every 2 s while the process runs (its MCP client keeps it running for
+  the whole session), and `_goodbye` when stdin closes. Neither reaches the tools.
+- `control::Server::getClients()`: the clients heard from (with the right token) in the last 6 s;
+  goodbye removes one at once, stop() forgets them.
+- **AI button:** `AI: off` / `AI: ON` (listening, nobody connected) / **`AI: live`** (a client is
+  connected); the status line says "AI client connected: claude-code" / "disconnected"; the High
+  Contrast bar under it turns green while live; the `>>` menu item says how many are connected.
+  Checked 4 times a second from the 60 Hz timer.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+2: `Control.ServerTracksConnectedClients`
+(heartbeat names a client without dispatching, a tool call counts, two processes are two, no name
+reads "AI client", a wrong token doesn't count, goodbye removes, silence ages out, stop forgets);
+`Control.McpSessionKeepsTheClientsName` (name, title preferred, carried on the wire)); `just rtsan`
+clean; `just swap-test` PASS; `just canvas-fps 5 --no-audio` 60.0 fps (paint 0.75 ms). Not seen in
+the app: the human's TubaRig was running with audio, so it wasn't restarted.
+
+**Try.** Restart TubaRig (the running one has the old code), turn AI on: `AI: ON`. Open a new
+Claude Code session in the TubaRig folder (it starts the new `tubarig-mcp`): within 2 s the
+button reads `AI: live` and the status line names the client. End the session: back to `AI: ON`.
+
+**Gotchas for next session.**
+- Claude sessions started before this build still run the old `tubarig-mcp` (no heartbeat), so
+  they work but don't show as live until restarted.
+- A crashed bridge can't say goodbye: it drops off after 6 s.
