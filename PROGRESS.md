@@ -1698,4 +1698,6 @@ deadzone and a curve on the left stick before the filter cutoff".
 - Binding errors arrive after the background compile: the edit reply can't include them; the AI
   has to call `status`.
 - Two Targets on one param both write it (combine `last` by default): the AI isn't warned.
-- Milestone 11 is done except 11d (live new DSP via Cmajor), which needs its own review.
+- Milestone 11 is done. 11d (AI-written DSP blocks) is **deferred until the human asks**; the
+  investigation is in PLAN_AI_CONTROL.md §5: use YDSP (`yup_dsp_jit`, compiled at runtime), not
+  `yup_cmajor` (build time only); needs the macOS allow-jit entitlement.

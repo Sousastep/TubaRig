@@ -60,11 +60,61 @@ view) and flash there.
   when it was limited. Loop checks refuse feedback cords.
 - The user can edit at the same time (one thread, no races); the AI re-reads after every call.
 
-## 5. Later (11d, its own review)
+## 5. 11d: AI-written DSP blocks (deferred until the human asks)
 
-Live new DSP: if YUP's Cmajor support can compile a block on a background thread and swap it in
-like a variant, the AI could write a new effect and the user hears it seconds later. Check what
-YUP actually provides first.
+**Status: deferred** (2026-12-15, the human's call). Investigated against YUP v3.0.0; nothing
+built. Re-check these YUP docs before starting, since both modules are moving:
+`third_party/yup/docs/audio/cmajor.md` and `third_party/yup/docs/audio/ydsp/` (`language.md` §5–8,
+`generated-c.md`).
+
+### Cmajor or YDSP?
+
+| | `yup_cmajor` | `yup_dsp_jit` (YDSP) |
+| --- | --- | --- |
+| When code is compiled | **Build time only**: `cmaj generate` makes a C++ class; "no JIT, no engine" in the app | **At runtime**, on a control thread (`YdspCompiler::compile`), to native AArch64 / x86-64 (AsmJit) |
+| Live, while TubaRig runs | No: a new patch needs a TubaRig rebuild | Yes: compile, `prepare()`, swap in |
+| Realtime contract | Generated C++ (trusted) | Generated code never allocates, locks or throws; loops statically bounded; an execution report says whether a kernel is provably realtime-safe and its worst-case iterations |
+| Errors back to the AI | Build log | `YdspDiagnostics` (line, column, message) from `compile()` |
+| Parameters | Endpoint annotations | `getParameterInfo(slot)`: name, default, min, max |
+| Later, baking a good block into TubaRig | Already C++ | `yup_add_ydsp_patch` generates C at build time: the same patch, no compiler in the binary |
+| Licence | Cmajor GPLv3/commercial; generated code is ours | YUP's; AsmJit (zlib), SLEEF (Boost) |
+
+**Recommendation: YDSP.** Cmajor in YUP can't do anything live: every new block means
+rebuilding TubaRig, which defeats "vibe code a block and hear it". YDSP is made for code written
+while the app runs, gives the AI line-numbered errors, and can later turn a block the user likes
+into built-in C. Cmajor stays the better fit only for importing an existing Cmajor patch into a
+release build, which isn't this feature.
+
+### Sketch (to refine in 11d's own review)
+
+- **A `Script` effect block** (one type, `engine/blocks/Script/`) whose YDSP source lives in the
+  rig file as a node property, so presets carry it. Its params come from the compiled graph's
+  `getParameterInfo` and are stored and bound like any other (bindings can drive them).
+- **Compiled off the audio thread** (rule 1): on the compile thread the RigCompiler already
+  uses, then `prepare()` at the device rate and block size, then swapped in through the existing
+  hot-swap crossfade. A compile error keeps the old block running.
+- **Tools:** `write_dsp_block {id?, source}` returns diagnostics or the new params and ports;
+  the canvas flashes as for other edits; one undo step per source change.
+- **Guards:** refuse a kernel the execution report doesn't prove realtime-safe; the existing
+  NaN/denormal handling and a fixed output limiter after every Script block (rule 3 and the
+  user's ears); a CPU estimate before swapping in (`getProjectedLoad`).
+- **Description texts** (`engine/graph/descriptions/`) are compile-time today and the catalog
+  tests require them: a Script block's text comes from YDSP metadata (or the AI's summary).
+
+### Known gaps and risks
+
+- **macOS JIT entitlement.** The hardened runtime needs `com.apple.security.cs.allow-jit` for
+  AsmJit's `MAP_JIT` pages. `scripts/codesign-app.sh` only preserves the existing entitlements,
+  so this must be added (and checked under `just run-release`).
+- **YDSP v1 limits:** mono streams only (stereo = one instance per channel, or two streams);
+  no feedback across a graph (`~` rejected, a feedback loop must sit inside one processor with
+  `@`); transcendentals use libm, which isn't cycle-bounded; parameter changes step unless the
+  source asks for `smooth()` (rule 2: the tools should require it, or wrap params in it).
+- **RTSan:** `YdspAudioGraph::process` must run clean under `just rtsan`. Generated code is
+  outside clang's view, so add a Script block to a fixture and render it there.
+- **Rule 5:** every Script block must survive `prepare()` at 44.1/48/96 kHz and block sizes
+  1–2048; the conformance suite should run a few reference YDSP sources.
+- YDSP is young (v1). Expect API churn across YUP bumps (rule 10: its own task).
 
 ## 6. Setup
 
