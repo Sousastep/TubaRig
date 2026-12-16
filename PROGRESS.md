@@ -1655,3 +1655,47 @@ slow and deep". Watch the boxes arrive; cmd+Z takes the whole build back.
 - A batch longer than the undo history (100 steps) can't fold (the undo runs out); it stays
   as separate steps.
 - Next: 11c, binding edits (blocks, wires, settings, Targets).
+
+## 11c. AI control: live binding edits — 2026-12-15
+
+**Built.**
+- Seven binding tools in `control::Controller::editBindings`, each through `bedits::` and one
+  undo step: `add_binding_block` (with settings, placed like `add_block`), `delete_binding_blocks`,
+  `connect_binding` / `disconnect_binding` (ports by number or by name), `insert_on_wire`,
+  `set_binding_settings` (several in one step), `move_binding_blocks`. `undo` takes
+  `which: rig | bindings`.
+- Settings are checked against the block's SettingSpecs before anything changes: unknown keys
+  list the real ones, choices are matched without case and stored in their own spelling,
+  numbers accept "-6". Setting a Target's `node` also sets `node_type` (as the settings panel
+  does); a node or param the rig doesn't have is a warning, not a refusal. A MIDI device is set
+  by name (`device_id` cleared).
+- Wire refusals say why: no such port (the ports listed with types), types don't connect (a
+  Trigger into a Value suggests a Toggle, Logic or Gate), would loop, exists. A new wire into a
+  used inlet replaces the old one, and the reply says so. Replies note that bindings compile in
+  the background (status shows `bindings_error` / `unresolved_targets`).
+- **Batches span both editors:** each model is tracked by snapshot and folds into one step in
+  its own editor (`bedits::replaceAll`). Folding now undoes until the model is back at the
+  batch's start (an edit can be two undo steps, e.g. a block added with settings).
+- App: binding edits commit with `RigSession::commitBindings`, show the Bindings canvas (Split
+  view from the Rig view, else the Bindings view) and flash there (`BindingEditor::highlight`).
+
+**Gates.** `just build` 0 warnings; `just test` pass (+3 `ControlBindings.*`: Stick ->
+SplitAxes -> Target by port names, case-free choices, `node_type` set, a Scale inserted into
+the wire and its range set, get_bindings, disconnect by names, delete, undo 2 in the bindings;
+refusals (bad key or choice adds nothing, wrong type name, unknown outlet lists them, Trigger
+into Value, exists, loop, wired block into a wire) and warnings (no such rig block or param);
+an inlet's wire replaced; a batch over both editors folds to one step each and undoes to the
+start); `just rtsan` clean; `just swap-test` PASS; `just canvas-fps 5 --no-audio` 60.0 fps
+(paint 1.14 ms). Live (full-screen control, `--no-audio`, Synced Wobble): a batch added Button y
+-> Toggle -> Target stutter.active (a direct Trigger -> Target refused with the hint), each
+block flashed on the Bindings canvas, the batch folded to one step, one `undo` put both files
+back byte for byte. Not tried from a real AI client yet.
+
+**Try.** `just run`, AI: ON, ask Claude: "make the Y button toggle the stutter" or "put a
+deadzone and a curve on the left stick before the filter cutoff".
+
+**Gotchas for next session.**
+- Binding errors arrive after the background compile: the edit reply can't include them; the AI
+  has to call `status`.
+- Two Targets on one param both write it (combine `last` by default): the AI isn't warned.
+- Milestone 11 is done except 11d (live new DSP via Cmajor), which needs its own review.

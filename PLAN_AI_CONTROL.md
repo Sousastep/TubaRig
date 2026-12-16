@@ -48,6 +48,12 @@ state as one step (`edits::replaceAll`); YUP's UndoManager can't merge transacti
 the user also edited by hand stays as separate steps. `get_rig` marks params a binding drives
 (`driven_by_bindings`: live value and Target ids).
 
+**As built (11c):** binding tools are `add_binding_block` (with settings), `delete_binding_blocks`,
+`connect_binding` / `disconnect_binding` (ports by number or name), `insert_on_wire`,
+`set_binding_settings`, `move_binding_blocks`; `undo` takes `which`. A batch spans both editors
+and folds into one step in each. Binding edits show the Bindings canvas (Split view from the Rig
+view) and flash there.
+
 ## 4. Safety (11b)
 
 - Any decibel param (except thresholds) rises at most 6 dB per `set_param`; the reply says

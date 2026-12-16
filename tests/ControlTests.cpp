@@ -25,7 +25,7 @@ struct FakeContext final : Context
     std::vector<MeterInfo> meterList;
 
     RigModel& rig() override { return rigModel; }
-    const BindingModel& bindings() const override { return bindingModel; }
+    BindingModel& bindings() override { return bindingModel; }
     yup::var status() const override
     {
         auto r = object();
@@ -331,7 +331,7 @@ TEST (Control, StatusAndMeters)
     EXPECT_EQ (static_cast<int> (s.getProperty ("rig", yup::var()).getProperty ("blocks", 0)), 3);
     EXPECT_EQ (static_cast<int> (s.getProperty ("rig", yup::var()).getProperty ("cords", 0)), 2);
     EXPECT_EQ (static_cast<int> (s.getProperty ("bindings", yup::var()).getProperty ("blocks", -1)), 0);
-    EXPECT_EQ (s.getProperty ("can_edit", "").toString(), yup::String ("rig"));
+    EXPECT_EQ (s.getProperty ("can_edit", "").toString(), yup::String ("rig and bindings"));
 
     const auto m = run (c, "get_meters").getProperty ("blocks", yup::var());
     ASSERT_EQ (m.getArray()->size(), 4);
@@ -744,8 +744,9 @@ TEST (ControlEdits, BatchIsOneUndoStep)
 
     auto r = call (c, ctx, "end_batch", object());
     ASSERT_TRUE (r.ok) << r.error;
-    EXPECT_EQ (r.result.getProperty ("folded", false), yup::var (true));
-    EXPECT_EQ (static_cast<int> (r.result.getProperty ("steps", 0)), 6);
+    EXPECT_EQ (r.result.getProperty ("rig", yup::var()).getProperty ("folded", false), yup::var (true));
+    EXPECT_EQ (static_cast<int> (r.result.getProperty ("rig", yup::var()).getProperty ("steps", 0)), 6);
+    EXPECT_EQ (static_cast<int> (r.result.getProperty ("bindings", yup::var()).getProperty ("steps", -1)), 0);
     EXPECT_EQ (ctx.commits, commitsBefore + 1);
     EXPECT_TRUE (ctx.lastReport.blocks.count (delay.toStdString()) && ctx.lastReport.blocks.count (reverb.toStdString()));
     EXPECT_EQ (ctx.rigModel.toJsonString(), built);  // the same rig, now one step
@@ -762,7 +763,7 @@ TEST (ControlEdits, BatchIsOneUndoStep)
     const auto mixed = ctx.rigModel.toJsonString();
     r = call (c, ctx, "end_batch", object());
     ASSERT_TRUE (r.ok);
-    EXPECT_EQ (r.result.getProperty ("folded", true), yup::var (false));
+    EXPECT_EQ (r.result.getProperty ("rig", yup::var()).getProperty ("folded", true), yup::var (false));
     EXPECT_EQ (ctx.rigModel.toJsonString(), mixed);
     EXPECT_FALSE (c.inBatch());
 
@@ -771,4 +772,199 @@ TEST (ControlEdits, BatchIsOneUndoStep)
     c.reset();
     EXPECT_FALSE (c.inBatch());
     EXPECT_FALSE (call (c, ctx, "end_batch", object()).ok);
+}
+
+//==============================================================================
+// 11c: binding edits
+
+namespace
+{
+bool hasWire (const BindingModel& m, const std::string& from, int fromPort, const std::string& to, int toPort)
+{
+    for (const auto& w : bedits::wires (m))
+        if (w.getProperty (bids::from).toString().toStdString() == from && static_cast<int> (w.getProperty (bids::fromPort)) == fromPort
+            && w.getProperty (bids::to).toString().toStdString() == to && static_cast<int> (w.getProperty (bids::toPort)) == toPort)
+            return true;
+    return false;
+}
+
+int portIndex (const std::string& type, bool input, const std::string& name)
+{
+    const auto* info = bedits::infoForType (type);
+    const auto& list = input ? info->inputs : info->outputs;
+    for (std::size_t i = 0; i < list.size(); ++i)
+        if (name == list[i].name)
+            return static_cast<int> (i);
+    return -1;
+}
+
+yup::String idOf (const Reply& r)
+{
+    EXPECT_TRUE (r.ok) << r.error;
+    return r.result.getProperty ("id", "").toString();
+}
+} // namespace
+
+TEST (ControlBindings, BuildAStickToParamBinding)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+
+    // Stick -> SplitAxes -> Target gain.gain_db, by port names
+    const auto stick = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Stick" } })));
+    EXPECT_TRUE (ctx.lastReport.bindings);
+    auto settings = object();
+    set (settings, "side", "RIGHT");  // choices are matched without case
+    auto r = call (c, ctx, "set_binding_settings", args ({ { "id", stick }, { "settings", settings } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_EQ (ctx.bindingModel.findBlock (stick).getProperty ("side").toString(), yup::String ("right"));
+
+    const auto axes = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "SplitAxes" }, { "near", stick } })));
+    auto targetSettings = object();
+    set (targetSettings, "node", "gain");
+    set (targetSettings, "param", "gain_db");
+    set (targetSettings, "mode", "absolute");
+    r = call (c, ctx, "add_binding_block", args ({ { "type", "Target" }, { "near", axes }, { "settings", targetSettings } }));
+    const auto target = idOf (r);
+    EXPECT_FALSE (r.result.hasProperty ("warnings"));
+    const auto t = ctx.bindingModel.findBlock (target);
+    EXPECT_EQ (t.getProperty ("node").toString(), yup::String ("gain"));
+    EXPECT_EQ (t.getProperty ("param").toString(), yup::String ("gain_db"));
+    EXPECT_EQ (t.getProperty ("node_type").toString(), yup::String ("Gain"));  // the fallback, as the panel sets it
+
+    r = call (c, ctx, "connect_binding", args ({ { "from", stick }, { "from_port", "xy" }, { "to", axes }, { "to_port", "xy" } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    r = call (c, ctx, "connect_binding", args ({ { "from", axes }, { "from_port", "up" }, { "to", target } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_TRUE (hasWire (ctx.bindingModel, stick.toStdString(), portIndex ("Stick", false, "xy"), axes.toStdString(), 0));
+    EXPECT_TRUE (hasWire (ctx.bindingModel, axes.toStdString(), portIndex ("SplitAxes", false, "up"), target.toStdString(), 0));
+
+    // A Scale into that wire, then its range
+    const auto scale = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Scale" } })));
+    r = call (c, ctx, "insert_on_wire", args ({ { "id", scale }, { "from", axes }, { "from_port", "up" }, { "to", target } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_TRUE (hasWire (ctx.bindingModel, axes.toStdString(), portIndex ("SplitAxes", false, "up"), scale.toStdString(), 0));
+    EXPECT_TRUE (hasWire (ctx.bindingModel, scale.toStdString(), 0, target.toStdString(), 0));
+    auto range = object();
+    set (range, "out_min", -24);
+    set (range, "out_max", "-6");
+    ASSERT_TRUE (call (c, ctx, "set_binding_settings", args ({ { "id", scale }, { "settings", range } })).ok);
+    EXPECT_EQ (static_cast<double> (ctx.bindingModel.findBlock (scale).getProperty ("out_min")), -24.0);
+    EXPECT_EQ (static_cast<double> (ctx.bindingModel.findBlock (scale).getProperty ("out_max")), -6.0);
+
+    // get_bindings shows it all
+    const auto b = run (ctx, "get_bindings");
+    EXPECT_EQ (b.getProperty ("blocks", yup::var()).size(), 4);
+    EXPECT_EQ (b.getProperty ("wires", yup::var()).size(), 3);
+
+    // Disconnect by names, delete, undo the bindings
+    r = call (c, ctx, "disconnect_binding", args ({ { "from", scale }, { "from_port", "out" }, { "to", target }, { "to_port", "in" } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_FALSE (hasWire (ctx.bindingModel, scale.toStdString(), 0, target.toStdString(), 0));
+    ASSERT_TRUE (call (c, ctx, "delete_binding_blocks", args ({ { "ids", yup::Array<yup::var> { yup::var (scale) } } })).ok);
+    EXPECT_FALSE (ctx.bindingModel.findBlock (scale).isValid());
+    r = call (c, ctx, "undo", args ({ { "which", "bindings" }, { "steps", 2 } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_EQ (static_cast<int> (r.result.getProperty ("undone", 0)), 2);
+    EXPECT_TRUE (hasWire (ctx.bindingModel, scale.toStdString(), 0, target.toStdString(), 0));
+    EXPECT_TRUE (ctx.lastReport.bindings);
+    EXPECT_FALSE (call (c, ctx, "undo", args ({ { "which", "both" } })).ok);
+}
+
+TEST (ControlBindings, RefusalsAndWarnings)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    auto badKey = object();
+    set (badKey, "colour", "red");
+    auto r = call (c, ctx, "add_binding_block", args ({ { "type", "Button" }, { "settings", badKey } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains ("button")) << r.error;  // lists the real settings
+    EXPECT_EQ (ctx.bindingModel.getTree().getNumChildren(), 0);  // nothing added
+    auto badChoice = object();
+    set (badChoice, "button", "kazoo");
+    r = call (c, ctx, "add_binding_block", args ({ { "type", "Button" }, { "settings", badChoice } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains ("choices")) << r.error;
+    r = call (c, ctx, "add_binding_block", args ({ { "type", "button" } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains ("\"Button\"")) << r.error;
+
+    const auto button = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Button" } })));
+    auto ghost = object();
+    set (ghost, "node", "nowhere");
+    set (ghost, "param", "gain_db");
+    r = call (c, ctx, "add_binding_block", args ({ { "type", "Target" }, { "settings", ghost } }));
+    const auto target = idOf (r);
+    EXPECT_TRUE (r.result.getProperty ("warnings", yup::var())[0].toString().contains ("no block")) << toJsonLine (r.result);
+    auto badParam = object();
+    set (badParam, "node", "gain");
+    set (badParam, "param", "volume");
+    r = call (c, ctx, "set_binding_settings", args ({ { "id", target }, { "settings", badParam } }));
+    ASSERT_TRUE (r.ok);
+    EXPECT_TRUE (r.result.getProperty ("warnings", yup::var())[0].toString().contains ("no param")) << toJsonLine (r.result);
+
+    // A Trigger can't feed a Value inlet; a held Gate can
+    r = call (c, ctx, "connect_binding", args ({ { "from", button }, { "from_port", "press" }, { "to", target } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains ("Types don't connect")) << r.error;
+    r = call (c, ctx, "connect_binding", args ({ { "from", button }, { "from_port", "nope" }, { "to", target } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains ("held")) << r.error;  // lists the outlets
+    ASSERT_TRUE (call (c, ctx, "connect_binding", args ({ { "from", button }, { "from_port", "held" }, { "to", target } })).ok);
+    EXPECT_FALSE (call (c, ctx, "connect_binding", args ({ { "from", button }, { "from_port", "held" }, { "to", target } })).ok);  // exists
+
+    // A second source into the same inlet replaces the first
+    const auto button2 = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Button" } })));
+    r = call (c, ctx, "connect_binding", args ({ { "from", button2 }, { "from_port", "held" }, { "to", target } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_TRUE (r.result.getProperty ("replaced", "").toString().contains (button)) << toJsonLine (r.result);
+    EXPECT_EQ (bedits::wires (ctx.bindingModel).size(), 1u);
+
+    // Loops are refused
+    const auto s1 = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Scale" } })));
+    const auto s2 = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Scale" } })));
+    ASSERT_TRUE (call (c, ctx, "connect_binding", args ({ { "from", s1 }, { "to", s2 } })).ok);
+    r = call (c, ctx, "connect_binding", args ({ { "from", s2 }, { "to", s1 } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains ("loop")) << r.error;
+    EXPECT_FALSE (call (c, ctx, "insert_on_wire", args ({ { "id", s1 }, { "index", 0 } })).ok);  // has wires
+    EXPECT_FALSE (call (c, ctx, "disconnect_binding", args ({ { "index", 9 } })).ok);
+    EXPECT_FALSE (call (c, ctx, "delete_binding_blocks", args ({ { "ids", yup::Array<yup::var> { yup::var ("ghost") } } })).ok);
+}
+
+TEST (ControlBindings, BatchFoldsEachEditor)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    const auto rigStart = ctx.rigModel.toJsonString(), bindingsStart = ctx.bindingModel.toJsonString();
+
+    ASSERT_TRUE (call (c, ctx, "begin_batch", args ({ { "label", "Delay with a stick" } })).ok);
+    const auto delay = idOf (call (c, ctx, "add_block", args ({ { "type", "Delay" } })));
+    ASSERT_TRUE (call (c, ctx, "insert_on_cord", args ({ { "id", delay }, { "from", "gain" }, { "to", "out" } })).ok);
+    const auto stick = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Stick" } })));
+    const auto axes = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "SplitAxes" } })));
+    auto ts = object();
+    set (ts, "node", delay);
+    set (ts, "param", "delay_send");
+    set (ts, "mode", "normalized");
+    const auto target = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Target" }, { "settings", ts } })));
+    ASSERT_TRUE (call (c, ctx, "connect_binding", args ({ { "from", stick }, { "to", axes } })).ok);
+    ASSERT_TRUE (call (c, ctx, "connect_binding", args ({ { "from", axes }, { "from_port", "up" }, { "to", target } })).ok);
+    const auto rigBuilt = ctx.rigModel.toJsonString(), bindingsBuilt = ctx.bindingModel.toJsonString();
+
+    const auto r = call (c, ctx, "end_batch", object());
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_EQ (r.result.getProperty ("rig", yup::var()).getProperty ("folded", false), yup::var (true));
+    EXPECT_EQ (r.result.getProperty ("bindings", yup::var()).getProperty ("folded", false), yup::var (true));
+    EXPECT_EQ (static_cast<int> (r.result.getProperty ("bindings", yup::var()).getProperty ("steps", 0)), 5);
+    EXPECT_EQ (ctx.rigModel.toJsonString(), rigBuilt);
+    EXPECT_EQ (ctx.bindingModel.toJsonString(), bindingsBuilt);
+    ASSERT_TRUE (ctx.bindingModel.getUndoManager().undo());
+    EXPECT_EQ (ctx.bindingModel.toJsonString(), bindingsStart);
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
+    EXPECT_EQ (ctx.rigModel.toJsonString(), rigStart);
 }

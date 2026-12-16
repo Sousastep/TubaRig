@@ -99,12 +99,51 @@ const std::vector<Tool>& tools()
           R"json({"type":"object","properties":{"moves":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"}},"required":["id","x","y"],"additionalProperties":false}}},"required":["moves"],"additionalProperties":false})json",
           false },
         { "undo", "Undo",
-          "Undoes the last Rig edits, yours or the user's (as cmd+Z), `steps` of them (default 1). Not inside a batch.",
-          R"json({"type":"object","properties":{"steps":{"type":"integer","minimum":1,"maximum":50,"default":1}},"additionalProperties":false})json",
+          "Undoes the last edits, yours or the user's (as cmd+Z in that editor), `steps` of them (default 1), in "
+          "the Rig or the Bindings (`which`, default rig). Not inside a batch.",
+          R"json({"type":"object","properties":{"steps":{"type":"integer","minimum":1,"maximum":50,"default":1},"which":{"type":"string","enum":["rig","bindings"],"default":"rig"}},"additionalProperties":false})json",
           false, true },
+
+        // Binding edits (11c): each is one undo step, shown on the Bindings canvas as it happens
+        { "add_binding_block", "Add a binding block",
+          "Adds an unconnected binding block (a controller input, a shaper, logic, or a Target that moves a Rig "
+          "parameter) and returns its id. Optional settings (key: value, as describe_binding_block lists). "
+          "Placement as add_block: x/y, `near` a block, or below the lowest. A Target needs settings node (a Rig "
+          "block id), param (its param id) and usually mode.",
+          R"json({"type":"object","properties":{"type":{"type":"string","description":"Binding block type, as list_binding_blocks names it"},"settings":{"type":"object","description":"Setting key: value"},"x":{"type":"number"},"y":{"type":"number"},"near":{"type":"string"}},"required":["type"],"additionalProperties":false})json",
+          false },
+        { "delete_binding_blocks", "Delete binding blocks",
+          "Deletes binding blocks and their wires (as the editor does).",
+          R"json({"type":"object","properties":{"ids":{"type":"array","items":{"type":"string"},"minItems":1}},"required":["ids"],"additionalProperties":false})json",
+          false, true },
+        { "connect_binding", "Wire two binding blocks",
+          "Adds a wire from an outlet to an inlet; ports by number (from 0) or by name. An inlet takes one wire: "
+          "a new one replaces the old (the reply says so). Types must connect: a Trigger can't feed a Value inlet "
+          "directly (put a Toggle, Logic or Gate between). Refused if it would make a loop.",
+          R"json({"type":"object","properties":{"from":{"type":"string"},"from_port":{"type":["integer","string"]},"to":{"type":"string"},"to_port":{"type":["integer","string"]}},"required":["from","to"],"additionalProperties":false})json",
+          false },
+        { "disconnect_binding", "Remove a wire",
+          "Removes one binding wire: by its index (get_bindings), or by its ends (ports by number or name, default 0).",
+          R"json({"type":"object","properties":{"index":{"type":"integer","minimum":0},"from":{"type":"string"},"from_port":{"type":["integer","string"]},"to":{"type":"string"},"to_port":{"type":["integer","string"]}},"additionalProperties":false})json",
+          false, true },
+        { "insert_on_wire", "Insert a block into a wire",
+          "Puts an unconnected binding block (fresh from add_binding_block) into a wire: source -> block inlet 0, "
+          "block outlet 0 -> target. E.g. a Scale or Curve between a stick and a Target.",
+          R"json({"type":"object","properties":{"id":{"type":"string"},"index":{"type":"integer","minimum":0},"from":{"type":"string"},"from_port":{"type":["integer","string"]},"to":{"type":"string"},"to_port":{"type":["integer","string"]}},"required":["id"],"additionalProperties":false})json",
+          false },
+        { "set_binding_settings", "Change binding settings",
+          "Sets one or more settings of a binding block in one step: choices by name, numbers, a Target's node "
+          "and param (warned if they don't name a Rig block and param).",
+          R"json({"type":"object","properties":{"id":{"type":"string"},"settings":{"type":"object","description":"Setting key: value"}},"required":["id","settings"],"additionalProperties":false})json",
+          false },
+        { "move_binding_blocks", "Move binding blocks",
+          "Moves binding blocks on the Bindings canvas (one undo step).",
+          R"json({"type":"object","properties":{"moves":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"}},"required":["id","x","y"],"additionalProperties":false}}},"required":["moves"],"additionalProperties":false})json",
+          false },
         { "begin_batch", "Begin a batch of edits",
-          "Starts a group of edits (e.g. building a whole chain). Each edit still shows on the canvas as it "
-          "happens; end_batch folds them into one undo step the user can take back with one cmd+Z.",
+          "Starts a group of edits (e.g. building a whole chain and its controls). Each edit still shows on its "
+          "canvas as it happens; end_batch folds them into one undo step per editor (Rig, Bindings), so one cmd+Z "
+          "in each takes the batch back.",
           R"json({"type":"object","properties":{"label":{"type":"string","description":"What the batch does, e.g. 'Add dub delay chain'"}},"additionalProperties":false})json",
           false },
         { "end_batch", "End the batch",

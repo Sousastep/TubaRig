@@ -1044,6 +1044,20 @@ private:
 
         void committed (const control::EditReport& report) override
         {
+            if (report.bindings)
+            {
+                owner.rig.commitBindings (report.recompile);
+                // Show the Bindings canvas (beside the rig in Split view), then the edit on it
+                if (! owner.bindingEditor.isShowing())
+                {
+                    if (owner.view == View::rig)
+                        owner.setSplit (true);
+                    else
+                        owner.showView (View::bindings);
+                }
+                owner.bindingEditor.highlight (report.blocks);
+                return;
+            }
             owner.rig.commit (report.recompile);
             // Show the Rig canvas (beside the bindings in Split view), then the edit on it
             if (! owner.rigEditor.isShowing())
@@ -1055,7 +1069,7 @@ private:
             }
             owner.rigEditor.highlight (report.blocks);
         }
-        const BindingModel& bindings() const override { return owner.rig.getBindings(); }
+        BindingModel& bindings() override { return owner.rig.getBindingsForEdit(); }
 
         yup::var status() const override
         {

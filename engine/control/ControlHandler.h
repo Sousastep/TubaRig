@@ -30,6 +30,7 @@ struct EditReport
 {
     std::set<std::string> blocks;  // to reveal and flash (blocks added, changed or wired)
     bool recompile = true;         // false: positions only
+    bool bindings = false;         // the Bindings changed (else the Rig)
 };
 
 /** What the tools read and edit. The app implements it over its RigSession, Engine and
@@ -39,14 +40,14 @@ class Context
 public:
     virtual ~Context() = default;
     virtual RigModel& rig() = 0;
-    virtual const BindingModel& bindings() const = 0;
+    virtual BindingModel& bindings() = 0;
     /** The app's part of `status` (power, audio, tempo, errors): an object. */
     virtual yup::var status() const = 0;
     /** In signal order. */
     virtual std::vector<MeterInfo> meters() const = 0;
     /** Params the bindings drive, with their live values. */
     virtual std::vector<Engine::BoundParam> boundParams() const { return {}; }
-    /** After every rig edit: save, recompile (if asked) and show it on the canvas. */
+    /** After every edit: save, recompile (if asked) and show it on its canvas. */
     virtual void committed (const EditReport&) {}
 };
 
@@ -65,18 +66,26 @@ public:
     static constexpr float maxRiseDb = 6.0f;
 
 private:
+    /** One model's part of a batch. */
+    struct Side
+    {
+        int aiSteps = 0;  // the batch's edits that changed it (one undo step each)
+        yup::String startJson, lastJson;
+        std::set<std::string> touched;
+    };
     struct Batch
     {
         bool open = false;
-        int aiSteps = 0;          // the batch's edits that changed the rig (one undo step each)
-        bool byHand = false;      // the rig changed between the batch's edits
-        yup::String startJson, lastJson;
+        bool byHand = false;  // a model changed between the batch's edits
         std::string label;
-        std::set<std::string> touched;
+        Side rig, bindings;
     };
     Batch batch;
 
     Reply edit (const yup::String& tool, const yup::var& args, Context& context);
+    Reply editBindings (const yup::String& tool, const yup::var& args, Context& context);
+    void noteEdit (Context& context, const EditReport& report);
+    void noticeHandEdits (Context& context);
     Reply endBatch (Context& context);
 };
 

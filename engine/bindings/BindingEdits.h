@@ -67,4 +67,8 @@ struct Clip
 Clip copyBlocks (const BindingModel& model, const std::vector<std::string>& ids);
 std::vector<std::string> pasteBlocks (BindingModel& model, const Clip& clip, float dx, float dy);
 
+/** Makes the bindings' blocks, wires and name those of `snapshot` (a clone of a Bindings tree),
+    in one undo step named `name` (AI control's batches). */
+void replaceAll (BindingModel& model, const yup::DataTree& snapshot, const std::string& name);
+
 } // namespace tubarig::bedits

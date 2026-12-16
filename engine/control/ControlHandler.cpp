@@ -11,7 +11,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <map>
+#include <optional>
 
 namespace tubarig::control
 {
@@ -652,7 +654,7 @@ Reply status (Context& context)
     set (bindingInfo, "wires", count (bindings, bids::Wire));
     set (r, "bindings", bindingInfo);
     set (r, "control_protocol", protocolVersion);
-    set (r, "can_edit", "rig");
+    set (r, "can_edit", "rig and bindings");
     return Reply::success (r);
 }
 
@@ -759,13 +761,15 @@ bool hasCords (const RigModel& model, const std::string& id)
     return false;
 }
 
-std::pair<float, float> placeFor (const RigModel& model, const var& args, std::string& problem)
+/** Where a new box goes: x/y, below `near`, else below the lowest box; stepped right past any
+    box in the way. `kind` is the boxes' child type (Rig Node or Bindings Block). */
+std::pair<float, float> placeIn (const yup::DataTree& tree, const yup::Identifier& kind, const var& args, std::string& problem)
 {
-    const auto& tree = model.getTree();
+    static const yup::Identifier idKey ("id"), xKey ("x"), yKey ("y");
     const auto pos = [] (const yup::DataTree& n)
     {
-        return std::pair<float, float> { static_cast<float> (static_cast<double> (n.getProperty (ids::x, 0.0))),
-                                         static_cast<float> (static_cast<double> (n.getProperty (ids::y, 0.0))) };
+        return std::pair<float, float> { static_cast<float> (static_cast<double> (n.getProperty (xKey, 0.0))),
+                                         static_cast<float> (static_cast<double> (n.getProperty (yKey, 0.0))) };
     };
     if (args.hasProperty ("x") && args.hasProperty ("y"))
         return { static_cast<float> (static_cast<double> (args.getProperty ("x", 0.0))), static_cast<float> (static_cast<double> (args.getProperty ("y", 0.0))) };
@@ -773,20 +777,25 @@ std::pair<float, float> placeFor (const RigModel& model, const var& args, std::s
     std::pair<float, float> at { 0.0f, 0.0f };
     if (const auto near = argText (args, "near"); ! near.empty())
     {
-        const auto n = model.findNode (yup::String (near));
-        if (! n.isValid())
+        bool found = false;
+        for (int i = 0; i < tree.getNumChildren() && ! found; ++i)
+            if (const auto n = tree.getChild (i); n.getType() == kind && n.getProperty (idKey).toString().toStdString() == near)
+            {
+                at = pos (n);
+                at.second += 70.0f;
+                found = true;
+            }
+        if (! found)
         {
             problem = "No block \"" + near + "\" to place it near.";
             return at;
         }
-        at = pos (n);
-        at.second += 70.0f;
     }
     else
     {
         bool any = false;
         for (int i = 0; i < tree.getNumChildren(); ++i)
-            if (const auto n = tree.getChild (i); n.getType() == ids::Node)
+            if (const auto n = tree.getChild (i); n.getType() == kind)
             {
                 const auto p = pos (n);
                 if (! any || p.second > at.second)
@@ -794,11 +803,10 @@ std::pair<float, float> placeFor (const RigModel& model, const var& args, std::s
                 any = true;
             }
     }
-    // Step right past any box in the way
     const auto occupied = [&] (std::pair<float, float> p)
     {
         for (int i = 0; i < tree.getNumChildren(); ++i)
-            if (const auto n = tree.getChild (i); n.getType() == ids::Node)
+            if (const auto n = tree.getChild (i); n.getType() == kind)
             {
                 const auto q = pos (n);
                 if (std::abs (q.first - p.first) < 150.0f && std::abs (q.second - p.second) < 45.0f)
@@ -809,6 +817,11 @@ std::pair<float, float> placeFor (const RigModel& model, const var& args, std::s
     for (int guard = 0; guard < 50 && occupied (at); ++guard)
         at.first += 170.0f;
     return at;
+}
+
+std::pair<float, float> placeFor (const RigModel& model, const var& args, std::string& problem)
+{
+    return placeIn (model.getTree(), ids::Node, args, problem);
 }
 
 std::string choiceList (const ParamSpec& spec)
@@ -866,6 +879,9 @@ Reply Controller::handle (const yup::String& tool, const yup::var& args, Context
         return getBindings (context.bindings());
     if (tool == "get_meters")
         return getMeters (context);
+    if (tool == "add_binding_block" || tool == "delete_binding_blocks" || tool == "connect_binding" || tool == "disconnect_binding"
+        || tool == "insert_on_wire" || tool == "set_binding_settings" || tool == "move_binding_blocks")
+        return editBindings (tool, args, context);
     if (findTool (tool) != nullptr)
         return edit (tool, args, context);
     return Reply::failure ("Unknown tool: " + tool);
@@ -876,21 +892,10 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
     auto& model = context.rig();
     auto r = object();
     EditReport report;
-    // In a batch, count the edits that change the rig, and notice edits made by hand in
-    // between (YUP's transaction count isn't reliable: its grouping timer adds empty ones)
-    if (batch.open && model.toJsonString() != batch.lastJson)
-        batch.byHand = true;
+    noticeHandEdits (context);
     const auto done = [&]
     {
-        if (batch.open)
-        {
-            batch.touched.insert (report.blocks.begin(), report.blocks.end());
-            auto json = model.toJsonString();
-            if (json != batch.lastJson)
-                ++batch.aiSteps;
-            batch.lastJson = std::move (json);
-        }
-        context.committed (report);
+        noteEdit (context, report);
         return Reply::success (r);
     };
 
@@ -1101,8 +1106,13 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
         if (batch.open)
             return Reply::failure ("End the batch first (end_batch); then undo takes the whole batch back in one step.");
         const int steps = std::clamp (intArg (args, "steps", 1), 1, 50);
+        const auto which = argText (args, "which");
+        if (! which.empty() && which != "rig" && which != "bindings")
+            return Reply::failure ("which: \"rig\" or \"bindings\".");
+        report.bindings = which == "bindings";
+        auto& undoManager = report.bindings ? context.bindings().getUndoManager() : model.getUndoManager();
         int undone = 0;
-        while (undone < steps && model.getUndoManager().undo())
+        while (undone < steps && undoManager.undo())
             ++undone;
         set (r, "undone", undone);
         if (undone < steps)
@@ -1121,7 +1131,8 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
         batch.label = argText (args, "label");
         if (batch.label.empty())
             batch.label = "AI edits";
-        batch.startJson = batch.lastJson = model.toJsonString();
+        batch.rig.startJson = batch.rig.lastJson = model.toJsonString();
+        batch.bindings.startJson = batch.bindings.lastJson = context.bindings().toJsonString();
         set (r, "batch", yup::String (batch.label));
         return Reply::success (r);
     }
@@ -1132,49 +1143,511 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
     return Reply::failure ("Unknown tool: " + tool);
 }
 
+namespace
+{
+std::string bstr (const yup::DataTree& t, const yup::Identifier& p)
+{
+    return t.getProperty (p).toString().toStdString();
+}
+
+/** A port by number or by name; -1 and problem set if none. */
+int bindingPort (const BindingBlockInfo& info, const std::string& id, const var& value, bool input, std::string& problem)
+{
+    const auto& list = input ? info.inputs : info.outputs;
+    const char* what = input ? "inlet" : "outlet";
+    if (value.isVoid())
+    {
+        if (list.empty())
+            problem = "\"" + id + "\" (" + info.type + ") has no " + what + "s.";
+        return list.empty() ? -1 : 0;
+    }
+    if (value.isString())
+    {
+        const auto name = value.toString().toStdString();
+        for (std::size_t i = 0; i < list.size(); ++i)
+            if (name == list[i].name)
+                return static_cast<int> (i);
+    }
+    else
+    {
+        const int p = static_cast<int> (value);
+        if (p >= 0 && p < static_cast<int> (list.size()))
+            return p;
+    }
+    problem = "\"" + id + "\" (" + info.type + ") has no " + what + " " + value.toString().toStdString() + ". Its " + what + "s:";
+    for (std::size_t i = 0; i < list.size(); ++i)
+        problem += " " + std::to_string (i) + " " + list[i].name + " (" + toString (list[i].type) + ")";
+    if (list.empty())
+        problem += " none";
+    return -1;
+}
+
+bool bindingReaches (const BindingModel& model, const std::string& from, const std::string& to)
+{
+    std::vector<std::string> stack { from }, seen;
+    while (! stack.empty())
+    {
+        const auto at = stack.back();
+        stack.pop_back();
+        if (at == to)
+            return true;
+        if (std::find (seen.begin(), seen.end(), at) != seen.end())
+            continue;
+        seen.push_back (at);
+        for (const auto& w : bedits::wires (model))
+            if (bstr (w, bids::from) == at)
+                stack.push_back (bstr (w, bids::to));
+    }
+    return false;
+}
+
+/** A wire named by index or by its ends (ports by number or name); -1 and problem if none. */
+int findWire (const BindingModel& model, const var& args, std::string& problem)
+{
+    const auto all = bedits::wires (model);
+    if (args.hasProperty ("index"))
+    {
+        const int i = intArg (args, "index", -1);
+        if (i < 0 || i >= static_cast<int> (all.size()))
+            problem = "No wire " + std::to_string (i) + ": the bindings have " + std::to_string (all.size()) + " (get_bindings lists them).";
+        return problem.empty() ? i : -1;
+    }
+    const auto from = argText (args, "from"), to = argText (args, "to");
+    if (from.empty() || to.empty())
+    {
+        problem = "Name the wire by index, or by from and to.";
+        return -1;
+    }
+    const auto* a = bedits::infoFor (model, from);
+    const auto* b = bedits::infoFor (model, to);
+    if (a == nullptr || b == nullptr)
+    {
+        problem = "No binding block \"" + (a == nullptr ? from : to) + "\".";
+        return -1;
+    }
+    const int fromPort = bindingPort (*a, from, args.getProperty ("from_port", var()), false, problem);
+    const int toPort = fromPort < 0 ? -1 : bindingPort (*b, to, args.getProperty ("to_port", var()), true, problem);
+    if (toPort < 0)
+        return -1;
+    for (std::size_t i = 0; i < all.size(); ++i)
+        if (bstr (all[i], bids::from) == from && static_cast<int> (all[i].getProperty (bids::fromPort)) == fromPort
+            && bstr (all[i], bids::to) == to && static_cast<int> (all[i].getProperty (bids::toPort)) == toPort)
+            return static_cast<int> (i);
+    problem = "No wire from " + from + " outlet " + std::to_string (fromPort) + " to " + to + " inlet " + std::to_string (toPort) + ".";
+    return -1;
+}
+
+/** Checks one setting against its spec and gives the value to store (a choice by its own
+    spelling, a number as a number). */
+std::optional<var> settingValue (const SettingSpec& spec, const var& value, std::string& problem)
+{
+    switch (spec.kind)
+    {
+        case SettingSpec::Kind::choice:
+        {
+            const auto wanted = lower (value.toString().toStdString());
+            for (const auto& c : splitChoices (spec.choices))
+                if (lower (c) == wanted)
+                    return var (yup::String (c));
+            problem = "\"" + value.toString().toStdString() + "\" isn't a choice of " + spec.key + ". Its choices:";
+            for (const auto& c : splitChoices (spec.choices))
+                problem += " " + c;
+            return std::nullopt;
+        }
+        case SettingSpec::Kind::number:
+        {
+            if (value.isInt() || value.isInt64() || value.isDouble())
+                return number (static_cast<double> (value));
+            const auto text = value.toString().toStdString();
+            char* end = nullptr;
+            const double d = std::strtod (text.c_str(), &end);
+            if (! text.empty() && end != text.c_str())
+                return number (d);
+            problem = spec.key + std::string (" takes a number.");
+            return std::nullopt;
+        }
+        case SettingSpec::Kind::node:
+        case SettingSpec::Kind::param:
+        case SettingSpec::Kind::arg:
+        case SettingSpec::Kind::text:
+        case SettingSpec::Kind::midiIn:
+        case SettingSpec::Kind::midiOut:
+            return var (value.toString());
+    }
+    return std::nullopt;
+}
+
+/** Applies `settings` (an object) to a block in one undo step; false and problem if any is bad
+    (then nothing changes). Warnings for a Target that won't resolve go in `notes`. */
+bool applySettings (Context& context, const std::string& id, const var& settings, std::string& problem, std::vector<std::string>& notes)
+{
+    auto& model = context.bindings();
+    const auto* info = bedits::infoFor (model, id);
+    if (info == nullptr)
+    {
+        problem = "No binding block \"" + id + "\".";
+        return false;
+    }
+    const auto* obj = settings.getDynamicObject();
+    if (obj == nullptr)
+    {
+        problem = "settings: an object of key: value.";
+        return false;
+    }
+    std::vector<std::pair<std::string, var>> values;
+    for (const auto& p : obj->getProperties())
+    {
+        const auto key = p.name.toString().toStdString();
+        const SettingSpec* spec = nullptr;
+        for (const auto& sp : info->settings)
+            if (key == sp.key)
+                spec = &sp;
+        if (spec == nullptr)
+        {
+            problem = std::string (info->type) + " has no setting \"" + key + "\". Its settings:";
+            for (const auto& sp : info->settings)
+                problem += std::string (" ") + sp.key;
+            if (info->settings.empty())
+                problem += " none";
+            return false;
+        }
+        const auto v = settingValue (*spec, p.value, problem);
+        if (! v)
+            return false;
+        values.push_back ({ key, *v });
+        if (spec->kind == SettingSpec::Kind::midiIn || spec->kind == SettingSpec::Kind::midiOut)
+            values.push_back ({ "device_id", var (yup::String()) });  // found by name until the user picks it
+    }
+
+    // A Target's node and param: say when they won't resolve, and keep the node's type as the
+    // fallback (as the settings panel does)
+    const auto block = model.findBlock (yup::String (id));
+    std::string node = bstr (block, yup::Identifier ("node")), param = bstr (block, yup::Identifier ("param"));
+    bool nodeSet = false;
+    for (const auto& [k, v] : values)
+    {
+        if (k == "node")
+        {
+            node = v.toString().toStdString();
+            nodeSet = true;
+        }
+        if (k == "param")
+            param = v.toString().toStdString();
+    }
+    if (nodeSet)
+    {
+        const auto rigNode = context.rig().findNode (yup::String (node));
+        values.push_back ({ "node_type", rigNode.isValid() ? rigNode.getProperty (ids::type) : var ("") });
+        if (! rigNode.isValid())
+            notes.push_back ("The rig has no block \"" + node + "\": this Target does nothing until it does.");
+    }
+    if (! node.empty() && ! param.empty())
+        if (const auto* e = entryOf (context.rig(), node))
+        {
+            bool found = false;
+            for (const auto& sp : e->params)
+                found = found || param == sp.id;
+            if (! found)
+                notes.push_back ("\"" + node + "\" has no param \"" + param + "\": describe_effect_block lists them.");
+        }
+    if (! values.empty())
+        bedits::set (model, id, values);
+    return true;
+}
+} // namespace
+
+Reply Controller::editBindings (const yup::String& tool, const yup::var& args, Context& context)
+{
+    auto& model = context.bindings();
+    auto r = object();
+    EditReport report;
+    report.bindings = true;
+    noticeHandEdits (context);
+    const auto done = [&]
+    {
+        noteEdit (context, report);
+        set (r, "compiles", "In the background: status shows bindings_error or unresolved_targets if something is off.");
+        return Reply::success (r);
+    };
+    const auto noBindingBlock = [] (const std::string& id)
+    {
+        return Reply::failure (yup::String ("No binding block \"" + id + "\" (get_bindings lists the ids)."));
+    };
+
+    if (tool == "add_binding_block")
+    {
+        const auto type = argText (args, "type");
+        const auto* info = bedits::infoForType (type);
+        if (info == nullptr)
+            return describeBindingBlock (args);  // names the right type
+        std::string problem;
+        const auto [x, y] = placeIn (model.getTree(), bids::Block, args, problem);
+        if (! problem.empty())
+            return Reply::failure (yup::String (problem));
+        // Check the settings before adding anything
+        const auto settings = args.getProperty ("settings", var());
+        if (const auto* obj = settings.getDynamicObject())
+            for (const auto& p : obj->getProperties())
+            {
+                const SettingSpec* spec = nullptr;
+                for (const auto& sp : info->settings)
+                    if (p.name.toString().toStdString() == sp.key)
+                        spec = &sp;
+                if (spec == nullptr)
+                {
+                    std::string text = std::string (info->type) + " has no setting \"" + p.name.toString().toStdString() + "\". Its settings:";
+                    for (const auto& sp : info->settings)
+                        text += std::string (" ") + sp.key;
+                    return Reply::failure (yup::String (text));
+                }
+                if (! settingValue (*spec, p.value, problem))
+                    return Reply::failure (yup::String (problem));
+            }
+        const auto id = bedits::addBlock (model, type, x, y);
+        if (id.empty())
+            return Reply::failure ("The editor refused to add it.");
+        std::vector<std::string> notes;
+        if (settings.isObject() && ! applySettings (context, id, settings, problem, notes))
+            return Reply::failure (yup::String (problem));  // checked above: shouldn't happen
+        set (r, "id", yup::String (id));
+        set (r, "type", info->type);
+        set (r, "x", number (x));
+        set (r, "y", number (y));
+        set (r, "inlets", bindingPorts (*info, true));
+        set (r, "outlets", bindingPorts (*info, false));
+        if (! notes.empty())
+            set (r, "warnings", strings (notes));
+        report.blocks = { id };
+        return done();
+    }
+
+    if (tool == "delete_binding_blocks")
+    {
+        std::vector<std::string> ids;
+        if (const auto* list = args.getProperty ("ids", var()).getArray())
+            for (const auto& v : *list)
+                ids.push_back (v.toString().toStdString());
+        if (ids.empty())
+            return Reply::failure ("Give the ids to delete.");
+        for (const auto& id : ids)
+            if (! model.findBlock (yup::String (id)).isValid())
+                return noBindingBlock (id);
+        for (const auto& w : bedits::wires (model))
+        {
+            const auto from = bstr (w, bids::from), to = bstr (w, bids::to);
+            const bool fromGone = std::find (ids.begin(), ids.end(), from) != ids.end();
+            const bool toGone = std::find (ids.begin(), ids.end(), to) != ids.end();
+            if (toGone && ! fromGone)
+                report.blocks.insert (from);
+            if (fromGone && ! toGone)
+                report.blocks.insert (to);
+        }
+        bedits::deleteBlocks (model, ids);
+        set (r, "deleted", strings (ids));
+        return done();
+    }
+
+    if (tool == "connect_binding")
+    {
+        const auto from = argText (args, "from"), to = argText (args, "to");
+        const auto* a = bedits::infoFor (model, from);
+        const auto* b = bedits::infoFor (model, to);
+        if (a == nullptr)
+            return noBindingBlock (from);
+        if (b == nullptr)
+            return noBindingBlock (to);
+        if (from == to)
+            return Reply::failure ("A block can't feed itself.");
+        std::string problem;
+        const int fromPort = bindingPort (*a, from, args.getProperty ("from_port", var()), false, problem);
+        if (fromPort < 0)
+            return Reply::failure (yup::String (problem));
+        const int toPort = bindingPort (*b, to, args.getProperty ("to_port", var()), true, problem);
+        if (toPort < 0)
+            return Reply::failure (yup::String (problem));
+        const auto outType = a->outputs[static_cast<std::size_t> (fromPort)].type;
+        const auto inType = b->inputs[static_cast<std::size_t> (toPort)].type;
+        if (! canConnect (outType, inType))
+            return Reply::failure (yup::String (std::string ("Types don't connect: ") + from + " " + a->outputs[static_cast<std::size_t> (fromPort)].name + " ("
+                                                + toString (outType) + ") can't feed " + to + " " + b->inputs[static_cast<std::size_t> (toPort)].name + " ("
+                                                + toString (inType) + ")." + (outType == PortType::trigger ? " Put a Toggle, Logic or Gate block between." : "")));
+        if (bindingReaches (model, to, from))
+            return Reply::failure (yup::String ("That would make a loop: \"" + to + "\" already feeds \"" + from + "\"."));
+        std::string replaced;
+        for (const auto& w : bedits::wires (model))
+            if (bstr (w, bids::to) == to && static_cast<int> (w.getProperty (bids::toPort)) == toPort)
+                replaced = bstr (w, bids::from);
+        if (replaced == from)
+        {
+            for (const auto& w : bedits::wires (model))
+                if (bstr (w, bids::to) == to && static_cast<int> (w.getProperty (bids::toPort)) == toPort
+                    && static_cast<int> (w.getProperty (bids::fromPort)) == fromPort)
+                    return Reply::failure ("That wire exists already.");
+        }
+        if (! bedits::connect (model, from, fromPort, to, toPort))
+            return Reply::failure ("The editor refused that wire.");
+        set (r, "from", yup::String (from + "." + a->outputs[static_cast<std::size_t> (fromPort)].name));
+        set (r, "to", yup::String (to + "." + b->inputs[static_cast<std::size_t> (toPort)].name));
+        if (! replaced.empty())
+            set (r, "replaced", yup::String ("An inlet takes one wire: the one from " + replaced + " was removed."));
+        report.blocks = { from, to };
+        return done();
+    }
+
+    if (tool == "disconnect_binding")
+    {
+        std::string problem;
+        const int index = findWire (model, args, problem);
+        if (index < 0)
+            return Reply::failure (yup::String (problem));
+        const auto w = bedits::wires (model)[static_cast<std::size_t> (index)];
+        report.blocks = { bstr (w, bids::from), bstr (w, bids::to) };
+        bedits::disconnect (model, index);
+        set (r, "removed", index);
+        set (r, "note", "Wire indices after it moved down by one.");
+        return done();
+    }
+
+    if (tool == "insert_on_wire")
+    {
+        const auto id = argText (args, "id");
+        if (! model.findBlock (yup::String (id)).isValid())
+            return noBindingBlock (id);
+        std::string problem;
+        const int index = findWire (model, args, problem);
+        if (index < 0)
+            return Reply::failure (yup::String (problem));
+        for (const auto& w : bedits::wires (model))
+            if (bstr (w, bids::from) == id || bstr (w, bids::to) == id)
+                return Reply::failure (yup::String ("\"" + id + "\" has wires already: insert_on_wire needs an unconnected block (use connect_binding)."));
+        const auto w = bedits::wires (model)[static_cast<std::size_t> (index)];
+        if (! bedits::insertOnCord (model, id, index))
+            return Reply::failure (yup::String ("\"" + id + "\" can't go into that wire: its inlet 0 must take the wire's type and its outlet 0 must feed the target's inlet."));
+        report.blocks = { bstr (w, bids::from), id, bstr (w, bids::to) };
+        set (r, "inserted", yup::String (id));
+        set (r, "between", strings ({ bstr (w, bids::from), bstr (w, bids::to) }));
+        return done();
+    }
+
+    if (tool == "set_binding_settings")
+    {
+        const auto id = argText (args, "id");
+        if (! model.findBlock (yup::String (id)).isValid())
+            return noBindingBlock (id);
+        std::string problem;
+        std::vector<std::string> notes;
+        if (! applySettings (context, id, args.getProperty ("settings", var()), problem, notes))
+            return Reply::failure (yup::String (problem));
+        set (r, "id", yup::String (id));
+        set (r, "summary", yup::String (bedits::summary (model.findBlock (yup::String (id)))));
+        if (! notes.empty())
+            set (r, "warnings", strings (notes));
+        report.blocks = { id };
+        return done();
+    }
+
+    if (tool == "move_binding_blocks")
+    {
+        std::vector<std::pair<std::string, std::pair<float, float>>> moves;
+        if (const auto* list = args.getProperty ("moves", var()).getArray())
+            for (const auto& m : *list)
+            {
+                const auto id = m.getProperty ("id", "").toString().toStdString();
+                if (! model.findBlock (yup::String (id)).isValid())
+                    return noBindingBlock (id);
+                moves.push_back ({ id, { static_cast<float> (static_cast<double> (m.getProperty ("x", 0.0))),
+                                         static_cast<float> (static_cast<double> (m.getProperty ("y", 0.0))) } });
+                report.blocks.insert (id);
+            }
+        if (moves.empty())
+            return Reply::failure ("Give moves: [{id, x, y}, ...].");
+        bedits::moveBlocks (model, moves);
+        report.recompile = false;
+        set (r, "moved", static_cast<int> (moves.size()));
+        noteEdit (context, report);
+        return Reply::success (r);
+    }
+
+    return Reply::failure ("Unknown tool: " + tool);
+}
+
+void Controller::noticeHandEdits (Context& context)
+{
+    // YUP's transaction count isn't reliable (its grouping timer adds empty ones), so a batch
+    // tracks each model by snapshot: a change between the batch's own edits was made by hand
+    if (batch.open && (context.rig().toJsonString() != batch.rig.lastJson || context.bindings().toJsonString() != batch.bindings.lastJson))
+        batch.byHand = true;
+}
+
+void Controller::noteEdit (Context& context, const EditReport& report)
+{
+    if (batch.open)
+    {
+        auto& side = report.bindings ? batch.bindings : batch.rig;
+        side.touched.insert (report.blocks.begin(), report.blocks.end());
+        auto json = report.bindings ? context.bindings().toJsonString() : context.rig().toJsonString();
+        if (json != side.lastJson)
+            ++side.aiSteps;
+        side.lastJson = std::move (json);
+    }
+    context.committed (report);
+}
+
 Reply Controller::endBatch (Context& context)
 {
     if (! batch.open)
         return Reply::failure ("No batch is open.");
-    auto& model = context.rig();
-    auto& undo = model.getUndoManager();
+    noticeHandEdits (context);
     const auto b = batch;
     batch = {};
     auto r = object();
-    const int steps = b.aiSteps;
-    const bool byHand = b.byHand || model.toJsonString() != b.lastJson;
-    set (r, "steps", steps);
-    if (steps <= 1 && ! byHand)
-    {
-        set (r, "folded", steps == 1);
-        return Reply::success (r);
-    }
 
-    // Undo the batch's steps; if that lands exactly where it began (nobody else edited),
-    // replay the end state as one step. Else put everything back as it was.
-    const auto end = model.getTree().clone();
-    int undone = 0;
-    if (byHand)
-        undone = -1;  // edits by hand in between: never fold them into the AI's step
-    else
-        while (undone < steps && undo.undo())
-            ++undone;
-    if (undone == steps && model.toJsonString() == b.startJson)
+    // Per model: undo the batch's steps; if that lands exactly where it began, replay the end
+    // state as one step. Else (edits by hand in between) put everything back as it was.
+    const auto fold = [&] (const Side& side, yup::UndoManager& undo, const std::function<yup::String()>& json,
+                           const std::function<yup::DataTree()>& tree, const std::function<void (const yup::DataTree&)>& replace,
+                           bool bindings, const char* name)
     {
-        edits::replaceAll (model, end, b.label);
-        set (r, "folded", true);
-        set (r, "undo_step", yup::String (b.label));
-    }
-    else
-    {
-        for (int i = 0; i < undone; ++i)  // undone < 0: nothing was undone
-            undo.redo();
-        set (r, "folded", false);
-        set (r, "note", "The rig was also edited by hand during the batch, so its edits stay separate undo steps.");
-    }
-    EditReport report;
-    report.blocks = b.touched;
-    context.committed (report);
+        auto o = object();
+        set (o, "steps", side.aiSteps);
+        if (side.aiSteps == 0)
+            return o;
+        bool folded = side.aiSteps == 1 && ! b.byHand;
+        if (side.aiSteps > 1 && ! b.byHand)
+        {
+            // Undo until the model is back where the batch began (an edit can be more than
+            // one undo step, e.g. a block added with its settings); no hand edits came between
+            const auto end = tree().clone();
+            int undone = 0;
+            while (undone < 4 * side.aiSteps + 8 && json() != side.startJson && undo.undo())
+                ++undone;
+            if (json() == side.startJson)
+            {
+                replace (end);
+                folded = true;
+            }
+            else
+                for (int i = 0; i < undone; ++i)
+                    undo.redo();
+        }
+        set (o, "folded", folded);
+        if (! folded && side.aiSteps > 1)
+            set (o, "note", yup::String ("The ") + name + " was also edited by hand during the batch, so its edits stay separate undo steps.");
+        EditReport report;
+        report.blocks = side.touched;
+        report.bindings = bindings;
+        context.committed (report);
+        return o;
+    };
+
+    auto& rig = context.rig();
+    auto& bindings = context.bindings();
+    set (r, "rig", fold (b.rig, rig.getUndoManager(), [&] { return rig.toJsonString(); }, [&] { return rig.getTree(); },
+                         [&] (const yup::DataTree& t) { edits::replaceAll (rig, t, b.label); }, false, "rig"));
+    set (r, "bindings", fold (b.bindings, bindings.getUndoManager(), [&] { return bindings.toJsonString(); }, [&] { return bindings.getTree(); },
+                              [&] (const yup::DataTree& t) { bedits::replaceAll (bindings, t, b.label); }, true, "bindings"));
+    set (r, "undo_step", yup::String (b.label));
+    set (r, "note", "cmd+Z in each editor (Rig, Bindings) takes its part back in one step.");
     return Reply::success (r);
 }
 
