@@ -172,6 +172,26 @@ file (GLOB_RECURSE cli_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/cli/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/cli/*.h")
 tubarig_add_sources (tubarig-render ${cli_sources})
 
+# ==== AI control bridge (PLAN_AI_CONTROL.md): an MCP stdio server that forwards to the running
+# app. Only the protocol files, not the engine: it never touches audio.
+yup_standalone_app (
+    TARGET_NAME tubarig-mcp
+    TARGET_VERSION ${tubarig_version}
+    TARGET_IDE_GROUP "TubaRig"
+    TARGET_APP_NAMESPACE "quest.sousastep"
+    TARGET_CONSOLE ON
+    MODULES
+        yup::yup_core)
+set (mcp_sources
+    "${CMAKE_CURRENT_LIST_DIR}/mcp/Main.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/engine/control/ControlProtocol.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/engine/control/ControlSocket.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/engine/control/Mcp.cpp")
+target_sources (tubarig-mcp PRIVATE ${mcp_sources})
+target_include_directories (tubarig-mcp PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+set_source_files_properties (${mcp_sources} TARGET_DIRECTORY tubarig-mcp PROPERTIES COMPILE_OPTIONS "${strict_warnings}")
+set_target_properties (tubarig-mcp PROPERTIES FOLDER "TubaRig")
+
 # ==== Tests
 yup_standalone_app (
     TARGET_NAME tubarig-tests

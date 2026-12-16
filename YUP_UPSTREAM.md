@@ -137,3 +137,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: TubaRig redrew meters, analysis and binding values from a 60 Hz `Timer` on `MainComponent`, so a repaint landed in the frame after the timer fired and the rate was fixed at 60 Hz. YUP 3 replaces `refreshDisplay` with `FrameAttachment`: a callback per frame of the window, run just before the frame collects its repaint areas; a window with no active attachment skips frames with nothing to paint.
 - Our workaround: none any more. `MainComponent::drawUpdate()` runs from a `FrameAttachment` while the engine runs (or a benchmark forces redraws); otherwise the attachment is inactive and the timer calls it to check for changes. On macOS the callback runs on YUP's render thread holding the message manager lock. The timer keeps the work that isn't drawing (graph actions, MIDI, Learn, status).
 - Suggested message: none needed.
+
+## StreamingSocket::read leaves the socket non-blocking
+- Kind: bug (surprising behaviour)
+- Status: open (checked at v3.0.0)
+- Upstream? unsure (JUCE behaves the same way)
+- YUP commit: cb65d96a (v3.0.0)
+- What happens / what we need: `read (buf, n, false)` switches the socket to non-blocking mode and leaves it there (`SocketHelpers::readSocket`). A later `write()` is a plain `send()`, so a line bigger than the send buffer comes back short or -1 (EAGAIN) instead of blocking. A reply over ~200 kB to tubarig-mcp was cut off.
+- Our workaround: `control::writeLine` (`engine/control/ControlSocket.cpp`) retries after `waitUntilReady (false, 100)` until the line is sent (15 s limit).
+- Suggested message: StreamingSocket::read with blockUntilSpecifiedAmountHasArrived = false sets O_NONBLOCK and never restores it, so write() can then return -1 on a full send buffer. Could read() restore the previous blocking state, or write() handle EAGAIN (or document it)?

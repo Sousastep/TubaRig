@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "engine/control/Mcp.h"
+
+namespace tubarig::control
+{
+
+namespace
+{
+yup::String response (const yup::var& id, const yup::var& result)
+{
+    auto o = object();
+    set (o, "jsonrpc", "2.0");
+    set (o, "id", id);
+    set (o, "result", result);
+    return toJsonLine (o);
+}
+
+yup::String errorResponse (const yup::var& id, int code, const yup::String& message)
+{
+    auto e = object();
+    set (e, "code", code);
+    set (e, "message", message);
+    auto o = object();
+    set (o, "jsonrpc", "2.0");
+    set (o, "id", id);
+    set (o, "error", e);
+    return toJsonLine (o);
+}
+
+yup::var textContent (const yup::String& text, bool isError)
+{
+    auto item = object();
+    set (item, "type", "text");
+    set (item, "text", text);
+    yup::Array<yup::var> content;
+    content.add (item);
+    auto r = object();
+    set (r, "content", content);
+    set (r, "isError", isError);
+    return r;
+}
+} // namespace
+
+McpSession::McpSession (Forward f)
+    : forward (std::move (f))
+{
+}
+
+const char* McpSession::instructions()
+{
+    return "TubaRig is a live multi-effects rig for electronic tuba, running as a Mac app. These tools talk "
+           "to the running app (its toolbar's \"AI\" button must be ON). Start with status, then get_rig "
+           "and get_bindings for what is loaded, list_effect_blocks / describe_effect_block and "
+           "list_binding_blocks / describe_binding_block for what is possible, and get_meters for levels. "
+           "This version can only read; the user edits by hand. Tuba content is mostly 30 Hz to 2 kHz.";
+}
+
+yup::String McpSession::handle (const yup::String& line)
+{
+    yup::var message;
+    if (yup::JSON::parse (line, message).failed() || ! message.isObject())
+        return errorResponse ({}, -32700, "Parse error");
+
+    const auto method = message.getProperty ("method", "").toString();
+    const bool isRequest = message.hasProperty ("id");
+    const auto id = message.getProperty ("id", yup::var());
+    if (method.isEmpty())
+        return isRequest ? errorResponse (id, -32600, "Invalid Request") : yup::String();
+    if (! isRequest)
+        return {};  // notifications/initialized, notifications/cancelled, ...
+
+    const auto params = message.getProperty ("params", yup::var());
+
+    if (method == "initialize")
+    {
+        const auto asked = params.getProperty ("protocolVersion", "").toString();
+        const bool known = asked == "2024-11-05" || asked == "2025-03-26" || asked == latestProtocol;
+        auto capabilities = object();
+        auto toolCaps = object();
+        set (toolCaps, "listChanged", false);
+        set (capabilities, "tools", toolCaps);
+        auto info = object();
+        set (info, "name", "tubarig");
+        set (info, "title", "TubaRig");
+        set (info, "version", "0.1.0");
+        auto r = object();
+        set (r, "protocolVersion", known ? asked : yup::String (latestProtocol));
+        set (r, "capabilities", capabilities);
+        set (r, "serverInfo", info);
+        set (r, "instructions", instructions());
+        return response (id, r);
+    }
+
+    if (method == "ping")
+        return response (id, object());
+
+    if (method == "tools/list")
+    {
+        yup::Array<yup::var> list;
+        for (const auto& t : tools())
+        {
+            auto annotations = object();
+            set (annotations, "title", t.title);
+            set (annotations, "readOnlyHint", t.readOnly);
+            set (annotations, "openWorldHint", false);
+            auto tool = object();
+            set (tool, "name", t.name);
+            set (tool, "title", t.title);
+            set (tool, "description", t.description);
+            set (tool, "inputSchema", yup::JSON::parse (yup::String (t.inputSchema)));
+            set (tool, "annotations", annotations);
+            list.add (tool);
+        }
+        auto r = object();
+        set (r, "tools", list);
+        return response (id, r);
+    }
+
+    if (method == "tools/call")
+    {
+        const auto name = params.getProperty ("name", "").toString();
+        if (findTool (name) == nullptr)
+            return errorResponse (id, -32602, "Unknown tool: " + name);
+        auto args = params.getProperty ("arguments", yup::var());
+        if (! args.isObject())
+            args = object();
+        const auto reply = forward (name, args);
+        if (reply.ok)
+            return response (id, textContent (toJsonLine (reply.result, true), false));
+        return response (id, textContent (reply.error, true));
+    }
+
+    return errorResponse (id, -32601, "Method not found: " + method);
+}
+
+} // namespace tubarig::control

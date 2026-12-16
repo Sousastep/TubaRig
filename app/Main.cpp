@@ -13,6 +13,7 @@
 #include "app/audio/AudioEngine.h"
 #include "app/RigSession.h"
 #include "app/audio/LatencyProbe.h"
+#include "app/io/AiControl.h"
 #include "app/io/GamepadInput.h"
 #include "app/io/MidiDevices.h"
 #include "app/io/OscOutput.h"
@@ -174,6 +175,8 @@ public:
         addAndMakeVisible (viewButton);
         learnButton.onClick = [this] { setLearning (! bindingEditor.isLearning()); };
         addAndMakeVisible (learnButton);
+        aiButton.onClick = [this] { setAiControl (! aiControl.isEnabled()); };
+        addAndMakeVisible (aiButton);
         addChildComponent (bindingEditor);
         addChildComponent (activeBindings);
         bindingEditor.onLearned = [this] (const yup::String& what) { flash (what); };
@@ -420,6 +423,11 @@ public:
             g.setFillColor (colors.blue);
             g.fillRect (learnButton.getBounds().reduced (6.0f, 0.0f).removeFromBottom (3.0f));
         }
+        if (aiControl.isEnabled() && aiButton.isVisible())
+        {
+            g.setFillColor (colors.blue);
+            g.fillRect (aiButton.getBounds().reduced (6.0f, 0.0f).removeFromBottom (3.0f));
+        }
     }
 
     ~MainComponent() override
@@ -595,8 +603,8 @@ private:
     //==============================================================================
     // The toolbar: items that don't fit go into the >> overflow menu, in this order
     // (status first, BPM last); Power, Load, Save, View, Learn and Play never hide.
-    enum Hideable { hideStatus = 1, hideTheme = 2, hideBeats = 4, hideLink = 8, hideSignature = 16, hideAudio = 32, hideTap = 64, hideBpm = 128 };
-    static constexpr int hideOrder[] = { hideStatus, hideTheme, hideBeats, hideLink, hideSignature, hideAudio, hideTap, hideBpm };
+    enum Hideable { hideStatus = 1, hideTheme = 2, hideBeats = 4, hideLink = 8, hideSignature = 16, hideAudio = 32, hideTap = 64, hideBpm = 128, hideAi = 256 };
+    static constexpr int hideOrder[] = { hideStatus, hideTheme, hideAi, hideBeats, hideLink, hideSignature, hideAudio, hideTap, hideBpm };
 
     static int transportMask (int hiddenMask)
     {
@@ -628,6 +636,7 @@ private:
             if ((mask & hideAudio) == 0) w += 2.0f * (80.0f + 8.0f);
             if ((mask & hideStatus) == 0) w += 16.0f + statusWidth;
             if ((mask & hideTheme) == 0) w += 8.0f + 90.0f;
+            if ((mask & hideAi) == 0) w += 8.0f + 70.0f;
             if (mask != 0) w += 8.0f + 32.0f;
             return w;
         };
@@ -676,12 +685,18 @@ private:
         }
         learnButton.setBounds (bar.removeFromRight (100.0f));  // right side, left of Theme
         bar.removeFromRight (8.0f);
+        aiButton.setVisible ((hiddenItems & hideAi) == 0);
+        if (aiButton.isVisible())
+        {
+            aiButton.setBounds (bar.removeFromRight (70.0f));
+            bar.removeFromRight (8.0f);
+        }
         statusArea = (hiddenItems & hideStatus) == 0 ? bar.withTrimmedLeft (16.0f) : yup::Rectangle<float>();
     }
 
     void showOverflowMenu()
     {
-        constexpr int statusId = 1, themeLightId = 2, themeDarkId = 3, themeHcId = 4, followContrastId = 5, audioId = 6, midiId = 7, transportFirst = 100;
+        constexpr int statusId = 1, themeLightId = 2, themeDarkId = 3, themeHcId = 4, followContrastId = 5, audioId = 6, midiId = 7, aiId = 8, transportFirst = 100;
         overflowMenu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (overflowButton.getBounds()));
         if (hiddenItems & hideStatus)
         {
@@ -694,6 +709,8 @@ private:
             overflowMenu->addItem ("Audio settings...", audioId);
             overflowMenu->addItem ("MIDI devices...", midiId);
         }
+        if (hiddenItems & hideAi)
+            overflowMenu->addItem ("AI control (tubarig-mcp)", aiId, true, aiControl.isEnabled());
         if (hiddenItems & hideTheme)
         {
             const auto m = tubarig::theme::mode();
@@ -731,6 +748,8 @@ private:
                 showAudioSettings();
             else if (chosen == midiId)
                 showMidiSettings();
+            else if (chosen == aiId)
+                setAiControl (! aiControl.isEnabled());
             else if (chosen >= transportFirst)
                 transportBar.handleMenuItem (chosen, transportFirst);
         });
@@ -742,6 +761,18 @@ private:
         if (auto* top = getTopLevelComponent())
             top->repaint();
         repaint();
+    }
+
+    /** AI control (PLAN_AI_CONTROL.md): tubarig-mcp can reach the app while it's on. */
+    void setAiControl (bool on)
+    {
+        if (! aiControl.setEnabled (on))
+            flash ("AI control couldn't start: " + aiControl.getError());
+        else
+            flash (on ? "AI control ON: an AI client with tubarig-mcp can now read the rig and bindings"
+                      : "AI control off");
+        updateViewButtons();
+        repaint();  // the High Contrast accent bar under AI
     }
 
     void setLearning (bool learn)
@@ -770,6 +801,7 @@ private:
         else
             viewButton.setIndicator (view == View::rig ? 0 : view == View::bindings ? 1 : 2, 1);
         learnButton.setButtonText (bindingEditor.isLearning() ? "Learn: ON" : "Learn: off");
+        aiButton.setButtonText (aiControl.isEnabled() ? "AI: ON" : "AI: off");
         loadButton.setButtonText (yup::String ("Load ") + what + "...");
         saveButton.setButtonText (yup::String ("Save ") + what + "...");
     }
@@ -983,7 +1015,7 @@ private:
     MidiMonitorView midiMonitor;
     tubarig::TransportBar transportBar;
     View view = View::rig;
-    yup::TextButton powerButton, settingsButton, midiButton, loadButton, saveButton, learnButton, themeButton, overflowButton;
+    yup::TextButton powerButton, settingsButton, midiButton, loadButton, saveButton, learnButton, aiButton, themeButton, overflowButton;
     ViewButton viewButton;
     bool split = false;
     int hiddenItems = 0;
@@ -1000,6 +1032,75 @@ private:
     int outputsRevision = -1;
     int midiOwnersRevision = -1;
     bool wasPowered = true;
+
+    /** What the AI control tools read (control::handle runs on this thread). */
+    struct ControlContext final : public control::Context
+    {
+        explicit ControlContext (MainComponent& c) : owner (c) {}
+
+        const RigModel& rig() const override { return owner.rig.getModel(); }
+        const BindingModel& bindings() const override { return owner.rig.getBindings(); }
+
+        yup::var status() const override
+        {
+            auto& engine = owner.audio.getEngine();
+            auto r = control::object();
+            control::set (r, "powered", engine.isPowered());
+            auto audioInfo = control::object();
+            control::set (audioInfo, "running", owner.audio.isStarted());
+            control::set (audioInfo, "device", owner.deviceStatus());
+            control::set (r, "audio", audioInfo);
+            const auto tempo = engine.getTempoSnapshot();
+            auto tempoInfo = control::object();
+            control::set (tempoInfo, "bpm", std::round (tempo.bpm * 100.0) / 100.0);
+            control::set (tempoInfo, "beats_per_bar", tempo.beatsPerBar);
+            control::set (tempoInfo, "playing", tempo.playing);
+            control::set (tempoInfo, "link", tempo.linkEnabled);
+            control::set (r, "tempo", tempoInfo);
+            if (const auto e = engine.getLastError(); ! e.empty())
+                control::set (r, "rig_error", yup::String (e));
+            if (const auto w = engine.getLastWarnings(); ! w.empty())
+                control::set (r, "rig_warnings", yup::String (w));
+            if (const auto e = engine.getBindingError(); ! e.empty())
+                control::set (r, "bindings_error", yup::String (e));
+            if (const auto u = engine.getUnresolvedTargets(); ! u.empty())
+            {
+                yup::Array<yup::var> list;
+                for (const auto& id : u)
+                    list.add (yup::String (id));
+                control::set (r, "unresolved_targets", list);
+            }
+            const char* views[] = { "rig", "bindings", "perform" };
+            control::set (r, "view", owner.split ? "split" : views[static_cast<int> (owner.view)]);
+            return r;
+        }
+
+        std::vector<control::MeterInfo> meters() const override
+        {
+            std::vector<control::MeterInfo> list;
+            for (const auto& id : owner.meterBank.getOrder())
+            {
+                const auto* m = owner.meterBank.find (id);
+                if (m == nullptr)
+                    continue;
+                control::MeterInfo info;
+                info.id = id;
+                info.level = m->levelRms;
+                info.hold = m->levelHold;
+                info.grShare = m->grShare;
+                info.clipped = m->clipped;
+                info.modulator = m->modulator;
+                info.value = m->outPeak;
+                list.push_back (info);
+            }
+            return list;
+        }
+
+        MainComponent& owner;
+    };
+    ControlContext controlContext { *this };
+    AiControl aiControl { controlContext };  // after everything it reads, so it stops first
+
     // Last, so it stops before anything it draws goes; inactive until the timer sees the engine run
     yup::FrameAttachment frames { *this, [this] (double elapsedSeconds) { drawUpdate (elapsedSeconds); }, false };
 };

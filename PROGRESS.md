@@ -1550,3 +1550,59 @@ the human in the app.
 
 **Gotchas for next session.**
 - Re-lock 80–100 % never snaps back; a subdivision change does (at its wrap).
+
+## 11a. AI control: the control server, read tools, tubarig-mcp — 2026-12-15
+
+First sub-step of milestone 11 (`PLAN_AI_CONTROL.md`, the plan the human approved: an AI client
+edits the rig through the editor's own edit functions, live on the canvas). This one only reads.
+
+**Built.**
+- `engine/control/` (yup_core only, apart from the handler):
+  - `ControlProtocol`: the tool list (name, title, description, JSON Schema) shared by app and
+    bridge; `control.json` (port, token); the wire format (one request per connection, a JSON
+    line each way); tokens (128-bit, `std::random_device`, constant-time compare); a JSON
+    writer that writes doubles to 6 significant digits (YUP's writes a float's 32.5162 as
+    32.516199999999998).
+  - `ControlSocket`: `Server` (a thread on 127.0.0.1, an ephemeral port, refuses a wrong token),
+    `call()` (the client), `readLine` / `writeLine`.
+  - `Mcp`: `McpSession`, the MCP stdio server: initialize (protocol 2024-11-05, 2025-03-26,
+    2025-06-18; instructions about TubaRig), ping, tools/list (answered without the app),
+    tools/call (forwarded; app errors come back as `isError` text, unknown tools as -32602).
+  - `ControlHandler`: the eight read tools over a `Context` (rig, bindings, the app's status,
+    meters). `status`; `list_effect_blocks` / `describe_effect_block` (from `blockCatalog()`:
+    variants, ports with their tooltips, params with ranges, units, choices, help; a near miss
+    suggests the right name); `get_rig` (every param's current value, choices by name, toggles
+    as bools, cords with indices); `list_binding_blocks` / `describe_binding_block`;
+    `get_bindings` (settings, summaries, wires with port names); `get_meters`.
+- **`tubarig-mcp`** (`mcp/Main.cpp`, its own target, no engine): reads `control.json` per call;
+  when the app isn't reachable every tool says to open TubaRig and turn AI on.
+- App: `app/io/AiControl` (starts/stops the server, writes `control.json` owner-only, runs each
+  request on the message thread and gives up if the app is closing or the toggle goes off);
+  **AI: off / AI: ON** toolbar button left of Learn (hides third, after status and Theme, into
+  `>>` as "AI control (tubarig-mcp)"), a status line flash, a High Contrast accent bar. Off at
+  every launch; a benchmark instance never touches another instance's `control.json`.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+10 `Control.*`: every tool described,
+schema-valid and handled; wire format and JSON writer round trips (escapes, UTF-8, 0.1f reads
+0.1); every catalog type and variant listed and described with its params and ports; near-miss
+names; `get_rig` on the gain chain plus a choice/bypass block and an uncompensated cord;
+every binding type described; `get_bindings` on the stutter fixture; status and meters; the MCP
+session (versions, notifications, tools/list, forwarding, unknown tool/method, parse error); the
+loopback server (token refused, a restart's new token, stopped = unreachable); a 500 kB reply
+arrives whole); `just rtsan` clean; `just swap-test` PASS; `just canvas-fps 5 --no-audio` 60.1 fps
+(paint 1.14 ms). Checked live (full-screen control, `--no-audio`): AI: ON writes `control.json`
+(-rw-------), `tubarig-mcp` read status, the Synced Wobble rig and bindings, a Filter's
+description and the meters; AI: off and quitting remove the file. Not tried from a real AI
+client (Claude Code / Desktop) yet.
+
+**Try.** Once: `claude mcp add tubarig -- /Users/jbaylies/Documents/TubaRig/build/Debug/tubarig-mcp`.
+`just run`, click **AI: off** (it reads **AI: ON**), then ask Claude "what's in my TubaRig rig?"
+or "which blocks could make a dub siren?".
+
+**Gotchas for next session.**
+- YUP's `StreamingSocket::read (…, false)` leaves the socket non-blocking: big writes need
+  `control::writeLine` (YUP_UPSTREAM.md).
+- Tools run on the message thread: a tool must stay quick (reading models), or the UI stalls.
+- Meters read nothing without audio (`--no-audio`, power off); `get_meters` says why.
+- A new tool needs its entry in `tools()` and a branch in `handle()`; the tests fail otherwise.
+- Next: 11b, the rig edit tools with reveal, flash and pacing.
