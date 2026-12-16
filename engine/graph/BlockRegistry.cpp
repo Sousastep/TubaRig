@@ -21,6 +21,7 @@
 #include "engine/blocks/Modulation/RotaryBlocks.h"
 #include "engine/blocks/Modulation/TremoloBlocks.h"
 #include "engine/blocks/IO/IOBlocks.h"
+#include "engine/blocks/Modulators/EnvWindowBlock.h"
 #include "engine/blocks/Modulators/JbLfoBlock.h"
 #include "engine/blocks/Modulators/ModulatorBlocks.h"
 #include "engine/blocks/Drive/DistortionBlocks.h"
@@ -79,6 +80,7 @@ BlockRegistry::BlockRegistry()
         { "LFO", "Classic", &make<LfoBlock>, mods },
         { "LFO", "JB", &make<JbLfoBlock>, mods },
         { "Env Follower", "", &make<EnvelopeFollowerBlock>, mods },
+        { "Env Window", "", &make<EnvWindowBlock>, mods },
         { "Compressor", "Clean", &make<CleanCompressor>, dyn },
         { "Compressor", "VCA", &make<VcaCompressor>, dyn },
         { "Compressor", "Vari-mu", &make<VariMuCompressor>, dyn },

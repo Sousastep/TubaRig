@@ -177,4 +177,46 @@ TEST (Crossfade, PositionEnvelopeAndMod)
     expect (run (50.0f, 0.0f, 0.0f, 0.0f, 1.0f), 0.5, 0.5, "linear middle");
     expect (run (25.0f, 0.0f, 0.0f, 0.0f, 1.0f), 0.75, 0.25, "linear quarter");
     expect (run (0.0f, 0.0f, 0.6f, 0.0f, 1.0f), 0.4, 0.6, "linear, mod 0.6");
+    // JB: A straight, B on the square-root curve (SousaFX's crossfade, dry on A, wet on B)
+    expect (run (0.0f, 0.0f, 0.0f, 0.0f, 2.0f), 1.0, 0.0, "JB at 0");
+    expect (run (25.0f, 0.0f, 0.0f, 0.0f, 2.0f), 0.75, 0.5, "JB quarter");
+    expect (run (50.0f, 0.0f, 0.0f, 0.0f, 2.0f), 0.5, std::sqrt (0.5), "JB middle");
+    expect (run (75.0f, 0.0f, 0.0f, 0.0f, 2.0f), 0.25, std::sqrt (0.75), "JB three quarters");
+    expect (run (0.0f, 0.0f, 0.937f, 0.0f, 2.0f), 0.063, std::sqrt (0.937), "JB, mod at the Env Window's ceiling");
+    expect (run (100.0f, 0.0f, 0.0f, 0.0f, 2.0f), 0.0, 1.0, "JB at 100");
+}
+
+// A Fade mode change blends the laws on a raised cosine over 20 ms: no step, no slope corner
+TEST (Crossfade, FadeModeChangesAreSmooth)
+{
+    const auto tone = sine (41.0, 0.2);
+    auto node = BlockRegistry::getInstance().create ("Crossfade", "A/B");
+    node->setParam (node->findParam ("position"), 50.0f);
+    node->prepareNode (sr, 64);
+    const std::size_t blocks = tone.size() / 64;
+    std::vector<float> out;
+    for (std::size_t k = 0; k < blocks; ++k)
+    {
+        // Equal power -> JB -> Linear -> JB (the last mid-blend) -> Equal power
+        const std::size_t at = k * 64;
+        const float mode = at < 2400 ? 0.0f : at < 4800 ? 2.0f : at < 7200 ? 1.0f : at < 7680 ? 2.0f : 0.0f;
+        node->setParam (node->findParam ("fade_mode"), mode);
+        const std::vector<float> slice (tone.begin() + static_cast<std::ptrdiff_t> (at), tone.begin() + static_cast<std::ptrdiff_t> (at + 64));
+        const auto o = runPorts (*node, { slice, slice });
+        out.insert (out.end(), o[0].begin(), o[0].end());
+    }
+    // The steady second difference of the loudest law (equal power: 1.414 x the tone)
+    const double w = 2.0 * 3.141592653589793 * 41.0 / sr;
+    const double steady = std::sqrt (2.0) * 0.25 * w * w;
+    // A change during a blend restarts the curve from where the weights are: a slope corner
+    // there (sample 7680), kept under the click floor (1e-4)
+    for (std::size_t i = 2; i < out.size(); ++i)
+    {
+        const bool restart = i >= 7680 && i < 7684;
+        ASSERT_LT (std::abs (static_cast<double> (out[i]) - 2.0 * static_cast<double> (out[i - 1]) + static_cast<double> (out[i - 2])),
+                   restart ? 1.0e-4 : 1.5 * steady)
+            << i;
+    }
+    // Settled at the end: equal power again
+    EXPECT_NEAR (static_cast<double> (out.back()), std::sqrt (2.0) * static_cast<double> (tone[out.size() - 1]), 1.0e-5);
 }

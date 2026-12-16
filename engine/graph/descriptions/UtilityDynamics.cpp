@@ -79,8 +79,9 @@ void addUtility (std::vector<Block>& b)
                    { { "position", "0 % = only A, 100 % = only B, in between = a blend." },
                      { "env_amount", "How much your playing level moves the fade: + plays louder toward B, - toward A." },
                      { "mod_depth", "How far the orange mod inlet moves the fade. 100 %: the modulator can sweep all the way." },
-                     { "fade_mode", "Equal power keeps the loudness steady in the middle. Linear is a straight blend (a dip in the "
-                                    "middle for different sounds)." } } });
+                     { "fade_mode", "Equal power: steady loudness in the middle. Linear: a straight blend (dips in the middle for "
+                                    "different sounds). JB: A straight, B equal-power (middle: A -6 dB, B -3 dB), for dry on A, "
+                                    "wet on B and an Env Window." } } });
 }
 
 void addModulators (std::vector<Block>& b)
@@ -137,6 +138,25 @@ void addModulators (std::vector<Block>& b)
                      { "gain_db", "Boosts the signal before it is used, in dB, so soft playing can still reach the top." },
                      { "curve", "0 %: follows the level directly. 100 %: follows it in dB, so soft playing moves it more." },
                      { "invert", "Flips it: playing louder makes the output go down." },
+                     modTrimOut, modBypass } });
+    b.push_back ({ "Env Window", "",
+                   "Moves a Crossfade between dry and wet by how you play, as SousaFX did: each phrase starts dry, then follows "
+                   "your playing into the wet sound; play louder and it leans back toward dry. Wire its outlet into a "
+                   "Crossfade's orange inlet (Fade mode JB, dry on A, wet on B) and a Noise Gate's isGating into its gating inlet.",
+                   "Ported from the human's SousaFX jb.crossfade (RNBO).",
+                   { { "position", "Slides the window: + toward the wet sound (+100 %: wet all the time), - toward the dry "
+                                   "(-100 %: dry all the time). 0 %: your playing level decides." },
+                     { "env_sens", "How much your playing level counts. 50 % uses it as it is; more makes soft playing reach "
+                                   "the dry end sooner." },
+                     { "bottom", "The playing level (0 % = -60 dBFS, 100 % = 0 dBFS, times Env sens) at which the fade starts to "
+                                 "leave the wet end (at Position 0 %)." },
+                     { "top", "The playing level at which the fade reaches the dry end (at Position 0 %). Kept above Bottom." },
+                     { "helper", "The transient helper: while the Noise Gate wired to gating is shut, the output is held at 0 "
+                                 "(dry), so each note starts dry. 0 %: off. Nothing wired to gating: no helper." },
+                     { "helper_ms", "How slowly the helper lets go after a note starts, in milliseconds (a time constant)." },
+                     { "smooth_ms", "Smooths the output, in milliseconds, so the fade never jumps." },
+                     { "ceiling", "The most it goes toward the wet sound. 93.7 % keeps the dry at least 24 dB down underneath "
+                                  "(SousaFX's floor); 100 % lets it go fully wet." },
                      modTrimOut, modBypass } });
 }
 

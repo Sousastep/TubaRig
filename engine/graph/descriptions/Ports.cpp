@@ -43,6 +43,13 @@ const std::vector<Block>& portEntries()
         { "Env Follower", "", "", "",
           { { "in:side", "Sidechain: the sound to follow when Source is Sidechain (ignored when Source is Tuba)." },
             { "out:out", "How loud it is (orange, 0 to 1): wire it into an orange inlet to follow your playing." } } },
+        { "Env Window", "", "", "",
+          { { "in:env", "An envelope (orange, 0 to 1), e.g. an Env Follower: used instead of the tuba's playing level. "
+                        "Unwired, it follows the tuba." },
+            { "in:gating", "Wire a Noise Gate's isGating here (1 = gate shut): holds the output at 0 (dry) between notes, "
+                           "so each note starts dry. Unwired: no helper." },
+            { "out:out", "The fade position (orange, 0 = dry, 1 = wet): wire it into a Crossfade's mix inlet, Fade mode JB, "
+                         "dry on A and wet on B." } } },
         { "Compressor", "", "", "", { sidechainIn, grOut } },
         { "Limiter", "", "", "", { sidechainIn, grOut } },
         { "Transient Shaper", "", "", "",

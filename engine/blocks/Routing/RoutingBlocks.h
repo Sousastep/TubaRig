@@ -89,23 +89,36 @@ private:
 
 /** Crossfade A/B: written for TubaRig. Between inputs `a` and `b`, stereo out; Fade mode
     Equal power (gains cos / sin of the position x 90 degrees: steady loudness for unrelated
-    signals) or Linear (1 - p / p: steady level for the same signal on both, no +3 dB bump in
-    the middle). A mode change blends the two laws over 20 ms. The position is the manual setting,
-    plus the tuba's envelope (7b; −60..0 dBFS → 0..1) x env_amount, plus the `mix` mod inlet
-    x mod_depth, clamped to 0..100 %. */
+    signals), Linear (1 - p / p: steady level for the same signal on both, no +3 dB bump in
+    the middle) or JB (1 - p / sqrt (p): SousaFX's jb.crossfade with dry on A and wet on B, A
+    straight and B on RNBO's square-root equal-power curve; at the middle A -6 dB, B -3 dB).
+    A mode change blends from the old law to the new over 20 ms (raised cosine). The position
+    is the manual setting, plus the tuba's envelope (7b; −60..0 dBFS → 0..1) x env_amount, plus
+    the `mix` mod inlet x mod_depth, clamped to 0..100 %. */
 class CrossfadeBlock final : public EffectNode
 {
 public:
     enum Param { position, envAmount, modDepth, fadeMode };
+    enum FadeMode { equalPower, linear, jb, numFadeModes };
 
     BlockInfo info() const override;
     void prepare (double sampleRate, int maxBlockSize) override;
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;
 
+    /** The gains of A and B at position p (0..1) for one fade mode. */
+    static void gains (int mode, double p, double& ga, double& gb) noexcept;
+
 private:
+    int modeNow() const noexcept;
+
     double lastEnv = 0.0;
-    LinearSmoother positionSmooth, envSmooth, modSmooth, linearSmooth;
+    LinearSmoother positionSmooth, envSmooth, modSmooth;
+    // Fade mode blend: each law's weight goes from `weightFrom` to `weightTo` on a raised cosine
+    // as blend runs 0 -> 1 over 20 ms
+    std::array<double, numFadeModes> weightFrom {}, weightTo {};
+    double blend = 1.0, blendStep = 1.0;
+    int targetMode = 0;
 };
 
 } // namespace tubarig

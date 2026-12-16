@@ -1911,3 +1911,63 @@ same rate per bar. Switch variants: Feedback and Bar boost carry over.
 - Dub at its defaults hardly swells at some pitches: its ping-pong averages two sides that its
   diffusers delay differently (11.3 vs 13.1 ms), a comb in the loop. Ping-pong 0 / Smear 0 swells.
 - Reverse's, Spiral's and Dub's new limiter only acts when what recirculates passes −3 dBFS.
+
+## Env Window, Crossfade fade mode JB — 2026-12-16
+
+A port of the human's SousaFX `jb.crossfade` (RNBO), from
+`~/Documents/JB_crossfade_port/TUBARIG_PORT_PLAN.md` as revised with the human (name Env Window,
+the tuba envelope, Equal power stays the default, no `isPlaying` fallback, dry on A / wet on B).
+
+**Built.**
+- **Env Window** (`engine/blocks/Modulators/EnvWindowBlock`, Modulators, after Env Follower; no
+  variant): the patch's position logic, out 0 = dry (A) .. 1 = wet (B), i.e. 1 − the patch's
+  position (the patch had wet on A).
+  - Inlets (mod): `env` (wired: the envelope, clamped 0..1; unwired: the tuba envelope, −60..0 dBFS
+    → 0..1, glided across the block) and `gating` (the Noise Gate's `isGating`, 1 = shut; unwired =
+    no helper).
+  - The envelope × 2 × **Env sens** (50 % = × 1) is clipped at the top of a window and mapped
+    through it: **Bottom** 2 % .. **Top** 98 % (held ≥ Bottom + 1 %) at **Position** 0;
+    + slides it toward wet (+100 %: always wet), − toward dry (−100 %: always dry). The window
+    glides 50 ms (the patch's `slide~ 2400`).
+  - **Transient helper** (0–100 %, default 100): while the gate is shut the output is held dry; a
+    note starts dry and lets go with **Helper release** (250 ms time constant, the patch's
+    `slide~ 0 12000`).
+  - **Ceiling** 93.7 % (the patch's 0.063 floor: the dry stays ≥ −24 dB), then **Smooth** 125 ms
+    (`rnbo::RampSmooth`: a one-pole while the input moves, a straight line once it stops).
+  - Deviations: ms instead of 48 kHz sample counts; its smoothers start on their targets (RNBO's
+    started at 0); Env sens and Helper smoothed 20 ms; the "envelope crossfade off" toggle is
+    Position +100 %.
+- **Crossfade A/B Fade mode JB** (`Equal power|Linear|JB`, Equal power still the default):
+  A = 1 − p, B = √p (RNBO's `eqpower` is a square root, not cos/sin): at the middle A −6 dB,
+  B −3 dB. A mode change now blends the laws on a **raised cosine** over 20 ms (was linear),
+  from wherever the weights are.
+- Descriptions and port tooltips; fixture `env_window.tubarig.json` (Input → Noise Gate → dry on
+  A, Overdrive + JB LPF with an LFO on B, isGating → Env Window → the mix inlet), rendered by
+  `just rtsan`.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+6 `EnvWindow.*`: the block equals 1 − a
+word-for-word RNBO reference of the patch (slide, rampsmooth with its delta, scale's safediv,
+48 kHz constants) within 1e-6 for Position −100/−50/0/50/100 % × Env sens 0/50/100 % × helper
+0/100 %, and at blocks 1/7/333/2048; helper release, window glide and Smooth times at 44.1/48/96
+kHz; window positions, ceiling, Env sens, Top below Bottom; helper hold and let-go, helper 0 %,
+unwired gating ignores its buffer; tuba envelope unless `env` is wired; through `Engine::process`,
+Noise Gate → Env Window → a JB Crossfade: silence dry only, a note starts dry, a quiet note settles
+near its expected wet gain, a loud one nearer dry. + `Crossfade.FadeModeChangesAreSmooth` and JB
+gains in `Crossfade.PositionEnvelopeAndMod`), `just rtsan` clean (fixture renders), `just
+swap-test` PASS (32/64/128), `just canvas-fps 5 --no-audio` 60.0 fps (paint 1.10 ms). Not heard,
+not seen in the app.
+
+**Try.** `just run`. Input → Noise Gate, then two paths: the dry sound (e.g. a Pitch Shifter
+detune) into the Crossfade's **a**, the wet (Overdrive + JB LPF with an LFO on its cutoff) into
+**b**. Crossfade Fade mode **JB**. Drop an **Env Window** (Modulators), wire its outlet into the
+Crossfade's orange inlet and the Noise Gate's `isGating` into its `gating` inlet. Play: each phrase
+starts dry and swings into the filtered sound; louder leans back toward dry. Position up: more
+filter; down: more dry. Bind it: left stick (Deadzone, SplitAxes / Scale) → Target
+`env window.position` (the block id is the type in lower case) (−100..+100).
+
+**Gotchas for next session.**
+- Env Window's output is 0 = dry: wire dry to Crossfade **a**, wet to **b**. Leave the Crossfade's
+  own Envelope at 0 % and Mod depth at 100 % (its defaults).
+- A Fade mode change during a blend restarts the curve (a slope corner under the click floor).
+- At load (or out of bypass) it starts from silence without a helper: wet up to the Ceiling, then
+  the helper pulls it dry within ~125 ms if the gate is shut.

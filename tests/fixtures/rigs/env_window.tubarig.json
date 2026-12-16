@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Env Window"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "gate",
+          "type": "Noise Gate",
+          "x": 0,
+          "y": 60
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "threshold_db",
+              "value": -50.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "drive",
+          "type": "Overdrive",
+          "variant": "Simper",
+          "x": 160,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "drive_db",
+              "value": 12.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "lfo",
+          "type": "LFO",
+          "variant": "Classic",
+          "x": 320,
+          "y": 120
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "rate_hz",
+              "value": 3.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "lpf",
+          "type": "Filter",
+          "variant": "JB LPF",
+          "x": 160,
+          "y": 180
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "resonance",
+              "value": 60.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "win",
+          "type": "Env Window",
+          "x": 320,
+          "y": 180
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "fade",
+          "type": "Crossfade",
+          "variant": "A/B",
+          "x": 0,
+          "y": 240
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "fade_mode",
+              "value": 2.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 300
+        },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "gate",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "gate",
+          "fromPort": 0,
+          "to": "fade",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "gate",
+          "fromPort": 0,
+          "to": "drive",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "drive",
+          "fromPort": 0,
+          "to": "lpf",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "lpf",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lpf",
+          "fromPort": 0,
+          "to": "fade",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "gate",
+          "fromPort": 1,
+          "to": "win",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "win",
+          "fromPort": 0,
+          "to": "fade",
+          "toPort": 2
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "fade",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      }
+    ]
+  }
+}
