@@ -113,6 +113,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | Block | Notes |
 | --- | --- |
 | ◆ Logic | AND / OR / XOR / NOT, N inputs |
+| Edge | Gate → `rise` / `fall` Triggers. Built 2026-12-15 (first tick only looks) |
 | ★ Compare | Value vs threshold with hysteresis → Gate |
 | ★ Allow/Deny Latch | set/reset flip-flop with optional "reset only when X". The SousaFX idiom: "allowed after LB pressed, denied after LB released and stick in deadzone." |
 | ★ Gate | passes Value while open; when closed: hold, return to default, or ramp to default. Built 2026-12-10 as **ValueGate**, plus `ignore` (default: changes made while closed never land) |

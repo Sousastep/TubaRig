@@ -94,6 +94,11 @@ const std::vector<Block>& all()
             { "in:gate", "A button's held output." },
             { "out:long", "Fires once the button has been held for ms." },
             { "out:short", "Fires when the button is released before ms." } } },
+        { "Edge", "Turns an on/off signal into triggers: one when it turns on, one when it turns off. E.g. a stick "
+                  "pushed past halfway, or the tuba starting and stopping.",
+          { { "in:in", "The on/off signal to watch (a Value counts as on above 0.5)." },
+            { "out:rise", "Fires once on the tick the input turns on." },
+            { "out:fall", "Fires once on the tick the input turns off." } } },
         { "Logic", "Combines on/off signals: and (all on), or (any on), xor (an odd number on), not (flips a).",
           { { "op", "and, or, xor over the wired inlets; not flips inlet a." },
             { "in:a", "An on/off input." },

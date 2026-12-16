@@ -398,6 +398,29 @@ private:
     bool fired = false;
 };
 
+/** Gate -> rise (a Trigger on the tick it turns on) and fall (on the tick it turns off).
+    The first tick only looks (no edge), as the other blocks' triggers. */
+class EdgeBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("Edge", { { "in", P::gate } }, { { "rise", P::trigger }, { "fall", P::trigger } }, {},
+                          "a trigger when an on/off signal turns on (rise) or off (fall)", "Logic")
+
+    std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
+
+    void tick (const BlockConfig&, const Signal* const* in, Signal* out, const TickContext&) noexcept override
+    {
+        const bool now = in[0]->on();
+        out[0].x = started && now && ! was ? 1.0f : 0.0f;
+        out[1].x = started && ! now && was ? 1.0f : 0.0f;
+        was = now;
+        started = true;
+    }
+
+private:
+    bool was = false, started = false;
+};
+
 //==============================================================================
 // D. Logic & routing
 
@@ -818,7 +841,7 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             v.push_back (std::move (e));
         for (auto& e : std::vector<Entry> {
             entry<ScaleBlock>(), entry<CurveBlock>(), entry<SmoothBlock>(),      // Shape
-            entry<ToggleBlock>(), entry<LongPressBlock>(), entry<LogicBlock>(), entry<SelectBlock>(),
+            entry<ToggleBlock>(), entry<LongPressBlock>(), entry<EdgeBlock>(), entry<LogicBlock>(), entry<SelectBlock>(),
             entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
             entry<TargetBlock>(), entry<GraphActionBlock>(),                    // Rig
          })

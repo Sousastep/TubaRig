@@ -1733,3 +1733,25 @@ button reads `AI: live` and the status line names the client. End the session: b
 - Claude sessions started before this build still run the old `tubarig-mcp` (no heartbeat), so
   they work but don't show as live until restarted.
 - A crashed bridge can't say goodbye: it drops off after 6 s.
+
+## Edge binding block; stutter2 locked out while playing — 2026-12-15
+
+At the human's request, after an AI-built lockout (through tubarig-mcp) left a gap.
+
+**Built.**
+- **Edge** (Logic, after LongPress; `EdgeBlock` in `BindingBlocks.cpp`): in `in` (Gate; a Value
+  counts as on above 0.5), out `rise` / `fall` (Triggers, one tick each). The first tick only looks.
+  There was no way to turn a Gate into a Trigger before (canConnect has no Gate → Trigger).
+- The circuit it closes ("an effect may switch on only while the tuba isn't playing"), for
+  stutter2 in the Synced Wobble bindings: `notplay` = Logic not (EngineInput is_playing);
+  `open` = Logic or (notplay, Edge(stick).fall); ValueGate hold (in = stick, open); Target in =
+  Logic and (stick, ValueGate). A release while playing re-reads the stick (0), so pressing again
+  in the same phrase stays off; still held when playing stops, it comes on.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+3 `EdgeBinding.*`: registry and port
+types; rise / fall one tick each, none on the first look, a Value input over 0.5; the lockout
+circuit through every case above); `just rtsan` clean; `just canvas-fps 5 --no-audio` 60.0 fps
+(paint 1.11 ms). Engine audio untouched, so swap-test wasn't run.
+
+**Gotchas for next session.**
+- `is_playing` drops between notes, so a short gap counts as not playing.
