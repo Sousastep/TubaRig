@@ -30,6 +30,10 @@ struct Node
     int numInputs = 0, numOutputs = 0;
     bool side = false;   // a modulator: placed beside the block it drives, not in the rows
     bool fixed = false;  // stays where it is (only the others are placed): see tidy()
+    float readout = 0.0f;  // room taken right of the box (the Bindings canvas's live values)
+
+    /** The width it takes in a row: the box and its readouts. */
+    float span() const noexcept { return w + readout; }
 };
 
 struct Edge

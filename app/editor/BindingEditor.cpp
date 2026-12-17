@@ -347,6 +347,8 @@ void BindingEditor::update (bool live)
     wasLit = lit;
 }
 
+// The tidy layout leaves room for these (layout readoutWidth, engine/graph/LayoutModels.cpp):
+// change the sizes in both places
 void BindingEditor::paintValues (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r)
 {
     const auto it = values.find (box.id);

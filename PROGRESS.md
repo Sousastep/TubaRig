@@ -2086,3 +2086,20 @@ session (new tool list), then ask it to "tidy my bindings".
 **Gotchas for next session.**
 - A whole-canvas tidy rearranges a hand layout (undoable). On big Bindings sets, try a selection.
 - Agent edits still place boxes the old way until 11e-3; `arrange` touched cleans up after.
+
+**Follow-up (2026-12-16), after the human tried Tidy layout on their D-pad bindings** (a
+SubdivMap feeding five Targets came out as one 1400-unit row, readouts overlapped):
+- **Readouts:** a Bindings box now takes the room of the live values drawn right of it
+  (`layout::Node::readout`, from `readoutWidth` in LayoutModels, mirroring
+  `BindingEditor::paintValues`: an on/off 14 + 3, an index 2 characters, a value 5, an x/y pair
+  11, at 6 units a character + 8, starting 5 from the box). Change both together.
+- **Staircases:** two or more blocks that feed nothing (Targets), fed only from one outlet, hang
+  in a staircase under it, as drawn in Max: 40 units a step, each inlet as far right as it can be
+  while every cord to the ones below passes left of it; kept in their current top-to-bottom
+  order. In the rows the staircase is one solid placeholder held under its outlet; the next row
+  starts below its last step. A Target fed from another outlet (repeat_hold's) stays beside it.
+- Gates: `just test` pass (+ `Layout.ManyTargetsFromOneOutletMakeAStaircase`: the human's D-pad
+  set: every box has its readout; five Targets 40 apart, each further left; no cord through a
+  box; no crossings; under 700 units wide; tidy twice = once; the other Layout and arrange tests
+  unchanged), `just rtsan` clean, `just swap-test` PASS, `just canvas-fps` 60.0 fps. Not seen in
+  the app (checked as a drawing from the layout's numbers).

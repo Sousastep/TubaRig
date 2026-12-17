@@ -23,6 +23,24 @@ float number (const yup::DataTree& t, const yup::Identifier& key)
 
 int integer (const yup::DataTree& t, const yup::Identifier& key) { return static_cast<int> (t.getProperty (key, 0)); }
 
+/** The live values the Bindings canvas draws right of a box (BindingEditor::paintValues): one
+    cell per outlet (per inlet when it has none), 14 units square for an on/off, else text 6 units
+    a character + 8, 3 apart, starting 5 from the box. Room for typical text: an index of 2
+    characters, a value of 5 ("-0.50"), an x/y pair of 11. */
+float readoutWidth (const BindingBlockInfo& info)
+{
+    const auto& ports = info.outputs.empty() ? info.inputs : info.outputs;
+    if (ports.empty())
+        return 0.0f;
+    float w = 5.0f;
+    for (const auto& p : ports)
+    {
+        const int chars = p.type == PortType::index ? 2 : (p.type == PortType::vec2 ? 11 : 5);
+        w += (p.type == PortType::gate || p.type == PortType::trigger ? 14.0f : static_cast<float> (chars) * 6.0f + 8.0f) + 3.0f;
+    }
+    return w;
+}
+
 std::size_t labelChars (const std::string& label, const std::string& variant)
 {
     return label.size() + (variant.empty() ? 0 : variant.size() + 1);
@@ -99,6 +117,7 @@ Graph bindingGraph (const BindingModel& model)
         {
             n.numInputs = static_cast<int> (info->inputs.size());
             n.numOutputs = static_cast<int> (info->outputs.size());
+            n.readout = readoutWidth (*info);
         }
         n.w = boxWidth (labelChars (type, bedits::summary (c)), n.numInputs, n.numOutputs);
         index[n.id] = static_cast<int> (g.nodes.size());

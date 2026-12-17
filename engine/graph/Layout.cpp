@@ -48,6 +48,8 @@ struct Slot
     int layer = 0;
     float oldX = 0.0f;  // for the first order: the current centre
     float x = 0.0f;
+    bool solid = false;  // a placeholder for a staircase (spaced as a box, not a thin lane)
+    int stair = -1;      // which staircase, for a solid placeholder
 };
 
 /** A cord between two adjacent rows (after long cords are split). */
@@ -111,6 +113,7 @@ public:
     {
         chooseMain();
         assignLayers();
+        findStairs();
         buildSlots();
         orderRows();
         placeRows();
@@ -131,6 +134,24 @@ private:
     std::vector<std::vector<Index>> rows;  // slots per layer, in order
     std::vector<Point> local;
     std::vector<bool> placed;
+
+    /** Two or more blocks that feed nothing, fed only from one outlet (Targets from a
+        SubdivMap): a staircase under it, as one would draw it in Max. Each sits a step lower and
+        far enough left that every cord to the ones below passes left of it. In the rows it is one
+        solid placeholder per row it covers. */
+    struct Stair
+    {
+        int source = 0, port = 0;
+        std::vector<int> members;   // top to bottom
+        std::vector<float> left;    // each box's left, relative to the outlet's x
+        float minLeft = 0.0f, width = 0.0f;
+        std::vector<Index> chain;   // its placeholders, one per row
+        Index sourceSlot = 0;
+        float outletOffset = 0.0f;  // the outlet's x from the source's left
+    };
+    std::vector<Stair> stairs;
+    std::vector<bool> inStair;
+    static constexpr float stairPitch = 40.0f, stairClearance = 6.0f;
 
     void chooseMain()
     {
@@ -177,6 +198,66 @@ private:
     }
 
     bool mainEdge (const Edge& e) const { return isMain[ix (e.from)] && isMain[ix (e.to)]; }
+    bool rowEdge (const Edge& e) const { return mainEdge (e) && ! inStair[ix (e.from)] && ! inStair[ix (e.to)]; }
+
+    void findStairs()
+    {
+        inStair.assign (g.nodes.size(), false);
+        auto isSink = [this] (int v) { return std::none_of (edges.begin(), edges.end(), [v] (const Edge& e) { return e.from == v; }); };
+        auto inputs = [this] (int v) { return std::count_if (edges.begin(), edges.end(), [v] (const Edge& e) { return e.to == v; }); };
+        for (const int u : nodes)
+        {
+            if (! isMain[ix (u)])
+                continue;
+            const auto& source = g.nodes[ix (u)];
+            for (int p = 0; p < source.numOutputs; ++p)
+            {
+                Stair st;
+                st.source = u;
+                st.port = p;
+                for (const auto& e : edges)
+                    if (e.from == u && e.fromPort == p && isMain[ix (e.to)] && ! inStair[ix (e.to)] && isSink (e.to) && inputs (e.to) == 1
+                        && std::find (st.members.begin(), st.members.end(), e.to) == st.members.end())
+                        st.members.push_back (e.to);
+                if (st.members.size() < 2)
+                    continue;
+                // Top to bottom as they are now
+                std::stable_sort (st.members.begin(), st.members.end(), [this] (int a, int b)
+                                  {
+                                      const auto &na = g.nodes[ix (a)], &nb = g.nodes[ix (b)];
+                                      return na.y != nb.y ? na.y < nb.y : na.x < nb.x;
+                                  });
+                // Each box's inlet as far right as it can be while every cord above it clears
+                // the boxes above (a cord's x at a box's top is its rightmost point there)
+                std::vector<float> inlet;
+                for (std::size_t j = 0; j < st.members.size(); ++j)
+                {
+                    const auto& node = g.nodes[ix (st.members[j])];
+                    int port = 0;
+                    for (const auto& e : edges)
+                        if (e.from == u && e.to == st.members[j])
+                            port = e.toPort;
+                    const float dy = stairTop (j);
+                    float x = j == 0 ? 0.0f : inlet[j - 1];
+                    for (std::size_t k = 0; k < j; ++k)
+                        x = std::min (x, (st.left[k] - stairClearance) * dy / stairTop (k));
+                    inlet.push_back (x);
+                    st.left.push_back (x - inletX (node, 0.0f, port));
+                }
+                st.minLeft = *std::min_element (st.left.begin(), st.left.end());
+                float right = st.minLeft;
+                for (std::size_t j = 0; j < st.members.size(); ++j)
+                    right = std::max (right, st.left[j] + g.nodes[ix (st.members[j])].span());
+                st.width = right - st.minLeft;
+                for (const int v : st.members)
+                    inStair[ix (v)] = true;
+                stairs.push_back (std::move (st));
+            }
+        }
+    }
+
+    /** A stair's top below the source's outlet (its bottom edge). */
+    float stairTop (std::size_t j) const { return opt.rowPitch - boxHeight + stairPitch * static_cast<float> (j); }
 
     void assignLayers()
     {
@@ -237,16 +318,16 @@ private:
         std::vector<Index> slotOf (g.nodes.size(), 0);
         int maxLayer = 0;
         for (const int n : nodes)
-            if (isMain[ix (n)])
+            if (isMain[ix (n)] && ! inStair[ix (n)])
             {
                 const auto& node = g.nodes[ix (n)];
                 slotOf[ix (n)] = slots.size();
-                slots.push_back ({ n, node.w, layer[ix (n)], node.x + node.w * 0.5f, 0.0f });
+                slots.push_back ({ n, node.span(), layer[ix (n)], node.x + node.w * 0.5f, 0.0f });
                 maxLayer = std::max (maxLayer, layer[ix (n)]);
             }
         for (const auto& e : edges)
         {
-            if (! mainEdge (e))
+            if (! rowEdge (e))
                 continue;
             const auto& from = g.nodes[ix (e.from)];
             const auto& to = g.nodes[ix (e.to)];
@@ -267,6 +348,32 @@ private:
             }
             links.push_back ({ upper, slotOf[ix (e.to)], upFrac, fraction (e.toPort, to.numInputs), upOffset,
                                inletX (to, 0.0f, e.toPort), span > 1 ? weight * 2.0f : weight });
+        }
+        for (auto& st : stairs)
+        {
+            // One solid placeholder in the row under its source; the rows below it start lower
+            // (placeRows), so nothing else sits in the staircase's depth
+            const int base = layer[ix (st.source)] + 1;
+            const int count = 1;
+            float oldX = 0.0f;
+            for (const int v : st.members)
+                oldX += g.nodes[ix (v)].x + g.nodes[ix (v)].w * 0.5f;
+            oldX /= static_cast<float> (st.members.size());
+            const auto& source = g.nodes[ix (st.source)];
+            st.sourceSlot = slotOf[ix (st.source)];
+            st.outletOffset = outletX (source, 0.0f, st.port);
+            for (int m = 0; m < count; ++m)
+            {
+                const Index d = slots.size();
+                slots.push_back ({ -1, st.width, base + m, oldX, 0.0f, true, static_cast<int> (&st - stairs.data()) });
+                if (m == 0)
+                    links.push_back ({ slotOf[ix (st.source)], d, fraction (st.port, source.numOutputs), 0.0f,
+                                       outletX (source, 0.0f, st.port), -st.minLeft, 4.0f });
+                else
+                    links.push_back ({ st.chain.back(), d, 0.5f, 0.5f, 0.0f, 0.0f, 8.0f });
+                st.chain.push_back (d);
+            }
+            maxLayer = std::max (maxLayer, base + count - 1);
         }
         rows.assign (static_cast<Index> (maxLayer) + 1, {});
         for (Index s = 0; s < slots.size(); ++s)
@@ -381,10 +488,26 @@ private:
         }
         pass (0);
         pass (0);
+        // Rows are rowPitch apart, plus the depth of any staircase in the row above
+        std::vector<float> extra (rows.size(), 0.0f), rowTop (rows.size(), 0.0f);
+        for (const auto& st : stairs)
+        {
+            const auto r = ix (slots[st.chain.front()].layer);
+            extra[r] = std::max (extra[r], stairPitch * static_cast<float> (st.members.size() - 1));
+        }
+        for (Index r = 1; r < rows.size(); ++r)
+            rowTop[r] = rowTop[r - 1] + opt.rowPitch + extra[r - 1];
         for (const auto& row : rows)
             for (const Index s : row)
                 if (slots[s].node >= 0)
-                    local[ix (slots[s].node)] = { std::round (slots[s].x), static_cast<float> (slots[s].layer) * opt.rowPitch };
+                    local[ix (slots[s].node)] = { std::round (slots[s].x), rowTop[ix (slots[s].layer)] };
+        for (const auto& st : stairs)
+        {
+            const float x0 = local[ix (st.source)].x + st.outletOffset;  // the outlet's x
+            const float top = rowTop[ix (slots[st.chain.front()].layer)];
+            for (std::size_t j = 0; j < st.members.size(); ++j)
+                local[ix (st.members[j])] = { std::round (x0 + st.left[j]), top + stairPitch * static_cast<float> (j) };
+        }
     }
 
     void alignRow (Index r, int direction)
@@ -400,7 +523,7 @@ private:
             if (k > 0)
             {
                 const Index prev = row[k - 1];
-                const bool placeholder = slots[prev].node < 0 || slots[s].node < 0;
+                const bool placeholder = (slots[prev].node < 0 && ! slots[prev].solid) || (slots[s].node < 0 && ! slots[s].solid);
                 c += static_cast<double> (slots[prev].w + (placeholder ? opt.gap * 0.5f : opt.gap));
             }
             double sum = 0.0, w = 0.0;
@@ -418,7 +541,14 @@ private:
                     sum += static_cast<double> (l.weight * (slots[l.lower].x + l.lowOffset - l.upOffset));
                     w += static_cast<double> (l.weight);
                 }
-            const double desired = w > 0.0 ? sum / w : static_cast<double> (slots[s].x);
+            double desired = w > 0.0 ? sum / w : static_cast<double> (slots[s].x);
+            if (slots[s].stair >= 0)
+            {
+                // A staircase hangs from its outlet: its geometry is exact only there
+                const auto& st = stairs[ix (slots[s].stair)];
+                desired = static_cast<double> (slots[st.sourceSlot].x + st.outletOffset + st.minLeft);
+                w = 1.0e4;
+            }
             target.push_back (desired - c);
             weight.push_back (w > 0.0 ? w : 0.5);
             offset.push_back (c);
@@ -433,12 +563,12 @@ private:
         for (int guard = 0; guard < 200; ++guard)
         {
             float next = x;
-            const float w = g.nodes[ix (n)].w;
+            const float w = g.nodes[ix (n)].span();
             for (const int m : nodes)
                 if (m != n && placed[ix (m)])
                 {
                     const auto& p = local[ix (m)];
-                    const float mw = g.nodes[ix (m)].w;
+                    const float mw = g.nodes[ix (m)].span();
                     if (std::abs (p.y - y) < boxHeight + 10.0f && x < p.x + mw + opt.gap && p.x < x + w + opt.gap)
                         next = std::max (next, p.x + mw + opt.gap);
                 }
@@ -472,7 +602,7 @@ private:
                     float x = 0.0f, y = 0.0f;
                     if (isMain[ix (e.to)])
                     {
-                        x = at.x + target.w + opt.gap;
+                        x = at.x + target.span() + opt.gap;
                         y = at.y;
                     }
                     else
@@ -503,7 +633,7 @@ Bounds boundsOf (const Graph& g, const std::vector<int>& members, const std::vec
         const auto& p = at[ix (n)];
         b.left = std::min (b.left, p.x);
         b.top = std::min (b.top, p.y);
-        b.right = std::max (b.right, p.x + g.nodes[ix (n)].w);
+        b.right = std::max (b.right, p.x + g.nodes[ix (n)].span());
         b.bottom = std::max (b.bottom, p.y + boxHeight);
     }
     return b;
@@ -612,10 +742,10 @@ std::vector<Point> placeFree (const Graph& g, const Options& opt)
 
     auto overlapsAt = [&] (int n, float x, float y)
     {
-        const float w = g.nodes[ix (n)].w;
+        const float w = g.nodes[ix (n)].span();
         for (Index m = 0; m < count; ++m)
             if (static_cast<int> (m) != n && placed[m])
-                if (std::abs (at[m].y - y) < boxHeight + 10.0f && x < at[m].x + g.nodes[m].w + opt.gap && at[m].x < x + w + opt.gap)
+                if (std::abs (at[m].y - y) < boxHeight + 10.0f && x < at[m].x + g.nodes[m].span() + opt.gap && at[m].x < x + w + opt.gap)
                     return true;
         return false;
     };
@@ -623,11 +753,11 @@ std::vector<Point> placeFree (const Graph& g, const Options& opt)
     {
         if (! overlapsAt (n, desired, y))
             return desired;
-        const float w = g.nodes[ix (n)].w;
+        const float w = g.nodes[ix (n)].span();
         float best = desired, bestDistance = std::numeric_limits<float>::max();
         for (Index m = 0; m < count; ++m)
             if (static_cast<int> (m) != n && placed[m] && std::abs (at[m].y - y) < boxHeight + 10.0f)
-                for (const float candidate : { at[m].x + g.nodes[m].w + opt.gap, at[m].x - opt.gap - w })
+                for (const float candidate : { at[m].x + g.nodes[m].span() + opt.gap, at[m].x - opt.gap - w })
                     if (! overlapsAt (n, candidate, y) && std::abs (candidate - desired) < bestDistance)
                         best = candidate, bestDistance = std::abs (candidate - desired);
         return best;
@@ -670,7 +800,7 @@ std::vector<Point> placeFree (const Graph& g, const Options& opt)
                         y -= opt.rowPitch;
                     }
                     else
-                        x = at[ix (e.to)].x + target.w + opt.gap;
+                        x = at[ix (e.to)].x + target.span() + opt.gap;
                     while (overlapsAt (n, x, y))
                         x += 10.0f;
                     at[ix (n)] = { std::round (x), y };
@@ -720,7 +850,7 @@ std::vector<Point> placeFree (const Graph& g, const Options& opt)
             float right = std::numeric_limits<float>::lowest(), top = std::numeric_limits<float>::max();
             for (Index m = 0; m < count; ++m)
                 if (placed[m])
-                    right = std::max (right, at[m].x + g.nodes[m].w), top = std::min (top, at[m].y);
+                    right = std::max (right, at[m].x + g.nodes[m].span()), top = std::min (top, at[m].y);
             if (right > std::numeric_limits<float>::lowest())
                 x = right + opt.componentGap, y = top;
             else
@@ -810,7 +940,7 @@ int overlaps (const Graph& graph, const std::vector<Point>& at, float margin)
         for (Index j = i + 1; j < graph.nodes.size(); ++j)
         {
             const auto &a = at[i], &b = at[j];
-            if (a.x < b.x + graph.nodes[j].w + margin && b.x < a.x + graph.nodes[i].w + margin && a.y < b.y + boxHeight + margin
+            if (a.x < b.x + graph.nodes[j].span() + margin && b.x < a.x + graph.nodes[i].span() + margin && a.y < b.y + boxHeight + margin
                 && b.y < a.y + boxHeight + margin)
                 ++total;
         }

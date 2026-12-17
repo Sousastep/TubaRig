@@ -223,6 +223,10 @@ port counts and kinds) and `BindingModel` (via the binding registry: every wire 
    **As built (11e-2, 2026-12-16):** as planned. `touched` = the blocks the batch's edits added,
    wired or changed (the batch's reveal list). In fixed-box mode, cords to and from modulators
    don't set a box's row (an LFO beside a block no longer pushes it down a row).
+   **Follow-up (2026-12-16, after the human tried it on their D-pad bindings):** Bindings boxes
+   take the room of their live readouts (`Node::readout`); two or more blocks that feed nothing,
+   fed only from one outlet, hang in a **staircase** under it (40 units a step, each far enough
+   left that every cord below passes left of it), and the next row starts below the staircase.
 3. **11e-3 Incremental placement:** agent-placed tracking, re-placing on connect / insert,
    pushing downstream boxes. Tests in `ControlEdits.*` / `ControlBindings.*`: an agent build of
    Input -> Overdrive -> Filter (+ LFO) -> Output from unplaced blocks gives downward cords, the

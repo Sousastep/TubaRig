@@ -297,6 +297,83 @@ TEST (Layout, FreeBoxesArePlacedAmongFixedOnes)
     EXPECT_GE (at[5].x, 160.0f) << "right of everything";
 }
 
+/** Whether a cord (straight, outlet to inlet) passes through a box other than its own ends. */
+bool cordHitsABox (const Graph& g, const std::vector<Point>& at, const Edge& e)
+{
+    const auto &f = g.nodes[static_cast<std::size_t> (e.from)], &t = g.nodes[static_cast<std::size_t> (e.to)];
+    const Point a { portX (at[static_cast<std::size_t> (e.from)].x, f.w, e.fromPort, f.numOutputs), at[static_cast<std::size_t> (e.from)].y + boxHeight };
+    const Point b { portX (at[static_cast<std::size_t> (e.to)].x, t.w, e.toPort, t.numInputs), at[static_cast<std::size_t> (e.to)].y };
+    for (std::size_t i = 0; i < g.nodes.size(); ++i)
+    {
+        if (static_cast<int> (i) == e.from || static_cast<int> (i) == e.to)
+            continue;
+        for (int k = 1; k < 200; ++k)  // sample the cord
+        {
+            const float u = static_cast<float> (k) / 200.0f;
+            const float x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u;
+            if (x > at[i].x && x < at[i].x + g.nodes[i].span() && y > at[i].y && y < at[i].y + boxHeight)
+                return true;
+        }
+    }
+    return false;
+}
+
+// The human's D-pad bindings (Synced Wobble): SubdivMap's subdiv outlet feeds five Targets, which
+// go in a staircase under it (each a step lower and further left, no cord through a box), not
+// one wide row; the live readouts beside each box never overlap the next box.
+TEST (Layout, ManyTargetsFromOneOutletMakeAStaircase)
+{
+    BindingModel m;
+    auto target = [&m] (const char* id, const char* node, const char* param, float x, float y)
+    {
+        m.addBlock (id, "Target", x, y);
+        m.set (id, "node", node);
+        m.set (id, "param", param);
+    };
+    m.addBlock ("dpad", "DPad", 50, 30);
+    m.addBlock ("subdivmap", "SubdivMap", 52, 170);
+    target ("press2", "delay2", "press", 130, 78);
+    target ("press", "delay", "press", 102, 110);
+    target ("phase", "lfo", "phase_180", 154, 233);
+    target ("lfo", "lfo", "subdiv", 143, 292);
+    target ("stutter", "stutter", "subdiv", 115, 333);
+    target ("stutter2", "stutter2", "subdiv", 81, 374);
+    target ("delay2", "delay2", "subdiv", 61, 415);
+    target ("delay", "delay", "subdiv", 30, 455);
+    m.connect ("dpad", 0, "subdivmap", 0);
+    m.connect ("dpad", 5, "press2", 0);
+    m.connect ("dpad", 5, "press", 0);
+    m.connect ("subdivmap", 2, "phase", 0);
+    for (const char* id : { "lfo", "stutter", "stutter2", "delay2", "delay" })
+        m.connect ("subdivmap", 0, id, 0);
+    const auto g = bindingGraph (m);
+    for (const auto& n : g.nodes)
+        EXPECT_GT (n.readout, 0.0f) << n.id;
+    const auto& dpad = g.nodes[static_cast<std::size_t> (find (g, "dpad"))];  // its direction (an index), then on/offs
+    EXPECT_EQ (dpad.readout, 5.0f + (2.0f * 6.0f + 8.0f + 3.0f) + static_cast<float> (dpad.numOutputs - 1) * 17.0f);
+
+    const auto at = tidy (g);
+    expectTidy (g, at, "D-pad");
+    EXPECT_EQ (tidy (withPositions (g, at)), at) << "tidy twice = once";
+    auto p = [&] (const char* id) { return at[static_cast<std::size_t> (find (g, id))]; };
+    const char* stair[] = { "lfo", "stutter", "stutter2", "delay2", "delay" };  // their order now, top to bottom
+    for (int k = 1; k < 5; ++k)
+    {
+        EXPECT_EQ (p (stair[k]).y, p (stair[k - 1]).y + 40.0f) << stair[k];
+        EXPECT_LT (p (stair[k]).x, p (stair[k - 1]).x) << stair[k];
+    }
+    EXPECT_GE (p ("lfo").y, p ("subdivmap").y + 70.0f);
+    EXPECT_GT (p ("phase").x, p ("lfo").x) << "repeat_hold's Target stays right";
+    for (const auto& e : g.edges)
+        EXPECT_FALSE (cordHitsABox (g, at, e)) << g.nodes[static_cast<std::size_t> (e.from)].id << " -> "
+                                                << g.nodes[static_cast<std::size_t> (e.to)].id;
+    float left = 1.0e9f, right = -1.0e9f;
+    for (std::size_t i = 0; i < at.size(); ++i)
+        left = std::min (left, at[i].x), right = std::max (right, at[i].x + g.nodes[i].span());
+    EXPECT_LT (right - left, 700.0f) << "narrow, not one wide row";
+    EXPECT_EQ (crossings (g, at), 0);
+}
+
 // 100 boxes (a random layered DAG) in under 5 ms (Debug).
 TEST (Layout, HundredBoxesAreQuick)
 {
