@@ -13,7 +13,7 @@ const yup::Color &ink = theme::colors.ink, &paper = theme::colors.surface, &grey
 } // namespace
 
 GamepadView::GamepadView (const ControllerState& s)
-    : state (s)
+    : liveState (s)
 {
 }
 
@@ -121,12 +121,13 @@ void GamepadView::paintDpad (yup::Graphics& g, yup::Rectangle<float> area, int d
 
 void GamepadView::paint (yup::Graphics& g)
 {
+    const ControllerState& state = replayed != nullptr ? *replayed : liveState;
     g.setFillColor (paper);
     g.fillAll();
 
     auto area = getLocalBounds().reduced (12.0f);
 
-    label (g, state.connected ? controllerName : yup::String ("no gamepad: connect one over USB or Bluetooth"),
+    label (g, replayed != nullptr ? yup::String ("replaying a take: the recorded controller") : state.connected ? controllerName : yup::String ("no gamepad: connect one over USB or Bluetooth"),
            area.removeFromTop (20.0f), 14.0f);
 
     if (! state.connected)

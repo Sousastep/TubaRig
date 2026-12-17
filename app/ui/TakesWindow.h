@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "app/RigSession.h"
+#include "engine/capture/LiveReplay.h"
+#include "engine/graph/Engine.h"
+
+#include <yup_gui_widgets/yup_gui_widgets.h>
+
+#include <functional>
+#include <memory>
+
+namespace tubarig
+{
+
+/** The Takes... window (PLAN_CAPTURE 12c): the takes in Application Support/TubaRig/takes with
+    their length and size; rename, notes, delete to the Trash; Restore take's rig / bindings (one
+    undo step each); and the replay strip: the dry waveform, Play / Stop, a loop region with a
+    muted pre-roll, A/B between heard.wav and the current rig. Replay runs through the live engine
+    with the current rig and bindings (Engine::startReplay); edits made meanwhile are ordinary
+    rig edits. Main thread. */
+class TakesWindow final : public yup::DocumentWindow
+{
+public:
+    TakesWindow (Engine& engine, RigSession& session, std::function<bool()> audioRunning, std::function<void (const yup::String&)> flash);
+    ~TakesWindow() override;
+
+    static yup::File getTakesDirectory();
+
+    /** Re-reads the takes folder (a new take, one deleted in Finder). */
+    void refresh();
+
+    /** 60 Hz, from the main window's timer: replay's position and status, the loop's next pass. */
+    void update();
+
+    /** A replay runs (the window may be hidden). */
+    bool isReplaying() const;
+    void stopReplay();
+
+    void resized() override;
+    void userTriedToCloseWindow() override { setVisible (false); }
+
+private:
+    class Content;
+    std::unique_ptr<Content> content;
+};
+
+} // namespace tubarig

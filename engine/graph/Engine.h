@@ -3,6 +3,7 @@
 
 #include "engine/analysis/TubaAnalyzer.h"
 #include "engine/bindings/BindingProgram.h"
+#include "engine/capture/LiveReplay.h"
 #include "engine/capture/TakeRecorder.h"
 #include "engine/core/Realtime.h"
 #include "engine/graph/RenderPlan.h"
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -43,22 +45,14 @@ struct EngineSnapshot
     std::uint32_t freshEpoch = 0;
 };
 
-/** Offline replay (PLAN_CAPTURE 12b) puts the tempo clock where a take's Ableton Link put it,
-    at the points in a callback where the take recorded it (capture::LinkChange::at). Audio
-    thread. */
-class ReplayClock
-{
-public:
-    virtual ~ReplayClock() = default;
-    virtual void apply (std::int32_t at, TempoClock& clock) noexcept TUBARIG_NONBLOCKING = 0;
-};
-
 /** Frees retired snapshots once the audio thread can no longer be using them.
     Non-audio threads only (mutex inside). */
 class ReleasePool
 {
 public:
-    explicit ReleasePool (const std::atomic<EngineSnapshot*>& audioAcquired);
+    /** kept: a second snapshot the audio thread may hold across callbacks (in-app replay holds
+        the one it runs while a newer one waits for its recorded callback). */
+    ReleasePool (const std::atomic<EngineSnapshot*>& audioAcquired, const std::atomic<EngineSnapshot*>& audioKept);
     ~ReleasePool();
 
     void retire (EngineSnapshot* snapshot);
@@ -67,6 +61,7 @@ public:
 
 private:
     const std::atomic<EngineSnapshot*>& acquired;
+    const std::atomic<EngineSnapshot*>& kept;
     std::mutex lock;
     std::vector<EngineSnapshot*> retired;
 };
@@ -198,14 +193,39 @@ public:
         into fresh nodes and binding blocks (empty delay lines, loops and latches), the analyser
         reset, and the output fading in from silence on the first callback that runs them, as at
         power on. fadeOut: fade the output out first (live; waits up to 200 ms for it). The clock
-        is untouched. Returns the compile error ("" = ok). */
-    std::string restartFresh (bool fadeOut);
+        is untouched. While it fades out the bindings don't tick; graph actions fired before it
+        and not popped yet go to applyPending (main thread: apply them to the rig model and
+        setRig(), so the fresh start compiles them) or are dropped. Returns the compile error
+        ("" = ok). */
+    std::string restartFresh (bool fadeOut, const std::function<void (const GraphAction&)>& applyPending = {});
 
     /** Offline replay only (no audio callback running): the clock's whole state. */
     void setClockState (const TempoClock::State& state) noexcept { tempoClock.setState (state); }
-    /** Offline replay: where the clock goes at Link's points in each callback (null = none).
-        Set it while no callback runs. */
-    void setReplayClock (ReplayClock* hook) noexcept { replayClock.store (hook, std::memory_order_release); }
+    /** Offline replay (no other callback running): one recorded callback, fed as the take
+        recorded it (its size, dry inputs, pad, MIDI, UI tempo commands, Link's clock changes);
+        MIDI out, OSC out and rumble are muted. outputs: hardware-numbered. */
+    void processRecorded (const capture::TakeFeeder::Callback& callback, float* const* outputs, int numOutputs) noexcept TUBARIG_NONBLOCKING;
+
+    /** In-app replay (PLAN_CAPTURE 12c), main thread. The live engine plays the take instead of
+        the mic and the gamepad (both ignored; the bindings see the recorded pad, MIDI, tempo
+        commands and Link changes); graph actions run as live (the app applies them; each rig
+        change lands on the callback the take recorded, waiting for its compile while the lead
+        lasts); MIDI out, OSC out and rumble are muted. It fades out what plays, restarts fresh
+        (restartFresh) and starts on the fresh start's first callback, from the take's start or
+        a region's pre-roll. The current rig and bindings play it. Refused while recording, with
+        power off, or at another sample rate. Returns "" or why not. */
+    std::string startReplay (std::shared_ptr<const capture::LoadedTake> take, const capture::ReplaySettings& settings,
+                             const std::function<void (const GraphAction&)>& applyPending = {});
+    /** Ends it (fading out when audio runs) and plays live again. Main thread. */
+    void stopReplay();
+    bool isReplaying() const noexcept { return replayOwned != nullptr; }
+    capture::ReplayStatus getReplayStatus() const;
+    /** A/B: heard.wav (true) or the current rig, switching on the same sample with a crossfade. */
+    void setReplayHeard (bool heard) noexcept;
+    /** The pad the bindings read during replay (the gamepad view shows it). False if none. */
+    bool getReplayPad (ControllerState& pad) const noexcept;
+    /** The take that replays (null when none). Main thread. */
+    std::shared_ptr<const capture::LoadedTake> getReplayTake() const;
     /** The graph actions the bindings have fired since this Engine was made (the last seq).
         Audio thread, or while no callback runs. */
     std::uint32_t getGraphActionsFired() const noexcept { return graphActions.getFired(); }
@@ -307,7 +327,8 @@ private:
     // Audio-thread hand-over
     std::atomic<EngineSnapshot*> current { nullptr };
     std::atomic<EngineSnapshot*> acquired { nullptr };
-    ReleasePool releasePool { acquired };
+    std::atomic<EngineSnapshot*> kept { nullptr };  // in-app replay: the snapshot it runs while a newer one waits
+    ReleasePool releasePool { acquired, kept };
 
     // Compile state (guarded by compileLock)
     mutable std::mutex compileLock;
@@ -337,8 +358,10 @@ private:
     std::optional<RigDescription> pending;
     bool recompilePending = false;  // bindings changed: recompile whatever rig is current then
     Origin pendingOrigin;           // what the queued requests are
+    std::deque<std::pair<RigDescription, Origin>> series;  // in-app replay: graph actions' rigs, compiled one by one
     bool workerBusy = false;        // the worker holds a request (restartFresh waits for it)
-    std::atomic<bool> freshWanted { false };  // restartFresh is waiting: the worker stops waiting for CPU
+    std::atomic<bool> freshWanted { false };
+    std::atomic<bool> bindingsHeld { false };  // restartFresh fading out: the bindings don't tick  // restartFresh is waiting: the worker stops waiting for CPU
     std::condition_variable workerIdle;
     bool quit = false;
     std::thread worker;
@@ -381,12 +404,42 @@ private:
     std::atomic<double> outputLatencyMicros { 0.0 };
     bool linkStartStopSync = false;                   // main thread
 
+    /** What replaces the device for one callback (replay). */
+    struct Feed
+    {
+        const TempoCommand* tempo = nullptr;  // applied before the bindings, as the UI's
+        int numTempo = 0;
+        ReplayClock* clock = nullptr;         // Link's recorded changes
+        int chunkLimit = 0;                   // > 0: chunks no longer than this (the take's block size)
+        bool bindings = true;                 // false: the bindings don't tick (replay fading out what played)
+    };
+    /** process() without replay. feed: replaying (the UI's tempo commands dropped, Link,
+        MIDI out, OSC out and rumble off); replay: hold a newer snapshot until its graph action's
+        recorded callback (LiveReplay). */
+    void processCore (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n,
+                      const ControllerState* pad, const MidiInputState* midi, const MidiInBatch* midiEvents,
+                      const Feed* feed, capture::LiveReplay* replay) noexcept TUBARIG_NONBLOCKING;
+    void processReplay (capture::LiveReplay& r, float* const* outputs, int numOutputs, int n) noexcept TUBARIG_NONBLOCKING;
+    bool runReplayCallback (capture::LiveReplay& r, int numOutputs) noexcept TUBARIG_NONBLOCKING;
+    void consumeReplay (capture::LiveReplay& r, float* const* outputs, int numOutputs, int n) noexcept TUBARIG_NONBLOCKING;
+    std::uint32_t peekEpoch() noexcept TUBARIG_NONBLOCKING;
+    void finishReplay (capture::LiveReplay& r, int state) noexcept TUBARIG_NONBLOCKING;
+    void removeReplay();
+
+    // In-app replay (PLAN_CAPTURE 12c)
+    std::unique_ptr<capture::LiveReplay> replayOwned;  // main thread
+    std::atomic<capture::LiveReplay*> replaySlot { nullptr };   // main -> audio
+    std::atomic<capture::LiveReplay*> replayInUse { nullptr };  // audio: the one this callback runs
+    std::atomic<std::uint32_t> latestGraphSeq { 0 };            // the newest graph action a published snapshot includes
+    std::atomic<std::uint32_t> replayLandedLive { 0 };          // the newest graph action the replay's take has landed (the engine's numbering)
+    std::atomic<std::uint64_t> publishedSnapshot { 0 }, runningSnapshot { 0 };  // ids: the newest published, the one the audio thread took up last
+    std::atomic<std::uint64_t> callbacksRun { 0 };              // so the main thread knows whether audio runs
+
     // Takes (PLAN_CAPTURE 12a)
     capture::TakeRecorder recorder;
     std::uint32_t seenGraphSeq = 0, seenManualEdits = 0;  // audio thread: of the last snapshot run
     std::uint64_t appliedSnapshot = 0;                    // audio thread: whose paramWrites were written
     std::uint32_t handledEpoch = 0;                       // audio thread: the fresh start it last began
-    std::atomic<ReplayClock*> replayClock { nullptr };
     mutable std::mutex takeLock;                          // lastTake
     capture::TakeSummary lastTake;
 

@@ -25,6 +25,7 @@
 #include "app/ui/GamepadView.h"
 #include "app/ui/MidiMonitorView.h"
 #include "app/ui/MidiWindow.h"
+#include "app/ui/TakesWindow.h"
 #include "app/ui/PaneZoom.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
@@ -742,7 +743,7 @@ private:
 
     void showOverflowMenu()
     {
-        constexpr int statusId = 1, themeLightId = 2, themeDarkId = 3, themeHcId = 4, followContrastId = 5, audioId = 6, midiId = 7, aiId = 8, recId = 9, transportFirst = 100;
+        constexpr int statusId = 1, themeLightId = 2, themeDarkId = 3, themeHcId = 4, followContrastId = 5, audioId = 6, midiId = 7, aiId = 8, recId = 9, takesId = 10, transportFirst = 100;
         overflowMenu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (overflowButton.getBounds()));
         if (hiddenItems & hideStatus)
         {
@@ -751,7 +752,10 @@ private:
         }
         transportBar.addMenuItems (*overflowMenu, transportMask (hiddenItems), transportFirst);
         if (hiddenItems & hideRec)
+        {
             overflowMenu->addItem (audio.getEngine().isRecording() ? "Stop recording (" + recText() + ")" : yup::String ("Record a take"), recId);
+            overflowMenu->addItem ("Takes...", takesId);
+        }
         if (hiddenItems & hideAudio)
         {
             overflowMenu->addItem ("Audio settings...", audioId);
@@ -802,6 +806,8 @@ private:
                 setAiControl (! aiControl.isEnabled());
             else if (chosen == recId)
                 toggleRecording();
+            else if (chosen == takesId)
+                showTakes();
             else if (chosen >= transportFirst)
                 transportBar.handleMenuItem (chosen, transportFirst);
         });
@@ -885,13 +891,24 @@ private:
     {
         auto& engine = audio.getEngine();
         const bool recording = engine.isRecording();
-        const auto text = recording ? "Rec " + recText() + (engine.isTakeDamaged() ? " !" : "") : yup::String ("Rec");
+        const bool replaying = engine.isReplaying();
+        auto text = recording ? "Rec " + recText() + (engine.isTakeDamaged() ? " !" : "") : yup::String ("Rec");
+        if (replaying)
+        {
+            const int seconds = static_cast<int> (engine.getReplayStatus().seconds);
+            text = "Replay " + yup::String (seconds / 60) + ":" + yup::String (seconds % 60).paddedLeft ('0', 2);
+        }
         if (recButton.getButtonText() != text)
             recButton.setButtonText (text);
         recButton.setRecording (recording);
         if (wasRecording && ! recording)
+        {
             reportTake (engine.getLastTake());  // power off, a device change or Stop ended it
+            if (takesWindow != nullptr)
+                takesWindow->refresh();
+        }
         wasRecording = recording;
+        wasReplaying = replaying;
     }
 
     void reportTake (const capture::TakeSummary& take)
@@ -915,6 +932,12 @@ private:
     void toggleRecording()
     {
         auto& engine = audio.getEngine();
+        if (engine.isReplaying())
+        {
+            flash ("A take is replaying: stop it in the Takes window to record");
+            showTakes();
+            return;
+        }
         if (engine.isRecording())
         {
             engine.stopTake();
@@ -937,6 +960,10 @@ private:
         settings.deviceInputs = audio.getNumHardwareInputs();
         settings.deviceOutputs = audio.getNumHardwareOutputs();
         settings.recordHeard = recordHeard;
+        // Graph actions fired before Rec and not applied yet: applied now, into the fresh start
+        // (so none lands during the take), and the take's rig is the rig after them
+        settings.applyGraphAction = [this] (const GraphAction& action) { rig.applyGraphAction (action); };
+        settings.currentRigJson = [this] { return rig.getModel().toJsonString().toStdString(); };
         if (const auto error = engine.startTake (settings); ! error.empty())
             flash ("Couldn't record: " + yup::String (error));
         else
@@ -947,8 +974,9 @@ private:
 
     void showRecMenu()
     {
-        constexpr int heardId = 1, revealId = 2;
+        constexpr int heardId = 1, revealId = 2, takesId = 3;
         recMenu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (recButton.getBounds()));
+        recMenu->addItem ("Takes... (replay, mix, restore)", takesId);
         recMenu->addItem ("Record what you hear too (heard.wav, doubles the size)", heardId, ! audio.getEngine().isRecording(), recordHeard);
         recMenu->addItem ("Show takes in Finder", revealId);
         recMenu->show ([this] (int chosen)
@@ -963,6 +991,8 @@ private:
                 getTakesDirectory().createDirectory();
                 getTakesDirectory().revealToUser();
             }
+            else if (chosen == takesId)
+                showTakes();
         });
     }
 
@@ -1095,8 +1125,20 @@ private:
     void timerCallback() override
     {
         updateAiClients();
-        if (audio.getEngine().isRecording() || wasRecording)
+        if (audio.getEngine().isRecording() || wasRecording || audio.getEngine().isReplaying() || wasReplaying)
             updateRecButton();
+        if (takesWindow != nullptr)
+            takesWindow->update();
+        if (audio.getEngine().getReplayPad (replayPad))
+        {
+            gamepadView.setReplayed (&replayPad);
+            if (gamepadView.isShowing())
+                gamepadView.repaint();
+        }
+        else
+        {
+            gamepadView.setReplayed (nullptr);
+        }
         // Nothing repaints unless it changed: with power off (meters frozen) the window is
         // still, except what the gamepad, the clock or the user moves
         if (gamepad.pollUi() > 0 && gamepadView.isShowing())
@@ -1186,6 +1228,16 @@ private:
         settingsWindow->toFront (true);
     }
 
+    void showTakes()
+    {
+        if (takesWindow == nullptr)
+            takesWindow = std::make_unique<TakesWindow> (audio.getEngine(), rig, [this] { return audio.isStarted(); },
+                                                         [this] (const yup::String& text) { flash (text); });
+        takesWindow->refresh();
+        takesWindow->setVisible (true);
+        takesWindow->toFront (true);
+    }
+
     void showMidiSettings()
     {
         if (midiWindow == nullptr)
@@ -1221,6 +1273,8 @@ private:
     yup::FileChooser::Ptr chooser;
     std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
     std::unique_ptr<MidiWindow> midiWindow;
+    std::unique_ptr<TakesWindow> takesWindow;
+    ControllerState replayPad;  // the pad a replaying take plays (the gamepad view shows it)
     bool redrawing = true, forceRedraw = false;
     int gainStripRevision = -1;
     int outputsRevision = -1;
@@ -1327,7 +1381,7 @@ private:
     RecButton recButton;
     static constexpr float recWidth = 130.0f;
     yup::PopupMenu::Ptr recMenu;
-    bool recordHeard = true, wasRecording = false;
+    bool recordHeard = true, wasRecording = false, wasReplaying = false;
     ControlContext controlContext { *this };
     AiControl aiControl { controlContext };  // after everything it reads, so it stops first
 

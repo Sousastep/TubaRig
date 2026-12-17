@@ -2,6 +2,7 @@
 // PLAN_CAPTURE 12b: a take starts from a fresh engine and replays offline bit for bit. The
 // threaded version (background compiles racing the audio thread) is `just replay-test`.
 #include "engine/bindings/BindingModel.h"
+#include "engine/capture/LiveReplay.h"
 #include "engine/capture/TakeReplay.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/GraphActionEdit.h"
@@ -12,6 +13,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstring>
+#include <functional>
 #include <memory>
 
 using namespace tubarig;
@@ -239,4 +242,273 @@ TEST (Replay, VariantSwapTakesTheCompiledValue)
     const auto jb = engine.getNodes()[1].node;
     ASSERT_NE (jb, digital);
     EXPECT_EQ (jb->getParam (jb->findParam ("feedback")), 20.0f);
+}
+
+//==============================================================================
+// In-app replay (PLAN_CAPTURE 12c): the live engine plays a take instead of the device.
+
+namespace
+{
+/** A take of Performance p: a ringing delay first (the fresh start cuts it), then ~2.5 s of the
+    scripted performance at callbacks of `block` and odd sizes, with a Rumble on button a. */
+std::shared_ptr<capture::LoadedTake> recordTake (Performance& p, const TempDir& tmp, int block, RumbleQueue& rumble, int& rumbled)
+{
+    p.bindings.addBlock ("rumble", "Rumble");
+    p.bindings.connect ("a", 0, "rumble", 0);
+    EXPECT_EQ (p.engine.setBindingsNow (BindingDescription::fromModel (p.bindings)), "");
+    p.engine.setRumbleQueue (&rumble);
+    for (int k = 0; k < static_cast<int> (p.rate * 0.3) / block; ++k)
+        p.run (block);
+    auto settings = p.settings (tmp.take ("take"));
+    settings.bindingsJson = p.bindings.toJsonString().toStdString();
+    EXPECT_EQ (p.engine.startTake (settings), "");
+    for (int k = 0; k < static_cast<int> (p.rate * 2.5) / block; ++k)
+        p.run (k % 3 == 0 ? block : block / 2 + 1);
+    const auto summary = p.engine.stopTake();
+    EXPECT_GE (summary.graphActions, 3u);
+    for (RumbleRequest r; rumble.pop (r);)
+        ++rumbled;
+    std::string error;
+    auto take = capture::loadTake (settings.folder, error);
+    EXPECT_EQ (error, "");
+    return take;
+}
+
+/** The device, while a take replays: loud noise on the mic, a gamepad pressing everything and
+    MIDI, none of which may reach the engine; the main thread applies the graph actions the
+    bindings fire (compiled at once, as setRigNow). Returns the device's output, and per device
+    callback where the take was before and after it. */
+struct Device
+{
+    struct Callback
+    {
+        std::uint64_t before = 0, after = 0;
+        std::vector<float> left;
+    };
+
+    std::vector<Callback> play (Performance& p, const std::vector<int>& sizes, int maxCallbacks, const std::function<void (int)>& each = {})
+    {
+        std::vector<Callback> out;
+        std::uint32_t junk = 99u;
+        ControllerState pad;
+        pad.connected = true;
+        pad.buttons = 0xffffffffu;  // everything held
+        auto midi = std::make_unique<MidiInputState>();
+        const MidiInRecord cc { 0, { 0xb0, 74, 3, 3 } };
+        midi->apply (0, cc.event);
+        for (int d = 0; d < maxCallbacks; ++d)
+        {
+            const auto status = p.engine.getReplayStatus();
+            if (! status.active || status.finished || status.looping)
+                break;
+            if (each)
+                each (d);
+            const int n = sizes[static_cast<std::size_t> (d) % sizes.size()];
+            std::vector<float> in (static_cast<std::size_t> (n)), l (static_cast<std::size_t> (n)), r (static_cast<std::size_t> (n));
+            for (auto& x : in)
+            {
+                junk = junk * 1664525u + 1013904223u;
+                x = static_cast<float> (static_cast<double> (junk >> 8) / 8388608.0 - 1.0);
+            }
+            const float* ins[] = { in.data() };
+            float* outs[] = { l.data(), r.data() };
+            const MidiInBatch batch { &cc, 1, 0 };
+            Callback c;
+            c.before = p.engine.getReplayStatus().position;
+            p.engine.process (ins, 1, outs, 2, n, &pad, midi.get(), &batch);
+            c.after = p.engine.getReplayStatus().position;
+            c.left = std::move (l);
+            out.push_back (std::move (c));
+            for (GraphAction action; p.engine.popGraphAction (action);)
+                if (applyGraphAction (p.model, action).commit)
+                    EXPECT_EQ (p.engine.setRigNow (RigDescription::fromModel (p.model), action.seq), "");
+        }
+        return out;
+    }
+};
+} // namespace
+
+// Replay from the take's start with its own rig and bindings, through Engine::process at other
+// device callback sizes, matches the take (and so offline replay) bit for bit, every recorded
+// callback and every sample the device gets; the mic, the gamepad and MIDI in are ignored, the
+// graph actions land on their recorded callbacks, rumble is muted.
+TEST (LiveReplay, FromTheStartMatchesTheTakeBitForBit)
+{
+    for (const double rate : { 44100.0, 96000.0 })
+        for (const int block : { 64, 333 })
+        {
+            TempDir tmp;
+            Performance p (rate, block);
+            RumbleQueue rumble;
+            int rumbled = 0;
+            const auto take = recordTake (p, tmp, block, rumble, rumbled);
+            ASSERT_NE (take, nullptr);
+            ASSERT_TRUE (take->heard.has_value());
+            EXPECT_GT (rumbled, 0);
+
+            // The take's own rig (its graph actions changed the model since)
+            ASSERT_TRUE (RigModel::fromJsonString (yup::String (take->rigJson), p.model).wasOk());
+            p.engine.setRig (RigDescription::fromModel (p.model));  // queued: the fresh start takes it
+            ASSERT_EQ (p.engine.startReplay (take, {}), "");
+            EXPECT_TRUE (p.engine.isReplaying());
+            EXPECT_NE (p.engine.startTake (p.settings (tmp.take ("again"))), "") << "no recording while replaying";
+
+            const std::vector<int> sizes = block == 64 ? std::vector<int> { 64, 17, 1, 50, 64 } : std::vector<int> { 100, 333, 7, 256 };
+            Device device;
+            const auto played = device.play (p, sizes, 1000000);
+            const auto status = p.engine.getReplayStatus();
+            EXPECT_TRUE (status.finished);
+            EXPECT_EQ (status.position, take->samples);
+            EXPECT_TRUE (status.exactPossible) << status.notes.size();
+            EXPECT_EQ (status.verified, take->control.callbacks.size());
+            EXPECT_EQ (status.diverged, 0u) << capture::describeStatus (status);
+            EXPECT_EQ (status.lateLandings, 0u);
+            EXPECT_EQ (status.underruns, 0u);
+
+            // Every sample the device got is heard.wav's (silence while the lead filled)
+            const auto& heard = take->heard->channels[0];
+            std::uint64_t compared = 0, differing = 0;
+            for (const auto& c : played)
+            {
+                ASSERT_LE (c.after - c.before, c.left.size());
+                for (std::uint64_t i = 0; i < c.after - c.before; ++i, ++compared)
+                    if (std::memcmp (&c.left[i], &heard[c.before + i], sizeof (float)) != 0)
+                        ++differing;
+                for (std::size_t i = c.after - c.before; i < c.left.size() && c.after < take->samples; ++i)
+                    EXPECT_EQ (c.left[i], 0.0f) << "priming is silent";
+            }
+            EXPECT_EQ (compared, take->samples);
+            EXPECT_EQ (differing, 0u);
+            int rumbledOnReplay = 0;
+            for (RumbleRequest r; rumble.pop (r);)
+                ++rumbledOnReplay;
+            EXPECT_EQ (rumbledOnReplay, 0) << "rumble is muted";
+
+            // Live again afterwards: the mic reaches the engine
+            p.engine.stopReplay();
+            EXPECT_FALSE (p.engine.isReplaying());
+            EXPECT_EQ (p.engine.startTake (p.settings (tmp.take ("again"))), "");
+            p.engine.stopTake();
+        }
+}
+
+// A/B: B plays heard.wav from the same sample, after a 20 ms crossfade; with another rig, A
+// differs. The region plays muted from its pre-roll, is heard from `from` and ends at `to`; a
+// looping region waits at its end for the app to restart it.
+TEST (LiveReplay, AbSwitchAndRegion)
+{
+    TempDir tmp;
+    Performance p (48000.0, 64);
+    RumbleQueue rumble;
+    int rumbled = 0;
+    const auto take = recordTake (p, tmp, 64, rumble, rumbled);
+    ASSERT_NE (take, nullptr);
+    const auto& heard = take->heard->channels[0];
+
+    ASSERT_TRUE (RigModel::fromJsonString (yup::String (take->rigJson), p.model).wasOk());
+    edits::setParam (p.model, "delay", "trim_in", -6.0f);  // a mix edit
+    p.engine.setRig (RigDescription::fromModel (p.model));
+    ASSERT_EQ (p.engine.startReplay (take, {}), "");
+    Device device;
+    const std::uint64_t switchAt = 48000;  // B from 1 s on
+    bool switched = false;
+    const auto played = device.play (p, { 64 }, 1000000, [&] (int)
+    {
+        if (! switched && p.engine.getReplayStatus().position >= switchAt)
+        {
+            p.engine.setReplayHeard (true);
+            switched = true;
+        }
+    });
+    ASSERT_TRUE (switched);
+    EXPECT_TRUE (p.engine.getReplayStatus().heard);
+    std::uint64_t sameBefore = 0, before = 0, sameAfter = 0, after = 0, switchedAt = 0;
+    for (const auto& c : played)
+        for (std::uint64_t i = 0; i < c.after - c.before; ++i)
+        {
+            const auto pos = c.before + i;
+            const bool same = std::memcmp (&c.left[i], &heard[pos], sizeof (float)) == 0;
+            if (switchedAt == 0 && pos >= switchAt && c.before >= switchAt)
+                switchedAt = c.before;
+            if (switchedAt == 0)
+            {
+                ++before;
+                sameBefore += same && heard[pos] != 0.0f ? 1u : 0u;
+            }
+            else if (pos >= switchedAt + 960)
+            {
+                ++after;
+                sameAfter += same ? 1u : 0u;
+            }
+        }
+    EXPECT_GT (before, 0u);
+    EXPECT_LT (sameBefore, before / 10) << "A is the edited rig";
+    EXPECT_EQ (sameAfter, after) << "B is heard.wav, sample for sample";
+    p.engine.stopReplay();
+
+    // A region with a pre-roll, looping
+    capture::ReplaySettings region;
+    region.from = 36000;   // 0.75 s
+    region.to = 72000;     // 1.5 s (the take is ~1.7 s)
+    region.preRollSeconds = 0.5;
+    region.loop = true;
+    ASSERT_EQ (p.engine.startReplay (take, region), "");
+    const auto loop = device.play (p, { 64 }, 1000000);
+    const auto status = p.engine.getReplayStatus();
+    EXPECT_TRUE (status.looping);
+    EXPECT_EQ (status.position, 72000u);
+    EXPECT_EQ (status.start, take->startOf[take->callbackAt (12000)]);
+    float beforeFrom = 0.0f, inRegion = 0.0f;
+    for (const auto& c : loop)
+        for (std::uint64_t i = 0; i < c.after - c.before; ++i)
+            (c.before + i < 36000 ? beforeFrom : inRegion) = std::max (c.before + i < 36000 ? beforeFrom : inRegion, std::abs (c.left[i]));
+    EXPECT_EQ (beforeFrom, 0.0f) << "the pre-roll is muted";
+    EXPECT_GT (inRegion, 0.01f);
+    p.engine.stopReplay();
+    EXPECT_FALSE (p.engine.isReplaying());
+}
+
+// A region's start gets the bypass and variant the take's graph actions had set by then; blocks
+// the take never switched keep the mix's settings.
+TEST (LiveReplay, RegionStartFoldsTheTakesSwitches)
+{
+    TempDir tmp;
+    Performance p (48000.0, 64);
+    RumbleQueue rumble;
+    int rumbled = 0;
+    const auto take = recordTake (p, tmp, 64, rumble, rumbled);
+    ASSERT_NE (take, nullptr);
+    ASSERT_FALSE (take->graphRigs.empty());
+
+    // The take's state at its last landing, and the start's
+    std::size_t lastLanding = 0;
+    std::uint32_t lastSeq = 0;
+    for (std::size_t k = 0; k < take->control.callbacks.size(); ++k)
+        if (take->control.callbacks[k].graphLanded.has_value())
+        {
+            lastLanding = k;
+            lastSeq = *take->control.callbacks[k].graphLanded;
+        }
+    ASSERT_GT (lastSeq, 0u);
+    RigModel model;
+    ASSERT_TRUE (RigModel::fromJsonString (yup::String (take->rigJson), model).wasOk());
+    edits::setParam (model, "delay", "trim_out", -3.0f);  // a mix edit stays
+    capture::foldTakeGraphState (model, *take, lastLanding + 1);
+    RigModel want;
+    for (const auto& [seq, json] : take->graphRigs)
+        if (seq == lastSeq)
+            ASSERT_TRUE (RigModel::fromJsonString (yup::String (json), want).wasOk());
+    const auto node = [] (const RigModel& m) { for (auto& n : RigDescription::fromModel (m).nodes) if (n.id == "delay") return n; return RigDescription::Node {}; };
+    const auto param = [] (const RigDescription::Node& n, const char* id) { for (auto& [pid, v] : n.params) if (pid == id) return v; return 0.0f; };
+    EXPECT_EQ (node (model).variant, node (want).variant);
+    EXPECT_EQ (param (node (model), "bypass"), param (node (want), "bypass"));
+    EXPECT_EQ (param (node (model), "trim_out"), -3.0f);
+
+    // At the start: the take's starting switches
+    capture::foldTakeGraphState (model, *take, 0);
+    RigModel start;
+    ASSERT_TRUE (RigModel::fromJsonString (yup::String (take->rigJson), start).wasOk());
+    EXPECT_EQ (node (model).variant, node (start).variant);
+    EXPECT_EQ (param (node (model), "bypass"), param (node (start), "bypass"));
+    EXPECT_EQ (param (node (model), "trim_out"), -3.0f);
 }

@@ -43,6 +43,19 @@
         [graph]  u32: the graph action whose rig change landed at this callback,
         [manual] u32: manual edits (mouse, AI, loads) landed so far,
         f64 beat position after the callback, u64 FNV-1a hash of the heard channels. */
+namespace tubarig
+{
+/** Replay (PLAN_CAPTURE 12b, 12c) puts the tempo clock where a take's Ableton Link put it,
+    at the points in a callback where the take recorded it (capture::LinkChange::at). Audio
+    thread. */
+class ReplayClock
+{
+public:
+    virtual ~ReplayClock() = default;
+    virtual void apply (std::int32_t at, TempoClock& clock) noexcept TUBARIG_NONBLOCKING = 0;
+};
+} // namespace tubarig
+
 namespace tubarig::capture
 {
 

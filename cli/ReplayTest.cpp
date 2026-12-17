@@ -16,6 +16,8 @@
 #include "ReplayTest.h"
 
 #include "engine/bindings/BindingModel.h"
+#include "engine/capture/LiveReplay.h"
+#include "engine/capture/TakeFeed.h"
 #include "engine/capture/TakeReplay.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/GraphActionEdit.h"
@@ -27,6 +29,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <thread>
@@ -282,6 +285,13 @@ Outcome run (const Scenario& s, const std::vector<float>& tuba, const yup::File&
     settings.deviceInputs = 1;
     settings.deviceOutputs = numOuts;
     settings.ringSeconds = 30.0;  // the audio thread runs faster than real time
+    const auto applyPending = [&] (const GraphAction& action)
+    {
+        if (applyGraphAction (model, action).commit)
+            engine.setRig (RigDescription::fromModel (model), action.seq);
+    };
+    settings.applyGraphAction = applyPending;
+    settings.currentRigJson = [&] { return model.toJsonString().toStdString(); };
     if (auto e = engine.startTake (settings); ! e.empty())
     {
         stop.store (true);
@@ -311,6 +321,75 @@ Outcome run (const Scenario& s, const std::vector<float>& tuba, const yup::File&
     const auto summary = engine.stopTake();
     stop.store (true);
     audio.join();
+
+    // In-app replay (12c): the same live engine plays the take back from its start with the
+    // take's rig, as the app does: an audio thread at other callback sizes (paced at 2x real
+    // time, so background compiles race it as they do live) with junk on the mic, the gamepad
+    // and MIDI, and the main thread applying the graph actions the bindings fire (setRig).
+    // Every recorded callback must match the take's hash.
+    std::string liveReport;
+    bool liveOk = s.manualEdit;
+    if (! s.manualEdit)
+    {
+        serviceMainThread();  // what the recording's last callbacks fired (applied, then replaced below)
+        std::string error;
+        const auto take = capture::loadTake (settings.folder, error, false);
+        if (take == nullptr || RigModel::fromJsonString (yup::String (take->rigJson), model).failed())
+            liveReport = "\n  in-app replay: can't load the take: " + error;
+        else
+        {
+            engine.setRig (RigDescription::fromModel (model));
+            if (auto e = engine.startReplay (take, {}); ! e.empty())
+                liveReport = "\n  in-app replay didn't start: " + e;
+            else
+            {
+                std::atomic<bool> liveStop { false };
+                std::thread device ([&]
+                {
+                    const int sizes[] = { maxBlock, maxBlock / 2 + 3, 1, maxBlock - 1 };
+                    std::vector<float> in (static_cast<std::size_t> (maxBlock)), outBuf (static_cast<std::size_t> (numOuts * maxBlock));
+                    std::vector<float*> outs (static_cast<std::size_t> (numOuts));
+                    for (int ch = 0; ch < numOuts; ++ch)
+                        outs[static_cast<std::size_t> (ch)] = outBuf.data() + ch * maxBlock;
+                    auto midi = std::make_unique<MidiInputState>();
+                    ControllerState junkPad;
+                    junkPad.connected = true;
+                    junkPad.buttons = 0xffffffffu;
+                    std::uint32_t junk = 5u;
+                    const auto t0 = std::chrono::steady_clock::now();
+                    std::uint64_t pos = 0;
+                    for (std::size_t k = 0; ! liveStop.load (std::memory_order_relaxed); ++k)
+                    {
+                        const int n = std::max (1, sizes[k % std::size (sizes)]);
+                        for (int i = 0; i < n; ++i)
+                        {
+                            junk = junk * 1664525u + 1013904223u;
+                            in[static_cast<std::size_t> (i)] = static_cast<float> (static_cast<double> (junk >> 8) / 8388608.0 - 1.0);
+                        }
+                        const float* ins[] = { in.data() };
+                        engine.process (ins, 1, outs.data(), numOuts, n, &junkPad, midi.get(), nullptr);
+                        pos += static_cast<std::uint64_t> (n);
+                        std::this_thread::sleep_until (t0 + std::chrono::duration<double> (static_cast<double> (pos) / s.rate / 2.0));
+                    }
+                });
+                for (;;)
+                {
+                    serviceMainThread();
+                    const auto st = engine.getReplayStatus();
+                    if (! st.active || st.finished)
+                        break;
+                    std::this_thread::sleep_for (std::chrono::milliseconds (2));
+                }
+                const auto st = engine.getReplayStatus();
+                liveStop.store (true);
+                device.join();
+                engine.stopReplay();
+                liveOk = st.finished && st.diverged == 0 && st.lateLandings == 0 && st.verified == take->control.callbacks.size();
+                liveReport = "\n  in-app: " + capture::describeStatus (st) + ", " + std::to_string (st.verified) + " of "
+                           + std::to_string (take->control.callbacks.size()) + " callbacks checked";
+            }
+        }
+    }
     if (s.link)
         engine.setLinkEnabled (false);
 
@@ -327,10 +406,11 @@ Outcome run (const Scenario& s, const std::vector<float>& tuba, const yup::File&
     char speed[64];
     std::snprintf (speed, sizeof (speed), " [replay %.1fx real time]", took > 0.0 ? summary.seconds / took : 0.0);
     outcome.report = std::string (head) + capture::describeReplay (result) + speed + linkNote;
+    outcome.report += liveReport;
     if (s.manualEdit)
         outcome.ok = result.error.empty() && ! result.nulls && ! result.exactExpected && summary.manualEdits > 0;  // it differs, and replay says why
     else
-        outcome.ok = result.error.empty() && result.nulls && result.exactExpected && ! summary.damaged;
+        outcome.ok = result.error.empty() && result.nulls && result.exactExpected && ! summary.damaged && liveOk;
     if (outcome.ok)
         folder.deleteRecursively();
     else
@@ -370,6 +450,8 @@ int runReplayTest()
     int failures = 0;
     for (const auto& s : scenarios)
     {
+        if (const char* only = std::getenv ("TUBARIG_REPLAY_TEST_ONLY"); only != nullptr && std::string (only) != s.name)
+            continue;  // one scenario, by name
         const auto o = run (s, wav->channels.front(), takes);
         std::printf ("%s %s\n", o.ok ? "PASS" : "FAIL", o.report.c_str());
         std::fflush (stdout);

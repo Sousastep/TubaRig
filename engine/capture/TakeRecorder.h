@@ -9,9 +9,15 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
+
+namespace tubarig
+{
+struct GraphAction;
+}
 
 namespace tubarig::capture
 {
@@ -35,6 +41,12 @@ struct TakeSettings
     bool fadeOut = true;                          // Engine::startTake: fade out before the fresh start (tests: false)
     int maxBlock = 0;                             // filled by Engine::startTake (the plan's chunk size)
     IoDirectory ioDirectory;                      // filled by Engine::startTake (the MIDI devices the bindings resolve)
+    /** Main thread, during Engine::startTake's fresh start: a graph action fired before the take
+        and not applied yet. Apply it to the rig and setRig() (it is compiled into the fresh
+        start, so none lands during the take). Unset: such actions are dropped. */
+    std::function<void (const GraphAction&)> applyGraphAction;
+    /** Then, if set: the rig as the app has it now (after those), for rig.tubarig.json. */
+    std::function<std::string()> currentRigJson;
     double ringSeconds = 4.0;                     // audio the rings hold if the writer stalls
     std::size_t controlRingBytes = 4u << 20;
     int writerIntervalMs = 10;

@@ -12,8 +12,9 @@ namespace tubarig
 {
 
 //==============================================================================
-ReleasePool::ReleasePool (const std::atomic<EngineSnapshot*>& audioAcquired)
+ReleasePool::ReleasePool (const std::atomic<EngineSnapshot*>& audioAcquired, const std::atomic<EngineSnapshot*>& audioKept)
     : acquired (audioAcquired)
+    , kept (audioKept)
 {
 }
 
@@ -36,10 +37,12 @@ int ReleasePool::collect()
     std::vector<EngineSnapshot*> toDelete;
     {
         const std::lock_guard<std::mutex> guard (lock);
+        // acquired first: the audio thread sets kept while it still holds the snapshot in acquired
         const auto* inUse = acquired.load (std::memory_order_seq_cst);
+        const auto* held = kept.load (std::memory_order_seq_cst);
         for (auto it = retired.begin(); it != retired.end();)
         {
-            if (*it != inUse)
+            if (*it != inUse && *it != held)
             {
                 toDelete.push_back (*it);
                 it = retired.erase (it);
@@ -66,6 +69,7 @@ Engine::Engine()
 
 Engine::~Engine()
 {
+    removeReplay();
     {
         const std::lock_guard<std::mutex> guard (queueLock);
         quit = true;
@@ -75,12 +79,14 @@ Engine::~Engine()
 
     // The audio device must be stopped before the engine is destroyed
     releasePool.retire (current.exchange (nullptr));
+    kept.store (nullptr);
     releasePool.collect();
 }
 
 void Engine::prepare (double newSampleRate, int maxBlockSize)
 {
     stopTake();  // a device or sample-rate change ends a take (audio is stopped)
+    removeReplay();  // and a replay
     {
         const std::lock_guard<std::mutex> guard (compileLock);
         sampleRate = newSampleRate;
@@ -110,8 +116,22 @@ void Engine::setRig (RigDescription rig, std::uint32_t graphActionSeq)
     }
     {
         const std::lock_guard<std::mutex> guard (queueLock);
-        pending = std::move (rig);
-        pendingOrigin.merge (originOf (graphActionSeq));
+        if (replayOwned != nullptr && graphActionSeq != 0)
+        {
+            // In-app replay: each graph action's rig is compiled on its own, so it can land on
+            // the callback the take recorded (a merged one would land with the later action's).
+            // It is the newest rig: an older manual request goes with it
+            Origin origin = originOf (graphActionSeq);
+            origin.merge (pendingOrigin);
+            pending.reset();
+            pendingOrigin = {};
+            series.push_back ({ std::move (rig), origin });
+        }
+        else
+        {
+            pending = std::move (rig);
+            pendingOrigin.merge (originOf (graphActionSeq));
+        }
     }
     queueSignal.notify_one();
 }
@@ -126,10 +146,12 @@ std::string Engine::setPower (bool on)
     if (! on)
     {
         stopTake();  // power off ends a take
+        stopReplay();  // and a replay
         {
             const std::lock_guard<std::mutex> guard (queueLock);
             pending.reset();
             pendingOrigin = {};
+            series.clear();
         }
         powered.store (false, std::memory_order_release);
         return {};  // the callback fades out; collectGarbage() or setPower (true) drops the plan
@@ -209,10 +231,25 @@ void Engine::setIoDirectory (IoDirectory directory)
     queueSignal.notify_one();
 }
 
-std::string Engine::restartFresh (bool fadeOut)
+std::string Engine::restartFresh (bool fadeOut, const std::function<void (const GraphAction&)>& applyPending)
 {
     if (! powered.load (std::memory_order_acquire))
         return "power is off";
+    if (fadeOut)
+    {
+        // As power off: the callback fades the output (and the input) out over powerFadeMs.
+        // The bindings stop ticking, so no graph action fires that would land after the start
+        bindingsHeld.store (true, std::memory_order_release);
+        powered.store (false, std::memory_order_release);
+        for (int i = 0; i < 200 && ! silent.load (std::memory_order_acquire); ++i)
+            std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    }
+    // Graph actions fired before and not applied yet: applied now (applyPending queues their
+    // rig: compiled into the fresh start below), or dropped
+    for (GraphAction action; graphActions.pop (action);)
+        if (applyPending)
+            applyPending (action);
+
     // The fresh start compiles the newest rig asked for: let a compile in progress finish,
     // then take what is queued, so nothing older lands after it
     Origin queued;
@@ -223,18 +260,16 @@ std::string Engine::restartFresh (bool fadeOut)
         workerIdle.wait (guard, [this] { return ! workerBusy; });
         newest = std::move (pending);
         pending.reset();
+        for (const auto& item : series)
+            pendingOrigin.merge (item.second);
+        if (! newest.has_value() && ! series.empty())
+            newest = std::move (series.back().first);  // a manual request after them would be in `pending`
+        series.clear();
         recompilePending = false;
         queued = pendingOrigin;
         pendingOrigin = {};
     }
     freshWanted.store (false, std::memory_order_release);
-    if (fadeOut)
-    {
-        // As power off: the callback fades the output (and the input) out over powerFadeMs
-        powered.store (false, std::memory_order_release);
-        for (int i = 0; i < 200 && ! silent.load (std::memory_order_acquire); ++i)
-            std::this_thread::sleep_for (std::chrono::milliseconds (1));
-    }
     {
         const std::lock_guard<std::mutex> guard (compileLock);
         if (newest.has_value())
@@ -243,6 +278,9 @@ std::string Engine::restartFresh (bool fadeOut)
         dropWhileOffLocked();  // fresh nodes at the next compile
         bindingState = {};     // fresh binding blocks
         ++freshEpoch;
+        // Nothing runs until the fresh plan is published (current is null): the bindings may
+        // tick again from its first callback on (the take's or replay's first)
+        bindingsHeld.store (false, std::memory_order_release);
         powered.store (true, std::memory_order_release);
     }
     return compileAndPublish (nullptr, {});
@@ -406,7 +444,7 @@ void Engine::waitForCpu (RigDescription& rig, Origin& origin)
         }
         std::this_thread::sleep_for (std::chrono::milliseconds (5));
         const std::lock_guard<std::mutex> guard (queueLock);
-        if (pending.has_value())
+        if (pending.has_value() && series.empty())  // (with a series queued, it comes after it)
         {
             rig = std::move (*pending);
             pending.reset();
@@ -439,16 +477,28 @@ void Engine::workerLoop()
     {
         std::optional<RigDescription> rig;
         Origin origin;
+        bool fromSeries = false;
         {
             std::unique_lock<std::mutex> guard (queueLock);
-            queueSignal.wait (guard, [this] { return quit || pending.has_value() || recompilePending; });
+            queueSignal.wait (guard, [this] { return quit || pending.has_value() || recompilePending || ! series.empty(); });
             if (quit)
                 return;
-            rig = std::move (pending);
-            pending.reset();
-            recompilePending = false;  // a rig compile picks up the current bindings too
-            origin = pendingOrigin;
-            pendingOrigin = {};
+            if (! series.empty())
+            {
+                // In-app replay's graph actions, one at a time (a manual request after them waits)
+                rig = std::move (series.front().first);
+                origin = series.front().second;
+                series.pop_front();
+                fromSeries = true;
+            }
+            else
+            {
+                rig = std::move (pending);
+                pending.reset();
+                recompilePending = false;  // a rig compile picks up the current bindings too
+                origin = pendingOrigin;
+                pendingOrigin = {};
+            }
             workerBusy = true;
         }
         struct Idle
@@ -464,6 +514,16 @@ void Engine::workerLoop()
             }
         } idle { *this };
         waitForTransition();
+        if (fromSeries)
+        {
+            // Replay holds a published snapshot until its graph action's recorded callback; the
+            // next one must not replace it before the audio thread has taken it up, unless the
+            // take landed a later action already (it merged them: this one never ran alone)
+            for (int i = 0; i < 2000 && ! quit && ! freshWanted.load (std::memory_order_acquire)
+                            && runningSnapshot.load (std::memory_order_acquire) < publishedSnapshot.load (std::memory_order_acquire)
+                            && replayLandedLive.load (std::memory_order_acquire) <= latestGraphSeq.load (std::memory_order_acquire); ++i)
+                std::this_thread::sleep_for (std::chrono::milliseconds (1));
+        }
         if (! rig.has_value())
         {
             compileAndPublish (nullptr, origin);  // bindings changed
@@ -473,7 +533,7 @@ void Engine::workerLoop()
         {
             // A newer request may have arrived while waiting: take it instead
             const std::lock_guard<std::mutex> guard (queueLock);
-            if (pending.has_value())
+            if (pending.has_value() && series.empty())
             {
                 rig = std::move (pending);
                 pending.reset();
@@ -547,6 +607,8 @@ void Engine::publish (std::unique_ptr<RenderPlan> plan, std::unique_ptr<BindingP
     livePlan = plan.get();
     auto* snapshot = new EngineSnapshot { std::move (plan), std::move (bindings), included.graphSeq, included.manual, ++snapshotCounter, freshEpoch };
     releasePool.retire (current.exchange (snapshot, std::memory_order_seq_cst));
+    publishedSnapshot.store (snapshot->id, std::memory_order_release);
+    latestGraphSeq.store (included.graphSeq, std::memory_order_release);  // in-app replay waits for it
 }
 
 void Engine::collectGarbage()
@@ -589,7 +651,44 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
                       const ControllerState* pad, const MidiInputState* midi, const MidiInBatch* midiEvents) noexcept TUBARIG_NONBLOCKING
 {
     const yup::ScopedNoDenormals noDenormals;
+    if (n <= 0)
+        return;
+    callbacksRun.fetch_add (1, std::memory_order_relaxed);
 
+    // In-app replay (PLAN_CAPTURE 12c): the take plays instead of the device's inputs. The
+    // main thread frees a replay only once this callback no longer names it (replayInUse)
+    auto* replay = replaySlot.load (std::memory_order_seq_cst);
+    for (;;)
+    {
+        replayInUse.store (replay, std::memory_order_seq_cst);
+        auto* again = replaySlot.load (std::memory_order_seq_cst);
+        if (again == replay)
+            break;
+        replay = again;
+    }
+    if (replay != nullptr && replay->state.load (std::memory_order_relaxed) != capture::LiveReplay::finished)
+    {
+        if (outputs == nullptr)
+            numOutputs = 0;
+        processReplay (*replay, outputs, numOutputs, n);
+        replayInUse.store (nullptr, std::memory_order_release);
+        return;
+    }
+    replayInUse.store (nullptr, std::memory_order_release);
+    processCore (inputs, numInputs, outputs, numOutputs, n, pad, midi, midiEvents, nullptr, nullptr);
+}
+
+void Engine::processRecorded (const capture::TakeFeeder::Callback& c, float* const* outputs, int numOutputs) noexcept TUBARIG_NONBLOCKING
+{
+    const yup::ScopedNoDenormals noDenormals;
+    const Feed feed { c.tempo, c.numTempo, c.clock, 0 };
+    processCore (c.inputs, c.numInputs, outputs, numOutputs, c.n, c.pad, c.midi, c.midiEvents, &feed, nullptr);
+}
+
+void Engine::processCore (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n,
+                          const ControllerState* pad, const MidiInputState* midi, const MidiInBatch* midiEvents,
+                          const Feed* feed, capture::LiveReplay* replaying) noexcept TUBARIG_NONBLOCKING
+{
     // Nothing to do for an empty block; missing pointer arrays mean no channels
     if (n <= 0)
         return;
@@ -612,6 +711,20 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
             break;
         snapshot = again;
     }
+    if (replaying != nullptr)
+    {
+        // In-app replay: a snapshot that includes a graph action whose recorded callback hasn't
+        // come yet waits; the one this replay ran last plays on (kept, so it isn't freed)
+        auto* held = kept.load (std::memory_order_relaxed);
+        if (snapshot != nullptr && held != nullptr && held != snapshot && replaying->toTake (snapshot->graphSeq) > replaying->landed)
+            snapshot = held;
+        else
+            kept.store (snapshot, std::memory_order_seq_cst);
+    }
+    else if (kept.load (std::memory_order_relaxed) != nullptr)
+    {
+        kept.store (nullptr, std::memory_order_seq_cst);
+    }
     if (snapshot != nullptr)
     {
         if (snapshot->freshEpoch != handledEpoch)
@@ -629,6 +742,7 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
         {
             // The plan's param values land with it, before the bindings tick (RenderPlan::paramWrites)
             appliedSnapshot = snapshot->id;
+            runningSnapshot.store (snapshot->id, std::memory_order_release);
             if (snapshot->plan != nullptr)
                 for (const auto& w : snapshot->plan->paramWrites)
                     w.node->setParam (w.index, w.value);
@@ -639,7 +753,7 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
     // counters and the MIDI state it started from (first callback), the pad, MIDI and tempo
     // commands, Link's changes to the clock, graph actions fired and rig changes landed, then
     // the audio. It begins on the first callback of its fresh start.
-    const bool capturing = recorder.begin (n, snapshot != nullptr ? snapshot->freshEpoch : 0);
+    const bool capturing = feed == nullptr && recorder.begin (n, snapshot != nullptr ? snapshot->freshEpoch : 0);
     if (capturing)
     {
         if (recorder.needsStart())
@@ -652,20 +766,27 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
         if (midiEvents != nullptr)
             recorder.noteMidi (*midiEvents);
     }
-    ReplayClock* replay = replayClock.load (std::memory_order_acquire);
+    ReplayClock* replay = feed != nullptr ? feed->clock : nullptr;
 
-    // Tempo commands from the UI take effect on sample 0 of this block (also while off)
+    // Tempo commands from the UI take effect on sample 0 of this block (also while off); a
+    // replay drops the UI's and applies the take's
     LinkBridge::Leads leads;
     for (TempoCommand command; tempoCommands.pop (command);)
     {
+        if (feed != nullptr)
+            continue;
         tempoClock.apply (command);
         leads.note (command.type);
         if (capturing)
             recorder.noteTempo (command);
     }
+    if (feed != nullptr)
+        for (int i = 0; i < feed->numTempo; ++i)
+            tempoClock.apply (feed->tempo[i]);
 
-    // Ableton Link: capture the session, send this block's local changes, follow it
-    LinkBridge* link = linkForAudio.load (std::memory_order_acquire);
+    // Ableton Link: capture the session, send this block's local changes, follow it (not
+    // while replaying: the take's Link changes come through `replay`)
+    LinkBridge* link = feed != nullptr ? nullptr : linkForAudio.load (std::memory_order_acquire);
     const auto clockBefore = capturing && link != nullptr ? tempoClock.getState() : TempoClock::State {};
     const bool linked = link != nullptr && link->beginBlock (tempoClock, n, leads);
     if (capturing && link != nullptr)
@@ -704,7 +825,7 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
     if (snapshot != nullptr && snapshot->plan != nullptr && snapshot->plan->maxBlock > 0)
     {
         auto& plan = *snapshot->plan;
-        if (snapshot->bindings != nullptr)
+        if (snapshot->bindings != nullptr && (feed == nullptr || feed->bindings) && ! bindingsHeld.load (std::memory_order_acquire))
         {
             // The bindings see the clock over this whole device block and the last block's
             // analysis; their tempo commands (Tap Tempo, Transport) apply before the audio, so
@@ -716,10 +837,10 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
             env.tempoSink = &bindingTempoCommands;
             env.time = static_cast<double> (tempoClock.getSampleCount()) / plan.sampleRate;
             env.samples = n;
-            env.rumble = rumbleQueue.load (std::memory_order_acquire);
+            env.rumble = feed != nullptr ? nullptr : rumbleQueue.load (std::memory_order_acquire);
             env.midi = midi;
-            env.midiOut = midiOutQueue.load (std::memory_order_acquire);
-            env.osc = oscOutQueue.load (std::memory_order_acquire);
+            env.midiOut = feed != nullptr ? nullptr : midiOutQueue.load (std::memory_order_acquire);
+            env.osc = feed != nullptr ? nullptr : oscOutQueue.load (std::memory_order_acquire);
             bindingTempoCommands.clear();
             snapshot->bindings->tick (pad != nullptr ? *pad : idlePad, static_cast<float> (n / plan.sampleRate), &graphActions, env);
             LinkBridge::Leads bindingLeads;
@@ -747,7 +868,7 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
 
         for (int offset = 0; offset < n;)
         {
-            const int chunk = std::min (n - offset, plan.maxBlock);
+            const int chunk = std::min (n - offset, feed != nullptr && feed->chunkLimit > 0 ? std::min (plan.maxBlock, feed->chunkLimit) : plan.maxBlock);
             const bool fading = computePowerGains (chunk);
             for (int ch = 0; ch < numInputs; ++ch)
             {
@@ -836,6 +957,30 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
 //==============================================================================
 std::string Engine::startTake (capture::TakeSettings settings)
 {
+    if (replayOwned != nullptr)
+        return "a take is replaying: stop it first";
+    if (! powered.load (std::memory_order_acquire))
+        return "power is off";
+
+    // From here to the fresh start the bindings don't tick: graph actions fired before and not
+    // applied yet are applied now (their rigs compiled into the fresh start, so none lands
+    // during the take and the take's rig.tubarig.json has them)
+    struct Release
+    {
+        std::atomic<bool>& held;
+        ~Release() { held.store (false, std::memory_order_release); }
+    } release { bindingsHeld };
+    bindingsHeld.store (true, std::memory_order_seq_cst);
+    // A callback ticking as it was set may still fire one: let it finish (if audio runs)
+    const auto ran = callbacksRun.load (std::memory_order_seq_cst);
+    for (int i = 0; i < 20 && callbacksRun.load (std::memory_order_seq_cst) < ran + 2; ++i)
+        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    for (GraphAction action; graphActions.pop (action);)
+        if (settings.applyGraphAction)
+            settings.applyGraphAction (action);
+    if (settings.currentRigJson)
+        settings.rigJson = settings.currentRigJson();
+
     double rate = 0.0;
     int block = 0;
     {
@@ -875,8 +1020,6 @@ std::string Engine::startTake (capture::TakeSettings settings)
         if (settings.heardChannels.empty())
             settings.heardChannels = heard;
     }
-    if (! powered.load (std::memory_order_acquire))
-        return "power is off";
     if (settings.linkPeers == 0)
         settings.linkPeers = getLinkPeers();
     std::uint32_t epoch = 0;

@@ -1,0 +1,675 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "TakesWindow.h"
+
+#include "app/audio/AudioEngine.h"
+#include "app/ui/TextDraw.h"
+#include "app/ui/Theme.h"
+#include "engine/bindings/BindingEdits.h"
+#include "engine/graph/RigEdits.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace tubarig
+{
+
+namespace
+{
+yup::String minutes (double seconds)
+{
+    seconds = std::max (0.0, seconds);
+    const int whole = static_cast<int> (seconds);
+    return yup::String (whole / 60) + ":" + yup::String (whole % 60).paddedLeft ('0', 2) + "." + yup::String (static_cast<int> ((seconds - whole) * 10.0));
+}
+
+std::uint64_t folderBytes (const yup::File& folder)
+{
+    std::uint64_t bytes = 0;
+    for (const auto& f : folder.findChildFiles (yup::File::findFiles, true))
+        bytes += static_cast<std::uint64_t> (f.getSize());
+    return bytes;
+}
+
+/** Sets a text property of take.json. */
+bool setTakeText (const yup::File& folder, const char* key, const yup::String& value)
+{
+    const auto file = folder.getChildFile ("take.json");
+    yup::var doc;
+    if (! file.existsAsFile() || yup::JSON::parse (file.loadFileAsString(), doc).failed() || doc.getDynamicObject() == nullptr)
+        return false;
+    doc.getDynamicObject()->setProperty (key, value);
+    return file.replaceWithText (yup::JSON::toString (doc));
+}
+} // namespace
+
+//==============================================================================
+class TakesWindow::Content final : public yup::Component
+{
+public:
+    Content (Engine& e, RigSession& s, std::function<bool()> running, std::function<void (const yup::String&)> f)
+        : engine (e)
+        , session (s)
+        , audioRunning (std::move (running))
+        , flash (std::move (f))
+    {
+        nameEditor.setMultiLine (false);
+        nameEditor.onReturnKey = [this] { rename(); };
+        nameEditor.onFocusLost = [this] { rename(); };
+        addAndMakeVisible (nameEditor);
+        notesEditor.setMultiLine (true);
+        notesEditor.onTextChange = [this] { notesDirty = true; };
+        notesEditor.onFocusLost = [this] { saveNotes(); };
+        addAndMakeVisible (notesEditor);
+
+        const auto button = [this] (yup::TextButton& b, const char* text, std::function<void()> click)
+        {
+            b.setButtonText (text);
+            b.onClick = std::move (click);
+            addAndMakeVisible (b);
+        };
+        button (playButton, "Play", [this] { isReplaying() ? stop() : play(); });
+        button (loopButton, "Loop: off", [this]
+        {
+            loop = ! loop;
+            loopButton.setButtonText (loop ? "Loop: on" : "Loop: off");
+        });
+        button (preRollButton, "Pre-roll 4 s", [this]
+        {
+            static constexpr double choices[] = { 0.0, 1.0, 2.0, 4.0, 8.0 };
+            std::size_t i = 0;
+            while (i < std::size (choices) && choices[i] <= preRoll)
+                ++i;
+            preRoll = choices[i % std::size (choices)];
+            preRollButton.setButtonText ("Pre-roll " + yup::String (static_cast<int> (preRoll)) + " s");
+            repaint();
+        });
+        button (abButton, "A: the rig", [this]
+        {
+            wantHeard = ! wantHeard;
+            engine.setReplayHeard (wantHeard);
+            updateButtons();
+        });
+        button (restoreRigButton, "Restore take's rig", [this] { restore (false); });
+        button (restoreBindingsButton, "Restore take's bindings", [this] { restore (true); });
+        button (deleteButton, "Delete (to Trash)", [this] { trash(); });
+        button (revealButton, "Show in Finder", [this]
+        {
+            if (selected >= 0)
+                rows[static_cast<std::size_t> (selected)].folder.revealToUser();
+            else
+                getTakesDirectory().revealToUser();
+        });
+        refresh();
+    }
+
+    // ==== The list
+    struct Row
+    {
+        yup::File folder;
+        capture::TakeInfo info;
+        bool readable = false;
+        std::uint64_t bytes = 0;
+    };
+
+    void refresh()
+    {
+        const auto keep = selected >= 0 ? rows[static_cast<std::size_t> (selected)].folder : yup::File();
+        rows.clear();
+        for (const auto& dir : getTakesDirectory().findChildFiles (yup::File::findDirectories, false))
+        {
+            Row r;
+            r.folder = dir;
+            if (const auto info = capture::readTakeInfo (dir.getFullPathName().toStdString()); info.has_value())
+            {
+                r.info = *info;
+                r.readable = true;
+            }
+            r.bytes = folderBytes (dir);
+            rows.push_back (std::move (r));
+        }
+        std::sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b) { return a.folder.getFileName() > b.folder.getFileName(); });  // newest first
+        selected = -1;
+        for (std::size_t i = 0; i < rows.size(); ++i)
+            if (rows[i].folder == keep)
+                selected = static_cast<int> (i);
+        if (selected < 0)
+            loadSelected();
+        updateButtons();
+        repaint();
+    }
+
+    void select (int index)
+    {
+        if (index == selected)
+            return;
+        saveNotes();
+        if (isReplaying())
+            stop();
+        selected = index;
+        loadSelected();
+        updateButtons();
+        repaint();
+    }
+
+    void loadSelected()
+    {
+        loaded.reset();
+        overview.clear();
+        from = to = 0;
+        loadError.clear();
+        if (selected < 0)
+        {
+            nameEditor.setText ({}, yup::dontSendNotification);
+            notesEditor.setText ({}, yup::dontSendNotification);
+            return;
+        }
+        const auto& row = rows[static_cast<std::size_t> (selected)];
+        nameEditor.setText (displayName (row), yup::dontSendNotification);
+        notesEditor.setText (yup::String (row.info.notes), yup::dontSendNotification);
+        notesDirty = false;
+        std::string error;
+        loaded = capture::loadTake (row.folder.getFullPathName().toStdString(), error);
+        if (loaded == nullptr)
+        {
+            loadError = yup::String (error);
+            return;
+        }
+        // The dry waveform, as min/max per column
+        const auto& dry = loaded->dry.channels;
+        if (! dry.empty() && ! dry.front().empty())
+        {
+            const auto& x = dry.front();
+            const std::size_t buckets = 2000;
+            const std::size_t per = std::max<std::size_t> (1, (x.size() + buckets - 1) / buckets);
+            for (std::size_t i = 0; i < x.size(); i += per)
+            {
+                float lo = 0.0f, hi = 0.0f;
+                for (std::size_t j = i; j < std::min (x.size(), i + per); ++j)
+                {
+                    lo = std::min (lo, x[j]);
+                    hi = std::max (hi, x[j]);
+                }
+                overview.emplace_back (lo, hi);
+            }
+        }
+        wantHeard = false;
+    }
+
+    static yup::String displayName (const Row& row)
+    {
+        // The folder is "<yyyy-mm-dd hh-mm-ss>[ name]"
+        const auto file = row.folder.getFileName();
+        return file.length() > 20 ? file.substring (20) : yup::String (row.info.name);
+    }
+
+    void rename()
+    {
+        if (selected < 0)
+            return;
+        auto& row = rows[static_cast<std::size_t> (selected)];
+        const auto name = nameEditor.getText().trim().replaceCharacters ("/:\\", "---");
+        if (name == displayName (row))
+            return;
+        const auto stamp = row.folder.getFileName().substring (0, 19);
+        const auto target = row.folder.getSiblingFile (name.isEmpty() ? stamp : stamp + " " + name);
+        if (target.exists())
+        {
+            status = "A take is already called that";
+            repaint();
+            return;
+        }
+        if (loaded != nullptr && isReplaying())
+            stop();
+        if (! row.folder.moveFileTo (target))
+        {
+            status = "Couldn't rename the take's folder";
+            repaint();
+            return;
+        }
+        setTakeText (target, "name", name);
+        row.folder = target;
+        refresh();
+        loadSelected();
+    }
+
+    void saveNotes()
+    {
+        if (! notesDirty || selected < 0)
+            return;
+        notesDirty = false;
+        auto& row = rows[static_cast<std::size_t> (selected)];
+        if (setTakeText (row.folder, "notes", notesEditor.getText()))
+            row.info.notes = notesEditor.getText().toStdString();
+    }
+
+    void trash()
+    {
+        if (selected < 0)
+            return;
+        if (isReplaying())
+            stop();
+        const auto folder = rows[static_cast<std::size_t> (selected)].folder;
+        loaded.reset();
+        if (! folder.moveToTrash())
+            status = "Couldn't move the take to the Trash";
+        else
+            flash ("Moved take " + folder.getFileName() + " to the Trash");
+        selected = -1;
+        refresh();
+    }
+
+    void restore (bool bindings)
+    {
+        if (selected < 0)
+            return;
+        const auto folder = rows[static_cast<std::size_t> (selected)].folder;
+        if (bindings)
+        {
+            BindingModel model;
+            if (auto r = BindingModel::loadFromFile (folder.getChildFile ("bindings.tubabind.json"), model); r.failed())
+            {
+                status = "The take's bindings don't load: " + r.getErrorMessage();
+                repaint();
+                return;
+            }
+            bedits::replaceAll (session.getBindingsForEdit(), model.getTree(), "Restore take's bindings");
+            session.commitBindings();
+            flash ("Restored the bindings the take started with (cmd+Z in the Bindings view undoes it)");
+        }
+        else
+        {
+            RigModel model;
+            if (auto r = RigModel::loadFromFile (folder.getChildFile ("rig.tubarig.json"), model); r.failed())
+            {
+                status = "The take's rig doesn't load: " + r.getErrorMessage();
+                repaint();
+                return;
+            }
+            edits::replaceAll (session.getModelForEdit(), model.getTree(), "Restore take's rig");
+            session.commit();
+            flash ("Restored the rig the take started with (cmd+Z undoes it)");
+        }
+    }
+
+    // ==== Replay
+    bool isReplaying() const { return engine.isReplaying(); }
+
+    void play()
+    {
+        if (loaded == nullptr)
+            return;
+        if (! audioRunning())
+        {
+            status = "No audio (--no-audio): nothing to replay through";
+            repaint();
+            return;
+        }
+        startPass();
+    }
+
+    /** Starts the replay (or a loop's next pass): the take's bypass and variant switches as they
+        were where it starts, then the engine's fresh start. */
+    void startPass()
+    {
+        capture::ReplaySettings s;
+        s.from = from;
+        s.to = to;
+        s.preRollSeconds = preRoll;
+        s.loop = loop;
+        s.heard = wantHeard;
+        const auto rate = loaded->control.sampleRate;
+        const auto preRollSamples = static_cast<std::uint64_t> (preRoll * rate);
+        const std::size_t k0 = from == 0 ? 0 : loaded->callbackAt (from > preRollSamples ? from - preRollSamples : 0);
+        if (capture::foldTakeGraphState (session.getModelForEdit(), *loaded, k0))
+            session.commit();
+        if (const auto e = engine.startReplay (loaded, s); ! e.empty())
+            status = "Can't replay: " + yup::String (e);
+        else
+            status.clear();
+        updateButtons();
+        repaint();
+    }
+
+    void stop()
+    {
+        engine.stopReplay();
+        updateButtons();
+        repaint();
+    }
+
+    void update()
+    {
+        const auto st = engine.getReplayStatus();
+        if (st.active && st.looping)
+            startPass();  // the loop's next pass, from its pre-roll
+        else if (st.active && st.finished)
+            stop();
+        if (st.active != shownActive || st.position != shownPosition || st.diverged != shownDiverged)
+        {
+            shownActive = st.active;
+            shownPosition = st.position;
+            shownDiverged = st.diverged;
+            updateButtons();
+            repaint();
+        }
+    }
+
+    void updateButtons()
+    {
+        const bool have = loaded != nullptr;
+        const bool playing = isReplaying();
+        playButton.setButtonText (playing ? "Stop" : "Play");
+        playButton.setEnabled (have || playing);
+        const bool heard = have && loaded->heard.has_value();
+        abButton.setEnabled (heard);
+        abButton.setButtonText (! heard ? "A/B: no heard.wav" : wantHeard ? "B: as heard" : "A: the rig");
+        restoreRigButton.setEnabled (selected >= 0);
+        restoreBindingsButton.setEnabled (selected >= 0);
+        deleteButton.setEnabled (selected >= 0);
+        nameEditor.setEnabled (selected >= 0);
+        notesEditor.setEnabled (selected >= 0);
+    }
+
+    // ==== Layout and drawing
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (12.0f);
+        listArea = area.removeFromTop (std::max (90.0f, area.getHeight() * 0.3f));
+        area.removeFromTop (8.0f);
+        auto nameRow = area.removeFromTop (26.0f);
+        nameLabel = nameRow.removeFromLeft (50.0f);
+        revealButton.setBounds (nameRow.removeFromRight (120.0f));
+        nameRow.removeFromRight (6.0f);
+        deleteButton.setBounds (nameRow.removeFromRight (140.0f));
+        nameRow.removeFromRight (6.0f);
+        nameEditor.setBounds (nameRow);
+        area.removeFromTop (6.0f);
+        auto notesRow = area.removeFromTop (54.0f);
+        notesLabel = notesRow.removeFromLeft (50.0f);
+        notesEditor.setBounds (notesRow);
+        area.removeFromTop (10.0f);
+        statusArea = area.removeFromBottom (34.0f);
+        area.removeFromBottom (6.0f);
+        auto restoreRow = area.removeFromBottom (26.0f);
+        restoreRigButton.setBounds (restoreRow.removeFromLeft (170.0f));
+        restoreRow.removeFromLeft (6.0f);
+        restoreBindingsButton.setBounds (restoreRow.removeFromLeft (200.0f));
+        area.removeFromBottom (6.0f);
+        auto controls = area.removeFromBottom (26.0f);
+        playButton.setBounds (controls.removeFromLeft (80.0f));
+        controls.removeFromLeft (6.0f);
+        loopButton.setBounds (controls.removeFromLeft (90.0f));
+        controls.removeFromLeft (6.0f);
+        preRollButton.setBounds (controls.removeFromLeft (110.0f));
+        controls.removeFromLeft (6.0f);
+        abButton.setBounds (controls.removeFromLeft (150.0f));
+        area.removeFromBottom (6.0f);
+        waveArea = area.withTrimmedTop (14.0f);
+        waveLabel = area.withHeight (14.0f);
+    }
+
+    void paint (yup::Graphics& g) override
+    {
+        const auto& c = theme::colors;
+        g.setFillColor (c.paper);
+        g.fillAll();
+        const auto theme = yup::ApplicationTheme::getGlobalTheme();
+        const auto font = theme->getDefaultFont().withHeight (13.0f);
+        const auto small = theme->getDefaultFont().withHeight (11.0f);
+
+        // The list
+        g.setStrokeColor (c.grey);
+        g.setStrokeWidth (1.0f);
+        g.strokeRect (listArea);
+        hits.clear();
+        const float rowH = 20.0f;
+        const int visible = std::max (1, static_cast<int> ((listArea.getHeight() - 4.0f) / rowH));
+        listScroll = std::clamp (listScroll, 0, std::max (0, static_cast<int> (rows.size()) - visible));
+        if (rows.empty())
+        {
+            g.setFillColor (c.dim);
+            text::fillLine (g, "No takes yet: press Rec in the main window to record one", font, listArea.reduced (8.0f, 2.0f).withHeight (rowH), yup::Justification::centerLeft);
+        }
+        for (int i = listScroll; i < static_cast<int> (rows.size()) && i < listScroll + visible; ++i)
+        {
+            const auto& r = rows[static_cast<std::size_t> (i)];
+            const yup::Rectangle<float> row (listArea.getX() + 2.0f, listArea.getY() + 2.0f + static_cast<float> (i - listScroll) * rowH, listArea.getWidth() - 4.0f, rowH);
+            if (i == selected)
+            {
+                g.setFillColor (c.blue.withAlpha (0.25f));
+                g.fillRect (row);
+            }
+            g.setFillColor (r.readable ? c.ink : c.grey);
+            text::fillLine (g, r.folder.getFileName(), font, row.withTrimmedLeft (6.0f).withWidth (row.getWidth() * 0.55f), yup::Justification::centerLeft);
+            yup::String right;
+            if (r.readable)
+                right << minutes (r.info.seconds) << "   " << yup::String (static_cast<double> (r.bytes) / (1024.0 * 1024.0), 1) << " MB"
+                      << (r.info.heard ? "" : "   no heard") << (r.info.damaged ? "   DAMAGED" : "") << (r.info.complete ? "" : "   incomplete");
+            else
+                right << "not a take";
+            g.setFillColor (r.info.damaged ? c.red : c.dim);
+            text::fillLine (g, right, small, row.withTrimmedRight (6.0f).withTrimmedLeft (row.getWidth() * 0.55f), yup::Justification::centerRight);
+            hits.push_back ({ row, i });
+        }
+
+        g.setFillColor (c.dim);
+        text::fillLine (g, "Name", small, nameLabel, yup::Justification::centerLeft);
+        text::fillLine (g, "Notes", small, notesLabel.withHeight (20.0f), yup::Justification::centerLeft);
+
+        // The replay strip
+        const auto st = engine.getReplayStatus();
+        const double rate = loaded != nullptr && loaded->control.sampleRate > 0.0 ? loaded->control.sampleRate : 48000.0;
+        const double total = loaded != nullptr ? static_cast<double> (loaded->samples) : 0.0;
+        g.setFillColor (c.dim);
+        yup::String head = "Dry input";
+        if (loaded != nullptr)
+        {
+            head << "   " << minutes (total / rate);
+            if (from > 0 || to > 0)
+                head << "   region " << minutes (static_cast<double> (from) / rate) << " - " << minutes (static_cast<double> (to > 0 ? to : loaded->samples) / rate)
+                     << " (double-click: all)";
+            else
+                head << "   click: play from there, drag: a region";
+        }
+        text::fillLine (g, head, small, waveLabel, yup::Justification::centerLeft);
+        g.setFillColor (c.surface);
+        g.fillRect (waveArea);
+        g.setStrokeColor (c.grey);
+        g.strokeRect (waveArea);
+        if (loaded == nullptr)
+        {
+            g.setFillColor (c.dim);
+            text::fillLine (g, selected < 0 ? yup::String ("Select a take") : "Can't load it: " + loadError, font, waveArea.reduced (8.0f), yup::Justification::center);
+        }
+        else if (total > 0.0)
+        {
+            const auto xAt = [&] (double sample) { return waveArea.getX() + static_cast<float> (sample / total) * waveArea.getWidth(); };
+            // The region and its pre-roll
+            const double end = static_cast<double> (to > 0 ? to : loaded->samples);
+            if (from > 0)
+            {
+                const double pre = std::max (0.0, static_cast<double> (from) - preRoll * rate);
+                g.setFillColor (c.grey.withAlpha (0.25f));
+                g.fillRect (xAt (pre), waveArea.getY(), xAt (static_cast<double> (from)) - xAt (pre), waveArea.getHeight());
+            }
+            if (from > 0 || to > 0)
+            {
+                g.setFillColor (c.blue.withAlpha (0.18f));
+                g.fillRect (xAt (static_cast<double> (from)), waveArea.getY(), xAt (end) - xAt (static_cast<double> (from)), waveArea.getHeight());
+            }
+            // The waveform
+            const float mid = waveArea.getCenterY(), half = waveArea.getHeight() * 0.5f - 2.0f;
+            g.setFillColor (c.ink);
+            const auto n = overview.size();
+            const int columns = static_cast<int> (waveArea.getWidth());
+            for (int x = 0; x < columns && n > 0; ++x)
+            {
+                const std::size_t a = static_cast<std::size_t> (x) * n / static_cast<std::size_t> (columns);
+                const std::size_t b = std::max (a + 1, static_cast<std::size_t> (x + 1) * n / static_cast<std::size_t> (columns));
+                float lo = 0.0f, hi = 0.0f;
+                for (std::size_t i = a; i < b && i < n; ++i)
+                {
+                    lo = std::min (lo, overview[i].first);
+                    hi = std::max (hi, overview[i].second);
+                }
+                const float top = mid - std::min (1.0f, hi) * half, bottom = mid - std::max (-1.0f, lo) * half;
+                g.fillRect (waveArea.getX() + static_cast<float> (x), top, 1.0f, std::max (1.0f, bottom - top));
+            }
+            // Where the speakers are
+            if (st.active && st.playing)
+            {
+                g.setFillColor (c.red);
+                g.fillRect (xAt (static_cast<double> (st.position)) - 1.0f, waveArea.getY(), 2.0f, waveArea.getHeight());
+            }
+        }
+
+        // Status
+        yup::String line1, line2;
+        if (! status.isEmpty())
+            line1 = status;
+        else if (st.active)
+        {
+            line1 = yup::String (capture::describeStatus (st)) + "   " + minutes (st.seconds);
+            if (! st.notes.empty())
+                line2 = "Not exact: " + yup::String (st.notes.front());
+            else
+                line2 = "Edits you make now change the rig as usual; the bindings play the take's controller.";
+        }
+        else if (loaded != nullptr)
+        {
+            const auto& info = loaded->info;
+            line1 << minutes (loaded->seconds()) << " at " << yup::String (loaded->control.sampleRate / 1000.0, 1) << " kHz, " << info.maxBlock
+                  << "-sample callbacks, " << static_cast<int> (info.graphActions) << " graph action(s)" << (info.heard ? ", heard.wav" : ", no heard.wav");
+            line2 = loaded->warnings.empty() ? yup::String ("Play replays it through the current rig and bindings; Restore puts back what it started with.")
+                                             : "Replay won't be exact: " + yup::String (loaded->warnings.front());
+        }
+        g.setFillColor (c.ink);
+        text::fillLine (g, line1, small, statusArea.withHeight (16.0f), yup::Justification::centerLeft);
+        g.setFillColor (c.dim);
+        text::fillLine (g, line2, small, statusArea.withTrimmedTop (17.0f), yup::Justification::centerLeft);
+    }
+
+    void mouseDown (const yup::MouseEvent& e) override
+    {
+        const auto p = e.getPosition();
+        for (const auto& [area, i] : hits)
+            if (area.contains (p))
+            {
+                select (i);
+                return;
+            }
+        if (waveArea.contains (p) && loaded != nullptr)
+        {
+            dragStart = sampleAt (p.getX());
+            dragging = false;
+        }
+        else
+        {
+            dragStart = -1;
+        }
+    }
+
+    void mouseDrag (const yup::MouseEvent& e) override
+    {
+        if (dragStart < 0 || loaded == nullptr)
+            return;
+        const auto now = sampleAt (e.getPosition().getX());
+        if (! dragging && std::abs (static_cast<double> (now - dragStart)) < pixelSamples() * 4.0)
+            return;
+        dragging = true;
+        from = static_cast<std::uint64_t> (std::min (now, dragStart));
+        to = static_cast<std::uint64_t> (std::max (now, dragStart));
+        repaint();
+    }
+
+    void mouseUp (const yup::MouseEvent& e) override
+    {
+        if (dragStart < 0 || loaded == nullptr)
+            return;
+        if (! dragging)
+        {
+            from = static_cast<std::uint64_t> (sampleAt (e.getPosition().getX()));  // play from here to the end
+            to = 0;
+        }
+        dragStart = -1;
+        if (isReplaying())
+            startPass();  // jump there
+        repaint();
+    }
+
+    void mouseDoubleClick (const yup::MouseEvent& e) override
+    {
+        if (waveArea.contains (e.getPosition()))
+        {
+            from = to = 0;
+            if (isReplaying())
+                startPass();
+            repaint();
+        }
+    }
+
+    bool mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel) override
+    {
+        if (! listArea.contains (e.getPosition()))
+            return false;
+        listScroll -= static_cast<int> (std::round (wheel.getDeltaY() * 3.0f));
+        repaint();
+        return true;
+    }
+
+private:
+    std::int64_t sampleAt (float x) const
+    {
+        const double t = std::clamp (static_cast<double> ((x - waveArea.getX()) / std::max (1.0f, waveArea.getWidth())), 0.0, 1.0);
+        return static_cast<std::int64_t> (t * static_cast<double> (loaded->samples));
+    }
+    double pixelSamples() const { return static_cast<double> (loaded->samples) / static_cast<double> (std::max (1.0f, waveArea.getWidth())); }
+
+    Engine& engine;
+    RigSession& session;
+    std::function<bool()> audioRunning;
+    std::function<void (const yup::String&)> flash;
+
+    std::vector<Row> rows;
+    int selected = -1, listScroll = 0;
+    std::vector<std::pair<yup::Rectangle<float>, int>> hits;
+    std::shared_ptr<capture::LoadedTake> loaded;
+    yup::String loadError, status;
+    std::vector<std::pair<float, float>> overview;
+    std::uint64_t from = 0, to = 0;
+    bool loop = false, wantHeard = false, notesDirty = false, dragging = false;
+    double preRoll = 4.0;
+    std::int64_t dragStart = -1;
+    bool shownActive = false;
+    std::uint64_t shownPosition = 0, shownDiverged = 0;
+
+    yup::TextEditor nameEditor, notesEditor;
+    yup::TextButton playButton, loopButton, preRollButton, abButton, restoreRigButton, restoreBindingsButton, deleteButton, revealButton;
+    yup::Rectangle<float> listArea, nameLabel, notesLabel, waveArea, waveLabel, statusArea;
+};
+
+//==============================================================================
+TakesWindow::TakesWindow (Engine& engine, RigSession& session, std::function<bool()> audioRunning, std::function<void (const yup::String&)> flash)
+    : yup::DocumentWindow (yup::ComponentNative::Options().withResizableWindow (true), theme::colors.paper)
+    , content (std::make_unique<Content> (engine, session, std::move (audioRunning), std::move (flash)))
+{
+    setTitle ("Takes");
+    addAndMakeVisible (*content);
+    centreWithSize ({ 760, 600 });
+}
+
+TakesWindow::~TakesWindow() = default;
+
+yup::File TakesWindow::getTakesDirectory() { return AudioEngine::getSettingsDirectory().getChildFile ("takes"); }
+
+void TakesWindow::refresh() { content->refresh(); }
+
+void TakesWindow::update() { content->update(); }
+
+bool TakesWindow::isReplaying() const { return content->isReplaying(); }
+
+void TakesWindow::stopReplay() { content->stop(); }
+
+void TakesWindow::resized() { content->setBounds (getLocalBounds()); }
+
+} // namespace tubarig

@@ -113,6 +113,11 @@ Sizes at 48 kHz: mono dry ~11.5 MB/min, stereo heard ~23 MB/min, control a few h
   usual; bound params stay locked, as live.
 - **A/B:** a toggle plays `heard.wav` (as recorded) or the current rig, switching on the same
   sample with a 20 ms crossfade.
+- **As built (12c):** the take's callbacks run 80 ms ahead of the device into a FIFO, each at
+  its recorded size, so a graph action's rig lands on its recorded callback (replay waits for its
+  compile while the lead lasts); from the take's start with its own rig it matches the take bit
+  for bit. A region starts from its pre-roll with the bypass and variant the take's graph actions
+  had set by then (other edits stay); binding latches start fresh there.
 
 ---
 
@@ -209,7 +214,8 @@ DSP measurement); **Sonnet** for 12c and the UI parts of 12e.
    it finds (expect: graph-action landing, background compile timing, any uninitialised state).
    Gates: `just replay-test` PASS, `just test`, `just rtsan`; the human records a real take with
    the gamepad and `tubarig-render --take` nulls it.
-3. **12c. In-app replay** (Sonnet; Opus for the engine side). A **Takes...** window: list,
+3. **12c. In-app replay** (Sonnet; Opus for the engine side). *Done 2026-12-17 (PROGRESS.md);
+   the human's mix on replay still to come.* A **Takes...** window: list,
    rename, notes, delete to Trash, sizes; a replay strip (the dry waveform, play / stop, loop
    region, pre-roll, A/B heard vs now). The engine's input switch between mic and take and
    the bindings' controller / MIDI / tempo source; outputs muted as §3. Restore take's rig /

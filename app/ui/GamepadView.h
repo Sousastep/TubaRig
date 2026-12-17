@@ -17,6 +17,14 @@ public:
     explicit GamepadView (const ControllerState& state);
 
     void setControllerName (const yup::String& name);
+    /** While a take replays (PLAN_CAPTURE 12c): show this pad instead (null: the live one). */
+    void setReplayed (const ControllerState* pad)
+    {
+        if (pad == replayed)
+            return;
+        replayed = pad;
+        repaint();
+    }
 
     void paint (yup::Graphics& g) override;
 
@@ -28,7 +36,8 @@ private:
     void paintDpad (yup::Graphics& g, yup::Rectangle<float> area, int direction);
     void label (yup::Graphics& g, const yup::String& text, yup::Rectangle<float> area, float height = 12.0f);
 
-    const ControllerState& state;
+    const ControllerState& liveState;
+    const ControllerState* replayed = nullptr;
     yup::String controllerName;
 };
 

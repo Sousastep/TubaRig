@@ -90,9 +90,11 @@ swap-test:
     ./build-rtsan/tubarig-render --edit-test --block 64
     ./build-rtsan/tubarig-render --edit-test --block 128
 
-# Exact offline replay (PLAN_CAPTURE 12b): scripted takes recorded as the app records them (an
-# audio thread, background compiles, graph actions, MIDI, Link), replayed offline, must null bit
-# for bit. Optimised RTSan build, so the capture path is checked for RT safety too
+# Exact replay (PLAN_CAPTURE 12b, 12c): scripted takes recorded as the app records them (an
+# audio thread, background compiles, graph actions, MIDI, Link), replayed offline and through the
+# live engine (in-app replay, at other callback sizes), must null bit for bit. Optimised RTSan
+# build, so the capture and replay paths are checked for RT safety too.
+# TUBARIG_REPLAY_TEST_ONLY=<scenario> runs one scenario
 replay-test:
     cmake --preset rtsan
     cmake --build --preset rtsan --target tubarig-render

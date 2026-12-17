@@ -818,3 +818,81 @@ should say `nulls (bit for bit)`. Use the build that recorded it (`just run` = D
   `tubarig-render` recipe yet for takes made with `just run-release`.
 - In-app replay (12c) can start the same way: `restartFresh`, then feed the take; it nulls only
   from the take's start.
+
+## 12c. Capture: in-app replay, the Takes window — 2026-12-17
+
+Third sub-step of milestone 12 (`PLAN_CAPTURE.md`). The human's answers: bound params stay locked
+(as live); edits during replay aren't counted anywhere; A/B is disabled without heard.wav; an
+80 ms lead; a region's start gets the take's bypass/variant switches.
+
+**Built.**
+- **Shared feeding** (`engine/capture/TakeFeed`): `loadTake` (control.bin, dry.wav, heard.wav,
+  the start rig/bindings and `graph/<seq>` rigs, into memory) and `TakeFeeder` (per recorded
+  callback: n, dry inputs, pad, MIDI state and events, UI tempo commands, Link's clock changes;
+  `verify` against the take's hash; `seek`, `clockAt` for regions). Offline replay now uses it
+  and `Engine::processRecorded`; `ReplayClock` moved to TakeFormat.h, `setReplayClock` is gone.
+- **In-app replay** (`engine/capture/LiveReplay`, `engine/graph/EngineReplay.cpp`):
+  `Engine::startReplay (take, settings)` / `stopReplay` / `getReplayStatus` / `setReplayHeard` /
+  `getReplayPad`. `Engine::process` is now a switch: replaying, the mic, gamepad and MIDI in
+  are ignored and `processReplay` runs; otherwise `processCore` (the old body).
+  - Start: fade out what plays (20 ms, the rig fed silence, bindings not ticking), drop graph
+    actions not yet applied, `restartFresh (false)`; the take begins on the fresh start's first
+    callback with the take's clock state.
+  - The take's callbacks run into a FIFO 80 ms ahead of the device (silent while it fills, then
+    up to 1.25 device blocks per callback), chunked at the take's block size. UI tempo
+    commands are dropped, Link isn't touched, MIDI out / OSC out / rumble are muted.
+  - **Graph actions run live** (the app applies them), and land on the recorded callback: while
+    replaying, `setRig` with a graph seq goes into a non-merging `series` the worker compiles one
+    at a time (not replacing one the audio thread hasn't taken up, unless the take landed a later
+    one with it); a newer snapshot is **held** (`kept`, which `ReleasePool` respects) until its
+    action's recorded landing; at a landing whose compile isn't published the replay waits (the
+    lead plays meanwhile; after 1 s it lands late and says so).
+  - A/B (raised-cosine 20 ms, sample-aligned with heard.wav), region gains (muted pre-roll,
+    20 ms fades at `from` and `to`), stop fade, loop (waits silent at `to`, the app restarts it),
+    per-callback hash check, the replayed pad for the gamepad view.
+- **Takes recorded from now on have no pre-take landings:** `startTake` holds the bindings
+  (no tick until the fresh start's first callback), applies actions fired before and not yet
+  applied through `TakeSettings::applyGraphAction` (the app's `RigSession::applyGraphAction`),
+  then reads the rig through `currentRigJson`. Before, an action fired within ~16 ms of Rec could
+  land inside the take (offline replay covered it with the saved rigs; in-app replay doesn't).
+- `capture::foldTakeGraphState`: sets the bypass/variant of the blocks the take's graph actions
+  switch to their state where a replay starts (else the take's start); other params untouched.
+- **Takes... window** (`app/ui/TakesWindow`; Rec's right-click menu, or the overflow menu): the
+  takes, newest first, with length, size, no heard / DAMAGED / incomplete; Name (renames the
+  folder `<stamp> name` and take.json), Notes (take.json), Delete (to Trash), Show in Finder;
+  the dry waveform (click: play from there, drag: a region, double-click: all), Play/Stop, Loop,
+  Pre-roll 0/1/2/4/8 s (default 4), A/B (disabled without heard.wav); Restore take's rig /
+  bindings (`edits::replaceAll` / `bedits::replaceAll`, one undo step each); status (exact so
+  far / differs from / not exact: why). While replaying, Rec reads "Replay m:ss" and opens the
+  window; the gamepad view shows the recorded pad.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+3 `LiveReplay.*`: from the start with the
+take's rig at 44.1/96 kHz × takes at 64/333 and device callbacks of other sizes (1–333), with
+noise on the mic, every button held and MIDI in: every recorded callback's hash and every
+device sample equal heard.wav, silence while priming, rumble muted, Rec refused while replaying
+and live again after; A/B: an edited rig differs, B is heard.wav sample for sample after the
+fade; a looping region is muted before `from`, ends at `to` and waits; the fold), `just rtsan`
+clean, `just replay-test` PASS (11/11, three Debug runs and the RTSan one; each take is now also
+replayed in-app on the same engine, audio thread at 2x real time with junk inputs and background
+compiles: all exact), `just swap-test` PASS (one run failed on one 300 %-of-budget block at 32
+samples, timing jitter; two reruns clean), `just canvas-fps 5 --no-audio` 60.0 fps (paint
+1.10 ms). Seen in the app (`--no-audio`): the Takes window lists the human's take and draws its
+waveform. **Not yet:** the human mixing a take on replay; replay with audio in the app.
+
+**Try.** `just run`. Right-click **Rec > Takes...**, pick a take: Play. It fades out, starts fresh
+and plays the take through the current rig (the gamepad view shows the recorded controller);
+tweak EQ, dynamics, levels as usual. **A/B** flips to what you heard while recording and back.
+Drag across the waveform for a region, Loop on: each pass starts 4 s early, muted. With the
+take's own rig (Restore take's rig first) the status line should say "replay exact so far".
+
+**Gotchas for next session (12d).**
+- Replay is exact only from the take's start, with its rig and bindings, the device at the
+  take's rate and a buffer no smaller than the take's, the same build config and a take
+  recorded after this change (older takes' pre-take landings aren't replayed in-app).
+- Knob edits during replay are heard 80 ms late (the lead).
+- A take is held in memory while selected (control.bin records are ~600 bytes per callback:
+  ~25 MB for a minute at 64 samples, plus the WAVs).
+- `restartFresh (fadeOut)` now holds the bindings while it fades; graph actions not popped by
+  then go to its `applyPending` or are dropped.
+- While a replay is active, graph-action `setRig` calls queue one by one (`Engine::series`).
+- `TUBARIG_REPLAY_TEST_ONLY=<name> just replay-test` runs one scenario.
