@@ -215,7 +215,7 @@ DSP measurement); **Sonnet** for 12c and the UI parts of 12e.
    Gates: `just replay-test` PASS, `just test`, `just rtsan`; the human records a real take with
    the gamepad and `tubarig-render --take` nulls it.
 3. **12c. In-app replay** (Sonnet; Opus for the engine side). *Done 2026-12-17 (PROGRESS.md);
-   the human's mix on replay still to come.* A **Takes...** window: list,
+   the human mixed a take on replay and A/B'd it.* A **Takes...** window: list,
    rename, notes, delete to Trash, sizes; a replay strip (the dry waveform, play / stop, loop
    region, pre-roll, A/B heard vs now). The engine's input switch between mic and take and
    the bindings' controller / MIDI / tempo source; outputs muted as §3. Restore take's rig /

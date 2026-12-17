@@ -877,7 +877,7 @@ replayed in-app on the same engine, audio thread at 2x real time with junk input
 compiles: all exact), `just swap-test` PASS (one run failed on one 300 %-of-budget block at 32
 samples, timing jitter; two reruns clean), `just canvas-fps 5 --no-audio` 60.0 fps (paint
 1.10 ms). Seen in the app (`--no-audio`): the Takes window lists the human's take and draws its
-waveform. **Not yet:** the human mixing a take on replay; replay with audio in the app.
+waveform. Checked by the human in the app: mixed a take on replay and A/B'd it ("It works!").
 
 **Try.** `just run`. Right-click **Rec > Takes...**, pick a take: Play. It fades out, starts fresh
 and plays the take through the current rig (the gamepad view shows the recorded controller);
