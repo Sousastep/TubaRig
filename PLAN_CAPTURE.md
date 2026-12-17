@@ -173,6 +173,27 @@ candidate can be shown on the canvas read-only ("Show candidate"), diffed agains
 5. Present: per candidate, what changed, the score against the reference, the pictures, and
    what the human should listen for. The human A/Bs in the app and applies one, or not.
 
+**12e decisions (the human's answers, 2026-12-17).**
+- **Score** (`compare`): a distance in dB, lower is better, always with its per-term breakdown:
+  (1) spectral shape: the weighted RMS over third-octave bands of Δ`rel_db` (the bands' 1 / 0.5
+  / 0.2 weights; integrated loudness is left out, it's a gain); (2) tilt below and above 500 Hz,
+  |Δ| dB/oct × 2 each; (3) band dynamics, the weighted RMS of Δ(p95 − p10) × 0.5; (4) |ΔLRA| and
+  |ΔPLR| × 0.5 each; (5) motion, the weighted RMS over octave bands of Δ`depth_at_db` at the
+  subdivisions × 0.5; (6) the tail at 300 ms × 0.25, only when both sides have ≥ 5 note ends;
+  (7) width per octave × 6 (weighted RMS), flagged when one side is mono. Across takes,
+  candidates rank by the **mean**; the worst take is shown too.
+- **Candidates are saved** in `Application Support/TubaRig/candidates/<name>/` (rig, bindings,
+  meta, kept renders): they survive a restart or rebuild. `drop_candidate` deletes the folder.
+- **Show candidate**: the canvases show it read-only with a banner (Apply… / Back to live),
+  added and changed blocks ringed, the inspector locked. **Playing it**: on replay, A/B's B side
+  can be the candidate's kept render (sample-aligned like heard.wav), so the live engine isn't
+  touched.
+- **Renders use a Release `tubarig-render`** (`just build` builds it; Debug with a note if it's
+  missing). Measured on the human's 107 s take: Release renders at 17× real time and analyses
+  at 50× (~13× together, one core); Debug 2.3×. The Release replay of the Debug-recorded take
+  nulled bit for bit. Kept render WAVs are capped at **2 GB** in all, oldest evicted first, and
+  deleted with their candidate.
+
 **Rendering cost.** A Release `tubarig-render` should run a typical rig at about 2.5× real time on
 one core (estimated from the live app's CPU; 12b measures it).
 Renders are child processes of the app at low priority (`nice`), at most `max(1, cores / 2 − 1)`
@@ -195,6 +216,12 @@ at once, so live audio is never starved. A render is cancelled if the human star
 | `apply_candidate` | Asks the human (a dialog in the app) before making it live; one undo step. |
 
 The edit tools gain `target`. Recording is never started by a tool (the human presses Rec).
+
+As built (12e): one more tool, **`get_job`**. A tool call has ~15 s and the app answers one
+request at a time, so renders and analyses run as jobs: `analyse_take`, `analyse_reference` and
+`render_candidates` return their results if they finish within 10 s (the app waits on its server
+thread, never the message thread), else `pending` and a job number for `get_job` (which waits up
+to 10 s again). `get_rig` / `get_bindings` take `target` too.
 
 ---
 
@@ -237,7 +264,8 @@ DSP measurement); **Sonnet** for 12c and the UI parts of 12e.
    peak at its rate in beats, mono vs wide noise, a decay of known time), and a render of each
    fixture rig analysed without error. `just rtsan` untouched (offline only).
 5. **12e. Candidates and the agent tools** (Opus for candidates and parallel rendering, Sonnet
-   for the dialogs and canvas view). §4–§5: candidates in `control::Controller`, `target` on
+   for the dialogs and canvas view). *Built 2026-12-17 (PROGRESS.md); the automated gates pass,
+   the live run with a real AI client waits for the human.* §4–§5: candidates in `control::Controller`, `target` on
    the edit tools, the tools, the render pool, the apply dialog, the MCP instructions for the
    workflow.
    Gates: `just test` (`Control*`: edits on a candidate leave live untouched; diff; apply is one

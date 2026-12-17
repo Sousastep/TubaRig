@@ -9,6 +9,9 @@
 
 #include <functional>
 #include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace tubarig
 {
@@ -36,6 +39,11 @@ public:
     /** A replay runs (the window may be hidden). */
     bool isReplaying() const;
     void stopReplay();
+
+    /** Where the A/B's other B sources come from: a take's kept candidate renders (12e). */
+    void setRenderSource (std::function<std::vector<std::pair<std::string, yup::File>> (const std::string& takeFolder)> rendersOf);
+    /** Selects the take, with B on that candidate's render (show_candidate with a take). */
+    void showCandidateRender (const std::string& takeFolder, const std::string& candidate);
 
     void resized() override;
     void userTriedToCloseWindow() override { setVisible (false); }

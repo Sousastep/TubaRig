@@ -45,6 +45,9 @@ public:
     /** Called after a Learn drop (e.g. to show a status line). */
     std::function<void (const yup::String& what)> onLearned;
 
+    /** Shows a candidate's bindings read-only (PLAN_CAPTURE 12e), `marked` ringed, no live
+        values, no settings panel; nullptr shows the live bindings again. */
+    void setPreview (const BindingModel* candidate, std::set<std::string> marked = {});
     Canvas& getCanvas() noexcept { return canvas; }
     Palette& getPalette() noexcept { return palette; }
     BindingSettingsPanel& getSettingsPanel() noexcept { return settings; }
@@ -80,6 +83,8 @@ private:
     void tidy();
 
     RigSession& session;
+    const BindingModel* preview = nullptr;
+    const BindingModel& shown() const { return preview != nullptr ? *preview : session.getBindings(); }
     Engine& engine;
     bool panelExternal = false;
     float paletteZoom = 1.0f, panelZoom = 1.0f;

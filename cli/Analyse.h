@@ -20,6 +20,8 @@ struct AnalyseArgs
     int pair = 1;               // --pair N: channels 2N-1, 2N
     std::string overlayPath;    // --overlay OTHER.json: the spectrum picture overlays it
     std::string label;          // --label: the name in pictures and comparisons
+    std::string keepPath;       // --keep OUT.wav: with a replayed take, its whole output (float32,
+                                // sample-aligned with heard.wav: the Takes window's A/B, 12e)
 };
 
 int runAnalyse (const AnalyseArgs& args);

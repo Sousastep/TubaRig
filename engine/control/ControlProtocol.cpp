@@ -16,7 +16,7 @@ constexpr const char* noArgs = R"json({"type":"object","properties":{},"addition
 
 const std::vector<Tool>& tools()
 {
-    static const std::vector<Tool> all {
+    static std::vector<Tool> all {
         { "status", "TubaRig status",
           "Overview of the running TubaRig: power, audio device, tempo, the rig's and bindings' names "
           "and sizes, and any compile error or unresolved binding Target. Call this first. TubaRig is a "
@@ -158,7 +158,112 @@ const std::vector<Tool>& tools()
         { "end_batch", "End the batch",
           "Ends the batch begin_batch started, folding its edits into one undo step.",
           noArgs, false },
+
+        // Reference mixing (PLAN_CAPTURE 12e): takes, references, analyses, candidates, renders
+        { "list_takes", "List takes",
+          "The takes the human recorded (newest first): the name to use as `take`, length, size, tempo, whether heard.wav "
+          "was kept, damage, manual edits made while recording (replay doesn't repeat them), notes. Recording is only "
+          "ever started by the human (the Rec button).",
+          noArgs },
+        { "get_take", "Describe a take",
+          "One take: its take.json (rate, block size, tempo, Link, graph actions, build) and the rig it started with.",
+          R"json({"type":"object","properties":{"take":{"type":"string","description":"As list_takes names it (a unique part is enough)"}},"required":["take"],"additionalProperties":false})json" },
+        { "add_reference", "Add a reference recording",
+          "Registers a reference mix: an absolute path to a WAV or AIFF (CAF, M4A, MP3 also read), an optional region in "
+          "seconds (e.g. the drop) and a name, and its tempo if known. The file is never copied: only its path, region and "
+          "SHA-256 are kept, and a missing or changed file is refused later. The same name replaces the entry.",
+          R"json({"type":"object","properties":{"path":{"type":"string"},"name":{"type":"string"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"},"tempo_bpm":{"type":"number"}},"required":["path"],"additionalProperties":false})json",
+          false },
+        { "list_references", "List references",
+          "The references added, with their region, tempo and whether the file is still there unchanged.",
+          noArgs },
+        { "analyse_take", "Analyse a take",
+          "Measures a take: as heard while recording (heard.wav, default), or rendered offline with the live rig "
+          "(\"live\") or a candidate (\"candidate:<name>\"), whole or a region. Returns the analysis JSON path (loudness, "
+          "third-octave spectrum and its dynamics, tilt, stereo, texture, decay, motion in beats), a summary, and three "
+          "PNGs (spectrogram, spectrum, envelopes): read them as images. Renders run in a background pool: if it isn't "
+          "done within ~10 s the reply has `pending` and a job: call get_job.",
+          R"json({"type":"object","properties":{"take":{"type":"string"},"as":{"type":"string","description":"heard (default), live, or candidate:<name>"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"},"tempo_bpm":{"type":"number","description":"Override the take's starting tempo"}},"required":["take"],"additionalProperties":false})json" },
+        { "analyse_reference", "Analyse a reference",
+          "Measures a reference's region (as analyse_take). Its tempo is the one given to add_reference, else detected "
+          "(70-180 BPM: give tempo_bpm for half- or double-time music). An analysis of the unchanged file is reused "
+          "(again: true redoes it).",
+          R"json({"type":"object","properties":{"name":{"type":"string"},"tempo_bpm":{"type":"number"},"again":{"type":"boolean"}},"required":["name"],"additionalProperties":false})json" },
+        { "compare", "Compare two analyses",
+          "Compares analysis a (a take or render) against b (usually reference:<name>): per-band deltas (b - a) of the "
+          "spectrum shape and its dynamics, loudness, LRA, PLR, true peak, tilt, width, texture, decay and modulation depth "
+          "by note value, and a score (a distance in dB, lower is closer) with its terms: spectrum shape (bands weighted "
+          "1 / 0.5 / 0.2 by the tuba's range), tilt, band dynamics, LRA, PLR, motion, tail, width. Also an overlay PNG of both spectra.",
+          R"json({"type":"object","properties":{"a":{"type":"string","description":"An analysis JSON path"},"b":{"type":"string","description":"An analysis JSON path, or reference:<name>"}},"required":["a","b"],"additionalProperties":false})json" },
+        { "create_candidate", "Create a candidate",
+          "Makes a candidate: a named copy of the rig and bindings to edit instead of the live ones (from the live rig, "
+          "a take's rig with \"take:<take>\", or another candidate). Edit it with the edit tools and target "
+          "\"candidate:<name>\": nothing is compiled or heard, the canvas doesn't move, and the 6 dB limit doesn't apply. "
+          "Candidates are saved and outlive the app.",
+          R"json({"type":"object","properties":{"name":{"type":"string"},"from":{"type":"string","description":"live (default), take:<take>, or candidate:<name>"},"notes":{"type":"string","description":"What it tries"}},"required":["name"],"additionalProperties":false})json",
+          false },
+        { "list_candidates", "List candidates",
+          "The candidates: where each came from, notes, how it differs from live (counts), the takes it was rendered on, and "
+          "whether the human applied it.",
+          noArgs },
+        { "diff_candidate", "Diff a candidate",
+          "What a candidate changes against live (or another candidate): blocks added, removed and changed (variant, params "
+          "from -> to), cords, binding blocks and settings, wires.",
+          R"json({"type":"object","properties":{"name":{"type":"string"},"against":{"type":"string","description":"live (default) or candidate:<name>"}},"required":["name"],"additionalProperties":false})json" },
+        { "drop_candidate", "Drop a candidate",
+          "Deletes a candidate: its saved rig and bindings and every render of it (the WAVs too).",
+          R"json({"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false})json",
+          false, true },
+        { "render_candidates", "Render candidates on takes",
+          "Renders every candidate (or \"live\") on every take offline, in parallel at low priority, replaying each take's "
+          "recorded playing, controller and MIDI through it, and analyses each. With `reference` (analysed first), each "
+          "render is scored against it and the candidates are ranked by their mean score over the takes (the worst take "
+          "shown too): score across several takes so a mix doesn't fit one performance. Render WAVs are kept for the "
+          "human's A/B (2 GB in all, oldest dropped). Returns a job: results arrive within ~10 s or through get_job.",
+          R"json({"type":"object","properties":{"candidates":{"type":"array","items":{"type":"string"},"minItems":1},"takes":{"type":"array","items":{"type":"string"},"minItems":1},"reference":{"type":"string","description":"A reference name"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"}},"required":["candidates","takes"],"additionalProperties":false})json" },
+        { "get_job", "Results of a render job",
+          "Waits up to ~10 s for a job (analyse_take, analyse_reference, render_candidates) and returns its results, or "
+          "`pending` with its progress.",
+          R"json({"type":"object","properties":{"job":{"type":"integer","minimum":1}},"required":["job"],"additionalProperties":false})json" },
+        { "show_candidate", "Show a candidate to the human",
+          "Shows a candidate read-only on the Rig and Bindings canvases (added and changed blocks ringed), with Apply... and "
+          "Back to live; name \"live\" goes back. With `take` (rendered already), the Takes window opens on it with A/B "
+          "flipping between the live rig and the candidate's render.",
+          R"json({"type":"object","properties":{"name":{"type":"string"},"take":{"type":"string"}},"required":["name"],"additionalProperties":false})json",
+          false },
+        { "apply_candidate", "Ask to apply a candidate",
+          "Asks the human (a dialog in TubaRig) to make a candidate live: the live rig and bindings become it, one undo step "
+          "in each editor. The reply comes before they answer; list_candidates shows `applied` once they accept.",
+          R"json({"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false})json",
+          false },
     };
+    // `target` on the reads of the rig and bindings and on every edit (12e)
+    static const bool targeted = []
+    {
+        static std::vector<std::string> schemas;  // keeps the edited schema text alive
+        schemas.reserve (all.size());
+        constexpr const char* target = R"json("target":{"type":"string","description":"live (default) or candidate:<name>: edit (or read) a candidate instead of the live rig"})json";
+        for (auto& t : all)
+        {
+            const std::string name = t.name;
+            const bool studio = name == "list_takes" || name == "get_take" || name == "add_reference" || name == "list_references"
+                             || name == "analyse_take" || name == "analyse_reference" || name == "compare" || name == "create_candidate"
+                             || name == "list_candidates" || name == "diff_candidate" || name == "drop_candidate"
+                             || name == "render_candidates" || name == "get_job" || name == "show_candidate" || name == "apply_candidate";
+            if (studio || (t.readOnly && name != "get_rig" && name != "get_bindings"))
+                continue;
+            std::string schema = t.inputSchema;
+            const auto at = schema.find ("\"properties\":{");
+            if (at == std::string::npos)
+                continue;
+            const auto insert = at + std::string ("\"properties\":{").size();
+            schema.insert (insert, std::string (target) + (schema[insert] == '}' ? "" : ","));
+            schemas.push_back (schema);
+            t.inputSchema = schemas.back().c_str();
+        }
+        return true;
+    }();
+    (void) targeted;
     return all;
 }
 

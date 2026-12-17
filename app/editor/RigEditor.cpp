@@ -118,7 +118,7 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintMeters (g, box, r); };
     canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
     {
-        const auto node = session.getModel().findNode (yup::String (id));
+        const auto node = shown().findNode (yup::String (id));
         const auto* entry = node.isValid() ? findCatalogEntry (prop (node, ids::type), prop (node, ids::variant)) : nullptr;
         if (entry == nullptr)
             return {};
@@ -210,7 +210,7 @@ void RigEditor::rebuild()
 
     std::vector<CanvasBox> boxes;
     std::vector<CanvasCord> cords;
-    const auto& tree = session.getModel().getTree();
+    const auto& tree = shown().getTree();
     for (int i = 0; i < tree.getNumChildren(); ++i)
     {
         const auto c = tree.getChild (i);
@@ -246,7 +246,7 @@ void RigEditor::rebuild()
             // Modulation cords are thin and in the mod colour; their kind is the source outlet's
             const auto from = prop (c, ids::from);
             const int fromPort = static_cast<int> (c.getProperty (ids::fromPort));
-            const auto node = session.getModel().findNode (yup::String (from));
+            const auto node = shown().findNode (yup::String (from));
             const auto* entry = node.isValid() ? findCatalogEntry (prop (node, ids::type), prop (node, ids::variant)) : nullptr;
             const bool mod = entry != nullptr && fromPort >= 0 && fromPort < entry->numOutputs
                           && entry->outputKinds[static_cast<std::size_t> (fromPort)] == PortKind::mod;
@@ -260,6 +260,19 @@ void RigEditor::rebuild()
         canvas.centreOnBoxes();
         centrePending = false;
     }
+}
+
+void RigEditor::setPreview (const RigModel* candidate, std::set<std::string> marked)
+{
+    const bool entering = preview == nullptr && candidate != nullptr;
+    preview = candidate;
+    canvas.setReadOnly (candidate != nullptr);
+    canvas.setMarked (candidate != nullptr ? std::move (marked) : std::set<std::string> {});
+    inspector.setPreview (candidate);
+    palette.setEnabled (candidate == nullptr);
+    if (entering)
+        canvas.clearSelection();
+    rebuild();
 }
 
 void RigEditor::update (bool live)
@@ -285,12 +298,16 @@ void RigEditor::highlight (const std::set<std::string>& ids)
 
 void RigEditor::undo()
 {
+    if (preview != nullptr)
+        return;
     if (session.getModelForEdit().getUndoManager().undo())
         commit();
 }
 
 void RigEditor::redo()
 {
+    if (preview != nullptr)
+        return;
     if (session.getModelForEdit().getUndoManager().redo())
         commit();
 }
@@ -301,6 +318,8 @@ bool RigEditor::handleKey (const yup::KeyPress& key)
     if (! mods.isCommandDown())
         return false;
     const int k = key.getKey();
+    if (preview != nullptr && k != yup::KeyPress::textAKey && k != yup::KeyPress::textCKey)
+        return true;  // read-only: nothing that edits
     if (mods.isShiftDown() && mods.isAltDown() && (k == yup::KeyPress::textHKey || k == yup::KeyPress::textVKey))
         arrange (k == yup::KeyPress::textHKey ? 1 : 2);
     else if (k == yup::KeyPress::textZKey)
@@ -313,7 +332,7 @@ bool RigEditor::handleKey (const yup::KeyPress& key)
         if (sel.empty())
             return true;
         const std::vector<std::string> chosen (sel.begin(), sel.end());
-        clipboard = edits::copyBlocks (session.getModel(), chosen);
+        clipboard = edits::copyBlocks (shown(), chosen);
         pastes = 0;
         if (k == yup::KeyPress::textXKey)
         {
@@ -334,7 +353,7 @@ bool RigEditor::handleKey (const yup::KeyPress& key)
     else if (k == yup::KeyPress::textAKey)
     {
         std::set<std::string> all;
-        const auto& tree = session.getModel().getTree();
+        const auto& tree = shown().getTree();
         for (int i = 0; i < tree.getNumChildren(); ++i)
             if (tree.getChild (i).getType() == ids::Node)
                 all.insert (prop (tree.getChild (i), ids::id));
@@ -391,6 +410,8 @@ void RigEditor::paintAnalysis (yup::Graphics& g, yup::Rectangle<float> r)
 
 void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r)
 {
+    if (preview != nullptr)
+        return;  // a candidate isn't playing
     if (box.label == "Pitch Tracker")
         paintAnalysis (g, r);
     const auto* m = meters.find (box.id);
@@ -552,6 +573,8 @@ void RigEditor::paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, co
 
 void RigEditor::dropFromPalette (const std::string& type, const std::string& variant, yup::Point<float> canvasScreen)
 {
+    if (preview != nullptr)
+        return;
     auto& model = session.getModelForEdit();
     const auto* entry = findCatalogEntry (type, variant);
     if (entry == nullptr)

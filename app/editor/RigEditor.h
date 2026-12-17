@@ -43,6 +43,11 @@ public:
         left stale while hidden (AI control's edits). */
     void highlight (const std::set<std::string>& ids);
 
+    /** Shows a candidate read-only (PLAN_CAPTURE 12e): its blocks and cords, `marked` ringed,
+        no meters, the inspector locked; nullptr shows the live rig again. Call it again (same
+        model) after the candidate changes. */
+    void setPreview (const RigModel* candidate, std::set<std::string> marked = {});
+    bool isPreviewing() const noexcept { return preview != nullptr; }
     Canvas& getCanvas() noexcept { return canvas; }
     Inspector& getInspector() noexcept { return inspector; }
     Palette& getPalette() noexcept { return palette; }
@@ -85,6 +90,8 @@ private:
     RigSession& session;
     Engine& engine;
     MeterBank& meters;
+    const RigModel* preview = nullptr;
+    const RigModel& shown() const { return preview != nullptr ? *preview : session.getModel(); }
     bool panelExternal = false;
     float paletteZoom = 1.0f, panelZoom = 1.0f;
     unsigned shownOnsets = 0;

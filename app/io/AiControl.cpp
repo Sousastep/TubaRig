@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "app/io/AiControl.h"
 
+#include "engine/control/Studio.h"
+
 #include <yup_events/yup_events.h>
 
 #include <atomic>
@@ -31,6 +33,7 @@ bool writePrivateFile (const yup::File& file, const yup::String& text)
 struct AiControl::Shared
 {
     control::Context* context = nullptr;  // message thread only
+    control::Studio* studio = nullptr;    // its waitForJob: any thread
     control::Controller controller;       // message thread only
     std::atomic<bool> closing { false };
 };
@@ -40,12 +43,14 @@ AiControl::AiControl (control::Context& context)
     , server ([this] (const yup::String& tool, const yup::var& args) { return dispatch (tool, args); })
 {
     shared->context = &context;
+    shared->studio = context.studio();
 }
 
 AiControl::~AiControl()
 {
     shared->closing = true;  // a request waiting on the message thread gives up at once
     shared->context = nullptr;
+    shared->studio = nullptr;
     setEnabled (false);
 }
 
@@ -83,14 +88,39 @@ bool AiControl::setEnabled (bool on)
 
 control::Reply AiControl::dispatch (const yup::String& tool, const yup::var& args)
 {
+    // A render job (12e): wait for it here, on the server thread, never on the message thread
+    constexpr int jobWaitMs = 10000;
+    if (tool == "get_job")
+        if (auto* studio = shared->studio)
+            studio->waitForJob (static_cast<int> (args.getProperty ("job", 0)), jobWaitMs);
+
+    auto reply = runOnMessageThread (tool, args);
+
+    if (reply.ok && tool != "get_job" && static_cast<bool> (reply.result.getProperty ("pending", false)) && reply.result.hasProperty ("job"))
+        if (auto* studio = shared->studio)
+        {
+            const int job = static_cast<int> (reply.result.getProperty ("job", 0));
+            studio->waitForJob (job, jobWaitMs);
+            auto args2 = control::object();
+            control::set (args2, "job", job);
+            reply = runOnMessageThread ("get_job", args2);
+        }
+    return reply;
+}
+
+control::Reply AiControl::runOnMessageThread (const yup::String& tool, const yup::var& args)
+{
     // Server thread: the models live on the message thread, so the tool runs there
     struct Pending
     {
         yup::WaitableEvent done;
         control::Reply reply = control::Reply::failure ("TubaRig is closing");
     };
-    // Pace edits so each one can be seen landing on the canvas (this thread waits, not the UI)
-    if (const auto* t = control::findTool (tool); t != nullptr && ! t->readOnly)
+    // Pace live edits so each one can be seen landing on the canvas (this thread waits, not the
+    // UI); a candidate's edits aren't shown, so they aren't paced
+    const auto target = args.getProperty ("target", "live").toString();
+    if (const auto* t = control::findTool (tool); t != nullptr && ! t->readOnly && (target.isEmpty() || target == "live")
+                                                  && ! control::Studio::handles (tool))
     {
         const auto wait = lastEdit + editPaceMs - yup::Time::getMillisecondCounterHiRes();
         if (wait > 0.0)

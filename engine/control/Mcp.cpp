@@ -62,7 +62,29 @@ const char* McpSession::instructions()
            "AnalogTrigger, DPad, MidiCC, ...) through shapers (Deadzone, SplitAxes, Scale, Curve) into a Target "
            "that moves a Rig param. Leave out x / y when adding blocks: TubaRig places each new block from its "
            "cords as you wire it. If a build still looks untidy, call arrange (scope touched) on that canvas; "
-           "don't place boxes with move_blocks. Tuba content is mostly 30 Hz to 2 kHz.";
+           "don't place boxes with move_blocks. Tuba content is mostly 30 Hz to 2 kHz.\n\n"
+           "Mixing against a reference (the human records takes with Rec; you never start recording): "
+           "(1) list_takes and list_references (add_reference registers a WAV/AIFF by path, with the region "
+           "the human means, e.g. the drop); analyse_reference and analyse_take (as heard, or as \"live\"); read "
+           "the PNGs they return as images, and compare the take against reference:<name>. "
+           "(2) Explain the differences in musical terms: darker above 1 kHz, less sub, no pumping, a 1/8 "
+           "synced wobble in the reference, a longer tail, more drive. The reference is a whole mix: weigh the "
+           "tuba's range (the bands' weights) and say what you can't tell. "
+           "(3) Mix: never change the live rig yourself. create_candidate copies it; edit the copy with the "
+           "usual edit tools and target \"candidate:<name>\" (params only: EQ, dynamics, gains, sends). Make a "
+           "few candidates, render_candidates them on every take the human chose (several takes, so the mix "
+           "doesn't fit one performance) with reference set, and keep the best few by mean score; the score "
+           "is a distance in dB, lower is closer, and its terms say where. Modulation below ~1 Hz is usually "
+           "phrase shape: compare depth by note value. "
+           "(4) Suggest structure from the catalog (list_effect_blocks, describe_effect_block, the binding "
+           "blocks): e.g. a sidechained compressor for pumping, LFO JB into a JB LPF for a synced wobble, an "
+           "Octaver for sub, a Reverb for the tail. Build effect ideas as candidates and render them; judge "
+           "binding ideas (which stick or button, through which shapers) by description, since the takes' "
+           "controller moves weren't made for them. "
+           "(5) Present each candidate: what changed (diff_candidate), its score against the reference on "
+           "each take, its pictures, and what to listen for. show_candidate (with a take) lets the human A/B "
+           "its render on replay; apply_candidate asks them to make it live (one undo step). Their ear "
+           "decides: you get measurements and pictures, not sound.";
 }
 
 yup::String McpSession::handle (const yup::String& line)

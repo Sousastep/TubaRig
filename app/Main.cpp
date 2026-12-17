@@ -14,6 +14,7 @@
 #include "app/RigSession.h"
 #include "app/audio/LatencyProbe.h"
 #include "app/io/AiControl.h"
+#include "engine/control/Studio.h"
 #include "app/io/GamepadInput.h"
 #include "app/io/MidiDevices.h"
 #include "app/io/OscOutput.h"
@@ -212,6 +213,7 @@ public:
         addAndMakeVisible (learnButton);
         aiButton.onClick = [this] { setAiControl (! aiControl.isEnabled()); };
         addAndMakeVisible (aiButton);
+        setUpStudio();
         loadCaptureSettings();
         recButton.onClick = [this] { toggleRecording(); };
         recButton.onMenu = [this] { showRecMenu(); };
@@ -331,6 +333,17 @@ public:
         const float strip = 230.0f;
         rigEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
         bindingEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
+        candidateBanner = {};
+        if (! shownCandidate.empty() && view != View::perform)
+        {
+            candidateBanner = area.removeFromTop (bannerHeight);
+            auto b = candidateBanner.reduced (6.0f, 3.0f);
+            candidateBackButton.setBounds (b.removeFromRight (110.0f));
+            b.removeFromRight (6.0f);
+            candidateApplyButton.setBounds (b.removeFromRight (90.0f));
+        }
+        candidateApplyButton.setVisible (! candidateBanner.isEmpty());
+        candidateBackButton.setVisible (! candidateBanner.isEmpty());
         if (view == View::perform)
         {
             // Perform view (PLAN.md §5): Active Bindings over a big Gain Strip; the controller on the right
@@ -429,6 +442,16 @@ public:
         g.fillAll();
 
         const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
+        if (! candidateBanner.isEmpty())
+        {
+            g.setFillColor (colors.focus.withAlpha (0.18f));
+            g.fillRect (candidateBanner);
+            g.setFillColor (colors.ink);
+            auto text = candidateBanner.reduced (10.0f, 0.0f);
+            text.removeFromRight (220.0f);
+            tubarig::text::fillLine (g, "Candidate \"" + yup::String (shownCandidate) + "\" (read-only): ringed blocks are added or changed",
+                                     font, text, yup::Justification::centerLeft);
+        }
         if (! statusArea.isEmpty())
         {
             g.setFillColor (colors.ink);
@@ -901,6 +924,8 @@ private:
         if (recButton.getButtonText() != text)
             recButton.setButtonText (text);
         recButton.setRecording (recording);
+        if (recording != wasRecording)
+            studio.setRecording (recording);
         if (wasRecording && ! recording)
         {
             reportTake (engine.getLastTake());  // power off, a device change or Stop ended it
@@ -949,6 +974,7 @@ private:
             flash ("No audio: nothing to record (--no-audio)");
             return;
         }
+        studio.setRecording (true);  // renders stop: the live audio comes first
         getTakesDirectory().createDirectory();
         capture::TakeSettings settings;
         auto folder = getTakesDirectory().getChildFile (yup::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S"));
@@ -1231,8 +1257,11 @@ private:
     void showTakes()
     {
         if (takesWindow == nullptr)
+        {
             takesWindow = std::make_unique<TakesWindow> (audio.getEngine(), rig, [this] { return audio.isStarted(); },
                                                          [this] (const yup::String& text) { flash (text); });
+            takesWindow->setRenderSource ([this] (const std::string& take) { return studio.rendersOf (take); });
+        }
         takesWindow->refresh();
         takesWindow->setVisible (true);
         takesWindow->toFront (true);
@@ -1287,6 +1316,7 @@ private:
         explicit ControlContext (MainComponent& c) : owner (c) {}
 
         RigModel& rig() override { return owner.rig.getModelForEdit(); }
+        control::Studio* studio() override { return &owner.studio; }
 
         std::vector<Engine::BoundParam> boundParams() const override { return owner.audio.getEngine().getBoundParams(); }
 
@@ -1382,6 +1412,112 @@ private:
     static constexpr float recWidth = 130.0f;
     yup::PopupMenu::Ptr recMenu;
     bool recordHeard = true, wasRecording = false, wasReplaying = false;
+    // Reference mixing (PLAN_CAPTURE 12e): candidates, references, renders; the banner over the
+    // canvases while a candidate is shown read-only
+    static control::Studio::Paths studioPaths()
+    {
+        control::Studio::Paths p;
+        p.data = AudioEngine::getSettingsDirectory();
+        p.takes = TakesWindow::getTakesDirectory();
+        std::tie (p.renderer, p.rendererNote) = control::Studio::defaultRenderer();
+        return p;
+    }
+    control::Studio studio { studioPaths() };
+    std::string shownCandidate;
+    yup::TextButton candidateApplyButton { "Apply..." }, candidateBackButton { "Back to live" };
+    yup::Rectangle<float> candidateBanner;
+    yup::NativeMessageBox::Ptr applyBox;
+    static constexpr float bannerHeight = 30.0f;
+
+    void setUpStudio()
+    {
+        studio.onShow = [this] (const std::string& name) { showCandidate (name); };
+        studio.onCandidateChanged = [this] (const std::string& name)
+        {
+            if (name == shownCandidate)
+                showCandidate (studio.find (name) != nullptr ? name : std::string());
+        };
+        studio.onApplyAsked = [this] (const std::string& name) { askApply (name); };
+        studio.onPlay = [this] (const std::string& name, const std::string& take)
+        {
+            showTakes();
+            takesWindow->showCandidateRender (take, name);
+        };
+        candidateApplyButton.onClick = [this] { askApply (shownCandidate); };
+        candidateBackButton.onClick = [this] { showCandidate ({}); };
+        addChildComponent (candidateApplyButton);
+        addChildComponent (candidateBackButton);
+    }
+
+    /** A candidate read-only on both canvases (its added and changed blocks ringed); "" = live. */
+    void showCandidate (const std::string& name)
+    {
+        auto* c = name.empty() ? nullptr : studio.find (name);
+        shownCandidate = c != nullptr ? name : std::string();
+        if (c == nullptr)
+        {
+            rigEditor.setPreview (nullptr);
+            bindingEditor.setPreview (nullptr);
+        }
+        else
+        {
+            const auto d = control::diffModels (rig.getModel(), rig.getBindings(), c->rig, c->bindings);
+            const auto ids = [] (const yup::var& list, bool objects)
+            {
+                std::set<std::string> out;
+                if (const auto* a = list.getArray())
+                    for (const auto& v : *a)
+                        out.insert ((objects ? v["id"] : v).toString().toStdString());
+                return out;
+            };
+            auto rigMarked = ids (d["rig"]["added"], true);
+            for (const auto& id : ids (d["rig"]["changed"], true))
+                rigMarked.insert (id);
+            auto bindingsMarked = ids (d["bindings"]["added"], true);
+            for (const auto& id : ids (d["bindings"]["changed"], true))
+                bindingsMarked.insert (id);
+            rigEditor.setPreview (&c->rig, rigMarked);
+            bindingEditor.setPreview (&c->bindings, bindingsMarked);
+            if (view == View::perform)
+                showView (View::rig);
+        }
+        candidateApplyButton.setVisible (c != nullptr);
+        candidateBackButton.setVisible (c != nullptr);
+        resized();
+        repaint();
+    }
+
+    /** Asks the human before a candidate goes live; yes: one undo step in each editor. */
+    void askApply (const std::string& name)
+    {
+        auto* c = studio.find (name);
+        if (c == nullptr)
+            return;
+        const auto d = control::diffModels (rig.getModel(), rig.getBindings(), c->rig, c->bindings);
+        const auto count = [&] (const char* side, const char* key) { const auto* a = d[side][key].getArray(); return a != nullptr ? a->size() : 0; };
+        yup::String message;
+        message << "The live rig and bindings become candidate \"" << yup::String (name) << "\""
+                << (c->notes.empty() ? yup::String() : yup::String (" (") + yup::String (c->notes) + ")") << ":\n"
+                << count ("rig", "added") << " blocks added, " << count ("rig", "removed") << " removed, " << count ("rig", "changed")
+                << " changed; " << count ("bindings", "added") + count ("bindings", "removed") + count ("bindings", "changed")
+                << " binding blocks differ.\n\nCmd+Z in each editor takes it back.";
+        applyBox = yup::NativeMessageBox::create (yup::NativeMessageBox::Options()
+                                                      .withTitle ("Apply candidate?")
+                                                      .withMessage (message)
+                                                      .withButtons (yup::DialogWindow::ButtonSet::okCancel));
+        applyBox->show ([this, name] (int button)
+        {
+            if (button != yup::DialogWindow::okButtonId)
+                return;
+            if (! studio.apply (name, rig.getModelForEdit(), rig.getBindingsForEdit()))
+                return;
+            rig.commit();
+            rig.commitBindings();
+            showCandidate ({});
+            flash ("Applied candidate " + yup::String (name) + " (Cmd+Z in each editor takes it back)");
+        });
+    }
+
     ControlContext controlContext { *this };
     AiControl aiControl { controlContext };  // after everything it reads, so it stops first
 

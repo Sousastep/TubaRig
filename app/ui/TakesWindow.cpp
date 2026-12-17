@@ -25,7 +25,7 @@ yup::String minutes (double seconds)
 std::uint64_t folderBytes (const yup::File& folder)
 {
     std::uint64_t bytes = 0;
-    for (const auto& f : folder.findChildFiles (yup::File::findFiles, true))
+    for (const auto& f : folder.findChildFiles (yup::File::findFiles, true, "*", yup::File::FollowSymlinks::no))
         bytes += static_cast<std::uint64_t> (f.getSize());
     return bytes;
 }
@@ -89,6 +89,7 @@ public:
             engine.setReplayHeard (wantHeard);
             updateButtons();
         });
+        button (bSourceButton, "B: as heard", [this] { cycleB(); });
         button (restoreRigButton, "Restore take's rig", [this] { restore (false); });
         button (restoreBindingsButton, "Restore take's bindings", [this] { restore (true); });
         button (deleteButton, "Delete (to Trash)", [this] { trash(); });
@@ -154,6 +155,9 @@ public:
     void loadSelected()
     {
         loaded.reset();
+        playTake.reset();
+        bSources.clear();
+        bSource = 0;
         overview.clear();
         from = to = 0;
         loadError.clear();
@@ -193,7 +197,66 @@ public:
             }
         }
         wantHeard = false;
+        if (rendersOf)
+            bSources = rendersOf (row.folder.getFileName().toStdString());
     }
+
+    // ==== B: heard.wav, or a candidate's offline render of this take (PLAN_CAPTURE 12e)
+    yup::String bName() const
+    {
+        return bSource == 0 ? yup::String ("as heard") : yup::String (bSources[static_cast<std::size_t> (bSource - 1)].first);
+    }
+
+    /** B plays source k (0 heard.wav, else bSources[k - 1]). A playing replay restarts its pass. */
+    bool setB (int k)
+    {
+        if (loaded == nullptr || k < 0 || k > static_cast<int> (bSources.size()))
+            return false;
+        if (k == 0)
+            playTake.reset();
+        else
+        {
+            const auto wav = capture::readWav (bSources[static_cast<std::size_t> (k - 1)].second.getFullPathName().toStdString());
+            if (! wav || wav->channels.empty() || wav->sampleRate != loaded->control.sampleRate
+                || (loaded->heard && wav->channels.size() != loaded->heard->channels.size()))
+            {
+                status = "Can't use that render as B (its channels or rate differ from the take)";
+                repaint();
+                return false;
+            }
+            auto copy = std::make_shared<capture::LoadedTake> (*loaded);
+            copy->heard = *wav;
+            for (auto& c : copy->heard->channels)
+                c.resize (static_cast<std::size_t> (loaded->samples), 0.0f);
+            playTake = std::move (copy);
+        }
+        bSource = k;
+        if (isReplaying())
+            startPass();
+        updateButtons();
+        repaint();
+        return true;
+    }
+
+    void cycleB() { setB ((bSource + 1) % (static_cast<int> (bSources.size()) + 1)); }
+
+    /** show_candidate with a take: that take selected, B on the candidate's render. */
+    void showCandidateRender (const std::string& takeFolder, const std::string& candidate)
+    {
+        refresh();
+        for (std::size_t i = 0; i < rows.size(); ++i)
+            if (rows[i].folder.getFileName().toStdString() == takeFolder)
+                select (static_cast<int> (i));
+        if (selected < 0 || rows[static_cast<std::size_t> (selected)].folder.getFileName().toStdString() != takeFolder)
+            return;
+        bSources = rendersOf ? rendersOf (takeFolder) : decltype (bSources) {};
+        for (std::size_t i = 0; i < bSources.size(); ++i)
+            if (bSources[i].first == candidate && setB (static_cast<int> (i) + 1))
+                status = "B is candidate " + yup::String (candidate) + "'s offline render: press Play, then A/B";
+        repaint();
+    }
+
+    std::function<std::vector<std::pair<std::string, yup::File>> (const std::string&)> rendersOf;
 
     static yup::String displayName (const Row& row)
     {
@@ -322,7 +385,7 @@ public:
         const std::size_t k0 = from == 0 ? 0 : loaded->callbackAt (from > preRollSamples ? from - preRollSamples : 0);
         if (capture::foldTakeGraphState (session.getModelForEdit(), *loaded, k0))
             session.commit();
-        if (const auto e = engine.startReplay (loaded, s); ! e.empty())
+        if (const auto e = engine.startReplay (playTake != nullptr ? playTake : loaded, s); ! e.empty())
             status = "Can't replay: " + yup::String (e);
         else
             status.clear();
@@ -360,9 +423,12 @@ public:
         const bool playing = isReplaying();
         playButton.setButtonText (playing ? "Stop" : "Play");
         playButton.setEnabled (have || playing);
-        const bool heard = have && loaded->heard.has_value();
+        const auto* take = playTake != nullptr ? playTake.get() : loaded.get();
+        const bool heard = have && take->heard.has_value();
         abButton.setEnabled (heard);
-        abButton.setButtonText (! heard ? "A/B: no heard.wav" : wantHeard ? "B: as heard" : "A: the rig");
+        abButton.setButtonText (! heard ? "A/B: no heard.wav" : wantHeard ? "B: " + bName() : yup::String ("A: the rig"));
+        bSourceButton.setVisible (have && ! bSources.empty());
+        bSourceButton.setButtonText ("B source: " + bName());
         restoreRigButton.setEnabled (selected >= 0);
         restoreBindingsButton.setEnabled (selected >= 0);
         deleteButton.setEnabled (selected >= 0);
@@ -403,6 +469,8 @@ public:
         preRollButton.setBounds (controls.removeFromLeft (110.0f));
         controls.removeFromLeft (6.0f);
         abButton.setBounds (controls.removeFromLeft (150.0f));
+        controls.removeFromLeft (6.0f);
+        bSourceButton.setBounds (controls.removeFromLeft (std::min (240.0f, controls.getWidth())));
         area.removeFromBottom (6.0f);
         waveArea = area.withTrimmedTop (14.0f);
         waveLabel = area.withHeight (14.0f);
@@ -634,6 +702,9 @@ private:
     int selected = -1, listScroll = 0;
     std::vector<std::pair<yup::Rectangle<float>, int>> hits;
     std::shared_ptr<capture::LoadedTake> loaded;
+    std::shared_ptr<capture::LoadedTake> playTake;  // loaded with B swapped for a render (else null)
+    std::vector<std::pair<std::string, yup::File>> bSources;  // candidate renders of this take
+    int bSource = 0;
     yup::String loadError, status;
     std::vector<std::pair<float, float>> overview;
     std::uint64_t from = 0, to = 0;
@@ -644,7 +715,7 @@ private:
     std::uint64_t shownPosition = 0, shownDiverged = 0;
 
     yup::TextEditor nameEditor, notesEditor;
-    yup::TextButton playButton, loopButton, preRollButton, abButton, restoreRigButton, restoreBindingsButton, deleteButton, revealButton;
+    yup::TextButton playButton, loopButton, preRollButton, abButton, bSourceButton, restoreRigButton, restoreBindingsButton, deleteButton, revealButton;
     yup::Rectangle<float> listArea, nameLabel, notesLabel, waveArea, waveLabel, statusArea;
 };
 
@@ -669,6 +740,16 @@ void TakesWindow::update() { content->update(); }
 bool TakesWindow::isReplaying() const { return content->isReplaying(); }
 
 void TakesWindow::stopReplay() { content->stop(); }
+
+void TakesWindow::setRenderSource (std::function<std::vector<std::pair<std::string, yup::File>> (const std::string&)> rendersOf)
+{
+    content->rendersOf = std::move (rendersOf);
+}
+
+void TakesWindow::showCandidateRender (const std::string& takeFolder, const std::string& candidate)
+{
+    content->showCandidateRender (takeFolder, candidate);
+}
 
 void TakesWindow::resized() { content->setBounds (getLocalBounds()); }
 

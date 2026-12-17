@@ -115,7 +115,7 @@ bool Inspector::isOutputPair (const ParamSpec& spec) const
 {
     if (std::string_view (spec.id) != "first_channel")
         return false;
-    const auto node = session.getModel().findNode (yup::String (id));
+    const auto node = model().findNode (yup::String (id));
     return node.isValid() && prop (node, ids::type) == "Output";
 }
 
@@ -163,7 +163,7 @@ void Inspector::chooseOutputPair (const ParamSpec& spec, yup::Rectangle<float> a
 void Inspector::refreshBound()
 {
     std::map<std::string, float> now;
-    if (! id.empty())
+    if (! id.empty() && preview == nullptr)
         for (const auto& b : engine.getBoundParams())
             if (b.node == id)
                 now[b.param] = b.value;
@@ -176,7 +176,7 @@ void Inspector::refreshBound()
 
 const CatalogEntry* Inspector::entry() const
 {
-    const auto node = session.getModel().findNode (yup::String (id));
+    const auto node = model().findNode (yup::String (id));
     return node.isValid() ? findCatalogEntry (prop (node, ids::type), prop (node, ids::variant)) : nullptr;
 }
 
@@ -214,7 +214,7 @@ void Inspector::chooseFile (int slot, yup::Rectangle<float> area)
         return;
     const auto& fileSlot = (*f)[static_cast<std::size_t> (slot)];
     const std::string slotId = fileSlot.id, def = fileSlot.def;
-    const auto current = edits::filePath (session.getModel(), id, slotId);
+    const auto current = edits::filePath (model(), id, slotId);
 
     const auto apply = [this, slotId] (const std::string& path)
     {
@@ -256,7 +256,7 @@ void Inspector::chooseFile (int slot, yup::Rectangle<float> area)
 
 float Inspector::valueOf (const ParamSpec& spec) const
 {
-    const auto node = session.getModel().findNode (yup::String (id));
+    const auto node = model().findNode (yup::String (id));
     const auto p = node.findChild ([&] (const yup::DataTree& c)
     {
         return c.getType() == ids::Param && c.getProperty (ids::id).toString() == spec.id;
@@ -340,7 +340,7 @@ void Inspector::paint (yup::Graphics& g)
         return;
     }
 
-    const auto node = session.getModel().findNode (yup::String (id));
+    const auto node = model().findNode (yup::String (id));
     g.fillFittedText (yup::String (id), font.withHeight (12.0f), { 10.0f, 4.0f, getWidth() - 20.0f, 18.0f }, yup::Justification::centerLeft);
     g.setFillColor (dim);
     g.fillFittedText (yup::String (prop (node, ids::type) + " " + prop (node, ids::variant)), font, { 10.0f, 22.0f, getWidth() - 20.0f, 16.0f },
@@ -427,7 +427,7 @@ void Inspector::paint (yup::Graphics& g)
             if (r.getBottom() < headerHeight || r.getY() > listBottom())
                 continue;
             const auto& slot = (*f)[k];
-            const auto path = edits::filePath (session.getModel(), id, slot.id);
+            const auto path = edits::filePath (model(), id, slot.id);
             const bool named = ! path.empty() && path.rfind ("builtin:", 0) != 0;
             const bool missing = named && (liveFileMissing (static_cast<int> (k)) || ! yup::File (yup::String (samples::resolve (path))).existsAsFile());
             g.setFillColor (ink);
@@ -551,6 +551,11 @@ void Inspector::mouseExit (const yup::MouseEvent&)
 
 void Inspector::mouseDown (const yup::MouseEvent& e)
 {
+    if (preview != nullptr)  // a candidate shown read-only
+    {
+        dragRow = -1;
+        return;
+    }
     dragRow = rowAt (e.getPosition());
     dragged = false;
     const auto* s = specs();
@@ -640,6 +645,8 @@ void Inspector::mouseUp (const yup::MouseEvent&)
 
 void Inspector::mouseDoubleClick (const yup::MouseEvent& e)
 {
+    if (preview != nullptr)
+        return;
     const auto* s = specs();
     const int row = rowAt (e.getPosition());
     if (s == nullptr || row < 0 || row >= static_cast<int> (s->size()))

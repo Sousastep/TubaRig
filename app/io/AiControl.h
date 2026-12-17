@@ -33,6 +33,7 @@ public:
 
 private:
     control::Reply dispatch (const yup::String& tool, const yup::var& args);
+    control::Reply runOnMessageThread (const yup::String& tool, const yup::var& args);
 
     struct Shared;
     double lastEdit = 0.0;  // server thread

@@ -115,6 +115,8 @@ function (tubarig_add_sources target)
     # Drum Sampler's factory kit ("factory:" paths) loads from the source tree until packaging
     target_compile_definitions (${target} PRIVATE TUBARIG_SAMPLES_DIR="${CMAKE_CURRENT_FUNCTION_LIST_DIR}/presets/samples")
     target_compile_definitions (${target} PRIVATE TUBARIG_VERSION="${tubarig_version}" TUBARIG_GIT_HASH="${tubarig_git_hash}")
+    # The agent's render pool (PLAN_CAPTURE 12e) runs <build>/Release/tubarig-render (else Debug)
+    target_compile_definitions (${target} PRIVATE TUBARIG_BUILD_DIR="${CMAKE_BINARY_DIR}")
     if (TUBARIG_ENABLE_LINK)
         target_link_libraries (${target} PRIVATE Ableton::Link)
         target_compile_definitions (${target} PRIVATE TUBARIG_ENABLE_LINK=1)
@@ -214,6 +216,8 @@ file (GLOB_RECURSE test_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/tests/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/tests/*.h")
 tubarig_add_sources (tubarig-tests ${test_sources})
 target_link_libraries (tubarig-tests PRIVATE GTest::gtest_main)
+# Control.RenderCandidates* run tubarig-render as a child process
+add_dependencies (tubarig-tests tubarig-render)
 target_compile_definitions (tubarig-tests PRIVATE
     TUBARIG_FIXTURES_DIR="${CMAKE_CURRENT_LIST_DIR}/tests/fixtures"
     TUBARIG_FACTORY_DIR="${CMAKE_CURRENT_LIST_DIR}/presets/factory")

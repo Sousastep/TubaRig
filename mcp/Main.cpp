@@ -67,7 +67,7 @@ int main (int argc, char* argv[])
         const auto endpoint = findApp();
         if (! endpoint)
             return off;
-        auto reply = call (*endpoint, tool, args, 15000, identity.get());
+        auto reply = call (*endpoint, tool, args, 30000, identity.get());  // a render job waits up to 10 s in the app
         if (! reply.ok && reply.error == "can't reach TubaRig")
             return off;
         return reply;

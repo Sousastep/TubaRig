@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "engine/control/ControlHandler.h"
+#include "engine/control/Studio.h"
 
 #include "engine/bindings/BindingDescriptions.h"
 #include "engine/bindings/BindingEdits.h"
@@ -863,8 +864,32 @@ const ParamSpec* findParam (const RigModel& model, const std::string& id, const 
 } // namespace
 
 //==============================================================================
+bool takesTarget (const yup::String& tool)
+{
+    if (tool == "get_rig" || tool == "get_bindings")
+        return true;
+    const auto* t = findTool (tool);
+    return t != nullptr && ! t->readOnly && ! Studio::handles (tool);
+}
+
 Reply Controller::handle (const yup::String& tool, const yup::var& args, Context& context)
 {
+    const auto target = args.getProperty ("target", var()).toString();
+    if (target.isNotEmpty() && target != "live" && ! takesTarget (tool))
+        return Reply::failure (tool + " doesn't take a target.");
+    if (Studio::handles (tool))
+    {
+        if (auto* s = context.studio())
+            return s->handle (tool, args, context);
+        return Reply::failure (tool + " isn't available here (no candidates, takes or references).");
+    }
+    if (target.isNotEmpty() && target != "live")
+    {
+        auto* s = context.studio();
+        if (s == nullptr)
+            return Reply::failure ("No candidates here: target must be \"live\".");
+        return s->onCandidate (target, tool, args);
+    }
     if (tool == "status")
         return status (context);
     if (tool == "list_effect_blocks")
@@ -1041,7 +1066,7 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
             return Reply::failure ("Give value as a number, a choice name or true/false.");
 
         const float previous = storedValue (model, id, *spec);
-        if (spec->taper == Taper::decibels && lower (param).find ("thresh") == std::string::npos && value > previous + maxRiseDb)
+        if (limitRises && spec->taper == Taper::decibels && lower (param).find ("thresh") == std::string::npos && value > previous + maxRiseDb)
         {
             value = previous + maxRiseDb;
             set (r, "limited", yup::String ("Raised by " + std::to_string (static_cast<int> (maxRiseDb)) + " dB only (a safety limit per call): call again to go further."));
@@ -1804,6 +1829,220 @@ Reply Controller::arrange (const yup::var& args, Context& context)
     noteEdit (context, report);
     set (r, "note", yup::String ("One undo step (cmd+Z in the ") + (bindings ? "Bindings" : "Rig") + " editor).");
     return Reply::success (r);
+}
+
+//==============================================================================
+namespace
+{
+std::string cordKey (const yup::DataTree& c)
+{
+    std::string k = str (c, ids::from) + ":" + str (c, ids::fromPort) + " -> " + str (c, ids::to) + ":" + str (c, ids::toPort);
+    if (c.hasProperty (ids::compensate) && ! static_cast<bool> (c.getProperty (ids::compensate)))
+        k += " (uncompensated)";
+    return k;
+}
+
+std::string wireKey (const yup::DataTree& w)
+{
+    auto s = [&] (const yup::Identifier& p) { return w.getProperty (p).toString().toStdString(); };
+    return s (bids::from) + ":" + s (bids::fromPort) + " -> " + s (bids::to) + ":" + s (bids::toPort);
+}
+
+std::map<std::string, yup::DataTree> childrenById (const yup::DataTree& tree, const yup::Identifier& kind, const yup::Identifier& idProp)
+{
+    std::map<std::string, yup::DataTree> m;
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+        if (const auto c = tree.getChild (i); c.getType() == kind)
+            m[c.getProperty (idProp).toString().toStdString()] = c;
+    return m;
+}
+
+std::set<std::string> keysOf (const yup::DataTree& tree, const yup::Identifier& kind, std::string (*key) (const yup::DataTree&))
+{
+    std::set<std::string> s;
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+        if (const auto c = tree.getChild (i); c.getType() == kind)
+            s.insert (key (c));
+    return s;
+}
+
+var listOf (const std::set<std::string>& a, const std::set<std::string>& minus)
+{
+    yup::Array<var> out;
+    for (const auto& k : a)
+        if (minus.count (k) == 0)
+            out.add (yup::String (k));
+    return out;
+}
+
+/** File slots: id -> path. */
+std::map<std::string, std::string> filesOf (const yup::DataTree& node)
+{
+    std::map<std::string, std::string> m;
+    for (int i = 0; i < node.getNumChildren(); ++i)
+        if (const auto c = node.getChild (i); c.getType() == ids::File)
+            m[str (c, ids::id)] = str (c, ids::path);
+    return m;
+}
+} // namespace
+
+var diffModels (const RigModel& fromRig, const BindingModel& fromBindings, const RigModel& toRig, const BindingModel& toBindings)
+{
+    auto r = object();
+    int moved = 0;
+    // Rig blocks
+    {
+        const auto a = childrenById (fromRig.getTree(), ids::Node, ids::id);
+        const auto b = childrenById (toRig.getTree(), ids::Node, ids::id);
+        yup::Array<var> added, removed, changed;
+        for (const auto& [id, node] : b)
+            if (a.count (id) == 0)
+            {
+                auto e = object();
+                set (e, "id", yup::String (id));
+                set (e, "type", yup::String (str (node, ids::type)));
+                if (const auto v = str (node, ids::variant); ! v.empty())
+                    set (e, "variant", yup::String (v));
+                // Its params that aren't at their defaults
+                if (const auto* entry = findCatalogEntry (str (node, ids::type), str (node, ids::variant)))
+                {
+                    auto params = object();
+                    for (const auto& spec : entry->params)
+                        if (const float v = storedValue (toRig, id, spec); v != spec.def)
+                            set (params, spec.id, paramValue (spec, v));
+                    set (e, "params", params);
+                }
+                added.add (e);
+            }
+        for (const auto& [id, node] : a)
+            if (b.count (id) == 0)
+                removed.add (yup::String (id));
+        for (const auto& [id, nb] : b)
+        {
+            const auto it = a.find (id);
+            if (it == a.end())
+                continue;
+            const auto& na = it->second;
+            if (str (na, ids::x) != str (nb, ids::x) || str (na, ids::y) != str (nb, ids::y))
+                ++moved;
+            auto e = object();
+            bool any = false;
+            const auto* ea = findCatalogEntry (str (na, ids::type), str (na, ids::variant));
+            const auto* eb = findCatalogEntry (str (nb, ids::type), str (nb, ids::variant));
+            if (ea != eb)
+            {
+                set (e, "variant", yup::String ((ea != nullptr ? ea->variant : std::string ("?")) + " -> " + (eb != nullptr ? eb->variant : std::string ("?"))));
+                any = true;
+            }
+            if (eb != nullptr)
+            {
+                auto params = object();
+                bool anyParam = false;
+                for (const auto& spec : eb->params)
+                {
+                    const float vb = storedValue (toRig, id, spec);
+                    const ParamSpec* sa = nullptr;
+                    if (ea != nullptr)
+                        for (const auto& p : ea->params)
+                            if (std::string (p.id) == spec.id)
+                                sa = &p;
+                    const float va = sa != nullptr ? storedValue (fromRig, id, *sa) : spec.def;
+                    if (va != vb)
+                    {
+                        auto pair = object();
+                        set (pair, "from", paramValue (spec, va));
+                        set (pair, "to", paramValue (spec, vb));
+                        set (params, spec.id, pair);
+                        anyParam = true;
+                    }
+                }
+                if (anyParam)
+                {
+                    set (e, "params", params);
+                    any = true;
+                }
+            }
+            if (filesOf (na) != filesOf (nb))
+            {
+                set (e, "files", "changed");
+                any = true;
+            }
+            if (any)
+            {
+                set (e, "id", yup::String (id));
+                changed.add (e);
+            }
+        }
+        auto rig = object();
+        set (rig, "added", added);
+        set (rig, "removed", removed);
+        set (rig, "changed", changed);
+        const auto ca = keysOf (fromRig.getTree(), ids::Cord, cordKey), cb = keysOf (toRig.getTree(), ids::Cord, cordKey);
+        set (rig, "cords_added", listOf (cb, ca));
+        set (rig, "cords_removed", listOf (ca, cb));
+        set (r, "rig", rig);
+    }
+    // Binding blocks
+    {
+        const auto a = childrenById (fromBindings.getTree(), bids::Block, bids::id);
+        const auto b = childrenById (toBindings.getTree(), bids::Block, bids::id);
+        auto settingsOf = [] (const yup::DataTree& t)
+        {
+            std::map<std::string, std::string> m;
+            for (int i = 0; i < t.getNumProperties(); ++i)
+                if (const auto name = t.getPropertyName (i); name != bids::id && name != bids::x && name != bids::y)
+                    m[name.toString().toStdString()] = t.getProperty (name).toString().toStdString();
+            return m;
+        };
+        yup::Array<var> added, removed, changed;
+        for (const auto& [id, block] : b)
+        {
+            const auto sb = settingsOf (block);
+            const auto it = a.find (id);
+            auto e = object();
+            set (e, "id", yup::String (id));
+            if (it == a.end())
+            {
+                for (const auto& [k, v] : sb)
+                    set (e, k.c_str(), yup::String (v));
+                added.add (e);
+                continue;
+            }
+            if (bstr (it->second, bids::x) != bstr (block, bids::x) || bstr (it->second, bids::y) != bstr (block, bids::y))
+                ++moved;
+            const auto sa = settingsOf (it->second);
+            if (sa == sb)
+                continue;
+            auto settings = object();
+            std::set<std::string> keys;
+            for (const auto& kv : sa)
+                keys.insert (kv.first);
+            for (const auto& kv : sb)
+                keys.insert (kv.first);
+            for (const auto& k : keys)
+            {
+                const auto x = sa.count (k) != 0 ? sa.at (k) : std::string ("(unset)");
+                const auto y = sb.count (k) != 0 ? sb.at (k) : std::string ("(unset)");
+                if (x != y)
+                    set (settings, k.c_str(), yup::String (x + " -> " + y));
+            }
+            set (e, "settings", settings);
+            changed.add (e);
+        }
+        for (const auto& [id, block] : a)
+            if (b.count (id) == 0)
+                removed.add (yup::String (id));
+        auto bindings = object();
+        set (bindings, "added", added);
+        set (bindings, "removed", removed);
+        set (bindings, "changed", changed);
+        const auto wa = keysOf (fromBindings.getTree(), bids::Wire, wireKey), wb = keysOf (toBindings.getTree(), bids::Wire, wireKey);
+        set (bindings, "wires_added", listOf (wb, wa));
+        set (bindings, "wires_removed", listOf (wa, wb));
+        set (r, "bindings", bindings);
+    }
+    set (r, "moved", moved);
+    return r;
 }
 
 Reply handle (const yup::String& tool, const yup::var& args, Context& context)

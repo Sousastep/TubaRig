@@ -116,6 +116,8 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     palette.onHover = [this] (const Palette::Item* item) { settings.showPaletteHelp (item != nullptr ? item->type : std::string()); };
     palette.onDrop = [this] (const Palette::Item& item, yup::Point<float> p)
     {
+        if (preview != nullptr)
+            return;
         const auto& type = item.type;
         // Centred on the drop point, like the preview; into the wires it lit blue, if any
         const auto drop = canvas.getDropCords();
@@ -158,7 +160,7 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintValues (g, box, r); };
     canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
     {
-        const auto* info = bedits::infoFor (session.getBindings(), id);
+        const auto* info = bedits::infoFor (shown(), id);
         if (info == nullptr)
             return {};
         const auto& ports = isInput ? info->inputs : info->outputs;
@@ -264,7 +266,7 @@ void BindingEditor::rebuild()
     const bool first = shownRevision < 0;
     shownRevision = session.getBindingRevision();
 
-    const auto& model = session.getBindings();
+    const auto& model = shown();
     std::vector<CanvasBox> boxes;
     std::vector<CanvasCord> cords;
     const auto& tree = model.getTree();
@@ -298,6 +300,18 @@ void BindingEditor::rebuild()
         canvas.centreOnBoxes();
         centrePending = false;
     }
+}
+
+void BindingEditor::setPreview (const BindingModel* candidate, std::set<std::string> marked)
+{
+    const bool entering = preview == nullptr && candidate != nullptr;
+    preview = candidate;
+    canvas.setReadOnly (candidate != nullptr);
+    canvas.setMarked (candidate != nullptr ? std::move (marked) : std::set<std::string> {});
+    if (entering)
+        canvas.clearSelection();
+    rebuild();
+    repaint();
 }
 
 void BindingEditor::update (bool live)
@@ -341,7 +355,7 @@ void BindingEditor::update (bool live)
         for (const auto& b : bs)
             lit = lit || b.litUntil > now;
     const auto& sel = canvas.getSelection();
-    settings.show (sel.size() == 1 ? *sel.begin() : std::string());
+    settings.show (sel.size() == 1 && preview == nullptr ? *sel.begin() : std::string());
     if (changed || lit || wasLit)
         canvas.repaint();
     wasLit = lit;
@@ -353,7 +367,7 @@ void BindingEditor::paintValues (yup::Graphics& g, const CanvasBox& box, yup::Re
 {
     const auto it = values.find (box.id);
     const auto* info = bedits::infoFor (session.getBindings(), box.id);
-    if (it == values.end() || info == nullptr)
+    if (preview != nullptr || it == values.end() || info == nullptr)
         return;
     const float z = canvas.getZoom();
     const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (10.0f * z);
@@ -404,6 +418,8 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
     const auto mods = key.getModifiers();
     if (! mods.isCommandDown())
         return false;
+    if (preview != nullptr && key.getKey() != yup::KeyPress::textAKey)
+        return true;  // read-only: nothing that edits
     auto& model = session.getBindingsForEdit();
     const int k = key.getKey();
     if (mods.isShiftDown() && mods.isAltDown() && (k == yup::KeyPress::textHKey || k == yup::KeyPress::textVKey))

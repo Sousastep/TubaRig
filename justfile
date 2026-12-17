@@ -11,9 +11,10 @@ configure:
 setup-codesign:
     ./scripts/setup-codesign.sh
 
-# Build app, CLI and tests (Debug)
+# Build app, CLI and tests (Debug), and the Release tubarig-render the agent's render pool runs
 build: _configured
     cmake --build --preset default
+    cmake --build --preset default --config Release --target tubarig-render
     ./scripts/codesign-app.sh build/Debug/TubaRig.app
 
 # Launch the app
@@ -37,7 +38,7 @@ test: build
 
 # The suite without its slowest tests (each >= 3 s in Debug), for
 # iterating. Not a gate: run `just test` before calling a sub-step done. Extra args go to GoogleTest.
-slow_tests := "MixLoudness.Tech3341SinesAndGating:MixLoudness.Tech3342LoudnessRange:MixSpectrum.PinkIsFlatWhiteRisesThreeDbAnOctave:MixStereo.MonoWideAndInvertedNoise:MixMotion.AmToneModulationInBeats:MixMotion.ClickTrackTempoAndTransients:MixTexture.DecayOfKnownTime:Filter.PortedResCompAndBassSuck:Looper.MultiTapClearFromEveryStateAtAnyBlockSize:Presets.FactoryPresetsLoadAndPlay:TempoSync.BarLockedPortsFollowTheTempo:Reverb.VariantDecaysFollowTheSetting:Analysis.TrackerMatchesTheLabOnTubaRecordings"
+slow_tests := "ControlStudio.RenderCandidatesMatchTubarigRenderByHand:MixLoudness.Tech3341SinesAndGating:MixLoudness.Tech3342LoudnessRange:MixSpectrum.PinkIsFlatWhiteRisesThreeDbAnOctave:MixStereo.MonoWideAndInvertedNoise:MixMotion.AmToneModulationInBeats:MixMotion.ClickTrackTempoAndTransients:MixTexture.DecayOfKnownTime:Filter.PortedResCompAndBassSuck:Looper.MultiTapClearFromEveryStateAtAnyBlockSize:Presets.FactoryPresetsLoadAndPlay:TempoSync.BarLockedPortsFollowTheTempo:Reverb.VariantDecaysFollowTheSetting:Analysis.TrackerMatchesTheLabOnTubaRecordings"
 test-quick *args: build
     ./build/Debug/tubarig-tests --gtest_brief=1 --gtest_filter='-{{slow_tests}}' {{args}}
 

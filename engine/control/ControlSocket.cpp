@@ -138,6 +138,13 @@ void Server::serve (yup::StreamingSocket& connection)
         {
             ++requests;
             reply = dispatch (request->tool, request->args);
+            // A long call (a render job waited for) held its heartbeats up: it was there all along
+            if (request->client.isNotEmpty())
+            {
+                const std::lock_guard<std::mutex> lock (clientLock);
+                if (const auto it = clients.find (request->client); it != clients.end())
+                    it->second.atMs = yup::Time::getMillisecondCounterHiRes();
+            }
         }
     }
     writeLine (connection, encode (reply));

@@ -60,6 +60,32 @@ void printSummary (const mix::Analysis& a)
 }
 } // namespace
 
+namespace
+{
+/** The whole output, float32, interleaved in chunks. */
+bool keepWav (const std::vector<std::vector<float>>& channels, double sampleRate, const std::string& path)
+{
+    yup::File (yup::String (path)).deleteFile();
+    capture::WavWriter writer;
+    if (channels.empty() || ! writer.open (path, static_cast<int> (channels.size()), sampleRate))
+        return false;
+    const std::size_t frames = channels.front().size(), chunk = 16384;
+    std::vector<float> buffer;
+    for (std::size_t start = 0; start < frames; start += chunk)
+    {
+        const auto end = std::min (frames, start + chunk);
+        buffer.clear();
+        for (auto i = start; i < end; ++i)
+            for (const auto& c : channels)
+                buffer.push_back (c[i]);
+        if (! writer.write (buffer.data(), buffer.size() * sizeof (float)))
+            return false;
+    }
+    writer.close();
+    return true;
+}
+} // namespace
+
 int analyseAndWrite (mix::Input input, const std::string& jsonPath, const std::string& overlayPath, mix::Analysis* result)
 {
     std::optional<mix::SpectrumSummary> overlay;
@@ -129,6 +155,11 @@ int runAnalyse (const AnalyseArgs& args)
             }
             std::printf ("%s: %s\n", args.takePath.c_str(), capture::describeReplay (result).c_str());
             heard = std::move (result.heard);
+            if (! args.keepPath.empty() && ! keepWav (heard, result.sampleRate, fullPath (args.keepPath)))
+            {
+                std::fprintf (stderr, "tubarig-render: can't write %s\n", args.keepPath.c_str());
+                return 1;
+            }
         }
         else
         {

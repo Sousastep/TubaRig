@@ -112,6 +112,12 @@ public:
         Learn flashes the blocks it drops; the Inspector flashes the Targets of a bound param. */
     void flash (const std::set<std::string>& ids);
     static constexpr double flashSeconds = 1.5;
+    /** Read-only (a candidate shown, PLAN_CAPTURE 12e): boxes can be selected and the view
+        panned and zoomed, but nothing is dragged, wired, deleted or opened. */
+    void setReadOnly (bool readOnly) { readOnlyMode = readOnly; interaction = Interaction::idle; repaint(); }
+    bool isReadOnly() const noexcept { return readOnlyMode; }
+    /** Boxes ringed steadily in the focus colour (a candidate's added and changed blocks). */
+    void setMarked (std::set<std::string> ids) { marked = std::move (ids); repaint(); }
     /** The boxes still flashing (tests). */
     std::set<std::string> getFlashing() const;
 
@@ -227,6 +233,8 @@ private:
     yup::Point<float> previewScreen;
 
     std::map<std::string, double> flashes;  // box id -> flash start (ms, getMillisecondCounterHiRes)
+    bool readOnlyMode = false;
+    std::set<std::string> marked;
     void paintFlashes (yup::Graphics& g) const;
     void tickFlashes();
     // Last: repaints the flash every frame while one runs, then lets the window idle

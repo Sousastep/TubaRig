@@ -48,6 +48,13 @@ public:
     /** A palette item under the pointer (nullptr: none): its description and source take
         the help panel while it's there. */
     void showPaletteHelp (const CatalogEntry* entry);
+    /** Shows a candidate's values read-only (nullptr: the live rig again). */
+    void setPreview (const RigModel* candidate)
+    {
+        preview = candidate;
+        shownRevision = -1;
+        repaint();
+    }
 
     /** After an edit is committed (the editor rebuilds). */
     std::function<void()> onCommitted;
@@ -99,6 +106,8 @@ private:
 
     RigSession& session;
     Engine& engine;
+    const RigModel* preview = nullptr;  // a candidate shown read-only (12e)
+    const RigModel& model() const { return preview != nullptr ? *preview : session.getModel(); }
     std::string id;
     int shownRevision = -1;
     std::map<std::string, float> bound;  // param id -> the live value, for params a Target drives

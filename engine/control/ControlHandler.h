@@ -14,6 +14,8 @@
 namespace tubarig::control
 {
 
+class Studio;
+
 /** One Rig block's meter, as the app's MeterBank reads it. */
 struct MeterInfo
 {
@@ -50,7 +52,19 @@ public:
     virtual std::vector<Engine::BoundParam> boundParams() const { return {}; }
     /** After every edit: save, recompile (if asked) and show it on its canvas. */
     virtual void committed (const EditReport&) {}
+    /** Candidates, references, takes and renders (PLAN_CAPTURE 12e); nullptr where there are
+        none (a candidate's own context, simple tests). */
+    virtual Studio* studio() { return nullptr; }
 };
+
+/** What a candidate changes against another rig and bindings (diff_candidate): blocks added,
+    removed, changed (variant, params from -> to, in their units or choice names), cords and
+    wires added and removed, binding blocks' settings. Positions are only counted. */
+yup::var diffModels (const RigModel& fromRig, const BindingModel& fromBindings, const RigModel& toRig, const BindingModel& toBindings);
+
+/** Tools that take `target` ("live" or "candidate:<name>"): the reads of the rig and bindings
+    and every edit. */
+bool takesTarget (const yup::String& tool);
 
 /** Runs the tools (PLAN_AI_CONTROL.md). Keeps the state that spans calls: an open batch.
     Main thread. */
@@ -70,6 +84,9 @@ public:
 
     /** The most a decibel param may rise in one set_param (a safety limit on loudness). */
     static constexpr float maxRiseDb = 6.0f;
+    /** The limit above applies (the live rig); a candidate's Controller turns it off
+        (PLAN_CAPTURE decision 10: nobody hears a candidate until it's rendered or applied). */
+    bool limitRises = true;
 
 private:
     /** One model's part of a batch. */

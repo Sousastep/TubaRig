@@ -372,6 +372,15 @@ void Canvas::tickFlashes()
 
 void Canvas::paintFlashes (yup::Graphics& g) const
 {
+    // Marked boxes: a steady, thinner ring
+    for (const auto& id : marked)
+        if (const int i = findBox (id); i >= 0)
+        {
+            const float gap = 3.0f * std::max (1.0f, zoom), width = 2.0f * std::max (1.0f, zoom);
+            g.setStrokeColor (theme::colors.focus);
+            g.setStrokeWidth (width);
+            g.strokeRoundedRect (boxScreenBounds (boxes[static_cast<std::size_t> (i)]).enlarged (gap + width * 0.5f), 3.0f + gap);
+        }
     const double now = yup::Time::getMillisecondCounterHiRes();
     const bool still = theme::reduceMotion();
     for (const auto& [id, start] : flashes)
@@ -690,6 +699,26 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
         return;
     }
 
+    if (readOnlyMode)
+    {
+        // Select (a box, or a band) only
+        if (e.isRightButtonDown())
+            return;
+        if (const int i = boxAt (pos); i >= 0)
+        {
+            selection = { boxes[static_cast<std::size_t> (i)].id };
+            selectedCord = -1;
+            repaint();
+            return;
+        }
+        if (! e.getModifiers().isShiftDown())
+            selection.clear();
+        selectedCord = -1;
+        interaction = Interaction::rubberBand;
+        repaint();
+        return;
+    }
+
     if (e.isRightButtonDown())
     {
         if (boxAt (pos) >= 0)
@@ -957,6 +986,8 @@ bool Canvas::keyDown (const yup::KeyPress& key, const yup::Point<float>&)
     }
     if (key.getKey() == yup::KeyPress::backspaceKey || key.getKey() == yup::KeyPress::deleteKey)
     {
+        if (readOnlyMode)
+            return true;
         if (selectedCord >= 0 && onDisconnect)
         {
             const int c = selectedCord;

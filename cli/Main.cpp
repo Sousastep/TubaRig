@@ -154,6 +154,7 @@ int main (int argc, char* argv[])
         args.pair = std::atoi (argValue (argc, argv, "--pair", "1"));
         args.overlayPath = argValue (argc, argv, "--overlay", "");
         args.label = argValue (argc, argv, "--label", "");
+        args.keepPath = argValue (argc, argv, "--keep", "");
         if (args.inPath.empty() == args.takePath.empty() || args.pair < 1 || args.bpm < 0.0)
             return usage();
         return runAnalyse (args);

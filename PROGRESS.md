@@ -977,3 +977,95 @@ then open the three PNGs beside it. A reference: `--analyse ref.json --in song.a
   aren't followed).
 - yup::FFTProcessor asserts above 65536 points (the analysis uses at most 32768).
 - Pictures are 50-460 kB each (three per analysis; a busy spectrogram is the biggest).
+
+## 12e. Capture: candidates, references, the render pool and the agent tools — 2026-12-17
+
+Fifth sub-step of milestone 12 (`PLAN_CAPTURE.md` §4–5). The human's answers (now in
+PLAN_CAPTURE §4 "12e decisions"): the proposed score, ranked by the mean over takes with the
+worst shown; candidates saved in Application Support; a read-only canvas view and A/B against
+the candidate's render; a Release renderer with a 2 GB WAV cap.
+
+**Built.**
+- **Candidates** (`engine/control/Studio`): named copies of the rig and bindings in
+  `Application Support/TubaRig/candidates/<name>/` (rig, bindings, candidate.json; survive restarts).
+  Every edit tool, `get_rig` and `get_bindings` take `target: "live" | "candidate:<name>"`
+  (injected into their schemas in `tools()`); a candidate has its own `Controller`
+  (`limitRises = false`: no 6 dB limit) and `Context` (saves, no compile, no flash; AiControl
+  doesn't pace it). Same code path, so the same refusals. `diffModels` (ControlHandler) diffs
+  blocks / params (from -> to, units or choice names) / cords / binding settings / wires.
+  `Studio::apply`: `edits::replaceAll` + `bedits::replaceAll`, one undo step each.
+- **References**: `references.json` holds path, region, tempo, size, SHA-256 (`yup::SHA256`);
+  never copied; a missing or changed file is refused (`checkReference`), re-adding accepts it.
+- **Render pool** (`engine/control/RenderPool`): `yup::ChildProcess` workers, one thread per slot,
+  at most `max(1, cores/2 - 1)` (4 on the mini), each child under `/usr/bin/nice -n 10`;
+  `cancelAll` kills, `setPaused` refuses. Rec pauses and cancels it (`Studio::setRecording`).
+- **Renderer**: `just build` also builds the Release `tubarig-render`; `Studio::defaultRenderer`
+  uses `<build>/Release`, else Ninja's, else Debug with a note (`TUBARIG_BUILD_DIR`).
+  `tubarig-render --analyse ... --take T --render --keep OUT.wav` keeps the whole replayed
+  output, sample-aligned with heard.wav.
+- **compare** (`engine/analysis/mix/Compare`): on the analysis JSON; score and terms exactly as
+  decided; skipped terms say why (tail needs 5 note ends a side); a mono side is flagged;
+  deltas b - a by third-octave, loudness, tilt, stereo, texture, motion (depth by note value,
+  the largest per octave); `writeOverlayPng`.
+- **Tools** (16): `list_takes`, `get_take`, `add_reference`, `list_references`,
+  `analyse_take` (heard / live / candidate, region), `analyse_reference` (cached by hash),
+  `compare` (a path or `reference:<name>`), `create_candidate` (from live, `take:<t>`,
+  `candidate:<c>`), `list_candidates`, `diff_candidate`, `drop_candidate`, `render_candidates`
+  (candidates × takes, scores vs a reference, ranking by mean, worst take), `get_job`,
+  `show_candidate` (name, optional take), `apply_candidate`. Long jobs: see PLAN_CAPTURE §5's
+  "As built" (`get_job`, 10 s waits on the server thread; tubarig-mcp's call timeout is 30 s).
+  The MCP instructions describe the §4 workflow.
+- **App**: the Studio lives in MainComponent. Show candidate: both canvases read-only
+  (`Canvas::setReadOnly`: select, pan, zoom only; `setMarked` rings added / changed blocks;
+  no meters or live values; Inspector locked on the candidate's values, binding settings
+  hidden), a banner "Candidate "x" (read-only)" with **Apply...** and **Back to live**. Apply asks
+  with a native OK/Cancel box (`yup::NativeMessageBox`), then commits both editors. With a take,
+  the Takes window opens on it with **B source** cycling heard.wav and the kept renders (the
+  replay restarts its pass when B changes).
+- YUP_UPSTREAM: ChildProcess has no priority / working directory / non-blocking read;
+  a recursive `findChildFiles` asserts with its default FollowSymlinks (fixed in TakesWindow's
+  `folderBytes` too).
+
+**Measured.** Release `tubarig-render` on the human's 107 s take: render 6.3 s (17× real time),
+analysis of heard.wav 2.1 s (50×), render + analysis 8.1 s (13×) on one core; Debug renders at
+2.3×. §4's 2.5× estimate was far too pessimistic. In the app, `render_candidates` with two
+candidates on that take and a reference took 8.5 s wall (two children in parallel). The
+Release replay of the Debug-recorded take **nulled bit for bit**.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+7: `ControlCandidates.*` edits on a
+candidate leave live, its undo history and commits untouched, no 6 dB limit, identical refusal
+text, a target on a non-target tool refused, saved and reloaded, dropped; diff of params,
+variant, blocks, cords, binding settings; apply is one undo step per editor and undoes to live
+exactly; `ControlReferences.*` never copied, changed and missing files refused by list,
+analyse and render; `ControlRenderPool.CapAndCancel` cap 2 of 6, the child's niceness is 10,
+cancel kills within 2 s, paused refuses; `ControlCompare.ScoreTerms` the terms by hand;
+`ControlStudio.RenderCandidatesMatchTubarigRenderByHand` two recorded takes × (candidate, live):
+the pool's analysis equals `tubarig-render` run by hand (JSON equal but source/pictures),
+`compare` gives the same score, pictures and whole-take WAVs exist, ranking by mean, the WAV cap
+keeps the newest, recording refuses — in `slow_tests`); `just rtsan` clean (0 warnings);
+`just swap-test` PASS; `just canvas-fps 5 --no-audio` 60.0 fps (paint 1.12 ms). In the app
+(`--no-audio`, tubarig-mcp over stdio, full-screen for the AI button): 42 tools, the take listed,
+a reference added and analysed, a candidate made, edited, diffed, rendered with live, shown
+(banner, Filter ringed, Takes window B source on it), the Apply dialog shown and cancelled, Back
+to live; the test candidate, reference and renders were deleted afterwards.
+**Not done: the live-run gate** (the human gives a reference and two takes; a real AI client
+proposes a mix candidate and a structural suggestion). Milestone 12's entries move to
+PROGRESS_HISTORY after it.
+
+**Try.** Rebuild, quit and relaunch TubaRig, turn AI on, and **restart the Claude session** (it
+keeps the old tubarig-mcp and its 26 tools). Then: "Here's a reference: /path/song.aiff, the drop
+is 62–94 s. Use takes A and B; propose a mix candidate and one structural idea." Expect the
+agent to analyse, compare, create and render candidates, then `show_candidate` with a take: the
+canvases go read-only with a blue banner, the Takes window's **B source** names the candidate;
+Play, A/B. **Apply...** asks first; Cmd+Z in each editor takes it back.
+
+**Gotchas for next session.**
+- A running Claude session must be restarted to see the new tools (standing gotcha).
+- Kept render WAVs: ~41 MB per 107 s stereo take; 2 GB in all, oldest deleted first, across
+  `candidates/*/renders` and `renders/live`. Analyses (`analyses/`) are small and never pruned.
+- A candidate's `boundParams` aren't computed: set_param on a candidate doesn't warn that a
+  binding drives the param.
+- Changing B in the Takes window restarts the replay's pass from its start (the take is copied
+  with the render as heard.wav; ~20 MB per minute of dry).
+- The read-only view's rings are computed when shown; live edits meanwhile don't move them.
+- Studio tools ignore `target`; any other tool given a non-live target refuses it.

@@ -182,3 +182,21 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: `yup::LoudnessFilter` designs BS.1770's K-weighting from rounded prototypes (shelf at 1681 Hz, high-pass 38 Hz at Q 0.5) and filters in float. EBU Tech 3341 conformance wants the standard's analog prototypes (1681.97 Hz, +3.9998 dB, Q 0.7072; 38.135 Hz, Q 0.5003, as libebur128 uses) and double-precision state for long programmes.
 - Our workaround: `mix::KWeighting` (`engine/analysis/mix/Loudness.cpp`), libebur128's design in double; the Tech 3341/3342 cases pass within 0.1 LU.
 - Suggested message: LoudnessFilter's coefficients come from rounded constants and it runs in float; would you take libebur128's exact prototype values and a double-state option, so meters built on it pass EBU Tech 3341?
+
+## ChildProcess has no priority, working directory or non-blocking read
+- Kind: missing feature
+- Status: open
+- Upstream? unsure
+- YUP commit: cb65d96a (v3.0.0)
+- What happens / what we need: the agent's render pool (PLAN_CAPTURE 12e) runs `tubarig-render` children at low priority so live audio is never starved. `yup::ChildProcess::start` takes only arguments, an environment and stream flags: no niceness (or QoS class), no working directory, and `readProcessOutput` blocks until the child writes or exits, so each child needs a thread of its own.
+- Our workaround: `engine/control/RenderPool.cpp` prefixes the command with `/usr/bin/nice -n 10` (nice execs in place, so `kill()` still reaches the render), passes absolute paths, and runs one worker thread per slot that blocks on the output until EOF.
+- Suggested message: Could `ChildProcess::start` take options (a priority/niceness, a working directory), and could there be a non-blocking `readAvailableOutput` (or a callback), so a pool of children can be driven from one thread?
+
+## File::findChildFiles asserts when recursive with its default FollowSymlinks
+- Kind: bug (API trap)
+- Status: open
+- Upstream? unsure (JUCE behaves the same)
+- YUP commit: cb65d96a (v3.0.0)
+- What happens / what we need: `findChildFiles (type, true)` defaults `followSymlinks` to `FollowSymlinks::yes`, and `RangedDirectoryIterator`'s constructor then asserts ("Following symbolic links can lead to deadlocks"). So the shortest recursive call always asserts in Debug. (Seen in 12e's render WAV cap and take sizes.)
+- Our workaround: recursive calls pass `yup::File::FollowSymlinks::no` (engine/control/Studio.cpp, and TakesWindow's `folderBytes`, which had logged the assertion since 12c).
+- Suggested message: A recursive `findChildFiles` with its default arguments asserts. Could the default be `noCycles` when recursive (or the assertion dropped for that case)?
