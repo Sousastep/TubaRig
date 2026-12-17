@@ -163,6 +163,14 @@ public:
         maxLatencySamples() must return the largest it can be. */
     virtual int latencySamples() const { return 0; }
     virtual int maxLatencySamples() const { return latencySamples(); }
+    /** The latency it will have once `values` (one per param) are its params. The compiler
+        asks this of a reused node, whose new values the audio thread writes only when the plan
+        lands (RenderPlan::paramWrites). A block whose latency follows a param overrides both. */
+    virtual int latencySamplesWith (const float* values) const
+    {
+        (void) values;
+        return latencySamples();
+    }
 
     /** After prepare(): true when the file of slot `slot` (its index in info().files) couldn't
         be loaded and the block uses its built-in fallback instead. Any thread. */

@@ -190,6 +190,12 @@ TEST (Engine, ReusesNodesAcrossRecompiles)
     const auto after = engine.getNodes();
     ASSERT_EQ (before.size(), after.size());
     EXPECT_EQ (before[1].node, after[1].node);  // same Gain instance, new value
+    // A reused node's new values land with the plan, on the audio thread (PLAN_CAPTURE 12b)
+    EXPECT_FLOAT_EQ (after[1].node->getParam (GainBlock::gainDb), 0.0f);
+    std::vector<float> in (64, 0.0f), l (64), r (64);
+    const float* ins[] = { in.data() };
+    float* outs[] = { l.data(), r.data() };
+    engine.process (ins, 1, outs, 2, 64);
     EXPECT_FLOAT_EQ (after[1].node->getParam (GainBlock::gainDb), -12.0f);
 
     engine.prepare (96000.0, 128);  // new rate: fresh nodes

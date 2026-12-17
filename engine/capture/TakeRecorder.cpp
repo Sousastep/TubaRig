@@ -16,6 +16,25 @@
 namespace tubarig::capture
 {
 
+namespace
+{
+const MidiInputState::Channel blankMidiChannel {};  // zero-initialised before any callback
+}
+
+const char* gitHash() noexcept
+{
+    return TUBARIG_GIT_HASH;
+}
+
+const char* buildConfig() noexcept
+{
+#if defined(NDEBUG)
+    return "Release";
+#else
+    return "Debug";
+#endif
+}
+
 TakeRecorder::~TakeRecorder()
 {
     stop();
@@ -45,7 +64,7 @@ std::string TakeRecorder::describeDamage (std::uint32_t bits)
     return s;
 }
 
-std::string TakeRecorder::start (const TakeSettings& newSettings, double newSampleRate, int maxBlock)
+std::string TakeRecorder::start (const TakeSettings& newSettings, double newSampleRate, int maxBlock, std::uint32_t epoch)
 {
     if (state.load() != idle)
         return "a take is already recording";
@@ -75,10 +94,12 @@ std::string TakeRecorder::start (const TakeSettings& newSettings, double newSamp
         heardRing.allocate (numHeard * ringFrames * sizeof (float));
     else
         heardRing.release();
-    record.assign (64 * 1024, 0);
+    // The first record can hold the whole MIDI state
+    record.assign (64 * 1024 + static_cast<std::size_t> (MidiInputState::numSlots) * (sizeof (MidiInputState::Channel) + 2), 0);
     interleave.assign (static_cast<std::size_t> (interleaveFrames) * std::max<std::size_t> ({ numDry, settings.heardChannels.size(), 1 }), 0.0f);
     drainBuffer.assign (256 * 1024, 0);
-    static_cast<void> (maxBlock);
+    if (settings.maxBlock <= 0)
+        settings.maxBlock = maxBlock;
 
     controlFile = std::fopen (folder.getChildFile ("control.bin").getFullPathName().toRawUTF8(), "wb");
     if (controlFile == nullptr)
@@ -100,22 +121,36 @@ std::string TakeRecorder::start (const TakeSettings& newSettings, double newSamp
     first = true;
     lastFired = lastManual = 0;
     start_ = {};
+    midiState = nullptr;
     writeTakeJson (false, nullptr);  // so even a crash leaves a described take
 
     finishing.store (false);
     writer = std::thread ([this] { writerLoop(); });
-    state.store (recording, std::memory_order_seq_cst);
+    armedEpoch = epoch;
+    state.store (armed, std::memory_order_seq_cst);
     return {};
+}
+
+bool TakeRecorder::saveFile (const std::string& relativePath, const std::string& text)
+{
+    const int s = state.load();
+    if (s != armed && s != recording)
+        return false;
+    const auto file = yup::File (yup::String (settings.folder)).getChildFile (yup::String (relativePath));
+    file.getParentDirectory().createDirectory();
+    return file.replaceWithText (yup::String (text));
 }
 
 TakeSummary TakeRecorder::stop()
 {
     TakeSummary summary;
-    if (state.load() != recording)
+    const int was = state.load();
+    if (was != recording && was != armed)
         return summary;
 
     // Dekker hand-over with begin(): either the audio thread sees `stopping`, or this sees it
-    // inside a callback and waits for finish()
+    // inside a callback and waits for finish(). begin() moves armed -> recording by CAS, so it
+    // never undoes this.
     state.store (stopping, std::memory_order_seq_cst);
     while (inCallback.load (std::memory_order_seq_cst))
         std::this_thread::yield();
@@ -168,6 +203,24 @@ bool TakeRecorder::writeTakeJson (bool complete, const TakeSummary* summary)
     t->setProperty ("format", takeFormatVersion);
     t->setProperty ("app_version", TUBARIG_VERSION);
     t->setProperty ("git_hash", TUBARIG_GIT_HASH);
+    t->setProperty ("build", buildConfig());
+    t->setProperty ("fresh", true);
+    t->setProperty ("max_block", settings.maxBlock);
+    const auto devices = [] (const std::vector<IoDevice>& list)
+    {
+        yup::Array<yup::var> a;
+        for (const auto& d : list)
+        {
+            auto o = std::make_unique<yup::DynamicObject>();
+            o->setProperty ("identifier", yup::String (d.identifier));
+            o->setProperty ("name", yup::String (d.name));
+            o->setProperty ("slot", d.slot);
+            a.add (yup::var (o.release()));
+        }
+        return yup::var (a);
+    };
+    t->setProperty ("midi_in", devices (settings.ioDirectory.midiIn));
+    t->setProperty ("midi_out", devices (settings.ioDirectory.midiOut));
     t->setProperty ("name", yup::String (settings.name));
     t->setProperty ("notes", yup::String (settings.notes));
     t->setProperty ("started", yup::String (started));
@@ -252,10 +305,13 @@ void TakeRecorder::markDamaged (std::uint32_t bit) noexcept TUBARIG_NONBLOCKING
     dropped.fetch_add (1, std::memory_order_relaxed);
 }
 
-bool TakeRecorder::begin (int n) noexcept TUBARIG_NONBLOCKING
+bool TakeRecorder::begin (int n, std::uint32_t epoch) noexcept TUBARIG_NONBLOCKING
 {
     inCallback.store (true, std::memory_order_seq_cst);
-    if (state.load (std::memory_order_seq_cst) != recording)
+    int s = state.load (std::memory_order_seq_cst);
+    if (s == armed && epoch == armedEpoch)
+        s = state.compare_exchange_strong (s, recording, std::memory_order_seq_cst) ? recording : s;
+    if (s != recording)
     {
         inCallback.store (false, std::memory_order_seq_cst);
         return false;
@@ -273,6 +329,12 @@ void TakeRecorder::noteStart (const StartState& s) noexcept TUBARIG_NONBLOCKING
     lastFired = s.fired;
     lastManual = s.manualLanded;
     startCaptured.store (true, std::memory_order_release);
+}
+
+void TakeRecorder::noteMidiState (const MidiInputState& m) noexcept TUBARIG_NONBLOCKING
+{
+    midiState = &m;  // written in finish(), this callback
+    flags |= hasMidiState;
 }
 
 void TakeRecorder::notePad (const ControllerState& p) noexcept TUBARIG_NONBLOCKING
@@ -379,6 +441,20 @@ void TakeRecorder::finish (const float* const* inputs, int numInputs, const floa
         w.put (start_.fired);
         w.put (start_.graphLanded);
         w.put (start_.manualLanded);
+    }
+    if (flags & hasMidiState)
+    {
+        // Only the channels that aren't all defaults (usually a handful)
+        std::uint16_t count = 0;
+        for (int i = 0; i < MidiInputState::numSlots; ++i)
+            count = static_cast<std::uint16_t> (count + (std::memcmp (&midiState->slot (i), &blankMidiChannel, sizeof (blankMidiChannel)) != 0 ? 1 : 0));
+        w.put (count);
+        for (int i = 0; i < MidiInputState::numSlots; ++i)
+            if (std::memcmp (&midiState->slot (i), &blankMidiChannel, sizeof (blankMidiChannel)) != 0)
+            {
+                w.put (static_cast<std::uint16_t> (i));
+                w.put (midiState->slot (i));
+            }
     }
     if (flags & hasPad)
         w.putPad (pad);

@@ -92,6 +92,7 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
     std::vector<EffectNodePtr> nodes;
     std::vector<std::string> nodeIds;
     std::vector<char> isNew;
+    std::vector<std::vector<float>> nodeValues;  // the params each node will have (its latency follows them)
     std::vector<TailPolicy> incomingPolicy;  // fade policy of a new node: the outgoing node's, else its own
     std::map<std::string, EffectNodePtr> newNodes;
 
@@ -127,6 +128,7 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
                                     : nullptr;
 
         const auto& specs = node->getParamSpecs();
+        std::vector<float> values (static_cast<std::size_t> (node->getNumParams()), 0.0f);
         for (int p = 0; p < node->getNumParams(); ++p)
         {
             const auto& spec = specs[static_cast<std::size_t> (p)];
@@ -142,14 +144,22 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
             if (! given && donor != nullptr && spec.role[0] != '\0')
             {
                 const auto& donorSpecs = donor->getParamSpecs();
+                const auto compiled = state.values.find (desc.id);
                 for (int q = 0; q < donor->getNumParams(); ++q)
                     if (std::strcmp (donorSpecs[static_cast<std::size_t> (q)].role, spec.role) == 0)
                     {
-                        value = donor->getParam (q);
+                        // The value it was compiled with, not its live one (a binding may be moving it)
+                        value = compiled != state.values.end() && static_cast<int> (compiled->second.size()) == donor->getNumParams()
+                                    ? compiled->second[static_cast<std::size_t> (q)]
+                                    : donor->getParam (q);
                         break;
                     }
             }
-            node->setParam (p, value);
+            values[static_cast<std::size_t> (p)] = value;
+            if (created)
+                node->setParam (p, value);
+            else
+                plan->paramWrites.push_back ({ node.get(), p, value });  // the audio thread writes it (RenderPlan)
         }
 
         if (created)
@@ -162,6 +172,7 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
         nodes.push_back (node);
         nodeIds.push_back (desc.id);
         isNew.push_back (created ? 1 : 0);
+        nodeValues.push_back (std::move (values));
         incomingPolicy.push_back (previous != nullptr && created ? previous->getInfo().tailPolicy : node->getInfo().tailPolicy);
     }
 
@@ -210,8 +221,10 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
             if (g->policy == TailPolicy::ringOut)
             {
                 g->inEnv = fadeFor (g->policy, false, sampleRate, &g->clock);
-                const double capSeconds = std::min (static_cast<double> (old->tailEstimateSeconds()) * 1.5, SwapTimes::hardCapSeconds);
-                g->capAt = std::max<std::int64_t> (g->inEnv.length, static_cast<std::int64_t> (capSeconds * sampleRate));
+                // The cap follows the tail it has when the plan lands (the audio thread asks it
+                // then: Ghost::afterProcess), not when this compile happened to run
+                g->capPending = true;
+                g->capSampleRate = sampleRate;
                 g->retireFadeLength = msToSamples (SwapTimes::retireFadeMs, sampleRate);
                 g->quietFadeLength = msToSamples (SwapTimes::quietFadeMs, sampleRate);
                 g->silenceHold = msToSamples (SwapTimes::silenceHoldMs, sampleRate);
@@ -503,7 +516,7 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
             outs.push_back (port.channels != PortSpec::autoChannels ? port.channels : (ins.empty() ? 1 : ins[0]));
 
         arrival[uv] = maxArrival;
-        outLatency[uv] = isGhost ? 0 : maxArrival + nodes[uv]->latencySamples();
+        outLatency[uv] = isGhost ? 0 : maxArrival + nodes[uv]->latencySamplesWith (nodeValues[uv].data());
     }
 
     // 6. Compensation delays and fades on the rig's own cords
@@ -666,6 +679,9 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
     plan->gains.assign (static_cast<std::size_t> (maxBlock), 0.0f);
 
     state.nodes = std::move (newNodes);
+    state.values.clear();
+    for (std::size_t i = 0; i < nodeIds.size(); ++i)
+        state.values[nodeIds[i]] = nodeValues[i];
     state.cords = std::move (compiledCords);
     state.delays = std::move (newDelays);
     state.ghosts = std::move (ghosts);

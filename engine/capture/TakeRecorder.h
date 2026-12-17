@@ -16,6 +16,11 @@
 namespace tubarig::capture
 {
 
+/** "Debug" or "Release": float results differ between builds, so a take says which made it. */
+const char* buildConfig() noexcept;
+/** The git hash this build was configured from. */
+const char* gitHash() noexcept;
+
 /** What a take records and where (PLAN_CAPTURE §2). Channels are hardware-numbered, as the
     engine addresses them. */
 struct TakeSettings
@@ -27,8 +32,11 @@ struct TakeSettings
     int deviceInputs = 0, deviceOutputs = 0;      // the channel counts process() is called with
     int linkPeers = 0;
     bool recordHeard = true;
+    bool fadeOut = true;                          // Engine::startTake: fade out before the fresh start (tests: false)
+    int maxBlock = 0;                             // filled by Engine::startTake (the plan's chunk size)
+    IoDirectory ioDirectory;                      // filled by Engine::startTake (the MIDI devices the bindings resolve)
     double ringSeconds = 4.0;                     // audio the rings hold if the writer stalls
-    std::size_t controlRingBytes = 1u << 20;
+    std::size_t controlRingBytes = 4u << 20;
     int writerIntervalMs = 10;
 };
 
@@ -65,21 +73,32 @@ public:
     TakeRecorder& operator= (const TakeRecorder&) = delete;
 
     // ==== Main thread
-    /** "" = recording from the next callback. */
-    std::string start (const TakeSettings& settings, double sampleRate, int maxBlock);
+    /** "" = armed: recording from the first callback whose snapshot belongs to fresh start
+        `epoch` (Engine::restartFresh). */
+    std::string start (const TakeSettings& settings, double sampleRate, int maxBlock, std::uint32_t epoch);
     /** Ends the take (nothing if none runs: the last summary). */
     TakeSummary stop();
+    /** Writes a text file into the take's folder (a path inside it, folders made), while one
+        records. False if none does or it couldn't. */
+    bool saveFile (const std::string& relativePath, const std::string& text);
 
     // ==== Any thread
-    bool isRecording() const noexcept { return state.load (std::memory_order_acquire) == recording; }
+    bool isRecording() const noexcept
+    {
+        const int s = state.load (std::memory_order_acquire);
+        return s == recording || s == armed;
+    }
     double getSeconds() const noexcept;
     std::uint64_t getBytes() const noexcept { return bytesWritten.load (std::memory_order_relaxed); }
     bool isDamaged() const noexcept { return damage.load (std::memory_order_relaxed) != 0; }
 
     // ==== Audio thread
-    bool begin (int n) noexcept TUBARIG_NONBLOCKING;
+    /** epoch: the fresh start of the snapshot this callback runs. */
+    bool begin (int n, std::uint32_t epoch) noexcept TUBARIG_NONBLOCKING;
     bool needsStart() const noexcept { return first; }
     void noteStart (const StartState& s) noexcept TUBARIG_NONBLOCKING;
+    /** The MIDI input state at the take's first callback (after its events were applied). */
+    void noteMidiState (const MidiInputState& state) noexcept TUBARIG_NONBLOCKING;
     void notePad (const ControllerState& pad) noexcept TUBARIG_NONBLOCKING;
     void noteMidi (const MidiInBatch& batch) noexcept TUBARIG_NONBLOCKING;
     void noteTempo (const TempoCommand& command) noexcept TUBARIG_NONBLOCKING;
@@ -108,7 +127,7 @@ public:
     static constexpr int maxLinkPerCallback = 32;
 
 private:
-    enum State : int { idle, recording, stopping };
+    enum State : int { idle, armed, recording, stopping };
 
     void writerLoop();
     void drain();
@@ -122,6 +141,7 @@ private:
     std::string started;
 
     std::atomic<int> state { idle };
+    std::uint32_t armedEpoch = 0;  // set before state goes to armed
     std::atomic<bool> inCallback { false };
     std::atomic<bool> finishing { false };
     std::atomic<std::uint32_t> damage { 0 };
@@ -149,6 +169,7 @@ private:
     int linkCount = 0;
     std::uint32_t fired = 0, graphLanded = 0, manualLanded = 0;
     std::uint32_t lastFired = 0, lastManual = 0;  // as of the last callback (summary)
+    const MidiInputState* midiState = nullptr;     // the first record's, written in finish()
     std::vector<std::uint8_t> record;  // serialised record
     std::vector<float> interleave;     // audio scratch
     static constexpr int interleaveFrames = 1024;

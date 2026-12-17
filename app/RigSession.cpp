@@ -2,6 +2,7 @@
 #include "RigSession.h"
 
 #include "app/audio/AudioEngine.h"
+#include "engine/graph/GraphActionEdit.h"
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
@@ -93,56 +94,21 @@ void RigSession::applyGraphAction (const GraphAction& action)
         std::uint32_t previous;
         ~Restore() { seq = previous; }
     } restore { graphActionSeq, previousSeq };
-    const std::string node (action.node.data()), arg (action.arg.data());
-    switch (action.kind)
+    const auto edit = tubarig::applyGraphAction (model, action);
+    if (edit.commit)
+        commit();
+    else if (! edit.presetName.empty())
     {
-        case GraphAction::Kind::bypass:
+        if (auto r = loadFile (getPresetDirectory().getChildFile (yup::String (edit.presetName) + ".tubarig.json")); r.failed())
         {
-            const auto n = model.findNode (yup::String (node));
-            if (! n.isValid())
-                return;
-            // A block without bypass (Metronome) switches its own toggle off instead
-            const auto* entry = findCatalogEntry (n.getProperty (ids::type).toString().toStdString(),
-                                                  n.getProperty (ids::variant).toString().toStdString());
-            const bool inverted = entry != nullptr && ! entry->bypassParam.empty();
-            const std::string pid = inverted ? entry->bypassParam : std::string ("bypass");
-            double value = 0.0;
-            if (entry != nullptr)
-                for (const auto& spec : entry->params)
-                    if (pid == spec.id)
-                        value = static_cast<double> (spec.def);
-            const auto p = n.findChild ([&pid] (const yup::DataTree& c) { return c.getProperty (ids::id).toString() == yup::String (pid); });
-            if (p.isValid())
-                value = static_cast<double> (p.getProperty (ids::value));
-            const bool bypassed = inverted ? value < 0.5 : value > 0.5;
-            const bool want = arg == "on" || (arg == "toggle" && ! bypassed);
-            edits::setParam (model, node, pid, want != inverted ? 1.0f : 0.0f);
-            commit();
+            yup::Logger::outputDebugString ("TubaRig: preset action: " + r.getErrorMessage());
             return;
         }
-        case GraphAction::Kind::variant:
-        {
-            const auto n = model.findNode (yup::String (node));
-            if (! n.isValid())
-                return;
-            const auto variants = variantsOf (n.getProperty (ids::type).toString().toStdString());
-            if (variants.empty())
-                return;
-            const auto current = std::find (variants.begin(), variants.end(), n.getProperty (ids::variant).toString().toStdString());
-            const auto at = static_cast<int> (current == variants.end() ? 0 : current - variants.begin());
-            const int count = static_cast<int> (variants.size());
-            std::string chosen = arg;
-            if (arg == "next" || arg == "prev")
-                chosen = variants[static_cast<std::size_t> (((at + (arg == "next" ? 1 : -1)) % count + count) % count)];
-            edits::setVariant (model, node, chosen);
-            commit();
-            return;
-        }
-        case GraphAction::Kind::preset:
-            if (auto r = loadFile (getPresetDirectory().getChildFile (yup::String (arg) + ".tubarig.json")); r.failed())
-                yup::Logger::outputDebugString ("TubaRig: preset action: " + r.getErrorMessage());
-            return;
     }
+    else
+        return;
+    if (engine.isRecording())
+        engine.saveTakeRig (action.seq, model.toJsonString().toStdString());  // replay's fallback (PLAN_CAPTURE 12b)
 }
 
 void RigSession::backUp()

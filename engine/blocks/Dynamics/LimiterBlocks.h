@@ -109,6 +109,7 @@ public:
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;
     int latencySamples() const override { return detectorDelay + lookaheadSamples (static_cast<int> (getParam (lookahead))) - 1; }
+    int latencySamplesWith (const float* values) const override { return detectorDelay + lookaheadSamples (static_cast<int> (values[lookahead])) - 1; }
     int maxLatencySamples() const override { return detectorDelay + lookaheadSamples (2) - 1; }
 
     static constexpr int detectorDelay = 6;  // the interpolator's centre (12 taps)

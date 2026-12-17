@@ -2231,3 +2231,78 @@ editor.
   recorded.
 - Mouse drags set params directly (no compile) until mouse-up: only the commit counts as an edit.
 - `TUBARIG_GIT_HASH` is from the last `cmake` configure, not the last build.
+
+## 12b. Capture: exact offline replay, fresh-start takes — 2026-12-17
+
+Second sub-step of milestone 12 (`PLAN_CAPTURE.md`). The human chose **Rec restarts fresh**.
+
+**Built.**
+- **Rec restarts the engine fresh** (`Engine::restartFresh`, called by `startTake`): the output
+  fades out (50 ms, `TakeSettings::fadeOut`), the newest rig asked for (a compile in progress
+  finishes first, a queued one is taken) and the bindings are compiled into fresh nodes and fresh
+  binding blocks, and the first callback that runs them (`EngineSnapshot::freshEpoch`) fades in
+  with a reset analyser. The take begins on that callback (the recorder is *armed* until then).
+  Tempo clock, pad and MIDI state carry on. Pressing Rec cuts tails, loops and latches.
+- **Take format 2:** take.json gains `fresh`, `max_block`, `build` (Debug/Release), `midi_in` /
+  `midi_out` (the IoDirectory); the first control record holds the MIDI input state (non-default
+  channels). The app saves the rig every graph action makes during a take
+  (`graph/<seq>.tubarig.json`, `Engine::saveTakeRig`). 12a takes (format 1) don't replay.
+- **`capture::replayTake`** (`engine/capture/TakeReplay`): a fresh Engine prepared at the take's
+  rate and block size, `setBindingsNow`, `setRigNow`, `restartFresh (false)`, the clock state set;
+  then per callback the recorded n, dry audio, pad, MIDI (state first, then events), UI tempo
+  commands, Link's clock changes at their points (`ReplayClock` hook) and graph actions: the
+  replay's bindings fire them, `applyGraphAction` (moved from RigSession to
+  `engine/graph/GraphActionEdit`) makes the rig, and it lands (`setRigNow`) on the callback the
+  take recorded. Actions fired just before the take come from the saved rigs. It compares every
+  callback's hash, the beat, the graph-action count and heard.wav, and lists what keeps a take
+  from nulling (manual edits, damage, another build or rig, a warm format-1 take).
+- **`tubarig-render --take DIR [--rig R] [--bindings B] [--from s --to s] [--out OUT.wav]
+  [--presets DIR]`**: renders, reports, writes float32; exit 0 nulls, 3 differs, 1 error.
+  `TUBARIG_REPLAY_VERBOSE=1` prints landings and the first differing callbacks.
+- **`just replay-test`** (`cli/ReplayTest.cpp`, RTSan build): 11 scenarios recorded the way the
+  app records (an unpaced audio thread, the main thread applying graph actions through the
+  background compiler, Rec with its fade, tempo commands): full chain, Stutter, LFO JB tempo sync,
+  Overdub Looper, RissetDrop, echoes, drums, Env Window with Ableton Link, filters, dynamics, at
+  44.1/48/96 kHz, callbacks of 64, 333 and varying 1..2048; scripted pad (bypass and variant
+  GraphActions, a trigger on a Target), MIDI CC on a Target and notes. Each must null; a
+  manual-edit scenario must differ and say why.
+- **Determinism leaks found and fixed:**
+  1. **Compiles wrote a reused node's params at once**, so a change took effect whenever the
+     background compile ran. Now they ride in `RenderPlan::paramWrites`, written by the audio
+     thread when it first runs the plan (before the bindings tick). Latency that follows a param
+     is asked with the new values (`EffectNode::latencySamplesWith`; Compressor and Limiter
+     Clean). With the old behaviour 10 of 11 scenarios diverge.
+  2. **A variant swap copied shared params from the old node's live value** (a Target's, at
+     compile time): now from the values it was compiled with (`RigCompiler::State::values`).
+  3. **A ring-out ghost's cap was read from its tail estimate at compile time**: now on the
+     audio thread at its first callback (`Ghost::capPending`).
+  4. **A rig queued or compiling when Rec was pressed landed inside the take**: the fresh start
+     takes the newest one (`workerBusy` / `workerIdle`; `freshWanted` cuts a CPU-guard wait).
+  5. **Graph actions fired just before the take** (old bindings) are applied during it: saved
+     rigs, folded into the replay's model before its own actions.
+  6. **A CPU-guard wait dropped the origin of a newer request it took** (12a): merged now.
+  7. A MIDI device change recompiles the bindings: counted as a manual change now.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+3 `Replay.*`: a fresh take at 44.1/96 kHz
+× 64/333 with graph actions, a Target, MIDI: the old delay tail is gone, take.json's new fields,
+the MIDI state, replay nulls with every landing replayed, another rig differs and says so; params
+land with the plan; a variant swap takes the compiled value; `Engine.ReusesNodesAcrossRecompiles`
+now runs a block first); `just rtsan` clean (0 warnings); `just replay-test` PASS (11/11, three
+runs in Debug, one in RTSan; replay 18–115× real time optimised, 2–8× Debug); `just swap-test`
+PASS; `just canvas-fps 5 --no-audio` 60.0 fps (paint 1.11 ms). **Not done:** the human's own take
+with the gamepad, replayed by `tubarig-render --take`.
+
+**Try.** `just run`, press **Rec** (the sound dips for a moment: a fresh start), play with the
+gamepad, press Rec again. Then, from the repository:
+`TUBARIG_REPLAY_VERBOSE=1 build/Debug/tubarig-render --take "$HOME/Library/Application Support/TubaRig/takes/<the take>"`
+should say `nulls (bit for bit)`. Use the build that recorded it (`just run` = Debug).
+
+**Gotchas for next session (12c).**
+- `setRigNow` no longer changes a reused node's params until a callback runs the plan: a test
+  that reads them must `process` a block first.
+- A block whose latency follows a param must override `latencySamplesWith` too.
+- Anything that applies a GraphAction while a take records must call `Engine::saveTakeRig`.
+- Replay must run in the build config that recorded (float results differ). There's no Release
+  `tubarig-render` recipe yet for takes made with `just run-release`.
+- In-app replay (12c) can start the same way: `restartFresh`, then feed the take; it nulls only
+  from the take's start.

@@ -103,6 +103,12 @@ public:
 
     const Channel& at (int device, int channel) const noexcept { return channels[index (device, channel)]; }
 
+    /** Every (device, channel) pair as one index, for a take's snapshot of the state
+        (PLAN_CAPTURE 12b). */
+    static constexpr int numSlots = numDevices * numChannels;
+    const Channel& slot (int i) const noexcept { return channels[static_cast<std::size_t> (i)]; }
+    Channel& slot (int i) noexcept { return channels[static_cast<std::size_t> (i)]; }
+
     /** Audio thread (or a test): one message from device slot `device`. Messages other than
         the ones listed in PLAN_MIDI_OSC.md (clock, sysex, ...) are ignored. */
     void apply (int device, const MidiInEvent& e) noexcept

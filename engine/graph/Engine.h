@@ -35,6 +35,22 @@ struct EngineSnapshot
     /** What this snapshot includes (PLAN_CAPTURE §2): the last graph action whose rig change
         it compiled, and how many manual changes (mouse, AI, loads, binding edits) so far. */
     std::uint32_t graphSeq = 0, manualEdits = 0;
+    /** Unique per publish: the audio thread writes the plan's paramWrites once, when it first
+        runs it. */
+    std::uint64_t id = 0;
+    /** Which fresh start (Engine::restartFresh) this snapshot belongs to: the first callback
+        that runs a new epoch starts from silence, a reset analyser and (a take) recording. */
+    std::uint32_t freshEpoch = 0;
+};
+
+/** Offline replay (PLAN_CAPTURE 12b) puts the tempo clock where a take's Ableton Link put it,
+    at the points in a callback where the take recorded it (capture::LinkChange::at). Audio
+    thread. */
+class ReplayClock
+{
+public:
+    virtual ~ReplayClock() = default;
+    virtual void apply (std::int32_t at, TempoClock& clock) noexcept TUBARIG_NONBLOCKING = 0;
 };
 
 /** Frees retired snapshots once the audio thread can no longer be using them.
@@ -85,6 +101,9 @@ public:
     /** Bindings (PLAN.md §4.2): compiled with the current rig and published with it. Any
         change to either re-resolves the targets. Same queueing as setRig(). */
     void setBindings (BindingDescription bindings);
+    /** Like setBindings, but compiled and published on the calling thread (offline replay,
+        tools), as setRigNow. Returns the binding error ("" = ok). */
+    std::string setBindingsNow (BindingDescription bindings);
     /** Blocks that failed to compile ("" = ok), and Targets whose node/param didn't resolve. */
     std::string getBindingError() const;
     std::vector<std::string> getUnresolvedTargets() const;
@@ -153,18 +172,45 @@ public:
                   const ControllerState* pad = nullptr, const MidiInputState* midi = nullptr,
                   const MidiInBatch* midiEvents = nullptr) noexcept TUBARIG_NONBLOCKING;
 
-    /** Takes (PLAN_CAPTURE 12a), main thread. Recording starts at the next callback. Empty
-        dry/heard channels in the settings: the channels the current rig's Input blocks read and
-        its Output blocks send to. A take also ends at power off and at prepare() (a device or
-        sample-rate change). Returns "" or why it couldn't start. */
+    /** Takes (PLAN_CAPTURE 12a), main thread. A take starts from a fresh engine (12b, the
+        human's choice), so offline replay can reproduce it bit for bit: the output fades out
+        (settings.fadeOut), the current rig and bindings are compiled into fresh nodes and fresh
+        binding blocks (restartFresh), and the take's first callback is the one that runs them,
+        fading in. The tempo clock, the pad and the MIDI state go on as they were (the take
+        records them). Empty dry/heard channels in the settings: the channels the current rig's
+        Input blocks read and its Output blocks send to. A take also ends at power off and at
+        prepare() (a device or sample-rate change). Returns "" or why it couldn't start. */
     std::string startTake (capture::TakeSettings settings);
     capture::TakeSummary stopTake();
+    /** Main thread, after applying a GraphAction while a take records: the rig it made, saved in
+        the take (graph/<seq>.tubarig.json). Replay recomputes graph actions from the bindings,
+        but one fired just before the take (by the bindings it replaced) or a preset it can't
+        find comes from here. */
+    void saveTakeRig (std::uint32_t seq, const std::string& rigJson) { recorder.saveFile ("graph/" + std::to_string (seq) + ".tubarig.json", rigJson); }
     bool isRecording() const noexcept { return recorder.isRecording(); }
     double getTakeSeconds() const noexcept { return recorder.getSeconds(); }
     std::uint64_t getTakeBytes() const noexcept { return recorder.getBytes(); }
     bool isTakeDamaged() const noexcept { return recorder.isDamaged(); }
     /** The last take that ended (its folder empty if none yet), e.g. one power off ended. */
     capture::TakeSummary getLastTake() const;
+
+    /** A fresh start (PLAN_CAPTURE 12b), main thread: the current rig and bindings compiled
+        into fresh nodes and binding blocks (empty delay lines, loops and latches), the analyser
+        reset, and the output fading in from silence on the first callback that runs them, as at
+        power on. fadeOut: fade the output out first (live; waits up to 200 ms for it). The clock
+        is untouched. Returns the compile error ("" = ok). */
+    std::string restartFresh (bool fadeOut);
+
+    /** Offline replay only (no audio callback running): the clock's whole state. */
+    void setClockState (const TempoClock::State& state) noexcept { tempoClock.setState (state); }
+    /** Offline replay: where the clock goes at Link's points in each callback (null = none).
+        Set it while no callback runs. */
+    void setReplayClock (ReplayClock* hook) noexcept { replayClock.store (hook, std::memory_order_release); }
+    /** The graph actions the bindings have fired since this Engine was made (the last seq).
+        Audio thread, or while no callback runs. */
+    std::uint32_t getGraphActionsFired() const noexcept { return graphActions.getFired(); }
+    /** The clock's exact beat position (offline replay: while no callback runs). */
+    double getClockBeatPosition() const noexcept { return tempoClock.getBeatPosition(); }
 
     /** Non-audio thread: free retired snapshots (call from a UI timer). */
     void collectGarbage();
@@ -251,7 +297,7 @@ private:
     /** rig null: recompile the current rig (bindings changed). */
     std::string compileAndPublish (const RigDescription* rig, Origin origin);
     float projectedLoadLocked (const RigDescription& rig) const;
-    void waitForCpu (RigDescription& rig);
+    void waitForCpu (RigDescription& rig, Origin& origin);
     void publish (std::unique_ptr<RenderPlan> plan, std::unique_ptr<BindingProgram> bindings);
     void waitForTransition();
     void workerLoop();
@@ -276,6 +322,8 @@ private:
     double sampleRate = 0.0;
     int maxBlock = 0;
     Origin included;  // everything compiled (or stored while off) so far
+    std::uint64_t snapshotCounter = 0;  // ids of published snapshots
+    std::uint32_t freshEpoch = 0;       // restartFresh() calls so far
     std::string lastError, lastWarnings;
     std::vector<NodeView> nodeViews;
     std::vector<RigCompiler::State::CompiledCord> cordViews;
@@ -289,6 +337,9 @@ private:
     std::optional<RigDescription> pending;
     bool recompilePending = false;  // bindings changed: recompile whatever rig is current then
     Origin pendingOrigin;           // what the queued requests are
+    bool workerBusy = false;        // the worker holds a request (restartFresh waits for it)
+    std::atomic<bool> freshWanted { false };  // restartFresh is waiting: the worker stops waiting for CPU
+    std::condition_variable workerIdle;
     bool quit = false;
     std::thread worker;
 
@@ -333,6 +384,9 @@ private:
     // Takes (PLAN_CAPTURE 12a)
     capture::TakeRecorder recorder;
     std::uint32_t seenGraphSeq = 0, seenManualEdits = 0;  // audio thread: of the last snapshot run
+    std::uint64_t appliedSnapshot = 0;                    // audio thread: whose paramWrites were written
+    std::uint32_t handledEpoch = 0;                       // audio thread: the fresh start it last began
+    std::atomic<ReplayClock*> replayClock { nullptr };
     mutable std::mutex takeLock;                          // lastTake
     capture::TakeSummary lastTake;
 

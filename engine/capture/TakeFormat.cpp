@@ -159,6 +159,17 @@ std::optional<ControlFile> readControlFile (const std::string& path)
             s.manualLanded = r.get<std::uint32_t>();
             c.start = s;
         }
+        if (flags & hasMidiState)
+        {
+            const auto count = r.get<std::uint16_t>();
+            for (int i = 0; i < count && ! r.failed; ++i)
+            {
+                const auto index = r.get<std::uint16_t>();
+                const auto channel = r.get<MidiInputState::Channel>();
+                if (index < MidiInputState::numSlots)
+                    c.midiState.push_back ({ index, channel });
+            }
+        }
         if (flags & hasPad)
             c.pad = r.getPad();
         if (flags & hasMidi)
@@ -385,6 +396,20 @@ std::optional<TakeInfo> readTakeInfo (const std::string& folder)
     t.formatVersion = static_cast<int> (doc.getProperty ("format", 0));
     t.appVersion = text ("app_version");
     t.gitHash = text ("git_hash");
+    t.build = text ("build");
+    t.maxBlock = static_cast<int> (doc.getProperty ("max_block", 0));
+    t.fresh = static_cast<bool> (doc.getProperty ("fresh", false));
+    const auto devices = [&doc] (const char* key)
+    {
+        std::vector<IoDevice> v;
+        if (const auto* a = doc.getProperty (key, {}).getArray())
+            for (const auto& x : *a)
+                v.push_back ({ x.getProperty ("identifier", "").toString().toStdString(), x.getProperty ("name", "").toString().toStdString(),
+                               static_cast<int> (x.getProperty ("slot", -1)) });
+        return v;
+    };
+    t.midiIn = devices ("midi_in");
+    t.midiOut = devices ("midi_out");
     t.name = text ("name");
     t.notes = text ("notes");
     t.started = text ("started");

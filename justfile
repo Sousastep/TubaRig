@@ -90,6 +90,14 @@ swap-test:
     ./build-rtsan/tubarig-render --edit-test --block 64
     ./build-rtsan/tubarig-render --edit-test --block 128
 
+# Exact offline replay (PLAN_CAPTURE 12b): scripted takes recorded as the app records them (an
+# audio thread, background compiles, graph actions, MIDI, Link), replayed offline, must null bit
+# for bit. Optimised RTSan build, so the capture path is checked for RT safety too
+replay-test:
+    cmake --preset rtsan
+    cmake --build --preset rtsan --target tubarig-render
+    ./build-rtsan/tubarig-render --replay-test
+
 # Rig editor canvas frame rate with 20 boxes and meters running (Step 4a gate)
 canvas-fps seconds="5" flags="": build
     #!/usr/bin/env bash

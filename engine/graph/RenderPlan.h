@@ -65,6 +65,19 @@ struct RenderPlan
     std::vector<EffectNodePtr> nodes;  // keeps the nodes alive; parallel to steps
     std::vector<std::string> nodeIds;  // parallel to steps
     std::vector<GhostPtr> ghosts;      // keeps the ghosts alive
+
+    /** The parameter values of the nodes this plan reuses from the last one. The audio thread
+        writes them when it first runs the plan (before the bindings tick), so a change lands
+        on the callback the plan does, whenever the compile ran (PLAN_CAPTURE 12b: replay is
+        exact). New nodes get their values at compile time. Every param of every reused node,
+        so a plan the audio thread never ran loses nothing. */
+    struct ParamWrite
+    {
+        EffectNode* node = nullptr;
+        int index = 0;
+        float value = 0.0f;
+    };
+    std::vector<ParamWrite> paramWrites;
     int maxBlock = 0;
     double sampleRate = 0.0;
 

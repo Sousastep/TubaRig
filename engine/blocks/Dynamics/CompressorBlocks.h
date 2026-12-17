@@ -40,6 +40,7 @@ public:
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;
     int latencySamples() const override { return lookaheadSamples (static_cast<int> (getParam (lookahead))); }
+    int latencySamplesWith (const float* values) const override { return lookaheadSamples (static_cast<int> (values[lookahead])); }
     int maxLatencySamples() const override { return lookaheadSamples (2); }
 
 private:

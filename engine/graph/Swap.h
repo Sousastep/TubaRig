@@ -3,6 +3,7 @@
 
 #include "engine/core/EffectNode.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -108,6 +109,8 @@ struct Ghost
     SwapClock clock;
     SwapEnvelope inEnv, outEnv;  // inactive unless the policy uses them
     std::int64_t capAt = 0;      // ringOut: start the retire fade here
+    bool capPending = false;     // ringOut: capAt is set from the tail estimate on the first afterProcess
+    double capSampleRate = 48000.0;
     int retireFadeLength = 1, quietFadeLength = 1, silenceHold = 1;
 
     // Audio thread only
@@ -120,6 +123,12 @@ struct Ghost
     /** Audio thread, after the node ran and its envelopes were applied. */
     void afterProcess (ChannelBuffer* const* outs, int numOuts, int n) noexcept
     {
+        if (capPending)
+        {
+            capPending = false;
+            const double capSeconds = std::min (static_cast<double> (node->tailEstimateSeconds()) * 1.5, SwapTimes::hardCapSeconds);
+            capAt = std::max<std::int64_t> (inEnv.length, static_cast<std::int64_t> (capSeconds * capSampleRate));
+        }
         const std::int64_t t0 = clock.now();
         double sum = 0.0;
         int count = 0;

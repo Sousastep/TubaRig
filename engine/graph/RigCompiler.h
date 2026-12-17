@@ -47,6 +47,10 @@ public:
         std::vector<CompiledCord> cords;
         std::map<std::string, std::shared_ptr<CompensationDelay>> delays;  // by cord key
         std::vector<GhostPtr> ghosts;  // still sounding
+        /** The param values each node was compiled with, by id: what a variant swap's new node
+            takes by role (the old node's live value could be a binding's, written at any time:
+            replay must get the same, PLAN_CAPTURE 12b). */
+        std::map<std::string, std::vector<float>> values;
         bool hasPrevious = false;
         bool fades = true;  // false: every change swaps hard (swap-test reference)
 
@@ -56,6 +60,7 @@ public:
             cords.clear();
             delays.clear();
             ghosts.clear();
+            values.clear();
             hasPrevious = false;
         }
     };

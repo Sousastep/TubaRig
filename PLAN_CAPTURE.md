@@ -43,6 +43,11 @@ configurations** from the reference and TubaRig's catalog.
 5. **Explicit record.** A **Rec** toolbar button starts and stops a take. Nothing is captured
    while it is off. A take also ends at power off, an audio device change or a sample-rate
    change.
+   **Rec restarts the engine fresh** (12b, the human's choice): the output fades out (50 ms),
+   the rig and bindings are compiled into fresh nodes and binding blocks (tails, loops and
+   latches cleared, the analyser reset) and the take starts on the callback that fades them in.
+   The clock, the pad and the MIDI state carry on (the take records them). So every take starts
+   from a state a fresh offline Engine can reproduce.
 6. **Nothing on the audio thread but copying** (AGENTS rule 1). The audio thread writes into
    preallocated SPSC rings; a writer thread does all file I/O. A ring overflow drops data,
    counts it, and marks the take **damaged** (replay refuses exactness, says why).
@@ -196,7 +201,7 @@ DSP measurement); **Sonnet** for 12c and the UI parts of 12e.
    trajectory, MIDI, tempo commands, a graph action and varying `n` writes a take that reads
    back exactly; an overflowing ring marks it damaged; start and stop at any callback),
    `just rtsan` clean with capture on, `just swap-test` PASS, `just canvas-fps` 60 fps.
-2. **12b. Exact offline replay** (Opus). `tubarig-render --take`, the null test and
+2. **12b. Exact offline replay** (Opus). *Done 2026-12-17 (PROGRESS.md).* `tubarig-render --take`, the null test and
    divergence report. New `just replay-test`: captures scripted takes headlessly (the fixtures
    with stutter, LFO JB, Looper, RissetDrop, a GraphAction bypass, Link off and a simulated
    Link timeline, MIDI notes) at 44.1/48/96 kHz and callbacks of 64, 333 and varying sizes,

@@ -30,6 +30,9 @@
         u32 n, u16 flags,
         [start]  the clock's whole state and the engine's counters when the take began
                  (the first record only),
+        [midistate] u16 count, then (u16 index, MidiInputState::Channel) per channel that
+                 isn't all defaults: the MIDI state after the first callback's events (the
+                 first record only),
         [pad]    the ControllerState, when it changed (always in the first record),
         [midi]   u16 count, then (slot, status, data1, data2, size) per event, as drained,
         [tempo]  u8 count, then (type, value) per TempoCommand from the UI, as applied,
@@ -46,8 +49,8 @@ namespace tubarig::capture
 static_assert (std::endian::native == std::endian::little, "the take format is written as the machine's bytes");
 
 constexpr std::uint32_t controlMagic = 0x42435254u;  // "TRCB"
-constexpr std::uint32_t controlVersion = 1;
-constexpr int takeFormatVersion = 1;
+constexpr std::uint32_t controlVersion = 2;
+constexpr int takeFormatVersion = 2;
 
 enum RecordFlags : std::uint16_t
 {
@@ -59,6 +62,7 @@ enum RecordFlags : std::uint16_t
     hasFired = 1 << 5,
     hasGraph = 1 << 6,
     hasManual = 1 << 7,
+    hasMidiState = 1 << 8,
 };
 
 constexpr std::int32_t linkAfterBegin = -1, linkAfterBindings = -2;
@@ -83,6 +87,7 @@ struct CallbackRecord
 {
     int n = 0;
     std::optional<StartState> start;
+    std::vector<std::pair<std::uint16_t, MidiInputState::Channel>> midiState;  // first record only
     std::optional<ControllerState> pad;
     std::vector<MidiInRecord> midi;
     std::vector<TempoCommand> tempo;
@@ -183,8 +188,11 @@ std::optional<WavData> readWav (const std::string& path);
 struct TakeInfo
 {
     int formatVersion = 0;
-    std::string appVersion, gitHash, name, notes, started;
+    std::string appVersion, gitHash, build, name, notes, started;
     double sampleRate = 0.0;
+    int maxBlock = 0;
+    bool fresh = false;  // started from a fresh engine (format 2): offline replay can match it
+    std::vector<IoDevice> midiIn, midiOut;
     std::vector<int> dryChannels, heardChannels;
     int deviceInputs = 0, deviceOutputs = 0;
     double seconds = 0.0;

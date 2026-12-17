@@ -940,7 +940,8 @@ private:
         if (const auto error = engine.startTake (settings); ! error.empty())
             flash ("Couldn't record: " + yup::String (error));
         else
-            flash ("Recording a take" + yup::String (recordHeard ? " (dry, controllers, heard)" : " (dry, controllers)"));
+            flash ("Recording a take from a fresh start (tails, loops and latches cleared)"
+                   + yup::String (recordHeard ? ": dry, controllers, heard" : ": dry, controllers"));
         updateRecButton();
     }
 

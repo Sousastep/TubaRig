@@ -66,6 +66,7 @@ struct Rig
         s.bindingsJson = bindings.toJsonString().toStdString();
         s.deviceInputs = 1;
         s.deviceOutputs = 2;
+        s.fadeOut = false;  // no audio thread to fade it
         return s;
     }
 

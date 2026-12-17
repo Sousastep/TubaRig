@@ -181,6 +181,16 @@ void Engine::setBindings (BindingDescription bindings)
     queueSignal.notify_one();
 }
 
+std::string Engine::setBindingsNow (BindingDescription bindings)
+{
+    {
+        const std::lock_guard<std::mutex> guard (compileLock);
+        currentBindings = std::move (bindings);
+    }
+    compileAndPublish (nullptr, { 0, 1 });
+    return getBindingError();
+}
+
 void Engine::setIoDirectory (IoDirectory directory)
 {
     bool queue = false;
@@ -194,8 +204,48 @@ void Engine::setIoDirectory (IoDirectory directory)
     {
         const std::lock_guard<std::mutex> guard (queueLock);
         recompilePending = true;
+        pendingOrigin.merge ({ 0, 1 });  // a device came or went: a manual change (a take doesn't replay it)
     }
     queueSignal.notify_one();
+}
+
+std::string Engine::restartFresh (bool fadeOut)
+{
+    if (! powered.load (std::memory_order_acquire))
+        return "power is off";
+    // The fresh start compiles the newest rig asked for: let a compile in progress finish,
+    // then take what is queued, so nothing older lands after it
+    Origin queued;
+    std::optional<RigDescription> newest;
+    freshWanted.store (true, std::memory_order_release);
+    {
+        std::unique_lock<std::mutex> guard (queueLock);
+        workerIdle.wait (guard, [this] { return ! workerBusy; });
+        newest = std::move (pending);
+        pending.reset();
+        recompilePending = false;
+        queued = pendingOrigin;
+        pendingOrigin = {};
+    }
+    freshWanted.store (false, std::memory_order_release);
+    if (fadeOut)
+    {
+        // As power off: the callback fades the output (and the input) out over powerFadeMs
+        powered.store (false, std::memory_order_release);
+        for (int i = 0; i < 200 && ! silent.load (std::memory_order_acquire); ++i)
+            std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    }
+    {
+        const std::lock_guard<std::mutex> guard (compileLock);
+        if (newest.has_value())
+            currentRig = std::move (*newest);
+        included.merge (queued);
+        dropWhileOffLocked();  // fresh nodes at the next compile
+        bindingState = {};     // fresh binding blocks
+        ++freshEpoch;
+        powered.store (true, std::memory_order_release);
+    }
+    return compileAndPublish (nullptr, {});
 }
 
 std::string Engine::getBindingError() const
@@ -336,7 +386,7 @@ float Engine::projectedLoadLocked (const RigDescription& rig) const
     return static_cast<float> (ns * sampleRate * 1.0e-9);  // fraction of real time
 }
 
-void Engine::waitForCpu (RigDescription& rig)
+void Engine::waitForCpu (RigDescription& rig, Origin& origin)
 {
     bool counted = false;
     for (int i = 0; i < 13000 / 5; ++i)
@@ -360,9 +410,11 @@ void Engine::waitForCpu (RigDescription& rig)
         {
             rig = std::move (*pending);
             pending.reset();
+            origin.merge (pendingOrigin);  // what it includes lands with it (a take records it)
+            pendingOrigin = {};
         }
-        if (quit)
-            return;
+        if (quit || freshWanted.load (std::memory_order_acquire))
+            return;  // a fresh start drops the tails it would wait for
     }
 }
 
@@ -397,14 +449,27 @@ void Engine::workerLoop()
             recompilePending = false;  // a rig compile picks up the current bindings too
             origin = pendingOrigin;
             pendingOrigin = {};
+            workerBusy = true;
         }
+        struct Idle
+        {
+            Engine& e;
+            ~Idle()
+            {
+                {
+                    const std::lock_guard<std::mutex> guard (e.queueLock);
+                    e.workerBusy = false;
+                }
+                e.workerIdle.notify_all();
+            }
+        } idle { *this };
         waitForTransition();
         if (! rig.has_value())
         {
             compileAndPublish (nullptr, origin);  // bindings changed
             continue;
         }
-        waitForCpu (*rig);
+        waitForCpu (*rig, origin);
         {
             // A newer request may have arrived while waiting: take it instead
             const std::lock_guard<std::mutex> guard (queueLock);
@@ -480,7 +545,7 @@ std::string Engine::compileAndPublish (const RigDescription* newRig, Origin orig
 void Engine::publish (std::unique_ptr<RenderPlan> plan, std::unique_ptr<BindingProgram> bindings)
 {
     livePlan = plan.get();
-    auto* snapshot = new EngineSnapshot { std::move (plan), std::move (bindings), included.graphSeq, included.manual };
+    auto* snapshot = new EngineSnapshot { std::move (plan), std::move (bindings), included.graphSeq, included.manual, ++snapshotCounter, freshEpoch };
     releasePool.retire (current.exchange (snapshot, std::memory_order_seq_cst));
 }
 
@@ -537,18 +602,57 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
         if (outputs[ch] != nullptr)
             std::memset (outputs[ch], 0, sizeof (float) * static_cast<std::size_t> (n));
 
-    // A take (PLAN_CAPTURE §2) records what enters the engine this callback: the clock and
-    // counters it started from (first callback), the pad, MIDI and tempo commands, Link's
-    // changes to the clock, graph actions fired and rig changes landed, then the audio
-    const bool capturing = recorder.begin (n);
+    // Acquire the current snapshot (see the class comment)
+    EngineSnapshot* snapshot = current.load (std::memory_order_seq_cst);
+    for (;;)
+    {
+        acquired.store (snapshot, std::memory_order_seq_cst);
+        auto* again = current.load (std::memory_order_seq_cst);
+        if (again == snapshot)
+            break;
+        snapshot = again;
+    }
+    if (snapshot != nullptr)
+    {
+        if (snapshot->freshEpoch != handledEpoch)
+        {
+            // A fresh start (restartFresh): fade in from silence with a reset analyser, as a
+            // fresh Engine's first callback would (offline replay starts there)
+            handledEpoch = snapshot->freshEpoch;
+            powerPhase = 0.0;
+            analyzer.reset();
+            bindingAnalysis = {};
+            seenGraphSeq = snapshot->graphSeq;
+            seenManualEdits = snapshot->manualEdits;
+        }
+        if (snapshot->id != appliedSnapshot)
+        {
+            // The plan's param values land with it, before the bindings tick (RenderPlan::paramWrites)
+            appliedSnapshot = snapshot->id;
+            if (snapshot->plan != nullptr)
+                for (const auto& w : snapshot->plan->paramWrites)
+                    w.node->setParam (w.index, w.value);
+        }
+    }
+
+    // A take (PLAN_CAPTURE §2) records what enters the engine this callback: the clock, the
+    // counters and the MIDI state it started from (first callback), the pad, MIDI and tempo
+    // commands, Link's changes to the clock, graph actions fired and rig changes landed, then
+    // the audio. It begins on the first callback of its fresh start.
+    const bool capturing = recorder.begin (n, snapshot != nullptr ? snapshot->freshEpoch : 0);
     if (capturing)
     {
         if (recorder.needsStart())
+        {
             recorder.noteStart ({ tempoClock.getState(), graphActions.getFired(), seenGraphSeq, seenManualEdits });
+            if (midi != nullptr)
+                recorder.noteMidiState (*midi);
+        }
         recorder.notePad (pad != nullptr ? *pad : idlePad);
         if (midiEvents != nullptr)
             recorder.noteMidi (*midiEvents);
     }
+    ReplayClock* replay = replayClock.load (std::memory_order_acquire);
 
     // Tempo commands from the UI take effect on sample 0 of this block (also while off)
     LinkBridge::Leads leads;
@@ -567,6 +671,8 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
     if (capturing && link != nullptr)
         if (const auto after = tempoClock.getState(); ! (after == clockBefore))
             recorder.noteLink (capture::linkAfterBegin, after);
+    if (replay != nullptr)
+        replay->apply (capture::linkAfterBegin, tempoClock);
 
     // Power off and faded out: run nothing (the clock keeps Link's time)
     const bool on = powered.load (std::memory_order_acquire);
@@ -578,21 +684,12 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
         publishTempo();
         if (capturing)
             recorder.finish (inputs, numInputs, outputs, numOutputs, tempoClock.getBeatPosition());
+        acquired.store (nullptr, std::memory_order_release);
         return;
     }
     if (on && silent.load (std::memory_order_relaxed))
         silent.store (false, std::memory_order_release);
 
-    // Acquire the current snapshot (see the class comment)
-    EngineSnapshot* snapshot = current.load (std::memory_order_seq_cst);
-    for (;;)
-    {
-        acquired.store (snapshot, std::memory_order_seq_cst);
-        auto* again = current.load (std::memory_order_seq_cst);
-        if (again == snapshot)
-            break;
-        snapshot = again;
-    }
     if (snapshot != nullptr && (snapshot->graphSeq != seenGraphSeq || snapshot->manualEdits != seenManualEdits))
     {
         // A rig change lands on this callback: a graph action's (replayed) or a manual one (counted)
@@ -639,6 +736,8 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
                 if (capturing)
                     recorder.noteLink (capture::linkAfterBindings, tempoClock.getState());
             }
+            if (replay != nullptr)
+                replay->apply (capture::linkAfterBindings, tempoClock);
             if (capturing)
                 recorder.noteFired (graphActions.getFired());
         }
@@ -703,6 +802,8 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
                         recorder.noteLink (offset, tempoClock.getState());
                 }
             }
+            if (replay != nullptr)
+                replay->apply (offset, tempoClock);
 
             if (fading)
                 for (int ch = 0; ch < numOutputs; ++ch)
@@ -778,7 +879,21 @@ std::string Engine::startTake (capture::TakeSettings settings)
         return "power is off";
     if (settings.linkPeers == 0)
         settings.linkPeers = getLinkPeers();
-    return recorder.start (settings, rate, block);
+    std::uint32_t epoch = 0;
+    {
+        const std::lock_guard<std::mutex> guard (compileLock);
+        epoch = freshEpoch + 1;  // restartFresh() below makes it (only the main thread calls it)
+        settings.ioDirectory = ioDirectory;
+    }
+    settings.maxBlock = block;
+    if (auto error = recorder.start (settings, rate, block, epoch); ! error.empty())
+        return error;
+    if (auto error = restartFresh (settings.fadeOut); ! error.empty())
+    {
+        recorder.stop();
+        return "the rig didn't compile: " + error;
+    }
+    return {};
 }
 
 capture::TakeSummary Engine::stopTake()
