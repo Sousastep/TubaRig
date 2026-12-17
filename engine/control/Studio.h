@@ -94,9 +94,14 @@ public:
         std::string takeFolder, rigPath, bindingsPath;  // rig/bindings empty: heard.wav
         bool render = false;
         double from = 0.0, to = -1.0, bpm = 0.0;
+        int pair = 1;  // the heard channels' pair analysed (--pair): outputPair()
         std::string label, jsonPath, keepWav, overlay;
     };
     std::vector<std::string> commandFor (const RenderSpec& spec) const;
+    /** Which pair of a take's heard channels (its Output blocks' pairs, sorted) is device
+        outputs `output` ("1-2", "3-4", ...; "" = 1-2, else the lowest the take has, noted).
+        0 and problem set if the take has none such. */
+    static int outputPair (const std::string& takeFolder, const std::string& output, std::string& problem, std::string& note);
 
 private:
     struct CandidateSlot
@@ -116,6 +121,7 @@ private:
         std::vector<Output> outputs;
         std::string reference;  // its analysis JSON, for scores
         std::string referenceName;
+        std::vector<std::string> notes;
         yup::var result;        // once finished and composed
     };
 

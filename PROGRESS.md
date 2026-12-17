@@ -1059,8 +1059,22 @@ agent to analyse, compare, create and render candidates, then `show_candidate` w
 canvases go read-only with a blue banner, the Takes window's **B source** names the candidate;
 Play, A/B. **Apply...** asks first; Cmd+Z in each editor takes it back.
 
+**Follow-up (2026-12-17), at the human's request: which output is measured.** A take's heard.wav
+(and every replayed render) holds every Output block's pair, sorted by device output. Before,
+analyses read the first pair whatever it was. Now `analyse_take` and `render_candidates` take
+`output` ("1-2", default: the main mix; "3-4", ...), resolved per take against its
+`heard_channels` (`Studio::outputPair`, passed as `--pair`): a metronome or monitor Output on
+3-4 stays out of the analysis and the scores. A take with no Output on 1-2 falls back to its
+lowest pair and says so (`notes`); an output the take didn't record is refused before anything
+renders. `just test` pass (+ `ControlStudio.AnalysesMeasureTheMainOutputUnlessTold`: a take with
+a low-passed main on 1-2 and the dry tone on 3-4; default and "1-2" are pair 1, "3-4" pair 2,
+"5-6" refused naming the take's outputs, "2-3" refused; `--pair` only when not 1; the two
+analyses differ as the outputs do), `just rtsan` clean. Audio and UI untouched (swap-test,
+canvas-fps not rerun).
+
 **Gotchas for next session.**
 - A running Claude session must be restarted to see the new tools (standing gotcha).
+- heard.wav and kept renders hold every Output's pair: a metronome Output on 3-4 doubles them.
 - Kept render WAVs: ~41 MB per 107 s stereo take; 2 GB in all, oldest deleted first, across
   `candidates/*/renders` and `renders/live`. Analyses (`analyses/`) are small and never pruned.
 - A candidate's `boundParams` aren't computed: set_param on a candidate doesn't warn that a

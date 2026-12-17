@@ -180,10 +180,11 @@ const std::vector<Tool>& tools()
         { "analyse_take", "Analyse a take",
           "Measures a take: as heard while recording (heard.wav, default), or rendered offline with the live rig "
           "(\"live\") or a candidate (\"candidate:<name>\"), whole or a region. Returns the analysis JSON path (loudness, "
-          "third-octave spectrum and its dynamics, tilt, stereo, texture, decay, motion in beats), a summary, and three "
+          "third-octave spectrum and its dynamics, tilt, stereo, texture, decay, motion in beats) of one Output's pair "
+          "(1-2 unless `output` says: a metronome or monitor on 3-4 stays out), a summary, and three "
           "PNGs (spectrogram, spectrum, envelopes): read them as images. Renders run in a background pool: if it isn't "
           "done within ~10 s the reply has `pending` and a job: call get_job.",
-          R"json({"type":"object","properties":{"take":{"type":"string"},"as":{"type":"string","description":"heard (default), live, or candidate:<name>"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"},"tempo_bpm":{"type":"number","description":"Override the take's starting tempo"}},"required":["take"],"additionalProperties":false})json" },
+          R"json({"type":"object","properties":{"take":{"type":"string"},"as":{"type":"string","description":"heard (default), live, or candidate:<name>"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"},"tempo_bpm":{"type":"number","description":"Override the take's starting tempo"},"output":{"type":"string","description":"Which device outputs to measure, as an Output block names them: 1-2 (default, the main mix), 3-4, ..."}},"required":["take"],"additionalProperties":false})json" },
         { "analyse_reference", "Analyse a reference",
           "Measures a reference's region (as analyse_take). Its tempo is the one given to add_reference, else detected "
           "(70-180 BPM: give tempo_bpm for half- or double-time music). An analysis of the unchanged file is reused "
@@ -217,10 +218,10 @@ const std::vector<Tool>& tools()
         { "render_candidates", "Render candidates on takes",
           "Renders every candidate (or \"live\") on every take offline, in parallel at low priority, replaying each take's "
           "recorded playing, controller and MIDI through it, and analyses each. With `reference` (analysed first), each "
-          "render is scored against it and the candidates are ranked by their mean score over the takes (the worst take "
+          "render (of the main Output on 1-2, unless `output` names another pair) is scored against it and the candidates are ranked by their mean score over the takes (the worst take "
           "shown too): score across several takes so a mix doesn't fit one performance. Render WAVs are kept for the "
           "human's A/B (2 GB in all, oldest dropped). Returns a job: results arrive within ~10 s or through get_job.",
-          R"json({"type":"object","properties":{"candidates":{"type":"array","items":{"type":"string"},"minItems":1},"takes":{"type":"array","items":{"type":"string"},"minItems":1},"reference":{"type":"string","description":"A reference name"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"}},"required":["candidates","takes"],"additionalProperties":false})json" },
+          R"json({"type":"object","properties":{"candidates":{"type":"array","items":{"type":"string"},"minItems":1},"takes":{"type":"array","items":{"type":"string"},"minItems":1},"reference":{"type":"string","description":"A reference name"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"},"output":{"type":"string","description":"Which device outputs to measure and score: 1-2 (default, the main mix), 3-4, ..."}},"required":["candidates","takes"],"additionalProperties":false})json" },
         { "get_job", "Results of a render job",
           "Waits up to ~10 s for a job (analyse_take, analyse_reference, render_candidates) and returns its results, or "
           "`pending` with its progress.",

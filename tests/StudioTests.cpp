@@ -95,7 +95,7 @@ Studio::Paths pathsIn (const TempDir& tmp)
 }
 
 /** A short take of the live rig: a tuba-ish tone with phrases, recorded through Engine::startTake. */
-void recordTake (LiveContext& live, const yup::File& folder, double seconds, double f0)
+void recordTake (LiveContext& live, const yup::File& folder, double seconds, double f0, int numOutputs = 2)
 {
     Engine engine;
     const double rate = 48000.0;
@@ -108,10 +108,11 @@ void recordTake (LiveContext& live, const yup::File& folder, double seconds, dou
     s.rigJson = live.rig().toJsonString().toStdString();
     s.bindingsJson = live.bindings().toJsonString().toStdString();
     s.deviceInputs = 1;
-    s.deviceOutputs = 2;
+    s.deviceOutputs = numOutputs;
     s.fadeOut = false;
     ASSERT_EQ (engine.startTake (s), "");
-    std::vector<float> in (block), l (block), r (block);
+    std::vector<float> in (block);
+    std::vector<std::vector<float>> out (static_cast<std::size_t> (numOutputs), std::vector<float> (block));
     double phase = 0.0;
     std::uint64_t pos = 0;
     ControllerState pad;
@@ -126,8 +127,10 @@ void recordTake (LiveContext& live, const yup::File& folder, double seconds, dou
             in[static_cast<std::size_t> (i)] = static_cast<float> (env * (std::sin (2.0 * M_PI * phase) + 0.3 * std::sin (4.0 * M_PI * phase)));
         }
         const float* ins[] = { in.data() };
-        float* outs[] = { l.data(), r.data() };
-        engine.process (ins, 1, outs, 2, block, &pad, midi.get(), nullptr);
+        std::vector<float*> outs;
+        for (auto& o : out)
+            outs.push_back (o.data());
+        engine.process (ins, 1, outs.data(), numOutputs, block, &pad, midi.get(), nullptr);
         pos += static_cast<std::uint64_t> (block);
     }
     const auto summary = engine.stopTake();
@@ -519,4 +522,64 @@ TEST (ControlStudio, RenderCandidatesMatchTubarigRenderByHand)
     EXPECT_FALSE (refused.ok);
     EXPECT_TRUE (refused.error.contains ("recording"));
     studio.setRecording (false);
+}
+
+// A second Output (a metronome or monitor on 3-4) stays out of the analysis unless asked for
+TEST (ControlStudio, AnalysesMeasureTheMainOutputUnlessTold)
+{
+    TempDir tmp;
+    auto paths = pathsIn (tmp);
+    Studio studio (paths, 2);
+    LiveContext live (&studio);
+    Controller c;
+    const auto monitor = edits::addBlock (live.rig(), "Output", {}, 100, 100);
+    edits::setParam (live.rig(), monitor, "first_channel", 2.0f);
+    ASSERT_TRUE (edits::connect (live.rig(), "input", 0, monitor, 0));
+    edits::setParam (live.rig(), "filter", "cutoff_hz", 150.0f);  // 1-2 dark, 3-4 the dry tone
+    const auto folder = paths.takes.getChildFile ("2026-12-17 11-00-00");
+    recordTake (live, folder, 2.0, 55.0, 4);
+    const auto info = capture::readTakeInfo (folder.getFullPathName().toStdString());
+    ASSERT_TRUE (info.has_value());
+    ASSERT_EQ (info->heardChannels, (std::vector<int> { 0, 1, 2, 3 }));
+
+    std::string problem, note;
+    const auto f = folder.getFullPathName().toStdString();
+    EXPECT_EQ (Studio::outputPair (f, "", problem, note), 1);
+    EXPECT_EQ (Studio::outputPair (f, "1-2", problem, note), 1);
+    EXPECT_EQ (Studio::outputPair (f, "3-4", problem, note), 2);
+    EXPECT_TRUE (note.empty());
+    EXPECT_EQ (Studio::outputPair (f, "5-6", problem, note), 0);
+    EXPECT_TRUE (yup::String (problem).contains ("1-2, 3-4")) << problem;
+    EXPECT_EQ (Studio::outputPair (f, "2-3", problem, note), 0);
+
+    Studio::RenderSpec spec;
+    spec.pair = 2;
+    const auto argv = studio.commandFor (spec);
+    EXPECT_NE (std::find (argv.begin(), argv.end(), "--pair"), argv.end());
+    spec.pair = 1;
+    const auto argv1 = studio.commandFor (spec);
+    EXPECT_EQ (std::find (argv1.begin(), argv1.end(), "--pair"), argv1.end());
+
+    const auto main = waitJob (studio, live, c, call (c, live, "analyse_take", args ({ { "take", "11-00-00" } })));
+    const auto metro = waitJob (studio, live, c, call (c, live, "analyse_take", args ({ { "take", "11-00-00" }, { "output", "3-4" } })));
+    ASSERT_EQ (main["analyses"].getArray()->size(), 1);
+    ASSERT_EQ (metro["analyses"].getArray()->size(), 1);
+    EXPECT_NE (main["analyses"][0]["analysis"].toString(), metro["analyses"][0]["analysis"].toString());
+    // 1-2 is the low-passed main mix: far less level an octave up (the 110 Hz harmonic) than 3-4
+    std::string error;
+    const auto docMain = mix::readAnalysisJson (main["analyses"][0]["analysis"].toString().toStdString(), error);
+    const auto docMetro = mix::readAnalysisJson (metro["analyses"][0]["analysis"].toString().toStdString(), error);
+    const auto level = [] (const yup::var& doc, const char* band)
+    {
+        const auto& bands = doc["bands"]["third_octave"];
+        for (int i = 0; i < bands.size(); ++i)
+            if (bands[i]["name"].toString() == band)
+                return static_cast<double> (doc["spectrum"]["level_db"][i]) - static_cast<double> (doc["spectrum"]["level_db"][i - 3]);
+        return 0.0;
+    };
+    EXPECT_LT (level (docMain, "400"), level (docMetro, "400") - 6.0) << toJsonLine (main["analyses"][0]["summary"]);
+    EXPECT_FALSE (call (c, live, "analyse_take", args ({ { "take", "11-00-00" }, { "output", "5-6" } })).ok);
+    EXPECT_FALSE (call (c, live, "render_candidates", args ({ { "candidates", yup::Array<yup::var> { "live" } }, { "takes", yup::Array<yup::var> { "11-00-00" } },
+                                                               { "output", "7-8" } }))
+                      .ok);
 }

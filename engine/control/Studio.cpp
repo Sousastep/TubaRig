@@ -455,6 +455,8 @@ std::vector<std::string> Studio::commandFor (const RenderSpec& spec) const
         a.insert (a.end(), { "--keep", spec.keepWav });
     if (! spec.overlay.empty())
         a.insert (a.end(), { "--overlay", spec.overlay });
+    if (spec.pair != 1)
+        a.insert (a.end(), { "--pair", std::to_string (spec.pair) });
     if (! paths.presets.empty() && spec.render)
         a.insert (a.end(), { "--presets", paths.presets });
     return a;
@@ -566,6 +568,8 @@ Reply Studio::jobResult (int id)
         return Reply::success (r);
     }
     set (r, "pending", false);
+    if (! task.notes.empty())
+        set (r, "notes", strings (task.notes));
     if (cancelled > 0)
         set (r, "cancelled", cancelled);
     if (! failures.isEmpty())
@@ -882,6 +886,48 @@ Reply Studio::analyseReference (const var& args)
     return startTask (task);
 }
 
+int Studio::outputPair (const std::string& takeFolder, const std::string& output, std::string& problem, std::string& note)
+{
+    const auto info = capture::readTakeInfo (takeFolder);
+    const auto take = yup::File (yup::String (takeFolder)).getFileName().toStdString();
+    if (! info)
+    {
+        problem = "Can't read " + take + "'s take.json.";
+        return 0;
+    }
+    // Its heard channels: the Output blocks' pairs (hardware channels from 0), sorted
+    std::vector<int> hw = info->heardChannels;
+    if (hw.empty())
+        hw = { 0, 1 };
+    const auto name = [] (int first) { return std::to_string (first + 1) + "-" + std::to_string (first + 2); };
+    std::string have;
+    for (std::size_t i = 0; i + 1 < hw.size(); i += 2)
+        have += (have.empty() ? "" : ", ") + name (hw[i]);
+    int first = 0;
+    if (! output.empty())
+    {
+        const auto v = yup::String (output);
+        const int a = v.upToFirstOccurrenceOf ("-", false, false).trim().getIntValue();
+        const int b = v.containsChar ('-') ? v.fromFirstOccurrenceOf ("-", false, false).trim().getIntValue() : a + 1;
+        if (a < 1 || a % 2 == 0 || b != a + 1)
+        {
+            problem = "output: a pair of device outputs as an Output block names it (\"1-2\", \"3-4\", ...).";
+            return 0;
+        }
+        first = a - 1;
+    }
+    for (std::size_t i = 0; i + 1 < hw.size(); i += 2)
+        if (hw[i] == first)
+            return static_cast<int> (i / 2) + 1;
+    if (output.empty())
+    {
+        note = take + " has no Output on 1-2: analysed " + name (hw.front()) + " (its outputs: " + have + ")";
+        return 1;
+    }
+    problem = take + " recorded no Output on " + name (first) + " (its outputs: " + have + ").";
+    return 0;
+}
+
 Reply Studio::analyseTake (const var& args, Context& live)
 {
     std::string problem;
@@ -901,6 +947,12 @@ Reply Studio::analyseTake (const var& args, Context& live)
     spec.from = from;
     spec.to = to;
     spec.bpm = numberArg (args, "tempo_bpm", 0.0);
+    std::string pairNote;
+    const auto output = text (args, "output");
+    spec.pair = outputPair (folder, output, problem, pairNote);
+    if (spec.pair == 0)
+        return Reply::failure (yup::String (problem));
+    const auto outSuffix = output.empty() || output == "1-2" ? std::string() : "_out" + slug (output);
     std::string who = "heard";
     if (as == "heard")
     {
@@ -921,12 +973,14 @@ Reply Studio::analyseTake (const var& args, Context& live)
         spec.bindingsPath = snap.getChildFile (bindingsFile).getFullPathName().toStdString();
     }
     spec.label = takeName + (who == "heard" ? std::string() : " (" + who + ")");
-    spec.jsonPath = dir.getChildFile (yup::String ("take-" + slug (takeName) + "-" + slug (who) + regionSuffix (from, to) + ".json"))
+    spec.jsonPath = dir.getChildFile (yup::String ("take-" + slug (takeName) + "-" + slug (who) + regionSuffix (from, to) + outSuffix + ".json"))
                         .getFullPathName().toStdString();
     if (recording || paths.renderer.empty())
         return startTask ({});
     Task task;
     task.kind = "analyse";
+    if (! pairNote.empty())
+        task.notes.push_back (pairNote);
     Output o;
     o.take = takeName;
     o.json = spec.jsonPath;
@@ -1170,6 +1224,17 @@ Reply Studio::renderCandidates (const var& args, Context& live)
     if (paths.renderer.empty())
         return Reply::failure (yup::String (paths.rendererNote));
     const double from = std::max (0.0, numberArg (args, "from_s", 0.0)), to = numberArg (args, "to_s", -1.0);
+    // The output analysed on each take, checked before anything is rendered
+    std::map<std::string, int> pairs;
+    for (const auto& folder : folders)
+    {
+        std::string note;
+        pairs[folder] = outputPair (folder, text (args, "output"), problem, note);
+        if (pairs[folder] == 0)
+            return Reply::failure (yup::String (problem));
+        if (! note.empty())
+            task.notes.push_back (note);
+    }
     for (const auto& name : names)
     {
         const auto base = name == "live" ? paths.data.getChildFile ("renders/live")
@@ -1191,6 +1256,7 @@ Reply Studio::renderCandidates (const var& args, Context& live)
             spec.from = from;
             spec.to = to;
             spec.label = name + " on " + takeName;
+            spec.pair = pairs[folder];
             spec.jsonPath = dir.getChildFile ("render.json").getFullPathName().toStdString();
             spec.keepWav = dir.getChildFile ("render.wav").getFullPathName().toStdString();
             spec.overlay = task.reference;
