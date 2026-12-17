@@ -2289,8 +2289,8 @@ the MIDI state, replay nulls with every landing replayed, another rig differs an
 land with the plan; a variant swap takes the compiled value; `Engine.ReusesNodesAcrossRecompiles`
 now runs a block first); `just rtsan` clean (0 warnings); `just replay-test` PASS (11/11, three
 runs in Debug, one in RTSan; replay 18–115× real time optimised, 2–8× Debug); `just swap-test`
-PASS; `just canvas-fps 5 --no-audio` 60.0 fps (paint 1.11 ms). **Not done:** the human's own take
-with the gamepad, replayed by `tubarig-render --take`.
+PASS; `just canvas-fps 5 --no-audio` 60.0 fps (paint 1.11 ms). The human's own take with the gamepad (54 s,
+40 536 callbacks, Debug) replayed by `tubarig-render --take`: nulls bit for bit.
 
 **Try.** `just run`, press **Rec** (the sound dips for a moment: a fresh start), play with the
 gamepad, press Rec again. Then, from the repository:
