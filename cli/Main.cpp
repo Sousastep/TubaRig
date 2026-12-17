@@ -10,14 +10,19 @@
 //                  (offline replay of a take, PLAN_CAPTURE 12b: renders it and says whether it
 //                  nulls against what was heard; exit 0 = nulls, 3 = differs, 1 = error)
 //   tubarig-render --replay-test                (record and replay scripted takes; ReplayTest.cpp)
+//   tubarig-render --analyse A.json (--in REF.wav|.aiff | --take DIR [--render]) [--from s --to s]
+//                  [--tempo BPM] [--pair N] [--overlay OTHER.json] [--label NAME]
+//                  (mix analysis, PLAN_CAPTURE 12d: JSON plus spectrogram, spectrum and envelope
+//                  PNGs beside it; a render adds --analyse A.json to the --rig form)
+//   tubarig-render --analyse-fixtures DIR       (every fixture rig rendered and analysed)
 
+#include "Analyse.h"
 #include "DriftTest.h"
+#include "RenderRig.h"
 #include "ReplayTest.h"
 #include "engine/capture/TakeReplay.h"
 #include "SwapTest.h"
-#include "engine/bindings/BindingModel.h"
 #include "engine/graph/Engine.h"
-#include "engine/graph/RigModel.h"
 
 #include <yup_audio_formats/yup_audio_formats.h>
 
@@ -54,6 +59,9 @@ int usage()
                           "       tubarig-render --drift-test\n"
                           "       tubarig-render --take DIR [--rig R.tubarig.json] [--bindings B.tubabind.json] [--from s] [--to s] [--out OUT.wav] [--presets DIR]\n"
                           "       tubarig-render --replay-test\n"
+                          "       tubarig-render --analyse A.json (--in REF.wav|.aiff | --take DIR [--render] [--rig R] [--bindings B]) [--from s] [--to s] [--tempo BPM] [--pair N] [--overlay OTHER.json] [--label NAME]\n"
+                          "       tubarig-render --rig RIG --in IN.wav --out OUT.wav ... --analyse A.json [--overlay OTHER.json]\n"
+                          "       tubarig-render --analyse-fixtures DIR\n"
                           "       tubarig-render --version\n");
     return 2;
 }
@@ -125,6 +133,32 @@ int main (int argc, char* argv[])
     if (hasFlag (argc, argv, "--replay-test"))
         return runReplayTest();
 
+    if (const char* fixtures = argValue (argc, argv, "--analyse-fixtures"))
+        return runAnalyseFixtures (fixtures);
+
+    // --analyse without --rig: a reference file or a take
+    const char* analysePath = argValue (argc, argv, "--analyse");
+    if (analysePath != nullptr && (argValue (argc, argv, "--rig") == nullptr || argValue (argc, argv, "--take") != nullptr))
+    {
+        AnalyseArgs args;
+        args.jsonPath = analysePath;
+        args.inPath = argValue (argc, argv, "--in", "");
+        args.takePath = argValue (argc, argv, "--take", "");
+        args.rigPath = argValue (argc, argv, "--rig", "");
+        args.bindingsPath = argValue (argc, argv, "--bindings", "");
+        args.presets = argValue (argc, argv, "--presets", "");
+        args.render = hasFlag (argc, argv, "--render");
+        args.from = std::atof (argValue (argc, argv, "--from", "0"));
+        args.to = std::atof (argValue (argc, argv, "--to", "-1"));
+        args.bpm = std::atof (argValue (argc, argv, "--tempo", argValue (argc, argv, "--bpm", "0")));
+        args.pair = std::atoi (argValue (argc, argv, "--pair", "1"));
+        args.overlayPath = argValue (argc, argv, "--overlay", "");
+        args.label = argValue (argc, argv, "--label", "");
+        if (args.inPath.empty() == args.takePath.empty() || args.pair < 1 || args.bpm < 0.0)
+            return usage();
+        return runAnalyse (args);
+    }
+
     if (const char* take = argValue (argc, argv, "--take"))
         return renderTake (take, argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--out"),
                            argValue (argc, argv, "--presets"), std::atof (argValue (argc, argv, "--from", "0")),
@@ -150,109 +184,27 @@ int main (int argc, char* argv[])
         return usage();
 
     const auto cwd = yup::File::getCurrentWorkingDirectory();
-
-    tubarig::RigModel rig;
-    if (auto r = tubarig::RigModel::loadFromFile (cwd.getChildFile (rigPath), rig); r.failed())
+    RenderSettings settings;
+    settings.rigPath = rigPath;
+    settings.inPath = inPath;
+    settings.bindingsPath = bindingsPath != nullptr ? bindingsPath : "";
+    settings.block = block;
+    settings.tailSeconds = tailSeconds;
+    settings.bpm = bpm;
+    auto rendered = renderRig (settings);
+    if (! rendered.error.empty())
     {
-        std::fprintf (stderr, "tubarig-render: %s\n", r.getErrorMessage().toRawUTF8());
+        std::fprintf (stderr, "tubarig-render: %s\n", rendered.error.c_str());
         return 1;
     }
-
-    yup::WaveAudioFormat wav;
-    const auto inFile = cwd.getChildFile (inPath);
-    auto reader = wav.createReaderFor (inFile.createInputStream().release());
-    if (reader == nullptr)
-    {
-        std::fprintf (stderr, "tubarig-render: can't read %s as WAV\n", inPath);
-        return 1;
-    }
-
-    const double sampleRate = reader->sampleRate;
-    const int inChannels = reader->numChannels;
-    const auto inLength = static_cast<int> (reader->lengthInSamples);
-    const int totalLength = inLength + static_cast<int> (tailSeconds * sampleRate);
-    // Stereo, or as many channels as the rig's Output blocks reach (an Output on 3-4 for a
-    // Metronome makes a 4-channel file)
-    const auto description = tubarig::RigDescription::fromModel (rig);
-    int outChannels = 2;
-    for (const auto& node : description.nodes)
-        if (node.type == "Output")
-            for (const auto& [id, value] : node.params)
-                if (id == "first_channel")
-                    outChannels = std::max (outChannels, static_cast<int> (value) + 2);
-
-    // Whole file in memory: fixtures are short
-    std::vector<std::vector<float>> in (static_cast<std::size_t> (inChannels), std::vector<float> (static_cast<std::size_t> (totalLength), 0.0f));
-    std::vector<std::vector<float>> out (static_cast<std::size_t> (outChannels), std::vector<float> (static_cast<std::size_t> (totalLength), 0.0f));
-    {
-        std::vector<float*> ptrs;
-        for (auto& c : in)
-            ptrs.push_back (c.data());
-        reader->read (ptrs.data(), inChannels, 0, inLength);
-    }
-
-    tubarig::Engine engine;
-    engine.prepare (sampleRate, block);
-    if (bindingsPath != nullptr)
-    {
-        tubarig::BindingModel bindings;
-        if (auto r = tubarig::BindingModel::loadFromFile (cwd.getChildFile (bindingsPath), bindings); r.failed())
-        {
-            std::fprintf (stderr, "tubarig-render: %s\n", r.getErrorMessage().toRawUTF8());
-            return 1;
-        }
-        engine.setBindings (tubarig::BindingDescription::fromModel (bindings));  // compiled with the rig below
-    }
-    if (const auto error = engine.setRigNow (description); ! error.empty())
-    {
-        std::fprintf (stderr, "tubarig-render: rig doesn't compile: %s\n", error.c_str());
-        return 1;
-    }
-    if (const auto warnings = engine.getLastWarnings(); ! warnings.empty())
-        std::fprintf (stderr, "tubarig-render: %s", warnings.c_str());
-    if (bindingsPath != nullptr)
-    {
-        if (const auto error = engine.getBindingError(); ! error.empty())
-        {
-            std::fprintf (stderr, "tubarig-render: bindings don't compile: %s\n", error.c_str());
-            return 1;
-        }
-        for (const auto& target : engine.getUnresolvedTargets())
-            std::fprintf (stderr, "tubarig-render: unresolved binding target %s\n", target.c_str());
-    }
-    engine.setBpm (bpm);  // fixed tempo for the render; applied at the first block
-
-    std::vector<const float*> inPtrs (static_cast<std::size_t> (inChannels));
-    std::vector<float*> outPtrs (static_cast<std::size_t> (outChannels));
-
-    // Tuba analysis: each note attack, with the pitch tracked 200 ms later
-    std::vector<std::pair<double, float>> notes;
-    unsigned onsets = 0;
-    double pendingAt = -1.0;
-
-    for (int pos = 0; pos < totalLength; pos += block)
-    {
-        const int n = std::min (block, totalLength - pos);
-        for (int ch = 0; ch < inChannels; ++ch)
-            inPtrs[static_cast<std::size_t> (ch)] = in[static_cast<std::size_t> (ch)].data() + pos;
-        for (int ch = 0; ch < outChannels; ++ch)
-            outPtrs[static_cast<std::size_t> (ch)] = out[static_cast<std::size_t> (ch)].data() + pos;
-        engine.process (inPtrs.data(), inChannels, outPtrs.data(), outChannels, n);
-
-        const double now = (pos + n) / sampleRate;
-        if (engine.getOnsetCount() != onsets)
-        {
-            onsets = engine.getOnsetCount();
-            pendingAt = now;
-        }
-        if (pendingAt >= 0.0 && now - pendingAt >= 0.2)
-        {
-            notes.push_back ({ pendingAt, engine.getAnalysis().pitchHz });
-            pendingAt = -1.0;
-        }
-    }
+    const double sampleRate = rendered.sampleRate;
+    const auto& out = rendered.out;
+    const int outChannels = static_cast<int> (out.size());
+    const int totalLength = static_cast<int> (out.front().size());
+    auto& engine = *rendered.engine;
 
     // Write
+    yup::WaveAudioFormat wav;
     const auto outFile = cwd.getChildFile (outPath);
     outFile.deleteFile();
     auto writer = wav.createWriterFor (outFile.createOutputStream().release(), sampleRate, outChannels, 24, {}, 0);
@@ -278,10 +230,26 @@ int main (int argc, char* argv[])
                      view.id.c_str(), view.node->getInfo().type,
                      toDb (inR.peak), toDb (inR.rms), toDb (outR.peak), toDb (outR.rms), view.latency);
     }
-    std::printf ("  analysis: %u note onsets", onsets);
-    for (const auto& [at, hz] : notes)
-        std::printf ("%s %.2f s %.1f Hz", &at == &notes.front().first ? ":" : ",", at, static_cast<double> (hz));
+    std::printf ("  analysis: %u note onsets", rendered.onsets);
+    for (const auto& [at, hz] : rendered.notes)
+        std::printf ("%s %.2f s %.1f Hz", &at == &rendered.notes.front().first ? ":" : ",", at, static_cast<double> (hz));
     std::printf ("\n");
 
+    // --analyse: the render's first pair, its notes found on the input
+    if (analysePath != nullptr)
+    {
+        tubarig::mix::Input input;
+        input.sampleRate = sampleRate;
+        input.channels = { out[0], out[1] };
+        input.dry = rendered.in.front();
+        input.drySource = "input";
+        input.bpm = bpm;
+        input.source.kind = "render";
+        input.source.path = cwd.getChildFile (outPath).getFullPathName().toStdString();
+        input.source.label = cwd.getChildFile (outPath).getFileNameWithoutExtension().toStdString();
+        input.source.toSeconds = totalLength / sampleRate;
+        input.source.fileChannels = outChannels;
+        return analyseAndWrite (std::move (input), analysePath, argValue (argc, argv, "--overlay", ""));
+    }
     return 0;
 }

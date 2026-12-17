@@ -37,7 +37,7 @@ test: build
 
 # The suite without its slowest tests (each >= 3 s in Debug), for
 # iterating. Not a gate: run `just test` before calling a sub-step done. Extra args go to GoogleTest.
-slow_tests := "Filter.PortedResCompAndBassSuck:Looper.MultiTapClearFromEveryStateAtAnyBlockSize:Presets.FactoryPresetsLoadAndPlay:TempoSync.BarLockedPortsFollowTheTempo:Reverb.VariantDecaysFollowTheSetting:Analysis.TrackerMatchesTheLabOnTubaRecordings"
+slow_tests := "MixLoudness.Tech3341SinesAndGating:MixLoudness.Tech3342LoudnessRange:MixSpectrum.PinkIsFlatWhiteRisesThreeDbAnOctave:MixStereo.MonoWideAndInvertedNoise:MixMotion.AmToneModulationInBeats:MixMotion.ClickTrackTempoAndTransients:MixTexture.DecayOfKnownTime:Filter.PortedResCompAndBassSuck:Looper.MultiTapClearFromEveryStateAtAnyBlockSize:Presets.FactoryPresetsLoadAndPlay:TempoSync.BarLockedPortsFollowTheTempo:Reverb.VariantDecaysFollowTheSetting:Analysis.TrackerMatchesTheLabOnTubaRecordings"
 test-quick *args: build
     ./build/Debug/tubarig-tests --gtest_brief=1 --gtest_filter='-{{slow_tests}}' {{args}}
 
@@ -99,6 +99,11 @@ replay-test:
     cmake --preset rtsan
     cmake --build --preset rtsan --target tubarig-render
     ./build-rtsan/tubarig-render --replay-test
+
+# Mix analysis (PLAN_CAPTURE 12d): every fixture rig rendered over a fixture recording and
+# analysed, JSON and pictures in build/analyse-fixtures/ (Debug: about 6x real time)
+analyse-fixtures: build
+    ./build/Debug/tubarig-render --analyse-fixtures build/analyse-fixtures
 
 # Rig editor canvas frame rate with 20 boxes and meters running (Step 4a gate)
 canvas-fps seconds="5" flags="": build

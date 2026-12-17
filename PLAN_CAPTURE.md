@@ -139,6 +139,13 @@ tests). For a render, a take's heard track or a reference region:
 - Pictures: a spectrogram, an average-spectrum overlay (render vs reference), envelopes. PNGs
   beside the analysis JSON; tools return their paths (an agent client reads them as images).
 
+As built (12d, with the human's answers): the JSON is schema `tubarig-mix-analysis` v1, its
+fields documented in `engine/analysis/mix/MixAnalysis.h` (meanings) and `MixJson.h` (layout). A
+reference's tempo is given (`--tempo`) or else detected (70–180 BPM, with a confidence); a
+region is in seconds (`--from` / `--to`); a mono source reads as two speakers play it (width 0,
+correlation 1) with `channels: 1`; three 1200 × 600 PNGs beside the JSON (spectrogram, spectrum
+— an overlay with `--overlay OTHER.json` — and envelopes).
+
 A reference is a whole mix, usually with other instruments. The analysis says which bands the
 tuba's own range covers (30 Hz–2 kHz, transients to ~8 kHz) and the comparison weights them; the
 human picks the region (e.g. the drop). Stem separation is out of scope.
@@ -223,8 +230,8 @@ DSP measurement); **Sonnet** for 12c and the UI parts of 12e.
    Gates: `just test` (the input switch in `Engine::process`: replay from the start matches
    offline replay bit for bit with the take's rig; mic and gamepad ignored while replaying),
    `just rtsan`, `just swap-test`, `just canvas-fps`; the human mixes a take on replay.
-4. **12d. Mix analysis** (Opus). `engine/analysis/mix/` and `tubarig-render --analyse`; the
-   pictures.
+4. **12d. Mix analysis** (Opus). *Done 2026-12-17 (PROGRESS.md).* `engine/analysis/mix/` and
+   `tubarig-render --analyse`; the pictures.
    Gates: `just test` against known signals (EBU R128 test tones and their published
    loudness, a pink-noise tilt, a sine's true peak between samples, an AM tone's modulation
    peak at its rate in beats, mono vs wide noise, a decay of known time), and a render of each
