@@ -1971,3 +1971,38 @@ filter; down: more dry. Bind it: left stick (Deadzone, SplitAxes / Scale) → Ta
 - A Fade mode change during a blend restarts the curve (a slope corner under the click floor).
 - At load (or out of bypass) it starts from silence without a helper: wet up to the Ceiling, then
   the helper pulls it dry within ~125 ms if the gate is shut.
+
+## Mod Crossfade; drum pads locked out while playing — 2026-12-16
+
+At the human's request: RB to switch JB LPF's modulation from LFO JB to an Env Follower
+(held, quick), and the Drum Sampler pads off while the tuba plays or the drum looper loops.
+
+**Built.**
+- **Mod Crossfade** (`engine/blocks/Modulators/ModCrossfadeBlock`, Modulators, after Env Window;
+  no variant): orange inlets `a`, `b`, `pos`; out a × (1 − p) + b × p, kept within 0..1.
+  **Position** 0–100 % (0 = a alone, 100 = b alone, exactly) plus the `pos` inlet, clamped, then
+  **Glide** (5–2000 ms, log, default 50): critically damped (two one-poles, as `TimeGlide`), within
+  1 % in Glide, no overshoot, no slope step, landing exactly. A straight blend only (no fade law:
+  equal power would bulge a control signal). Bypass fades the output to 0, as other modulators.
+- Descriptions, port tooltips; the `env_window` fixture's LFO now reaches the filter through a
+  Mod Crossfade (Position 40 %) with an Env Follower on `b`.
+- **Bindings (the human's Synced Wobble, through tubarig-mcp, not in the repo):** a ValueGate
+  (closed → 0) on each of the four Drum Sampler pad wires (LB, RB, LT, RT), open = Logic not
+  (Logic or (EngineInput is_playing, LooperState `looper` ≥ playing (Scale 2..3 → 0..1))).
+  So recording a drum loop still works; playing it back, stopping it or playing tuba locks the
+  pads. Earlier: left stick y → Scale (−100..100) → Target `env window.position`.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+6 `ModCrossfade.*`: placed after Env Window,
+ports and defaults; ends exact and a straight middle, unwired = 0; glide within 1 % at Glide
+(not two samples before), monotonic, exact landing, identical at blocks 1/7/64/333/2048 and a
+mid-block switch, at 44.1/48/96 kHz × 5/50/500 ms; a 5 ms switch at 96 kHz under 0.01 per sample
+with the second difference at the critically damped bound; the pos inlet adds and clamps; bypass
+fades to 0; + conformance), `just rtsan` clean (env_window fixture renders it), `just swap-test`
+PASS (32/64/128), `just canvas-fps 5 --no-audio` 60.0 fps (paint 0.72 ms). Not heard yet.
+
+**Try.** Relaunch TubaRig (the new block needs the new build). Hold RB: the filter stops wobbling
+and follows your playing; let go and the wobble is back, within 50 ms either way.
+
+**Gotchas for next session.**
+- `is_playing` drops between notes, so a pad can fire in a short gap.
+- A pad held when the lock-out ends plays at once (ValueGate `default` jumps to the input).

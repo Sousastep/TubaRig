@@ -50,6 +50,11 @@ const std::vector<Block>& portEntries()
                            "so each note starts dry. Unwired: no helper." },
             { "out:out", "The fade position (orange, 0 = dry, 1 = wet): wire it into a Crossfade's mix inlet, Fade mode JB, "
                          "dry on A and wet on B." } } },
+        { "Mod Crossfade", "", "", "",
+          { { "in:a", "Modulator A (orange, 0 to 1): what comes out at Position 0 %." },
+            { "in:b", "Modulator B (orange, 0 to 1): what comes out at Position 100 %." },
+            { "in:pos", "Moves Position (orange, 0 to 1 added to it): e.g. an Env Follower or an LFO." },
+            { "out:out", "The blend of a and b (orange, 0 to 1): wire it into an orange inlet." } } },
         { "Compressor", "", "", "", { sidechainIn, grOut } },
         { "Limiter", "", "", "", { sidechainIn, grOut } },
         { "Transient Shaper", "", "", "",

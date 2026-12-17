@@ -131,6 +131,34 @@
         "children": []
       },
       {
+        "type": "Node",
+        "properties": {
+          "id": "env",
+          "type": "Env Follower",
+          "x": 480,
+          "y": 120
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "modmix",
+          "type": "Mod Crossfade",
+          "x": 320,
+          "y": 150
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "position",
+              "value": 40.0
+            }
+          }
+        ]
+      },
+      {
         "type": "Cord",
         "properties": {
           "from": "in",
@@ -170,6 +198,24 @@
         "type": "Cord",
         "properties": {
           "from": "lfo",
+          "fromPort": 0,
+          "to": "modmix",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "env",
+          "fromPort": 0,
+          "to": "modmix",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "modmix",
           "fromPort": 0,
           "to": "lpf",
           "toPort": 1

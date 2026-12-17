@@ -158,6 +158,14 @@ void addModulators (std::vector<Block>& b)
                      { "ceiling", "The most it goes toward the wet sound. 93.7 % keeps the dry at least 24 dB down underneath "
                                   "(SousaFX's floor); 100 % lets it go fully wet." },
                      modTrimOut, modBypass } });
+    b.push_back ({ "Mod Crossfade", "",
+                   "Blends two modulators into one: wire them into its a and b inlets and its outlet into an orange inlet. "
+                   "Bind a held button to Position (normalized) to switch from one to the other while it's held.",
+                   "Written for TubaRig.",
+                   { { "position", "0 %: only a. 100 %: only b. In between, a straight blend of the two." },
+                     { "glide_ms", "How long a move of Position takes to arrive (within 1 %), in milliseconds. It starts "
+                                   "and ends gently, so a switch never jumps." },
+                     modTrimOut, modBypass } });
 }
 
 void addDynamics (std::vector<Block>& b)
