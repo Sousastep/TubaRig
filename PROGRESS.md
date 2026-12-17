@@ -1,9 +1,10 @@
 # TubaRig progress
 
 One short entry per finished sub-step (PLAN.md §8). Entries 1a–8j (milestones 1–8, through
-2026-12-07) and 11a–11e-3 (milestone 11) are in `PROGRESS_HISTORY.md`: not loaded every session; grep it when you need how
-something old was built or measured. When a milestone's entries here stop being current, move
-them there too and fold their lasting gotchas into the list below.
+2026-12-07) and 9a, 10a–10c and 11a–11e-3 (milestones 9–11) are in `PROGRESS_HISTORY.md`: not
+loaded every session; grep it when you need how something old was built or measured. When a
+milestone's entries here stop being current, move them there too and fold their lasting gotchas
+into the list below.
 
 ## Standing gotchas
 
@@ -78,6 +79,18 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-17
 - Factory presets load from the source tree (`TUBARIG_FACTORY_DIR`, samples from
   `TUBARIG_SAMPLES_DIR`) until packaging; they were written by a script, not saved by the app.
 
+**MIDI and OSC**
+- Switch MIDI devices on in TubaRig's MIDI... window; YUP's stock Audio settings window has a
+  MIDI section of its own that TubaRig ignores. Input slots (16) are kept for the session.
+- A MIDI message or OSC send happens on the next device block (bindings tick per block): nothing
+  is sent or read with power off or `--no-audio`.
+- Note Out follows the tracked pitch note by note (no pitch bend out); power off releases its
+  notes but doesn't resend them at power on; an unplugged output can't get its note-offs.
+- OscSend sends one argument per message; an unknown host only counts a failure
+  (`OscOutput::getFailures()`, not shown in the UI).
+- A binding setting must never be named `id`, `type`, `x` or `y`: settings are properties of the
+  block's own tree (a test checks).
+
 **AI control (tubarig-mcp)**
 - A new tool needs its entry in `control::tools()` and a branch in `handle()` (the tests fail
   otherwise). Tools run on the message thread: keep them quick (reading models).
@@ -97,6 +110,9 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-17
 **UI**
 - `MeterSlot::take()` has one consumer, `MeterBank`; everything else shares its readings.
 - New colours go in `theme::Colors` (every mode), never as literals.
+- Theme colours live in `app/ui/ThemeData.h` (light, dark, High Contrast); YUP's `outline`
+  role gives the High Contrast button borders. Accessibility 9b–9e wait on YUP (NSAccessibility
+  is still missing upstream; Button and PopupMenu keyboard handling arrived in d138723b).
 - Box and palette widths assume JetBrains Mono's 0.6 em advance.
 - Use `text::fillLine` / `fillLines` (`app/ui/TextDraw.h`) where text must stay in its box;
   plain `fillFittedText` spills downward when it wraps.
@@ -819,24 +835,6 @@ window: toolbar items move into `>>`.
   `descriptions/Ports.cpp`; new binding blocks need their texts in `BindingDescriptions.cpp`
   (the tests fail until they have them).
 
-## 9a. High-contrast theme (soothe3) and system display prefs — 2026-12-12
-
-**Built.**
-- `app/ui/ThemeData.h` (pure C++ + `yup_core`, shared by app and headless tests): `Mode` (`light`, `dark`, `highContrast`), `PaletteHex` with the `soothe3`-matched High Contrast palette (`#070c12` canvas, `#0b131d` panels, `#ffffff` ink/borders, `#070c12` inverted pill ink, `#b8c4d0` dim, `#7d8994` grey, `#1fa4ff` blue, `#ff3b5c` red, `#18c964` green, `#c06eff` violet mod, `#ffd60a`/`#ff9500` meter zones), WCAG 2.1 `relativeLuminance` / `contrastRatio`, and `accessibility.json` persistence (migrating legacy `appearance.txt` on first load).
-- `app/a11y/SystemPrefs.h`, `app/a11y/SystemPrefs_mac.mm`, `app/a11y/SystemPrefs_stub.cpp`, plus `app/*.mm` ARC glob in `CMakeLists.txt`: reads and observes macOS `NSWorkspace` (`Increase Contrast`, `Differentiate Without Color`, `Reduce Motion`, `isVoiceOverEnabled`) live on the main thread.
-- `app/ui/Theme.h` / `app/ui/Theme.cpp`: expanded `theme::Colors` (`surface`, `invertedInk`, `focus`, `meterYellow`, `meterOrange`); `Mode::highContrast`; `cycleMode()` (`Light -> Dark -> High Contrast`); `followSystemContrast` (auto-switches to High Contrast when macOS Increase Contrast is on); live system observer.
-- UI updates: removed hardcoded meter zone colors in `app/ui/GainStrip.cpp` (now bound to `theme::colors`); panel backgrounds (`Palette`, `Inspector`, `BindingSettingsPanel`, `GamepadView`, `GainStrip`, toolbar) use `theme::colors.surface` for subtle depth against `paper`; `Differentiate Without Color` cues (rounded modulation ports and dashed modulation cords in `Canvas`, `! ` prefix and double border on error boxes, bound-param dot in `Inspector`, `!` and border on latched clip boxes in `GainStrip`, inverted white toggle checkboxes in High Contrast); toolbar `Theme` button cycles `Theme: light` / `Theme: dark` / `Theme: HC` (with full submenu + `Follow system Increase Contrast` in the `>>` overflow menu).
-- Temporary `WORKAROUND(YUP_UPSTREAM)` in `MainComponent::paintOverChildren` and `TransportBar::paintOverChildren`: crisp 1-px `#ffffff` borders on toolbar/transport buttons and active-toggle indicator bars in High Contrast mode until YUP adds native high-contrast widget theming upstream.
-- Logged YUP accessibility & keyboard gaps in `YUP_UPSTREAM.md`; `PLAN_ACCESSIBILITY.md` 9b–9e deferred until upstream YUP support lands.
-
-**Gates.** `just build` clean (0 warnings, signed `'TubaRig Local Dev'`), `just test` PASS (+3 `Accessibility.*` tests: WCAG AAA/AA contrast ratios, `effectiveMode` with system Increase Contrast, `accessibility.json` round-trip & `appearance.txt` migration), `just rtsan` PASS, `just canvas-fps 5 --no-audio` PASS (60.0 fps, 1.07 ms mean paint).
-
-**Try.** `just run-no-audio` (or `just run`): click `Theme: light` -> `Theme: dark` -> `Theme: HC` to see the `soothe3`-matched High Contrast mode (deep navy canvas, crisp white borders, vivid blue/red/green/violet accents, rounded mod ports + dashed mod cords). Toggle macOS System Settings -> Accessibility -> Display -> Increase Contrast or Differentiate without color while TubaRig is open to see live updates.
-
-**Gotchas for next session.**
-- `9b`–`9e` in `PLAN_ACCESSIBILITY.md` are intentionally paused waiting on `YUP_UPSTREAM.md` (`NSAccessibility`, `Button::keyDown`, `PopupMenu::keyDown`); when those land, revisit and remove the `WORKAROUND(YUP_UPSTREAM)` button-border overlays in `app/Main.cpp` and `app/ui/TransportBar.cpp`.
-- Adding `.mm` files to `app/` requires a second Xcode build (`just build`) the first time so CMake's `CONFIGURE_DEPENDS` glob updates the Xcode project.
-
 ## YUP bump to d138723b — 2026-12-13
 
 An upgrade task of its own (AGENTS rule 10, now: its own commit, directly on `main` is fine).
@@ -1175,169 +1173,6 @@ near idle. `just run-release` for playing.
 - A bindings file Target whose `node_type` fallback named a variant isn't affected (fallbacks use
   the type), but a Graph Action `variant name` naming `Shifter` or `Pitch-hold crush` now
   finds nothing (none in the factory presets).
-
-## 10a. MIDI in: devices, MIDI... window, monitor, input blocks, Learn — 2026-12-13
-
-First sub-step of milestone 10 (`PLAN_MIDI_OSC.md`, from the human's answers: inputs CC, notes,
-bend, program, pressure; no relative encoders, NRPN or 14-bit; no MIDI clock; bindings only).
-
-**Built.**
-- `engine/io/Midi.h/.cpp`: `MidiInEvent`, `MidiInQueue` (SPSC), `IoDirectory` (open devices:
-  identifier, name, slot; `find` matches the identifier, then the name), `MidiInputState`: per
-  device slot (16) and channel, plus an **any device** slot and an **omni** channel that every
-  event also updates: CC values and counts, held notes (aggregates count holders), velocities,
-  note on/off counts, bend (-1..1), channel and poly pressure, program and its count. All notes
-  off / all sound off release a channel; `releaseDevice()`. Clock, sysex and active sensing are
-  ignored. `describeMidi()` for the monitor ("ch1 CC 7 = 64", "ch2 Note On C3 vel 100": middle C
-  is C3). `midiOwner()` (FNV-1a of a block id, for 10b).
-- Binding blocks, palette section **MIDI** (after Gamepad; `engine/bindings/blocks/MidiBindingBlocks`):
-  **MidiCC** (value 0..1, `changed`), **MidiNote** (note or any: gate, velocity, note, press,
-  release; a tap inside one tick still gives press, release and one tick of gate; any note's
-  release fires when the last note lets go), **MidiBend**, **MidiProgram** (index 0 = program 1,
-  `changed`), **MidiPressure** (channel or poly; poly note -1 = the last note). Every block has
-  `device` (a new `SettingSpec::Kind::midiIn`: "any" by default; stores `device` and `device_id`)
-  and `channel` (omni, ch1..ch16). Triggers come from the event counters (never on the first
-  look, a recompile or a change of what it reads).
-- The compiler resolves device settings against the Engine's `IoDirectory` (identifier first,
-  then name; "any" always resolves). A device that isn't on makes the block idle and **red**
-  (unresolved, like a Target); `Engine::setIoDirectory()` recompiles the bindings, so plugging
-  the device in turns it back on. `BlockConfig::device`, `owner`; `BindingEnvironment::midi`;
-  `Engine::process (…, pad, midi)`.
-- App: `app/io/MidiDevices` opens each switched-on, connected input with its own callback (a
-  CoreMIDI thread) and a slot kept for the session; the callback pushes into the slot's audio
-  queue (AudioEngine drains it into its `MidiInputState` every block) and UI queue (monitor,
-  Learn). A device that goes away (or is switched off) sends a "released" marker, so its notes
-  let go. Hot-plug via `MidiDeviceListConnection`. Saved in `midi-devices.json`.
-- **MIDI...** toolbar button beside Audio... (both go into `>>` together): `app/ui/MidiWindow`,
-  one row per input with an on/off box; devices switched on but not connected stay listed, greyed.
-- **Monitor** (`app/ui/MidiMonitorView`) under the gamepad view (at most half the column): each
-  open device's name and its last 6 messages. Hidden in Split view, like the gamepad view.
-- **Learn** (`BindingEditor::learnFromMidi`): a note, a CC that moves (two different values), a
-  bend past a quarter, a program change or pressure drops its block with that device, identifier
-  and channel; each control once per Learn.
-- Settings panel: a device menu ("any device", the open devices, the current one marked
-  "(not on)" when it isn't); a red MIDI block says "MIDI device X isn't on".
-
-**Gates.** `just test` (+8 `Midi.*` / `MidiBindings.*`: the state's devices, channels and
-aggregates, velocity-0 note-ons, all notes off, device release, bend extremes, ignored clock and
-bad slots; monitor text; registry, labels, a bad channel refused; two devices with the same name
-on the same channel told apart by identifier, a third by name, any, an unplugged one red and
-resolved when it appears; CC `changed` once per message, not on the first look or a recompile;
-notes held, velocity, any note, taps inside a tick; bend, program, pressure, no MIDI = idle; all
-five through `Engine::process` with `setIoDirectory` resolving), `just rtsan` clean (that engine
-test runs under RTSan), `just swap-test` PASS, `just canvas-fps 5 --no-audio` 60.1 fps (paint
-1.25 ms). Not checked with hardware (no MIDI device connected this session): the human checks
-with the SoftStep2.
-
-**Try.** `just run`, plug in the SoftStep2, click **MIDI...** and tick it: it appears under the
-controller view, and pressing keys shows their messages there. View: bindings, Learn on, press a
-SoftStep key (a note or CC, depending on its preset): a MidiNote / MidiCC block drops for that
-device and channel; wire it to a Target.
-
-**Gotchas for next session.**
-- YUP's stock Audio settings window has a MIDI inputs section of its own (AudioDeviceManager's);
-  TubaRig doesn't use it. Switch devices on in MIDI... instead.
-- A message reaches the bindings on the next device block (≤ 1.3 ms at 64 samples).
-- MIDI input slots are kept for the session; more than 16 different inputs switched on in one
-  session reuse closed slots.
-
-## 10b. MIDI out: CC Out, Note Out, Program Out, the virtual port — 2026-12-13
-
-**Built.**
-- Binding blocks (MIDI section): **MidiCCOut** (in `value` 0..1 → 0..127; sends once when it
-  starts, so the gear matches, then on each 7-bit change; nothing while unwired),
-  **MidiNoteOut** (in `gate`, `velocity`, `note`; note-on while the gate is on and the note is
-  playable, note-off when it goes off, a new note while on = off then on; unwired inlets use the
-  `note` and `velocity` settings; `note_in` hz reads the note inlet as a frequency, rounded to the
-  nearest note, so EngineInput `pitch_hz` plays a synth from the tuba; 0 Hz stops the note),
-  **MidiProgramOut** (on each rising edge of `trigger`: the `program` inlet as an index, or the
-  setting 1..128). Each has `device` (new `SettingSpec::Kind::midiOut`, default **TubaRig**) and
-  `channel` (ch1..ch16; no omni). An output that isn't on makes the block red, as for inputs.
-- `MidiOutRequest` / `MidiOutQueue` (audio thread → sender), `TickContext::sendMidi`,
-  `Engine::setMidiOutQueue`, `BindingEnvironment::midiOut`; requests carry the block's `owner`.
-- `MidiDevices` gains outputs: switched on in MIDI... (an Outputs section) and saved in
-  `midi-devices.json`; a sender thread (1 ms) drains the queue and sends with
-  `MidiOutput::sendMessageNow`, logging each message for the monitor ("out  ch1 CC 74 = 64", in
-  blue; an input and output of the same name share one monitor entry). It keeps the notes it
-  started: a deleted Note Out block's notes stop (the main window posts the live block ids on every
-  bindings change), as do an output's when it is switched off, and all of them at power off.
-- **Virtual output "TubaRig"** (`MidiOutput::createNewDevice`), on by default, listed first under
-  Outputs: other apps on this Mac see it as a MIDI source. TubaRig never lists it as one of its
-  own inputs (no feedback loop).
-
-**Gates.** `just test` (+5: output blocks registered, described, labelled `TubaRig ch1 1`, no
-omni, an unknown output red; CC Out once at start, then only on 7-bit changes, with its slot,
-status, owner; Note Out as MIDI thru from a MidiNote (on, legato off+on, off), settings when
-unwired; hz → nearest note (440 → 69, 55 → 33, 43.65 → 29) and 0 Hz stops; Program Out once per
-press, 2 bytes; all three through `Engine::process`, each once on the virtual port), `just rtsan`
-clean (the engine test with the output blocks), `just canvas-fps` PASS. Not checked with hardware
-or another app: the human checks the virtual port (e.g. in Live) and an output device.
-
-**Try.** `just run`, MIDI...: **TubaRig** is ticked under Outputs. In Live, set a MIDI track's input
-to TubaRig. View: bindings: Button a → **MidiNoteOut** (note 48): pressing A plays C2 in Live; the
-monitor shows `out  ch1 Note On C2 vel 100`. For the tuba as a synth: **EngineInput** (signal
-`is_playing`) → Note Out gate and EngineInput (`pitch_hz`) → its note inlet, `note_in` hz.
-
-**Gotchas for next session.**
-- Note Out follows the tracked pitch note by note; a glide becomes a run of notes (no pitch bend out).
-- Power off releases sounding notes, but a Note Out whose gate stays on doesn't resend at power on.
-- Unplugging an output with notes sounding can't send their offs (the device is gone).
-
-## 10c. OSC out — 2026-12-13
-
-OSC input waits until a user asks for it (the human's call); this is send only, for e.g. the
-human's program that drives WS2812B LEDs through a Teensy.
-
-**Built.**
-- `engine/io/Osc.h/.cpp`: YUP has no OSC module (YUP_UPSTREAM.md), so TubaRig encodes OSC 1.0
-  messages itself: address and type tags padded to 4 bytes, big-endian float32 / int32 (rounded),
-  boolean as the T/F tag, or no argument. No bundles. `OscOutRequest` / `OscOutQueue` (address,
-  host, port, type, value; trivially copyable), `describeOsc`, `isValidOscAddress`.
-- **OscSend** binding block (palette section **OSC**): in `value`, `send` (Trigger); settings
-  `address` (default /tubarig/value), `host` (127.0.0.1), `port` (9000), `arg_type`
-  (float | int | bool | none), `mode` (change: sends whenever the value changes, at most `rate_hz`
-  times a second, default 60, 0 = every change, the last value always arriving; trigger: only on
-  `send`), and `send` always sends at once. Bad addresses, ports and choices are compile errors.
-- `Engine::setOscOutQueue`, `BindingEnvironment::osc`, `TickContext::sendOsc`.
-- App: `app/io/OscOutput`, a sender thread (2 ms) that encodes and sends each message with a
-  `yup::DatagramSocket`; the monitor under the gamepad view gets one entry per destination
-  ("OSC  127.0.0.1:9000") once something has been sent there, with the sent messages.
-- The settings panel shows a text setting's default (dim) when it isn't set.
-- YUP_UPSTREAM.md: no OSC module; the stock Audio settings window's MIDI section does nothing in
-  TubaRig.
-
-**Gates.** `just test` (+5 `Osc.*` / `OscBindings.*`: exact bytes for float, int, T, F and no
-argument, a 4-character address getting 4 zero bytes, refusals; registry, label, bad settings
-refused; change mode: once at start, nothing while unchanged, 9-11 messages over a 100 ms sweep at
-100 Hz with the final value arriving, every change at rate 0; trigger mode and the send inlet, one
-per press; through `Engine::process`, an Interval sending 9 messages in 1 s), `just rtsan` clean,
-`just swap-test` PASS (32/64/128), `just canvas-fps 5 --no-audio` PASS. Seen in the app (full-screen
-control, `--no-audio`): the MIDI... button, the MIDI and OSC palette sections, the MIDI Devices
-window (two USB MIDI Device ports as inputs and outputs, TubaRig virtual ticked), ticking an input
-adds it to the monitor under the controller view ("(nothing yet)"); unticked again after. Not
-checked: real MIDI traffic, OSC reaching another program (the human checks with the SoftStep2 and
-their LED program).
-
-**Try.** `just run`, View: bindings. Drop an **OscSend** (OSC), set its address (e.g.
-/leds/brightness) and port to what your LED program listens on; wire AnalogTrigger right → its
-`value`. Squeeze RT: the monitor shows `OSC  127.0.0.1:9000` with the values going out.
-For one-shot messages: `arg_type` none, `mode` trigger, Button press → `send`.
-
-**Gotchas for next session.**
-- One argument per message. Several values (e.g. r, g, b) need several OscSend blocks, or a
-  multi-argument block later.
-- A host name is resolved on the sender thread for each message; an unknown host only counts a
-  failure (`OscOutput::getFailures()`, not shown in the UI yet).
-- OSC Send ticks with the bindings: nothing is sent with power off or `--no-audio`.
-
-**Fix (2026-12-13), found by the human:** choosing OscSend's Type turned the block into a block of
-type "float" (or int, bool, none): binding settings are stored as properties of the block's tree,
-beside its own `id`, `type`, `x`, `y`, so a setting named `type` overwrote the block's type, the
-bindings stopped compiling and every live value on the canvas went blank. The setting is now
-**`arg_type`** (same choices). New test `OscBindings.SettingsNeverOverwriteTheBlocksOwnProperties`:
-no block's setting may be named id, type, x or y, and setting arg_type through the editor keeps the
-block an OscSend. Checked by the human: MIDI works, and after the fix all four arg_types (float,
-int, bool, none) reach Max.
 
 ## Batch 6: palette hover without flashes, LFO phase retrigger, Metronome without bypass — 2026-12-14
 
