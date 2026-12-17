@@ -184,7 +184,6 @@ private:
     void paintBreakMark (yup::Graphics& g, yup::Point<float> from, yup::Point<float> to) const;
     bool boxHasCords (const std::string& id) const;
     int findBox (const std::string& id) const;
-    float labelWidth (const CanvasBox& box) const;
     std::optional<PortHit> wireTargetAt (yup::Point<float> screen) const;
     bool wireAllowed (const PortHit& target) const;
     std::vector<int> cordsTouching (yup::Rectangle<float> screen, const std::string& ignoreBox = {}) const;

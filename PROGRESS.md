@@ -2006,3 +2006,49 @@ and follows your playing; let go and the wobble is back, within 50 ms either way
 **Gotchas for next session.**
 - `is_playing` drops between notes, so a pad can fire in a short gap.
 - A pad held when the lock-out ends plays at once (ValueGate `default` jumps to the input).
+
+## 11e-1. Tidy layout: the layout core — 2026-12-16
+
+First sub-step of 11e (`PLAN_AI_CONTROL.md` §6, the human's answers: incremental placement for
+agent edits, a tidy command for the human too, top-to-bottom rows with modulators beside them).
+Nothing calls it yet: 11e-2 adds the `arrange` tool and Shift+Cmd+Y, 11e-3 agent placement.
+
+**Built.**
+- `engine/graph/Layout.h/.cpp` (pure C++): `layout::tidy (graph)` returns a top-left per box.
+  - Nothing fixed: each connected group on its own. Rows by longest path; a source is pulled
+    down to just above its first consumer. Side nodes (modulators) leave the rows: beside the
+    block they drive, on its row; their own sources a row above them, by the inlet they feed.
+    Long cords get a placeholder in each row they cross. Order in each row: barycentre sweeps on
+    port positions (up to 24, stopping after 4 that don't help), the fewest crossings kept; ties
+    keep the current left-to-right order. x: per row, the closest positions to where the cords
+    pull them (the main cord, outlet 0 -> inlet 0, pulls 4x) with boxes 30 apart (weighted
+    isotonic regression, so it's exact), 10 passes. Rows 70 apart. The largest group keeps its
+    top-left; the others follow in reading order, wrapping past 1600 units.
+  - Some fixed: only the others are placed, sources first: below their source, above their
+    target, beside it for a side node, at the nearest free x; with no room under the source,
+    what it feeds (and what follows) moves down a row.
+  - `crossings()` (cords as straight lines, as drawn) and `overlaps()` for tests.
+- `layout::boxWidth` / `portX`: the canvas's box geometry, now shared (`Canvas::boxBounds` calls
+  it; `Canvas::labelWidth` is gone). Same widths as before.
+- `engine/graph/LayoutModels.h/.cpp`: `rigGraph` (a block with no audio outlet and a mod outlet
+  is a side node), `bindingGraph`, `rigLabel` (as the canvas draws it: "Output 1-2", "Filter JB
+  LPF"), `movesFor` (for `moveBlocks`, one undo step).
+
+**Gates.** `just build` 0 warnings; `just test` pass (+7 `Layout.*`: box widths and side flags
+from the env_window fixture; every fixture rig and binding set and every factory preset's, as
+saved and scrambled three ways: no overlaps, every cord between rows runs downward, whole units,
+tidy twice = once, no more crossings than the scrambled copy, and fewer over all the saved
+layouts (12 -> 8); modulators beside the Filter with the LFO and Env Follower above the Mod
+Crossfade, the chain a straight column; a Metronome joins where it mixes in; parallel branches
+keep their order either way; groups pack from the biggest's corner and wrap; fixed boxes stay,
+a free one goes between and pushes what follows down a row; 100 random boxes in ~3 ms Debug),
+`just rtsan` clean, `just swap-test` PASS (32/64/128), `just canvas-fps 5 --no-audio` 60.0 fps
+(paint 0.98 ms). Nothing to try in the app yet.
+
+**Gotchas for next session.**
+- Not file by file: dynamics, limiters and filters fixtures gain 1-3 crossings when tidied
+  (their scripted boxes are stacked 40 units apart, where straight sidechain cords miss).
+- Placeholders keep lanes in the row order, but cords are straight lines: a long cord still
+  runs where the straight line goes.
+- A side node that reaches no block in the rows (an LFO feeding only another unconnected
+  modulator) is laid out in the rows itself.

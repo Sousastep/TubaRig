@@ -211,6 +211,12 @@ port counts and kinds) and `BindingModel` (via the binding registry: every wire 
    fixture rig, factory preset and binding set (and fewer on a scrambled copy of each);
    deterministic and idempotent (tidy twice = once); left-to-right order kept where it costs
    no crossing; 100 boxes laid out in under 5 ms (Debug). `just test`.
+   **As built (11e-1, 2026-12-16):** as planned, with two deviations. Crossings are checked over
+   all the saved layouts together (12 -> 8), not file by file: three script-written fixtures
+   (dynamics, limiters, filters) stack boxes 40 units apart, where straight sidechain cords
+   happen not to cross, and gain 1-3 crossings in rows. Separate groups are packed in reading
+   order (bands of groups whose tops are within a row, then left to right), which a second tidy
+   reproduces.
 2. **11e-2 `arrange` + canvas command:** the tool, Shift+Cmd+Y, the menu item, one undo step
    each (test through `Controller`; the canvas command checked in the app). `just test`,
    `just canvas-fps`.

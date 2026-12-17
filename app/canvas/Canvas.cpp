@@ -6,6 +6,7 @@
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 #include "engine/graph/Arrange.h"
+#include "engine/graph/Layout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -133,17 +134,11 @@ void Canvas::clearSelection()
 }
 
 //==============================================================================
-float Canvas::labelWidth (const CanvasBox& box) const
-{
-    const auto chars = box.label.length() + (box.variant.isEmpty() ? 0 : box.variant.length() + 1);
-    return static_cast<float> (chars) * fontHeight * 0.62f;  // JetBrains Mono advance (0.6 em) + slack
-}
-
 yup::Rectangle<float> Canvas::boxBounds (const CanvasBox& box) const
 {
-    const float ports = static_cast<float> (std::max (box.numInputs, box.numOutputs));
-    const float w = std::max ({ labelWidth (box) + 16.0f, ports * (portWidth + 6.0f), 40.0f });
-    return { box.pos.getX(), box.pos.getY(), std::ceil (w), boxHeight };
+    // The tidy layout sizes boxes the same way (engine/graph/Layout.h)
+    const auto chars = static_cast<std::size_t> (box.label.length() + (box.variant.isEmpty() ? 0 : box.variant.length() + 1));
+    return { box.pos.getX(), box.pos.getY(), layout::boxWidth (chars, box.numInputs, box.numOutputs), boxHeight };
 }
 
 yup::Rectangle<float> Canvas::boxScreenBounds (const CanvasBox& box) const
