@@ -2052,3 +2052,37 @@ a free one goes between and pushes what follows down a row; 100 random boxes in 
   runs where the straight line goes.
 - A side node that reaches no block in the rows (an LFO feeding only another unconnected
   modulator) is laid out in the rows itself.
+
+## 11e-2. Tidy layout: the arrange tool, Shift+Cmd+Y and Tidy layout — 2026-12-16
+
+**Built.**
+- `layout::tidyRig` / `tidyBindings` (`LayoutModels`): tidy every block, or only some (the rest
+  stay put), in one undo step; nothing moved = no step.
+- **MCP `arrange`** (`which` rig | bindings, `scope` all | touched | ids, `ids`): `touched` is the
+  open batch's blocks (added, wired or changed), else the last batch's; inside a batch it folds
+  with the rest. Reports `moved`; "Already tidy" moves nothing and commits nothing. Reveals and
+  flashes the moved boxes as other edits do. The MCP instructions now say: leave out x / y, then
+  `arrange` (scope touched) after a build, not `move_blocks`.
+- **Both editors:** **Shift+Cmd+Y** (Cmd+Y still aligns) and **Tidy layout** at the top of the
+  canvas's right-click menu: the selection when 2+ boxes are selected (the rest stay put), else
+  everything. One undo step.
+- Fixed-box mode: a modulator's cord no longer sets a box's row (an LFO beside Gain pushed it
+  down a row when Gain was tidied alone).
+
+**Gates.** `just build` 0 warnings; `just test` pass (+2: `ControlEdits.ArrangeTidiesInOneUndoStep`
+(refusals: touched with no batch, bad which / scope, unknown ids; a batch adds a Delay far away
+and an LFO, arranges what it touched: Delay between Gain and Out, LFO beside Gain, no overlaps,
+positions only; the batch still folds to one step; after it, touched = the last batch; all is
+one undo step; a second all moves nothing and commits nothing; ids moves only Gain);
+`ControlBindings.ArrangeTheBindings` (a scrambled full_chain_demo: no overlaps, every wire
+downward, the Rig untouched, one undo step)), `just rtsan` clean, `just swap-test` PASS,
+`just canvas-fps 5 --no-audio` 60.0 fps (paint 1.11 ms). Not checked in the app: Shift+Cmd+Y,
+the menu item, arrange from a real client.
+
+**Try.** `just run`, right-click the Rig canvas: **Tidy layout** (Cmd+Z puts it back). Select a
+few boxes and press Shift+Cmd+Y: only they move. Same on the Bindings canvas. Restart your Claude
+session (new tool list), then ask it to "tidy my bindings".
+
+**Gotchas for next session.**
+- A whole-canvas tidy rearranges a hand layout (undoable). On big Bindings sets, try a selection.
+- Agent edits still place boxes the old way until 11e-3; `arrange` touched cleans up after.

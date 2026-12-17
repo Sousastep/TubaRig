@@ -78,6 +78,9 @@ private:
     void paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, const LooperStatus& status, float xStart, bool overdub);
 
     void arrange (int how);  // 0 align, 1 distribute horizontally, 2 vertically
+    /** Shift+Cmd+Y / the canvas menu: tidies the selection (2+ boxes; the rest stay put), else
+        everything (engine/graph/Layout), one undo step. */
+    void tidy();
 
     RigSession& session;
     Engine& engine;

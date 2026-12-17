@@ -688,6 +688,9 @@ std::vector<Point> placeFree (const Graph& g, const Options& opt)
         float above = std::numeric_limits<float>::lowest(), below = std::numeric_limits<float>::max();
         for (const auto& e : edges)
         {
+            // Modulators sit beside what they drive: they don't set a box's row
+            if ((e.to == n && g.nodes[ix (e.from)].side) || (e.from == n && g.nodes[ix (e.to)].side))
+                continue;
             const float w = e.fromPort == 0 && e.toPort == 0 ? 4.0f : 1.0f;
             if (e.to == n && placed[ix (e.from)])
             {

@@ -5,6 +5,7 @@
 #include "app/ui/Theme.h"
 
 #include "engine/graph/Arrange.h"
+#include "engine/graph/LayoutModels.h"
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/RigEdits.h"
 
@@ -168,6 +169,16 @@ void RigEditor::arrange (int how)
     rebuild();
 }
 
+void RigEditor::tidy()
+{
+    const auto& sel = canvas.getSelection();
+    const std::set<std::string> only = sel.size() >= 2 ? std::set<std::string> (sel.begin(), sel.end()) : std::set<std::string> {};
+    if (layout::tidyRig (session.getModelForEdit(), only).empty())
+        return;
+    session.commit (false);
+    rebuild();
+}
+
 
 void RigEditor::resized()
 {
@@ -295,7 +306,7 @@ bool RigEditor::handleKey (const yup::KeyPress& key)
     else if (k == yup::KeyPress::textZKey)
         mods.isShiftDown() ? redo() : undo();
     else if (k == yup::KeyPress::textYKey)
-        arrange (0);
+        mods.isShiftDown() ? tidy() : arrange (0);
     else if (k == yup::KeyPress::textCKey || k == yup::KeyPress::textXKey)
     {
         const auto& sel = canvas.getSelection();
@@ -617,11 +628,18 @@ void RigEditor::showCordMenu (int cordIndex, yup::Point<float> screen)
     });
 }
 
+namespace
+{
+constexpr int tidyItem = 1000000;  // above every Add item
+} // namespace
+
 void RigEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen)
 {
     // One submenu per palette section; items are (type, variant)
     std::vector<std::pair<std::string, std::string>> items;
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
+    menu->addItem ("Tidy layout", tidyItem);
+    menu->addSeparator();
     for (const auto& section : paletteSections())
     {
         if (section.items.empty())
@@ -636,6 +654,8 @@ void RigEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> scre
     }
     menu->show ([this, items, canvasPos] (int chosen)
     {
+        if (chosen == tidyItem)
+            return tidy();
         if (chosen <= 0)
             return;
         const auto& [type, variant] = items[static_cast<std::size_t> (chosen - 1)];

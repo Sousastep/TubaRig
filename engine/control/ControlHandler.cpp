@@ -4,6 +4,7 @@
 #include "engine/bindings/BindingDescriptions.h"
 #include "engine/bindings/BindingEdits.h"
 #include "engine/graph/BlockRegistry.h"
+#include "engine/graph/LayoutModels.h"
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
@@ -1101,6 +1102,9 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
         return done();
     }
 
+    if (tool == "arrange")
+        return arrange (args, context);
+
     if (tool == "undo")
     {
         if (batch.open)
@@ -1600,6 +1604,8 @@ Reply Controller::endBatch (Context& context)
     noticeHandEdits (context);
     const auto b = batch;
     batch = {};
+    lastRigTouched = b.rig.touched;
+    lastBindingsTouched = b.bindings.touched;
     auto r = object();
 
     // Per model: undo the batch's steps; if that lands exactly where it began, replay the end
@@ -1648,6 +1654,62 @@ Reply Controller::endBatch (Context& context)
                               [&] (const yup::DataTree& t) { bedits::replaceAll (bindings, t, b.label); }, true, "bindings"));
     set (r, "undo_step", yup::String (b.label));
     set (r, "note", "cmd+Z in each editor (Rig, Bindings) takes its part back in one step.");
+    return Reply::success (r);
+}
+
+Reply Controller::arrange (const yup::var& args, Context& context)
+{
+    const auto which = argText (args, "which").empty() ? std::string ("rig") : argText (args, "which");
+    const auto scope = argText (args, "scope").empty() ? std::string ("all") : argText (args, "scope");
+    if (which != "rig" && which != "bindings")
+        return Reply::failure ("which: \"rig\" or \"bindings\".");
+    if (scope != "all" && scope != "touched" && scope != "ids")
+        return Reply::failure ("scope: \"all\", \"touched\" or \"ids\".");
+    noticeHandEdits (context);
+    const bool bindings = which == "bindings";
+    const auto exists = [&] (const std::string& id)
+    { return bindings ? context.bindings().findBlock (yup::String (id)).isValid() : context.rig().findNode (yup::String (id)).isValid(); };
+
+    std::set<std::string> only;
+    if (scope == "touched")
+    {
+        const auto& touched = batch.open ? (bindings ? batch.bindings.touched : batch.rig.touched) : (bindings ? lastBindingsTouched : lastRigTouched);
+        for (const auto& id : touched)
+            if (exists (id))
+                only.insert (id);
+        if (only.empty())
+            return Reply::failure (yup::String ("No ") + (bindings ? "binding blocks" : "Rig blocks")
+                                   + " touched by a batch yet: use scope \"all\", or \"ids\" with a list.");
+    }
+    else if (scope == "ids")
+    {
+        if (const auto* list = args.getProperty ("ids", var()).getArray())
+            for (const auto& v : *list)
+            {
+                const auto id = v.toString().toStdString();
+                if (! exists (id))
+                    return bindings ? Reply::failure (yup::String ("No binding block \"" + id + "\" (get_bindings lists the ids)."))
+                                    : noBlock (id);
+                only.insert (id);
+            }
+        if (only.empty())
+            return Reply::failure ("scope \"ids\": give ids, a list of block ids.");
+    }
+
+    const auto moved = bindings ? layout::tidyBindings (context.bindings(), only) : layout::tidyRig (context.rig(), only);
+    auto r = object();
+    set (r, "moved", static_cast<int> (moved.size()));
+    if (moved.empty())
+    {
+        set (r, "note", "Already tidy: nothing moved.");
+        return Reply::success (r);
+    }
+    EditReport report;
+    report.blocks.insert (moved.begin(), moved.end());
+    report.recompile = false;
+    report.bindings = bindings;
+    noteEdit (context, report);
+    set (r, "note", yup::String ("One undo step (cmd+Z in the ") + (bindings ? "Bindings" : "Rig") + " editor).");
     return Reply::success (r);
 }
 

@@ -7,6 +7,7 @@
 #include "engine/graph/Layout.h"
 #include "engine/graph/RigModel.h"
 
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,5 +29,12 @@ Graph bindingGraph (const BindingModel& model);
 /** The moves (id, new top-left) for the boxes a layout changed, for edits::moveBlocks /
     bedits::moveBlocks (one undo step). */
 std::vector<std::pair<std::string, std::pair<float, float>>> movesFor (const Graph& graph, const std::vector<Point>& positions);
+
+/** Tidies the Rig in one undo step: every block, or only those in `only` (the rest stay put;
+    if `only` names every block, all of them). Returns the ids it moved (none: no undo step). */
+std::vector<std::string> tidyRig (RigModel& model, const std::set<std::string>& only = {});
+
+/** The same for the Bindings. */
+std::vector<std::string> tidyBindings (BindingModel& model, const std::set<std::string>& only = {});
 
 } // namespace tubarig::layout

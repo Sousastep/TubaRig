@@ -81,12 +81,14 @@ private:
         Side rig, bindings;
     };
     Batch batch;
+    std::set<std::string> lastRigTouched, lastBindingsTouched;  // the last batch's, for arrange scope touched
 
     Reply edit (const yup::String& tool, const yup::var& args, Context& context);
     Reply editBindings (const yup::String& tool, const yup::var& args, Context& context);
     void noteEdit (Context& context, const EditReport& report);
     void noticeHandEdits (Context& context);
     Reply endBatch (Context& context);
+    Reply arrange (const yup::var& args, Context& context);
 };
 
 /** One-shot reads and edits without batch state (tests, simple callers). */

@@ -7,6 +7,7 @@
 #include "engine/control/ControlSocket.h"
 #include "engine/control/Mcp.h"
 #include "engine/graph/BlockRegistry.h"
+#include "engine/graph/LayoutModels.h"
 #include "engine/graph/RigEdits.h"
 
 #include <gtest/gtest.h>
@@ -967,6 +968,124 @@ TEST (ControlBindings, BatchFoldsEachEditor)
     EXPECT_EQ (ctx.bindingModel.toJsonString(), bindingsStart);
     ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
     EXPECT_EQ (ctx.rigModel.toJsonString(), rigStart);
+}
+
+// arrange (11e-2): tidies a canvas in one undo step; touched = the batch's blocks only
+TEST (ControlEdits, ArrangeTidiesInOneUndoStep)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    const auto start = ctx.rigModel.toJsonString();
+    EXPECT_FALSE (call (c, ctx, "arrange", args ({ { "scope", "touched" } })).ok) << "no batch yet";
+    EXPECT_FALSE (call (c, ctx, "arrange", args ({ { "which", "canvas" } })).ok);
+    EXPECT_FALSE (call (c, ctx, "arrange", args ({ { "scope", "some" } })).ok);
+    yup::Array<yup::var> unknown;
+    unknown.add ("nope");
+    EXPECT_FALSE (call (c, ctx, "arrange", args ({ { "scope", "ids" }, { "ids", unknown } })).ok);
+    EXPECT_EQ (ctx.rigModel.toJsonString(), start);
+
+    // A batch builds, arranges what it touched, and still folds into one step
+    ASSERT_TRUE (call (c, ctx, "begin_batch", object()).ok);
+    const auto delay = idOf (call (c, ctx, "add_block", args ({ { "type", "Delay" }, { "x", 900 }, { "y", -400 } })));
+    ASSERT_TRUE (call (c, ctx, "insert_on_cord", args ({ { "id", delay }, { "from", "gain" }, { "to", "out" } })).ok);
+    const auto lfo = idOf (call (c, ctx, "add_block", args ({ { "type", "LFO" }, { "x", -700 }, { "y", 900 } })));
+    ASSERT_TRUE (call (c, ctx, "connect", args ({ { "from", lfo }, { "to", "gain" }, { "to_port", 1 } })).ok);
+    auto r = call (c, ctx, "arrange", args ({ { "scope", "touched" } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_GE (static_cast<int> (r.result.getProperty ("moved", 0)), 2);
+    EXPECT_FALSE (ctx.lastReport.recompile);
+    EXPECT_TRUE (ctx.lastReport.blocks.count (delay.toStdString()) > 0);
+    const auto g = layout::rigGraph (ctx.rigModel);
+    std::vector<layout::Point> at;
+    for (const auto& n : g.nodes)
+        at.push_back ({ n.x, n.y });
+    EXPECT_EQ (layout::overlaps (g, at, 1.0f), 0);
+    const auto node = [&ctx] (const yup::String& id, const char* key)
+    { return static_cast<float> (static_cast<double> (ctx.rigModel.findNode (id).getProperty (yup::Identifier (key), 0.0))); };
+    EXPECT_GT (node (delay, "y"), node ("gain", "y")) << "below its source";
+    EXPECT_LT (node (delay, "y"), node ("out", "y")) << "above its target (out pushed down if needed)";
+    EXPECT_EQ (node (lfo, "y"), node ("gain", "y")) << "the LFO beside the block it drives";
+    EXPECT_GT (node (lfo, "x"), node ("gain", "x"));
+    const auto built = ctx.rigModel.toJsonString();
+    r = call (c, ctx, "end_batch", object());
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_EQ (r.result.getProperty ("rig", yup::var()).getProperty ("folded", false), yup::var (true));
+    EXPECT_EQ (ctx.rigModel.toJsonString(), built);
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
+    EXPECT_EQ (ctx.rigModel.toJsonString(), start);
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().redo());
+
+    // touched after the batch: the last batch's blocks; all: everything, one undo step
+    EXPECT_TRUE (call (c, ctx, "arrange", args ({ { "scope", "touched" } })).ok);
+    const auto beforeAll = ctx.rigModel.toJsonString();
+    const int commits = ctx.commits;
+    r = call (c, ctx, "arrange", object());
+    ASSERT_TRUE (r.ok) << r.error;
+    if (static_cast<int> (r.result.getProperty ("moved", 0)) > 0)
+    {
+        EXPECT_EQ (ctx.commits, commits + 1);
+        ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
+        EXPECT_EQ (ctx.rigModel.toJsonString(), beforeAll);
+        ASSERT_TRUE (ctx.rigModel.getUndoManager().redo());
+    }
+    // Already tidy: nothing moves, no step, no commit
+    const auto tidyJson = ctx.rigModel.toJsonString();
+    const int commitsTidy = ctx.commits;
+    r = call (c, ctx, "arrange", object());
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_EQ (static_cast<int> (r.result.getProperty ("moved", -1)), 0);
+    EXPECT_EQ (ctx.commits, commitsTidy);
+    EXPECT_EQ (ctx.rigModel.toJsonString(), tidyJson);
+
+    // ids: only those listed move
+    ASSERT_TRUE (call (c, ctx, "move_blocks", args ({ { "moves", [] {
+                                                           yup::Array<yup::var> m;
+                                                           auto o = object();
+                                                           set (o, "id", "gain");
+                                                           set (o, "x", 600);
+                                                           set (o, "y", 600);
+                                                           m.add (o);
+                                                           return yup::var (m);
+                                                       }() } })).ok);
+    const float outX = node ("out", "x"), outY = node ("out", "y");
+    yup::Array<yup::var> one;
+    one.add ("gain");
+    EXPECT_TRUE (call (c, ctx, "arrange", args ({ { "scope", "ids" }, { "ids", one } })).ok);
+    EXPECT_LT (node ("gain", "y"), 600.0f) << "gain placed again from its cords";
+    EXPECT_EQ (node ("out", "x"), outX) << "the rest stays put";
+    EXPECT_EQ (node ("out", "y"), outY);
+}
+
+TEST (ControlBindings, ArrangeTheBindings)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/full_chain.tubarig.json"), ctx.rigModel).wasOk());
+    ASSERT_TRUE (BindingModel::loadFromFile (fixture ("bindings/full_chain_demo.tubabind.json"), ctx.bindingModel).wasOk());
+    const auto rigStart = ctx.rigModel.toJsonString(), start = ctx.bindingModel.toJsonString();
+    // Scramble it first (one undo step), then tidy
+    const auto g0 = layout::bindingGraph (ctx.bindingModel);
+    std::vector<std::pair<std::string, std::pair<float, float>>> mess;
+    for (std::size_t i = 0; i < g0.nodes.size(); ++i)
+        mess.push_back ({ g0.nodes[i].id, { static_cast<float> ((i * 137) % 700), static_cast<float> ((i * 61) % 500) } });
+    bedits::moveBlocks (ctx.bindingModel, mess);
+    const auto messy = ctx.bindingModel.toJsonString();
+    const auto r = call (c, ctx, "arrange", args ({ { "which", "bindings" } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_GT (static_cast<int> (r.result.getProperty ("moved", 0)), 0);
+    EXPECT_TRUE (ctx.lastReport.bindings);
+    const auto g = layout::bindingGraph (ctx.bindingModel);
+    std::vector<layout::Point> at;
+    for (const auto& n : g.nodes)
+        at.push_back ({ n.x, n.y });
+    EXPECT_EQ (layout::overlaps (g, at, 1.0f), 0);
+    for (const auto& e : g.edges)
+        EXPECT_GT (at[static_cast<std::size_t> (e.to)].y, at[static_cast<std::size_t> (e.from)].y);
+    EXPECT_EQ (ctx.rigModel.toJsonString(), rigStart) << "the Rig untouched";
+    ASSERT_TRUE (ctx.bindingModel.getUndoManager().undo());
+    EXPECT_EQ (ctx.bindingModel.toJsonString(), messy);
+    (void) start;
 }
 
 //==============================================================================

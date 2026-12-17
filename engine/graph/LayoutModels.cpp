@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
 
 namespace tubarig::layout
@@ -122,6 +123,38 @@ std::vector<std::pair<std::string, std::pair<float, float>>> movesFor (const Gra
         if (positions[i].x != graph.nodes[i].x || positions[i].y != graph.nodes[i].y)
             moves.push_back ({ graph.nodes[i].id, { positions[i].x, positions[i].y } });
     return moves;
+}
+
+namespace
+{
+std::vector<std::string> apply (Graph g, const std::set<std::string>& only,
+                                const std::function<void (const std::vector<std::pair<std::string, std::pair<float, float>>>&)>& move)
+{
+    if (! only.empty())
+    {
+        const bool every = std::all_of (g.nodes.begin(), g.nodes.end(), [&only] (const Node& n) { return only.count (n.id) > 0; });
+        if (! every)
+            for (auto& n : g.nodes)
+                n.fixed = only.count (n.id) == 0;
+    }
+    const auto moves = movesFor (g, tidy (g));
+    if (! moves.empty())
+        move (moves);
+    std::vector<std::string> ids;
+    for (const auto& m : moves)
+        ids.push_back (m.first);
+    return ids;
+}
+} // namespace
+
+std::vector<std::string> tidyRig (RigModel& model, const std::set<std::string>& only)
+{
+    return apply (rigGraph (model), only, [&model] (const auto& moves) { edits::moveBlocks (model, moves); });
+}
+
+std::vector<std::string> tidyBindings (BindingModel& model, const std::set<std::string>& only)
+{
+    return apply (bindingGraph (model), only, [&model] (const auto& moves) { bedits::moveBlocks (model, moves); });
 }
 
 } // namespace tubarig::layout

@@ -60,7 +60,9 @@ const char* McpSession::instructions()
            "edit the Bindings too (add_binding_block, connect_binding, insert_on_wire, set_binding_settings, "
            "move_binding_blocks, delete_binding_blocks, disconnect_binding): a controller block (Button, Stick, "
            "AnalogTrigger, DPad, MidiCC, ...) through shapers (Deadzone, SplitAxes, Scale, Curve) into a Target "
-           "that moves a Rig param. Tuba content is mostly 30 Hz to 2 kHz.";
+           "that moves a Rig param. Leave out x / y when adding blocks; after a build, call arrange (scope touched, "
+           "on the canvas you edited) to lay it out neatly, rather than placing boxes with move_blocks. Tuba "
+           "content is mostly 30 Hz to 2 kHz.";
 }
 
 yup::String McpSession::handle (const yup::String& line)

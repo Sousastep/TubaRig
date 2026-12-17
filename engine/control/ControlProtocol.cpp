@@ -98,6 +98,13 @@ const std::vector<Tool>& tools()
           "Moves blocks on the Rig canvas (one undo step). Positions don't change the sound.",
           R"json({"type":"object","properties":{"moves":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"}},"required":["id","x","y"],"additionalProperties":false}}},"required":["moves"],"additionalProperties":false})json",
           false },
+        { "arrange", "Tidy a canvas",
+          "Lays out the Rig or the Bindings canvas neatly (one undo step): rows top to bottom in signal order, "
+          "cords running straight down where they can, modulators beside the block they drive. scope all (default): "
+          "every block; touched: only the blocks the current (or last) batch added, wired or changed, the rest stay "
+          "put; ids: only those listed. Use it after building instead of placing boxes with move_blocks.",
+          R"json({"type":"object","properties":{"which":{"type":"string","enum":["rig","bindings"],"default":"rig"},"scope":{"type":"string","enum":["all","touched","ids"],"default":"all"},"ids":{"type":"array","items":{"type":"string"},"minItems":1}},"additionalProperties":false})json",
+          false },
         { "undo", "Undo",
           "Undoes the last edits, yours or the user's (as cmd+Z in that editor), `steps` of them (default 1), in "
           "the Rig or the Bindings (`which`, default rig). Not inside a batch.",

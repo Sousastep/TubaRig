@@ -5,6 +5,7 @@
 #include "app/ui/Theme.h"
 #include "engine/bindings/BindingDescriptions.h"
 #include "engine/graph/Arrange.h"
+#include "engine/graph/LayoutModels.h"
 
 #include <algorithm>
 #include <cmath>
@@ -205,6 +206,16 @@ void BindingEditor::arrange (int how)
     rebuild();
 }
 
+void BindingEditor::tidy()
+{
+    const auto& sel = canvas.getSelection();
+    const std::set<std::string> only = sel.size() >= 2 ? std::set<std::string> (sel.begin(), sel.end()) : std::set<std::string> {};
+    if (layout::tidyBindings (session.getBindingsForEdit(), only).empty())
+        return;
+    session.commitBindings (false);
+    rebuild();
+}
+
 void BindingEditor::resized()
 {
     auto area = getLocalBounds();
@@ -396,7 +407,7 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
     if (mods.isShiftDown() && mods.isAltDown() && (k == yup::KeyPress::textHKey || k == yup::KeyPress::textVKey))
         arrange (k == yup::KeyPress::textHKey ? 1 : 2);
     else if (k == yup::KeyPress::textYKey)
-        arrange (0);
+        mods.isShiftDown() ? tidy() : arrange (0);
     else if (k == yup::KeyPress::textZKey)
     {
         if (mods.isShiftDown() ? model.getUndoManager().redo() : model.getUndoManager().undo())
@@ -438,11 +449,18 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
     return true;
 }
 
+namespace
+{
+constexpr int tidyItem = 1000000;  // above every Add item
+} // namespace
+
 void BindingEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen)
 {
     // One submenu per group, as the palette (a block with no group would go in the menu itself)
     const auto types = blockTypes();
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
+    menu->addItem ("Tidy layout", tidyItem);
+    menu->addSeparator();
     std::vector<std::pair<std::string, yup::PopupMenu::Ptr>> groups;
     for (std::size_t i = 0; i < types.size(); ++i)
     {
@@ -461,6 +479,8 @@ void BindingEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> 
         menu->addSubMenu (yup::String (name), sub);
     menu->show ([this, types, canvasPos] (int chosen)
     {
+        if (chosen == tidyItem)
+            return tidy();
         if (chosen > 0)
             add (types[static_cast<std::size_t> (chosen - 1)], { std::round (canvasPos.getX()), std::round (canvasPos.getY()) }, {});
     });

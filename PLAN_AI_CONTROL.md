@@ -220,6 +220,9 @@ port counts and kinds) and `BindingModel` (via the binding registry: every wire 
 2. **11e-2 `arrange` + canvas command:** the tool, Shift+Cmd+Y, the menu item, one undo step
    each (test through `Controller`; the canvas command checked in the app). `just test`,
    `just canvas-fps`.
+   **As built (11e-2, 2026-12-16):** as planned. `touched` = the blocks the batch's edits added,
+   wired or changed (the batch's reveal list). In fixed-box mode, cords to and from modulators
+   don't set a box's row (an LFO beside a block no longer pushes it down a row).
 3. **11e-3 Incremental placement:** agent-placed tracking, re-placing on connect / insert,
    pushing downstream boxes. Tests in `ControlEdits.*` / `ControlBindings.*`: an agent build of
    Input -> Overdrive -> Filter (+ LFO) -> Output from unplaced blocks gives downward cords, the
