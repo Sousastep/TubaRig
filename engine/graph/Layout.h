@@ -53,6 +53,7 @@ struct Options
     float gap = 30.0f;            // between boxes in a row
     float componentGap = 60.0f;   // between separate groups
     float wrapWidth = 1600.0f;    // a band of groups wraps past this width
+    bool placeOnly = false;       // some fixed: place the others one by one (agent edits), never as a group
 };
 
 struct Point
@@ -68,9 +69,12 @@ struct Point
       row chosen for the fewest crossings (ties keep the current left-to-right order), x so the
       main cords (outlet 0 to inlet 0) run straight down. The largest group keeps its top-left;
       the others follow to its right in their current order, wrapping into bands.
-    - Some fixed: only the others are placed, one by one from their cords: below their source,
-      above their target, beside it for a side node; where a box has no room under its source,
-      the boxes downstream of it move down a row. */
+    - Some fixed, two or more free (a selection): the free boxes are laid out as their own
+      graph, as above (staircases and all; cords to fixed boxes don't count), from their
+      top-left, then moved the shortest way clear of the fixed boxes if they land on one.
+    - Some fixed and one free, or `placeOnly`: the free boxes are placed one by one from their
+      cords: below their source, above their target, beside it for a side node; where a box has
+      no room under its source, the boxes downstream of it move down a row. */
 std::vector<Point> tidy (const Graph& graph, const Options& options = {});
 
 /** How many pairs of cords cross, drawn as straight lines from outlet to inlet (pairs sharing a

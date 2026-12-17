@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <random>
 #include <string>
@@ -285,7 +286,9 @@ TEST (Layout, FreeBoxesArePlacedAmongFixedOnes)
                 { "out", 100, 140, 60, 1, 0, false, true }, { "eq", 900, 900, 60, 1, 1, false, false },
                 { "lfo", -500, 0, 60, 0, 1, true, false },  { "stray", 0, 0, 60, 1, 1, false, false } };
     g.edges = { { 0, 0, 3, 0 }, { 3, 0, 1, 0 }, { 1, 0, 2, 0 }, { 4, 0, 1, 0 } };  // in -> eq -> drive -> out; lfo -> drive
-    const auto at = tidy (g);
+    Options placeOnly;
+    placeOnly.placeOnly = true;  // as agent edits will (11e-3): one by one, not as a group
+    const auto at = tidy (g, placeOnly);
     EXPECT_EQ (at[0], (Point { 100, 0 }));
     EXPECT_EQ (at[3], (Point { 100, 70 })) << "eq under in";
     EXPECT_EQ (at[1], (Point { 100, 140 })) << "drive pushed down a row";
@@ -321,9 +324,10 @@ bool cordHitsABox (const Graph& g, const std::vector<Point>& at, const Edge& e)
 // The human's D-pad bindings (Synced Wobble): SubdivMap's subdiv outlet feeds five Targets, which
 // go in a staircase under it (each a step lower and further left, no cord through a box), not
 // one wide row; the live readouts beside each box never overlap the next box.
-TEST (Layout, ManyTargetsFromOneOutletMakeAStaircase)
+namespace
 {
-    BindingModel m;
+void addDpadBindings (BindingModel& m)
+{
     auto target = [&m] (const char* id, const char* node, const char* param, float x, float y)
     {
         m.addBlock (id, "Target", x, y);
@@ -346,6 +350,13 @@ TEST (Layout, ManyTargetsFromOneOutletMakeAStaircase)
     m.connect ("subdivmap", 2, "phase", 0);
     for (const char* id : { "lfo", "stutter", "stutter2", "delay2", "delay" })
         m.connect ("subdivmap", 0, id, 0);
+}
+} // namespace
+
+TEST (Layout, ManyTargetsFromOneOutletMakeAStaircase)
+{
+    BindingModel m;
+    addDpadBindings (m);
     const auto g = bindingGraph (m);
     for (const auto& n : g.nodes)
         EXPECT_GT (n.readout, 0.0f) << n.id;
@@ -372,6 +383,46 @@ TEST (Layout, ManyTargetsFromOneOutletMakeAStaircase)
         left = std::min (left, at[i].x), right = std::max (right, at[i].x + g.nodes[i].span());
     EXPECT_LT (right - left, 700.0f) << "narrow, not one wide row";
     EXPECT_EQ (crossings (g, at), 0);
+}
+
+// The human's case: the D-pad group selected among other blocks and tidied. It's laid out as its
+// own graph (the staircase, not one wide row), clear of the boxes around it, which stay put.
+TEST (Layout, SelectionIsTidiedAsAGroup)
+{
+    BindingModel m;
+    addDpadBindings (m);
+    m.addBlock ("stick", "Stick", 600, 0);  // others nearby, not selected
+    m.addBlock ("axes", "SplitAxes", 600, 70);
+    m.addBlock ("button", "Button", 60, 260);  // right where the staircase would go
+    m.connect ("stick", 0, "axes", 0);
+    auto g = bindingGraph (m);
+    std::vector<Point> before;
+    for (auto& n : g.nodes)
+    {
+        n.fixed = n.id == "stick" || n.id == "axes" || n.id == "button";
+        before.push_back ({ n.x, n.y });
+    }
+    const auto at = tidy (g);
+    for (std::size_t i = 0; i < at.size(); ++i)
+        if (g.nodes[i].fixed)
+            EXPECT_EQ (at[i], before[i]) << g.nodes[i].id << " stays put";
+    EXPECT_EQ (overlaps (g, at, 1.0f), 0);
+    auto p = [&] (const char* id) { return at[static_cast<std::size_t> (find (g, id))]; };
+    const char* stair[] = { "lfo", "stutter", "stutter2", "delay2", "delay" };
+    for (int k = 1; k < 5; ++k)
+    {
+        EXPECT_EQ (p (stair[k]).y, p (stair[k - 1]).y + 40.0f) << stair[k];
+        EXPECT_LT (p (stair[k]).x, p (stair[k - 1]).x) << stair[k];
+    }
+    for (const auto& e : g.edges)
+        EXPECT_FALSE (cordHitsABox (g, at, e)) << g.nodes[static_cast<std::size_t> (e.from)].id << " -> "
+                                                << g.nodes[static_cast<std::size_t> (e.to)].id;
+
+    // Through the model, as the editor's selection tidy does: one undo step, the others untouched
+    const auto moved = tidyBindings (m, { "dpad", "subdivmap", "press2", "press", "phase", "lfo", "stutter", "stutter2", "delay2", "delay" });
+    EXPECT_FALSE (moved.empty());
+    EXPECT_EQ (std::find (moved.begin(), moved.end(), "button"), moved.end());
+    EXPECT_TRUE (m.getUndoManager().undo());
 }
 
 // 100 boxes (a random layered DAG) in under 5 ms (Debug).

@@ -898,10 +898,83 @@ bool segmentsCross (Point a, Point b, Point c, Point d)
 }
 } // namespace
 
+namespace
+{
+/** A selection: the free boxes laid out as their own graph, then moved clear of the fixed ones. */
+std::vector<Point> tidyGroup (const Graph& g, const Options& opt)
+{
+    Graph sub;
+    std::vector<int> subOf (g.nodes.size(), -1);
+    std::vector<Index> original;
+    for (Index n = 0; n < g.nodes.size(); ++n)
+        if (! g.nodes[n].fixed)
+        {
+            subOf[n] = static_cast<int> (sub.nodes.size());
+            original.push_back (n);
+            sub.nodes.push_back (g.nodes[n]);
+        }
+    for (const auto& e : g.edges)
+        if (validEdge (g, e) && subOf[ix (e.from)] >= 0 && subOf[ix (e.to)] >= 0)
+            sub.edges.push_back ({ subOf[ix (e.from)], e.fromPort, subOf[ix (e.to)], e.toPort });
+    const auto laid = tidyAll (sub, opt);
+
+    auto out = current (g);
+    const float margin = opt.gap * 0.5f;
+    // Clear = no box on a fixed box, and no cord of the group through one
+    auto cordThrough = [] (Point a, Point b, float left, float top, float right, float bottom)
+    {
+        auto inside = [&] (Point q) { return q.x > left && q.x < right && q.y > top && q.y < bottom; };
+        if (inside (a) || inside (b))
+            return true;
+        const Point c[] = { { left, top }, { right, top }, { right, bottom }, { left, bottom } };
+        for (int k = 0; k < 4; ++k)
+            if (segmentsCross (a, b, c[k], c[(k + 1) % 4]))
+                return true;
+        return false;
+    };
+    auto clearAt = [&] (float dx, float dy)
+    {
+        for (Index k = 0; k < original.size(); ++k)
+        {
+            const float x = laid[k].x + dx, y = laid[k].y + dy, w = sub.nodes[k].span();
+            for (Index m = 0; m < g.nodes.size(); ++m)
+                if (g.nodes[m].fixed && x < out[m].x + g.nodes[m].span() + margin && out[m].x < x + w + margin
+                    && y < out[m].y + boxHeight + margin && out[m].y < y + boxHeight + margin)
+                    return false;
+        }
+        for (const auto& e : sub.edges)
+        {
+            const auto &f = sub.nodes[ix (e.from)], &t = sub.nodes[ix (e.to)];
+            const Point a { outletX (f, laid[ix (e.from)].x + dx, e.fromPort), laid[ix (e.from)].y + dy + boxHeight };
+            const Point b { inletX (t, laid[ix (e.to)].x + dx, e.toPort), laid[ix (e.to)].y + dy };
+            for (Index m = 0; m < g.nodes.size(); ++m)
+                if (g.nodes[m].fixed && cordThrough (a, b, out[m].x, out[m].y, out[m].x + g.nodes[m].span(), out[m].y + boxHeight))
+                    return false;
+        }
+        return true;
+    };
+    float dx = 0.0f, dy = 0.0f;
+    if (! clearAt (0.0f, 0.0f))
+        for (float d = 10.0f; d < 5000.0f; d += 10.0f)
+        {
+            if (clearAt (d, 0.0f)) { dx = d; break; }
+            if (clearAt (0.0f, d)) { dy = d; break; }
+            if (clearAt (-d, 0.0f)) { dx = -d; break; }
+            if (clearAt (0.0f, -d)) { dy = -d; break; }
+        }
+    for (Index k = 0; k < original.size(); ++k)
+        out[original[k]] = { laid[k].x + dx, laid[k].y + dy };
+    return out;
+}
+} // namespace
+
 std::vector<Point> tidy (const Graph& graph, const Options& options)
 {
-    const bool anyFixed = std::any_of (graph.nodes.begin(), graph.nodes.end(), [] (const Node& n) { return n.fixed; });
-    return anyFixed ? placeFree (graph, options) : tidyAll (graph, options);
+    const auto fixed = std::count_if (graph.nodes.begin(), graph.nodes.end(), [] (const Node& n) { return n.fixed; });
+    if (fixed == 0)
+        return tidyAll (graph, options);
+    const auto free = static_cast<long> (graph.nodes.size()) - fixed;
+    return options.placeOnly || free <= 1 ? placeFree (graph, options) : tidyGroup (graph, options);
 }
 
 int crossings (const Graph& graph, const std::vector<Point>& at)

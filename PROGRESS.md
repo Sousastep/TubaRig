@@ -2103,3 +2103,17 @@ SubdivMap feeding five Targets came out as one 1400-unit row, readouts overlappe
   box; no crossings; under 700 units wide; tidy twice = once; the other Layout and arrange tests
   unchanged), `just rtsan` clean, `just swap-test` PASS, `just canvas-fps` 60.0 fps. Not seen in
   the app (checked as a drawing from the layout's numbers).
+
+**Follow-up 2 (2026-12-16): a selection is tidied as a group.** The human selected their D-pad
+group and pressed Tidy: it still came out as one wide row, because a selection (some boxes
+fixed) used the one-by-one placement meant for agent edits. Now, with two or more free boxes, the
+free boxes are laid out as their own graph (staircases and all; cords to fixed boxes ignored)
+from their old top-left, then moved the shortest way (right, down, left or up, 10-unit steps)
+until no box lands on a fixed one and no cord of theirs passes through one. One free box, or
+`Options::placeOnly` (for 11e-3's agent edits), still places them one by one. The `arrange`
+tool's `touched` / `ids` scopes get the same. Gates: `just test` pass (+
+`Layout.SelectionIsTidiedAsAGroup`: the D-pad group among fixed blocks, one right where the
+staircase would go: the fixed stay put, no overlaps, the staircase, no cord through a box; through
+`tidyBindings`, one undo step), `just rtsan` clean, `just swap-test` PASS, `just canvas-fps` 60.0
+fps. Run on a copy of the human's current bindings with their D-pad group selected: the staircase,
+at the group's old top-left. Not seen in the app.
