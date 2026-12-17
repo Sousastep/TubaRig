@@ -1,8 +1,9 @@
 # TubaRig progress history
 
-Entries 1a–8j (2026-11-30 to 2026-12-07), moved out of `PROGRESS.md` so they aren't loaded into
-every session. Read on demand (grep for a block, a sub-step or a gotcha). Their gotchas that still
-apply are collected under **Standing gotchas** in `PROGRESS.md`.
+Entries 1a–8j (2026-11-30 to 2026-12-07) and milestone 11's (11a–11e-3, AI control and tidy
+layout, 2026-12-15 to 2026-12-16; at the end), moved out of `PROGRESS.md` so they aren't loaded
+into every session. Read on demand (grep for a block, a sub-step or a gotcha). Their gotchas that
+still apply are collected under **Standing gotchas** in `PROGRESS.md`.
 
 ## 1a. Scaffold — 2026-11-30
 
@@ -2873,3 +2874,339 @@ for dub throws.
   the tempo (Auto) and starts the transport.
 - Milestone 8's planned sub-steps are all built; what's left is the human play-test.
 
+## 11a. AI control: the control server, read tools, tubarig-mcp — 2026-12-15
+
+First sub-step of milestone 11 (`PLAN_AI_CONTROL.md`, the plan the human approved: an AI client
+edits the rig through the editor's own edit functions, live on the canvas). This one only reads.
+
+**Built.**
+- `engine/control/` (yup_core only, apart from the handler):
+  - `ControlProtocol`: the tool list (name, title, description, JSON Schema) shared by app and
+    bridge; `control.json` (port, token); the wire format (one request per connection, a JSON
+    line each way); tokens (128-bit, `std::random_device`, constant-time compare); a JSON
+    writer that writes doubles to 6 significant digits (YUP's writes a float's 32.5162 as
+    32.516199999999998).
+  - `ControlSocket`: `Server` (a thread on 127.0.0.1, an ephemeral port, refuses a wrong token),
+    `call()` (the client), `readLine` / `writeLine`.
+  - `Mcp`: `McpSession`, the MCP stdio server: initialize (protocol 2024-11-05, 2025-03-26,
+    2025-06-18; instructions about TubaRig), ping, tools/list (answered without the app),
+    tools/call (forwarded; app errors come back as `isError` text, unknown tools as -32602).
+  - `ControlHandler`: the eight read tools over a `Context` (rig, bindings, the app's status,
+    meters). `status`; `list_effect_blocks` / `describe_effect_block` (from `blockCatalog()`:
+    variants, ports with their tooltips, params with ranges, units, choices, help; a near miss
+    suggests the right name); `get_rig` (every param's current value, choices by name, toggles
+    as bools, cords with indices); `list_binding_blocks` / `describe_binding_block`;
+    `get_bindings` (settings, summaries, wires with port names); `get_meters`.
+- **`tubarig-mcp`** (`mcp/Main.cpp`, its own target, no engine): reads `control.json` per call;
+  when the app isn't reachable every tool says to open TubaRig and turn AI on.
+- App: `app/io/AiControl` (starts/stops the server, writes `control.json` owner-only, runs each
+  request on the message thread and gives up if the app is closing or the toggle goes off);
+  **AI: off / AI: ON** toolbar button left of Learn (hides third, after status and Theme, into
+  `>>` as "AI control (tubarig-mcp)"), a status line flash, a High Contrast accent bar. Off at
+  every launch; a benchmark instance never touches another instance's `control.json`.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+10 `Control.*`: every tool described,
+schema-valid and handled; wire format and JSON writer round trips (escapes, UTF-8, 0.1f reads
+0.1); every catalog type and variant listed and described with its params and ports; near-miss
+names; `get_rig` on the gain chain plus a choice/bypass block and an uncompensated cord;
+every binding type described; `get_bindings` on the stutter fixture; status and meters; the MCP
+session (versions, notifications, tools/list, forwarding, unknown tool/method, parse error); the
+loopback server (token refused, a restart's new token, stopped = unreachable); a 500 kB reply
+arrives whole); `just rtsan` clean; `just swap-test` PASS; `just canvas-fps 5 --no-audio` 60.1 fps
+(paint 1.14 ms). Checked live (full-screen control, `--no-audio`): AI: ON writes `control.json`
+(-rw-------), `tubarig-mcp` read status, the Synced Wobble rig and bindings, a Filter's
+description and the meters; AI: off and quitting remove the file. Not tried from a real AI
+client (Claude Code / Desktop) yet.
+
+**Try.** Once: `claude mcp add tubarig -- /Users/jbaylies/Documents/TubaRig/build/Debug/tubarig-mcp`.
+`just run`, click **AI: off** (it reads **AI: ON**), then ask Claude "what's in my TubaRig rig?"
+or "which blocks could make a dub siren?".
+
+**Gotchas for next session.**
+- YUP's `StreamingSocket::read (…, false)` leaves the socket non-blocking: big writes need
+  `control::writeLine` (YUP_UPSTREAM.md).
+- Tools run on the message thread: a tool must stay quick (reading models), or the UI stalls.
+- Meters read nothing without audio (`--no-audio`, power off); `get_meters` says why.
+- A new tool needs its entry in `tools()` and a branch in `handle()`; the tests fail otherwise.
+- Next: 11b, the rig edit tools with reveal, flash and pacing.
+
+## 11b. AI control: live rig edits — 2026-12-15
+
+**Built.**
+- Eleven edit tools in `control::Controller` (`engine/control/ControlHandler`), each through
+  the editor's own `edits::` function and one undo step: `add_block` (x/y, `near` a block, or
+  below the lowest; never on top of a box), `delete_blocks` (closes gaps as the editor does),
+  `connect` / `disconnect` (by index or ends), `insert_on_cord`, `set_param` (number, choice
+  name, true/false; clamped), `set_variant`, `move_blocks`, `undo` (steps), `begin_batch` /
+  `end_batch`. Refusals say why (no such block or param with the real ids listed, port ranges,
+  kinds differ, exists, would loop, a block with no outlets, wrong variant with the real ones).
+- **Batches are one undo step:** `end_batch` undoes the batch's own steps and, if that lands
+  exactly on the rig it started from, replays the end state as one step
+  (`edits::replaceAll`). Steps are counted by rig snapshots, not YUP's transaction count (its
+  500 ms grouping timer adds empty transactions). A rig also edited by hand in between keeps
+  separate steps.
+- **Safety:** a decibel param (not thresholds) rises at most 6 dB per call (`limited` in the
+  reply); `set_param` on a param a binding drives warns, naming the Target.
+- `get_rig` gains `driven_by_bindings` per block: live value and Target ids
+  (`Engine::getBoundParams`), so the AI no longer mistakes saved values for live ones.
+- App: each edit commits (`RigSession::commit`, recompiling unless only positions moved),
+  shows the Rig canvas if hidden (Split view from Bindings), and `RigEditor::highlight` pans to
+  and flashes the blocks touched. Edits are paced 150 ms apart on the server thread
+  (`AiControl::editPaceMs`). Turning AI off drops an open batch.
+- The MCP instructions explain the edit workflow; edit tools carry readOnly/destructive hints.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+5 `ControlEdits.*`: add / insert (dry
+and wet both onward) / connect refusals / mod cord / disconnect / delete closing the gap;
+placement never stacks boxes; set_param units, text, toggles, clamping, the 6 dB limit, choice
+names, bound-param warning and `driven_by_bindings`; variant, move (no recompile), undo 3
+steps back to the original; a 6-step batch folds to one step that undoes to the original and
+redoes to the build, a batch with a hand edit doesn't fold and loses nothing); `just rtsan`
+clean; `just swap-test` PASS; `just canvas-fps 5 --no-audio` 60.0 fps (paint 1.14 ms). Live
+(full-screen control, `--no-audio`, the human's Synced Wobble rig): a batch put a Chorus and a
+Phaser between the last Limiter and the Output, set the Phaser's notches, was refused a cord
+out of the Output, was limited +6 dB on a trim; each step panned and flashed on the canvas;
+the batch folded; one `undo` put back the rig file byte for byte. Not tried from a real AI
+client yet.
+
+**Try.** `just run`, AI: ON. Ask Claude: "add a phaser and a reverb before my output, phaser
+slow and deep". Watch the boxes arrive; cmd+Z takes the whole build back.
+
+**Gotchas for next session.**
+- Placement only avoids overlaps: an inserted block can land beside or below its target, so
+  cords may run upward. The AI can `move_blocks`; a smarter layout is a later polish.
+- Each edit saves `current.tubarig.json` and recompiles, as a mouse edit does.
+- A batch longer than the undo history (100 steps) can't fold (the undo runs out); it stays
+  as separate steps.
+- Next: 11c, binding edits (blocks, wires, settings, Targets).
+
+## 11c. AI control: live binding edits — 2026-12-15
+
+**Built.**
+- Seven binding tools in `control::Controller::editBindings`, each through `bedits::` and one
+  undo step: `add_binding_block` (with settings, placed like `add_block`), `delete_binding_blocks`,
+  `connect_binding` / `disconnect_binding` (ports by number or by name), `insert_on_wire`,
+  `set_binding_settings` (several in one step), `move_binding_blocks`. `undo` takes
+  `which: rig | bindings`.
+- Settings are checked against the block's SettingSpecs before anything changes: unknown keys
+  list the real ones, choices are matched without case and stored in their own spelling,
+  numbers accept "-6". Setting a Target's `node` also sets `node_type` (as the settings panel
+  does); a node or param the rig doesn't have is a warning, not a refusal. A MIDI device is set
+  by name (`device_id` cleared).
+- Wire refusals say why: no such port (the ports listed with types), types don't connect (a
+  Trigger into a Value suggests a Toggle, Logic or Gate), would loop, exists. A new wire into a
+  used inlet replaces the old one, and the reply says so. Replies note that bindings compile in
+  the background (status shows `bindings_error` / `unresolved_targets`).
+- **Batches span both editors:** each model is tracked by snapshot and folds into one step in
+  its own editor (`bedits::replaceAll`). Folding now undoes until the model is back at the
+  batch's start (an edit can be two undo steps, e.g. a block added with settings).
+- App: binding edits commit with `RigSession::commitBindings`, show the Bindings canvas (Split
+  view from the Rig view, else the Bindings view) and flash there (`BindingEditor::highlight`).
+
+**Gates.** `just build` 0 warnings; `just test` pass (+3 `ControlBindings.*`: Stick ->
+SplitAxes -> Target by port names, case-free choices, `node_type` set, a Scale inserted into
+the wire and its range set, get_bindings, disconnect by names, delete, undo 2 in the bindings;
+refusals (bad key or choice adds nothing, wrong type name, unknown outlet lists them, Trigger
+into Value, exists, loop, wired block into a wire) and warnings (no such rig block or param);
+an inlet's wire replaced; a batch over both editors folds to one step each and undoes to the
+start); `just rtsan` clean; `just swap-test` PASS; `just canvas-fps 5 --no-audio` 60.0 fps
+(paint 1.14 ms). Live (full-screen control, `--no-audio`, Synced Wobble): a batch added Button y
+-> Toggle -> Target stutter.active (a direct Trigger -> Target refused with the hint), each
+block flashed on the Bindings canvas, the batch folded to one step, one `undo` put both files
+back byte for byte. Not tried from a real AI client yet.
+
+**Try.** `just run`, AI: ON, ask Claude: "make the Y button toggle the stutter" or "put a
+deadzone and a curve on the left stick before the filter cutoff".
+
+**Gotchas for next session.**
+- Binding errors arrive after the background compile: the edit reply can't include them; the AI
+  has to call `status`.
+- Two Targets on one param both write it (combine `last` by default): the AI isn't warned.
+- Milestone 11 is done. 11d (AI-written DSP blocks) is **deferred until the human asks**; the
+  investigation is in PLAN_AI_CONTROL.md §5: use YDSP (`yup_dsp_jit`, compiled at runtime), not
+  `yup_cmajor` (build time only); needs the macOS allow-jit entitlement.
+
+## AI button shows connected clients — 2026-12-15
+
+At the human's request.
+
+**Built.**
+- `tubarig-mcp` picks a random client id and keeps the MCP client's name from `initialize`
+  (`clientInfo.title`, else `name`, e.g. "claude-code"); every request carries both. A heartbeat
+  thread sends `_heartbeat` every 2 s while the process runs (its MCP client keeps it running for
+  the whole session), and `_goodbye` when stdin closes. Neither reaches the tools.
+- `control::Server::getClients()`: the clients heard from (with the right token) in the last 6 s;
+  goodbye removes one at once, stop() forgets them.
+- **AI button:** `AI: off` / `AI: ON` (listening, nobody connected) / **`AI: live`** (a client is
+  connected); the status line says "AI client connected: claude-code" / "disconnected"; the High
+  Contrast bar under it turns green while live; the `>>` menu item says how many are connected.
+  Checked 4 times a second from the 60 Hz timer.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+2: `Control.ServerTracksConnectedClients`
+(heartbeat names a client without dispatching, a tool call counts, two processes are two, no name
+reads "AI client", a wrong token doesn't count, goodbye removes, silence ages out, stop forgets);
+`Control.McpSessionKeepsTheClientsName` (name, title preferred, carried on the wire)); `just rtsan`
+clean; `just swap-test` PASS; `just canvas-fps 5 --no-audio` 60.0 fps (paint 0.75 ms). Not seen in
+the app: the human's TubaRig was running with audio, so it wasn't restarted.
+
+**Try.** Restart TubaRig (the running one has the old code), turn AI on: `AI: ON`. Open a new
+Claude Code session in the TubaRig folder (it starts the new `tubarig-mcp`): within 2 s the
+button reads `AI: live` and the status line names the client. End the session: back to `AI: ON`.
+
+**Gotchas for next session.**
+- Claude sessions started before this build still run the old `tubarig-mcp` (no heartbeat), so
+  they work but don't show as live until restarted.
+- A crashed bridge can't say goodbye: it drops off after 6 s.
+
+## 11e-1. Tidy layout: the layout core — 2026-12-16
+
+First sub-step of 11e (`PLAN_AI_CONTROL.md` §6, the human's answers: incremental placement for
+agent edits, a tidy command for the human too, top-to-bottom rows with modulators beside them).
+Nothing calls it yet: 11e-2 adds the `arrange` tool and Shift+Cmd+Y, 11e-3 agent placement.
+
+**Built.**
+- `engine/graph/Layout.h/.cpp` (pure C++): `layout::tidy (graph)` returns a top-left per box.
+  - Nothing fixed: each connected group on its own. Rows by longest path; a source is pulled
+    down to just above its first consumer. Side nodes (modulators) leave the rows: beside the
+    block they drive, on its row; their own sources a row above them, by the inlet they feed.
+    Long cords get a placeholder in each row they cross. Order in each row: barycentre sweeps on
+    port positions (up to 24, stopping after 4 that don't help), the fewest crossings kept; ties
+    keep the current left-to-right order. x: per row, the closest positions to where the cords
+    pull them (the main cord, outlet 0 -> inlet 0, pulls 4x) with boxes 30 apart (weighted
+    isotonic regression, so it's exact), 10 passes. Rows 70 apart. The largest group keeps its
+    top-left; the others follow in reading order, wrapping past 1600 units.
+  - Some fixed: only the others are placed, sources first: below their source, above their
+    target, beside it for a side node, at the nearest free x; with no room under the source,
+    what it feeds (and what follows) moves down a row.
+  - `crossings()` (cords as straight lines, as drawn) and `overlaps()` for tests.
+- `layout::boxWidth` / `portX`: the canvas's box geometry, now shared (`Canvas::boxBounds` calls
+  it; `Canvas::labelWidth` is gone). Same widths as before.
+- `engine/graph/LayoutModels.h/.cpp`: `rigGraph` (a block with no audio outlet and a mod outlet
+  is a side node), `bindingGraph`, `rigLabel` (as the canvas draws it: "Output 1-2", "Filter JB
+  LPF"), `movesFor` (for `moveBlocks`, one undo step).
+
+**Gates.** `just build` 0 warnings; `just test` pass (+7 `Layout.*`: box widths and side flags
+from the env_window fixture; every fixture rig and binding set and every factory preset's, as
+saved and scrambled three ways: no overlaps, every cord between rows runs downward, whole units,
+tidy twice = once, no more crossings than the scrambled copy, and fewer over all the saved
+layouts (12 -> 8); modulators beside the Filter with the LFO and Env Follower above the Mod
+Crossfade, the chain a straight column; a Metronome joins where it mixes in; parallel branches
+keep their order either way; groups pack from the biggest's corner and wrap; fixed boxes stay,
+a free one goes between and pushes what follows down a row; 100 random boxes in ~3 ms Debug),
+`just rtsan` clean, `just swap-test` PASS (32/64/128), `just canvas-fps 5 --no-audio` 60.0 fps
+(paint 0.98 ms). Nothing to try in the app yet.
+
+**Gotchas for next session.**
+- Not file by file: dynamics, limiters and filters fixtures gain 1-3 crossings when tidied
+  (their scripted boxes are stacked 40 units apart, where straight sidechain cords miss).
+- Placeholders keep lanes in the row order, but cords are straight lines: a long cord still
+  runs where the straight line goes.
+- A side node that reaches no block in the rows (an LFO feeding only another unconnected
+  modulator) is laid out in the rows itself.
+
+## 11e-2. Tidy layout: the arrange tool, Shift+Cmd+Y and Tidy layout — 2026-12-16
+
+**Built.**
+- `layout::tidyRig` / `tidyBindings` (`LayoutModels`): tidy every block, or only some (the rest
+  stay put), in one undo step; nothing moved = no step.
+- **MCP `arrange`** (`which` rig | bindings, `scope` all | touched | ids, `ids`): `touched` is the
+  open batch's blocks (added, wired or changed), else the last batch's; inside a batch it folds
+  with the rest. Reports `moved`; "Already tidy" moves nothing and commits nothing. Reveals and
+  flashes the moved boxes as other edits do. The MCP instructions now say: leave out x / y, then
+  `arrange` (scope touched) after a build, not `move_blocks`.
+- **Both editors:** **Shift+Cmd+Y** (Cmd+Y still aligns) and **Tidy layout** at the top of the
+  canvas's right-click menu: the selection when 2+ boxes are selected (the rest stay put), else
+  everything. One undo step.
+- Fixed-box mode: a modulator's cord no longer sets a box's row (an LFO beside Gain pushed it
+  down a row when Gain was tidied alone).
+
+**Gates.** `just build` 0 warnings; `just test` pass (+2: `ControlEdits.ArrangeTidiesInOneUndoStep`
+(refusals: touched with no batch, bad which / scope, unknown ids; a batch adds a Delay far away
+and an LFO, arranges what it touched: Delay between Gain and Out, LFO beside Gain, no overlaps,
+positions only; the batch still folds to one step; after it, touched = the last batch; all is
+one undo step; a second all moves nothing and commits nothing; ids moves only Gain);
+`ControlBindings.ArrangeTheBindings` (a scrambled full_chain_demo: no overlaps, every wire
+downward, the Rig untouched, one undo step)), `just rtsan` clean, `just swap-test` PASS,
+`just canvas-fps 5 --no-audio` 60.0 fps (paint 1.11 ms). Not checked in the app: Shift+Cmd+Y,
+the menu item, arrange from a real client.
+
+**Try.** `just run`, right-click the Rig canvas: **Tidy layout** (Cmd+Z puts it back). Select a
+few boxes and press Shift+Cmd+Y: only they move. Same on the Bindings canvas. Restart your Claude
+session (new tool list), then ask it to "tidy my bindings".
+
+**Gotchas for next session.**
+- A whole-canvas tidy rearranges a hand layout (undoable). On big Bindings sets, try a selection.
+- Agent edits still place boxes the old way until 11e-3; `arrange` touched cleans up after.
+
+**Follow-up (2026-12-16), after the human tried Tidy layout on their D-pad bindings** (a
+SubdivMap feeding five Targets came out as one 1400-unit row, readouts overlapped):
+- **Readouts:** a Bindings box now takes the room of the live values drawn right of it
+  (`layout::Node::readout`, from `readoutWidth` in LayoutModels, mirroring
+  `BindingEditor::paintValues`: an on/off 14 + 3, an index 2 characters, a value 5, an x/y pair
+  11, at 6 units a character + 8, starting 5 from the box). Change both together.
+- **Staircases:** two or more blocks that feed nothing (Targets), fed only from one outlet, hang
+  in a staircase under it, as drawn in Max: 40 units a step, each inlet as far right as it can be
+  while every cord to the ones below passes left of it; kept in their current top-to-bottom
+  order. In the rows the staircase is one solid placeholder held under its outlet; the next row
+  starts below its last step. A Target fed from another outlet (repeat_hold's) stays beside it.
+- Gates: `just test` pass (+ `Layout.ManyTargetsFromOneOutletMakeAStaircase`: the human's D-pad
+  set: every box has its readout; five Targets 40 apart, each further left; no cord through a
+  box; no crossings; under 700 units wide; tidy twice = once; the other Layout and arrange tests
+  unchanged), `just rtsan` clean, `just swap-test` PASS, `just canvas-fps` 60.0 fps. Not seen in
+  the app (checked as a drawing from the layout's numbers).
+
+**Follow-up 2 (2026-12-16): a selection is tidied as a group.** The human selected their D-pad
+group and pressed Tidy: it still came out as one wide row, because a selection (some boxes
+fixed) used the one-by-one placement meant for agent edits. Now, with two or more free boxes, the
+free boxes are laid out as their own graph (staircases and all; cords to fixed boxes ignored)
+from their old top-left, then moved the shortest way (right, down, left or up, 10-unit steps)
+until no box lands on a fixed one and no cord of theirs passes through one. One free box, or
+`Options::placeOnly` (for 11e-3's agent edits), still places them one by one. The `arrange`
+tool's `touched` / `ids` scopes get the same. Gates: `just test` pass (+
+`Layout.SelectionIsTidiedAsAGroup`: the D-pad group among fixed blocks, one right where the
+staircase would go: the fixed stay put, no overlaps, the staircase, no cord through a box; through
+`tidyBindings`, one undo step), `just rtsan` clean, `just swap-test` PASS, `just canvas-fps` 60.0
+fps. Run on a copy of the human's current bindings with their D-pad group selected: the staircase,
+at the group's old top-left. Not seen in the app.
+
+## 11e-3. Tidy layout: agent edits place their blocks — 2026-12-16
+
+Last sub-step of 11e (`PLAN_AI_CONTROL.md` §6).
+
+**Built.**
+- `add_block` / `add_binding_block` without x / y: the block waits at the top row, right of every
+  box (`Controller::provisionalPlace`), and is **agent-placed** (`near` too: it starts below that
+  block; only x / y opt out). The Controller remembers where it put each one.
+- `connect`, `insert_on_cord`, `connect_binding`, `insert_on_wire`: the agent-placed blocks among
+  the edit's ends are placed from their cords (`layout::tidy` with `placeOnly`: the rest fixed):
+  below the source, above the target, between both for an insert, a modulator beside the block it
+  drives; with no room below, what follows moves down a row. Moved boxes are revealed and flashed
+  with the edit.
+- One undo step: outside a batch the edit and its placement are folded (undo both, replay the end
+  state with `replaceAll`); a batch folds them with the rest.
+- A block the user has moved since (its position isn't where the Controller left it), or that's
+  gone, is forgotten: never moved again except by `arrange`. AI off forgets them all.
+- Tool texts: add_block / add_binding_block say to leave out x / y; the MCP instructions say
+  TubaRig places blocks as they're wired, with `arrange` (scope touched) if a build still looks
+  untidy, never `move_blocks`.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+2: `ControlEdits.AgentBlocksArePlacedFromTheirCords`
+(an Overdrive waits at the top right, then inserted between Gain and Out lands between them, the
+rest still, Out lower only if needed; the insert and its placement are one undo step; a Filter
+inserted after it and an LFO wired to it: the chain runs down, the LFO beside the Filter, no
+overlaps; a Filter the user moved stays put when wired again; a block given x / y stays there);
+`ControlBindings.AgentBindingBlocksArePlacedFromTheirWires` (Stick -> SplitAxes -> Scale (inserted)
+-> Target in a batch: in order down the canvas, no overlaps, one undo step);
+`ControlEdits.PlacementNeverStacksBoxes` updated for the top-right wait), `just rtsan` clean,
+`just swap-test` PASS, `just canvas-fps 5 --no-audio` 60.0 fps (paint 1.12 ms). Not run live with
+a real AI client (TubaRig wasn't running; the planned live check is the human's).
+
+**Try.** `just run`, AI: ON, start a new Claude session (new tool texts), ask it to "add a phaser
+and a reverb before my output, with an LFO on the phaser": each box should land in the chain, the
+LFO beside the Phaser, without the agent moving anything.
+
+**Gotchas for next session.**
+- Placement only moves the agent's own unmoved blocks; the user's boxes move only when one has no
+  room below its source (down a row, with what follows).
+- The provisional top-right spot is wherever the canvas's right edge is: a wide canvas puts it
+  far off screen until it's wired (the canvas reveals it).
+- Milestone 11e is done.
