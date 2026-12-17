@@ -58,9 +58,11 @@ const std::vector<Tool>& tools()
 
         // Rig edits (11b): each is one undo step, shown on the Rig canvas as it happens
         { "add_block", "Add an effect block",
-          "Adds an unconnected block to the Rig and returns its id. Give x/y (canvas units; boxes are about "
-          "150 wide, rows about 70 apart, y grows downward) or `near` (a block id: placed just below it), else it "
-          "goes below the lowest block. Then wire it with connect or insert_on_cord.",
+          "Adds an unconnected block to the Rig and returns its id. Normally leave out x / y: TubaRig places it "
+          "from its cords as you wire it (connect, insert_on_cord): below its source, above its target, a "
+          "modulator beside the block it drives, making room below. Until then it waits at the top right. "
+          "x/y (canvas units, y grows downward) put it there and leave it; `near` (a block id) starts it below that "
+          "block.",
           R"json({"type":"object","properties":{"type":{"type":"string","description":"Block type, as list_effect_blocks names it"},"variant":{"type":"string","description":"Variant; omit for the default"},"x":{"type":"number"},"y":{"type":"number"},"near":{"type":"string","description":"Place it below this block"}},"required":["type"],"additionalProperties":false})json",
           false },
         { "delete_blocks", "Delete blocks",
@@ -115,8 +117,8 @@ const std::vector<Tool>& tools()
         { "add_binding_block", "Add a binding block",
           "Adds an unconnected binding block (a controller input, a shaper, logic, or a Target that moves a Rig "
           "parameter) and returns its id. Optional settings (key: value, as describe_binding_block lists). "
-          "Placement as add_block: x/y, `near` a block, or below the lowest. A Target needs settings node (a Rig "
-          "block id), param (its param id) and usually mode.",
+          "Placement as add_block: normally leave out x / y, and it is placed from its wires as you connect it. A "
+          "Target needs settings node (a Rig block id), param (its param id) and usually mode.",
           R"json({"type":"object","properties":{"type":{"type":"string","description":"Binding block type, as list_binding_blocks names it"},"settings":{"type":"object","description":"Setting key: value"},"x":{"type":"number"},"y":{"type":"number"},"near":{"type":"string"}},"required":["type"],"additionalProperties":false})json",
           false },
         { "delete_binding_blocks", "Delete binding blocks",

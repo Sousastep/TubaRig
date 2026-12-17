@@ -589,9 +589,11 @@ TEST (ControlEdits, PlacementNeverStacksBoxes)
         ASSERT_TRUE (r.ok) << r.error;
         placed.push_back ({ static_cast<double> (r.result.getProperty ("x", 0)), static_cast<double> (r.result.getProperty ("y", 0)) });
     }
-    const auto r = call (c, ctx, "add_block", args ({ { "type", "Gain" } }));  // below the lowest
+    const auto r = call (c, ctx, "add_block", args ({ { "type", "Gain" } }));  // waits at the top right (11e-3)
     placed.push_back ({ static_cast<double> (r.result.getProperty ("x", 0)), static_cast<double> (r.result.getProperty ("y", 0)) });
-    EXPECT_GT (placed.back().second, 160.0);
+    for (std::size_t i = 0; i + 1 < placed.size(); ++i)
+        EXPECT_GT (placed.back().first, placed[i].first + 100.0);
+    EXPECT_EQ (placed.back().second, static_cast<double> (ctx.rigModel.findNode ("in").getProperty (ids::y)));
     const auto& tree = ctx.rigModel.getTree();
     for (int i = 0; i < tree.getNumChildren(); ++i)
         for (int j = i + 1; j < tree.getNumChildren(); ++j)
@@ -1055,6 +1057,96 @@ TEST (ControlEdits, ArrangeTidiesInOneUndoStep)
     EXPECT_LT (node ("gain", "y"), 600.0f) << "gain placed again from its cords";
     EXPECT_EQ (node ("out", "x"), outX) << "the rest stays put";
     EXPECT_EQ (node ("out", "y"), outY);
+}
+
+// 11e-3: blocks an agent adds without x / y are placed from their cords as it wires them, in the
+// same undo step; the rest stay (what has no room below moves down a row); one the user moved
+// stays where they put it.
+TEST (ControlEdits, AgentBlocksArePlacedFromTheirCords)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    const auto pos = [&ctx] (const yup::String& id)
+    {
+        const auto n = ctx.rigModel.findNode (id);
+        return layout::Point { static_cast<float> (static_cast<double> (n.getProperty (ids::x))), static_cast<float> (static_cast<double> (n.getProperty (ids::y))) };
+    };
+    const auto inAt = pos ("in"), gainAt = pos ("gain"), outAt = pos ("out");
+
+    // An Overdrive and a Filter into the chain, an LFO on the Filter: built in this order
+    const auto drive = idOf (call (c, ctx, "add_block", args ({ { "type", "Overdrive" } })));
+    EXPECT_EQ (pos (drive).y, inAt.y) << "waits at the top right";
+    const auto before = ctx.rigModel.toJsonString();
+    ASSERT_TRUE (call (c, ctx, "insert_on_cord", args ({ { "id", drive }, { "from", "gain" }, { "to", "out" } })).ok);
+    EXPECT_GT (pos (drive).y, gainAt.y);
+    EXPECT_LT (pos (drive).y, pos ("out").y);
+    EXPECT_EQ (pos ("in"), inAt) << "the rest stays";
+    EXPECT_EQ (pos ("gain"), gainAt);
+    EXPECT_GE (pos ("out").y, outAt.y) << "out moves down only if it has to";
+    // One undo step: the insert and its placement
+    const auto inserted = ctx.rigModel.toJsonString();
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
+    EXPECT_EQ (ctx.rigModel.toJsonString(), before);
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().redo());
+    EXPECT_EQ (ctx.rigModel.toJsonString(), inserted);
+
+    const auto filter = idOf (call (c, ctx, "add_block", args ({ { "type", "Filter" } })));
+    ASSERT_TRUE (call (c, ctx, "insert_on_cord", args ({ { "id", filter }, { "from", drive }, { "to", "out" } })).ok);
+    const auto lfo = idOf (call (c, ctx, "add_block", args ({ { "type", "LFO" } })));
+    ASSERT_TRUE (call (c, ctx, "connect", args ({ { "from", lfo }, { "to", filter }, { "to_port", 1 } })).ok);
+    EXPECT_GT (pos (filter).y, pos (drive).y);
+    EXPECT_GT (pos ("out").y, pos (filter).y);
+    EXPECT_EQ (pos (lfo).y, pos (filter).y) << "the LFO beside the Filter";
+    EXPECT_GT (pos (lfo).x, pos (filter).x);
+    const auto g = layout::rigGraph (ctx.rigModel);
+    std::vector<layout::Point> at;
+    for (const auto& n : g.nodes)
+        at.push_back ({ n.x, n.y });
+    EXPECT_EQ (layout::overlaps (g, at, 1.0f), 0);
+
+    // The user moves the Filter: wiring it again leaves it there
+    edits::moveBlocks (ctx.rigModel, { { filter.toStdString(), { 900.0f, 900.0f } } });
+    ASSERT_TRUE (call (c, ctx, "connect", args ({ { "from", "in" }, { "to", filter } })).ok);
+    EXPECT_EQ (pos (filter), (layout::Point { 900.0f, 900.0f }));
+    // Given x / y: put there and left
+    const auto fixedOne = idOf (call (c, ctx, "add_block", args ({ { "type", "Gain" }, { "x", -500 }, { "y", -500 } })));
+    ASSERT_TRUE (call (c, ctx, "connect", args ({ { "from", "in" }, { "to", fixedOne } })).ok);
+    EXPECT_EQ (pos (fixedOne), (layout::Point { -500.0f, -500.0f }));
+}
+
+TEST (ControlBindings, AgentBindingBlocksArePlacedFromTheirWires)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    const auto pos = [&ctx] (const yup::String& id)
+    {
+        const auto n = ctx.bindingModel.findBlock (id);
+        return layout::Point { static_cast<float> (static_cast<double> (n.getProperty (bids::x))), static_cast<float> (static_cast<double> (n.getProperty (bids::y))) };
+    };
+    ASSERT_TRUE (call (c, ctx, "begin_batch", object()).ok);
+    const auto stick = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Stick" } })));
+    const auto axes = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "SplitAxes" } })));
+    auto ts = object();
+    set (ts, "node", "gain");
+    set (ts, "param", "gain_db");
+    const auto target = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Target" }, { "settings", ts } })));
+    ASSERT_TRUE (call (c, ctx, "connect_binding", args ({ { "from", stick }, { "to", axes } })).ok);
+    ASSERT_TRUE (call (c, ctx, "connect_binding", args ({ { "from", axes }, { "from_port", "up" }, { "to", target } })).ok);
+    const auto scale = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Scale" } })));
+    ASSERT_TRUE (call (c, ctx, "insert_on_wire", args ({ { "id", scale }, { "from", axes }, { "from_port", "up" }, { "to", target } })).ok);
+    ASSERT_TRUE (call (c, ctx, "end_batch", object()).ok);
+    EXPECT_LT (pos (stick).y, pos (axes).y);
+    EXPECT_LT (pos (axes).y, pos (scale).y);
+    EXPECT_LT (pos (scale).y, pos (target).y);
+    const auto g = layout::bindingGraph (ctx.bindingModel);
+    std::vector<layout::Point> at;
+    for (const auto& n : g.nodes)
+        at.push_back ({ n.x, n.y });
+    EXPECT_EQ (layout::overlaps (g, at, 1.0f), 0);
+    ASSERT_TRUE (ctx.bindingModel.getUndoManager().undo());
+    EXPECT_EQ (ctx.bindingModel.getTree().getNumChildren(), 0) << "the batch, placement included, is one step";
 }
 
 TEST (ControlBindings, ArrangeTheBindings)

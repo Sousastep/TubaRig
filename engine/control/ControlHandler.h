@@ -6,6 +6,7 @@
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigModel.h"
 
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -59,7 +60,12 @@ public:
     Reply handle (const yup::String& tool, const yup::var& args, Context& context);
 
     /** AI control switched off: an open batch is left as separate undo steps. */
-    void reset() noexcept { batch = {}; }
+    void reset() noexcept
+    {
+        batch = {};
+        agentPlacedRig.clear();
+        agentPlacedBindings.clear();
+    }
     bool inBatch() const noexcept { return batch.open; }
 
     /** The most a decibel param may rise in one set_param (a safety limit on loudness). */
@@ -83,12 +89,25 @@ private:
     Batch batch;
     std::set<std::string> lastRigTouched, lastBindingsTouched;  // the last batch's, for arrange scope touched
 
+    /** Blocks an agent added without x / y (11e-3), with where they were last put: they are
+        placed again from their cords when an edit wires them, until the user moves one. */
+    std::map<std::string, std::pair<float, float>> agentPlacedRig, agentPlacedBindings;
+
     Reply edit (const yup::String& tool, const yup::var& args, Context& context);
     Reply editBindings (const yup::String& tool, const yup::var& args, Context& context);
     void noteEdit (Context& context, const EditReport& report);
     void noticeHandEdits (Context& context);
     Reply endBatch (Context& context);
     Reply arrange (const yup::var& args, Context& context);
+
+    /** Where a block added with no x / y and no `near` goes for now: the top row, right of every box. */
+    std::pair<float, float> provisionalPlace (Context& context, bool bindings) const;
+    /** After an edit wired `ends`: places the agent-placed ones among them from their cords (the
+        rest stay; what has no room below moves down a row), folded into the edit's undo step
+        (outside a batch: the model is put back to `startJson` and the end state replayed as one
+        step named `label`). Returns the ids it moved. */
+    std::vector<std::string> placeFromCords (Context& context, bool bindings, const std::set<std::string>& ends,
+                                             const yup::String& startJson, const char* label);
 };
 
 /** One-shot reads and edits without batch state (tests, simple callers). */

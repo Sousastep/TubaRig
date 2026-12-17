@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 
@@ -906,12 +907,15 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
         if (findCatalogEntry (type, variant) == nullptr)
             return describeEffectBlock (args);  // its errors name the right type or variants
         std::string problem;
-        const auto [x, y] = placeFor (model, args, problem);
+        const bool given = args.hasProperty ("x") && args.hasProperty ("y");
+        const auto [x, y] = given || ! argText (args, "near").empty() ? placeFor (model, args, problem) : provisionalPlace (context, false);
         if (! problem.empty())
             return Reply::failure (yup::String (problem));
         const auto id = edits::addBlock (model, type, variant, x, y);
         if (id.empty())
             return Reply::failure ("The editor refused to add it.");
+        if (! given)
+            agentPlacedRig[id] = { x, y };
         const auto* e = findCatalogEntry (type, variant);
         set (r, "id", yup::String (id));
         set (r, "type", yup::String (e->type));
@@ -957,10 +961,13 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
         const int fromPort = intArg (args, "from_port", 0), toPort = intArg (args, "to_port", 0);
         if (const auto problem = wireProblem (model, from, fromPort, to, toPort); ! problem.empty())
             return Reply::failure (yup::String (problem));
+        const auto before = model.toJsonString();
         if (! edits::connect (model, from, fromPort, to, toPort))
             return Reply::failure ("The editor refused that cord.");
         set (r, "cord", static_cast<int> (edits::cords (model).size()) - 1);
         report.blocks = { from, to };
+        for (const auto& id : placeFromCords (context, false, { from, to }, before, "Connect"))
+            report.blocks.insert (id);
         return done();
     }
 
@@ -990,9 +997,12 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
         if (hasCords (model, id))
             return Reply::failure (yup::String ("\"" + id + "\" has cords already: insert_on_cord needs an unconnected block (use connect instead)."));
         const auto cord = edits::cords (model)[static_cast<std::size_t> (index)];
+        const auto before = model.toJsonString();
         if (! edits::insertOnCord (model, id, index))
             return Reply::failure (yup::String ("\"" + id + "\" can't go into that cord: its inlet 0 and outlet 0 must be of the cord's kind (audio or modulation)."));
         report.blocks = { str (cord, ids::from), id, str (cord, ids::to) };
+        for (const auto& moved : placeFromCords (context, false, { id }, before, "Insert"))
+            report.blocks.insert (moved);
         set (r, "inserted", yup::String (id));
         set (r, "between", strings ({ str (cord, ids::from), str (cord, ids::to) }));
         return done();
@@ -1385,7 +1395,9 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
         if (info == nullptr)
             return describeBindingBlock (args);  // names the right type
         std::string problem;
-        const auto [x, y] = placeIn (model.getTree(), bids::Block, args, problem);
+        const bool given = args.hasProperty ("x") && args.hasProperty ("y");
+        const auto [x, y] = given || ! argText (args, "near").empty() ? placeIn (model.getTree(), bids::Block, args, problem)
+                                                                       : provisionalPlace (context, true);
         if (! problem.empty())
             return Reply::failure (yup::String (problem));
         // Check the settings before adding anything
@@ -1410,6 +1422,8 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
         const auto id = bedits::addBlock (model, type, x, y);
         if (id.empty())
             return Reply::failure ("The editor refused to add it.");
+        if (! given)
+            agentPlacedBindings[id] = { x, y };
         std::vector<std::string> notes;
         if (settings.isObject() && ! applySettings (context, id, settings, problem, notes))
             return Reply::failure (yup::String (problem));  // checked above: shouldn't happen
@@ -1488,6 +1502,7 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
                     && static_cast<int> (w.getProperty (bids::fromPort)) == fromPort)
                     return Reply::failure ("That wire exists already.");
         }
+        const auto before = model.toJsonString();
         if (! bedits::connect (model, from, fromPort, to, toPort))
             return Reply::failure ("The editor refused that wire.");
         set (r, "from", yup::String (from + "." + a->outputs[static_cast<std::size_t> (fromPort)].name));
@@ -1495,6 +1510,8 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
         if (! replaced.empty())
             set (r, "replaced", yup::String ("An inlet takes one wire: the one from " + replaced + " was removed."));
         report.blocks = { from, to };
+        for (const auto& moved : placeFromCords (context, true, { from, to }, before, "Connect"))
+            report.blocks.insert (moved);
         return done();
     }
 
@@ -1525,9 +1542,12 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
             if (bstr (w, bids::from) == id || bstr (w, bids::to) == id)
                 return Reply::failure (yup::String ("\"" + id + "\" has wires already: insert_on_wire needs an unconnected block (use connect_binding)."));
         const auto w = bedits::wires (model)[static_cast<std::size_t> (index)];
+        const auto before = model.toJsonString();
         if (! bedits::insertOnCord (model, id, index))
             return Reply::failure (yup::String ("\"" + id + "\" can't go into that wire: its inlet 0 must take the wire's type and its outlet 0 must feed the target's inlet."));
         report.blocks = { bstr (w, bids::from), id, bstr (w, bids::to) };
+        for (const auto& moved : placeFromCords (context, true, { id }, before, "Insert"))
+            report.blocks.insert (moved);
         set (r, "inserted", yup::String (id));
         set (r, "between", strings ({ bstr (w, bids::from), bstr (w, bids::to) }));
         return done();
@@ -1655,6 +1675,79 @@ Reply Controller::endBatch (Context& context)
     set (r, "undo_step", yup::String (b.label));
     set (r, "note", "cmd+Z in each editor (Rig, Bindings) takes its part back in one step.");
     return Reply::success (r);
+}
+
+std::pair<float, float> Controller::provisionalPlace (Context& context, bool bindings) const
+{
+    const auto g = bindings ? layout::bindingGraph (context.bindings()) : layout::rigGraph (context.rig());
+    if (g.nodes.empty())
+        return { 0.0f, 0.0f };
+    float right = std::numeric_limits<float>::lowest(), top = std::numeric_limits<float>::max();
+    for (const auto& n : g.nodes)
+        right = std::max (right, n.x + n.span()), top = std::min (top, n.y);
+    return { std::round (right + layout::Options().componentGap), top };
+}
+
+std::vector<std::string> Controller::placeFromCords (Context& context, bool bindings, const std::set<std::string>& ends,
+                                                     const yup::String& startJson, const char* label)
+{
+    auto& placed = bindings ? agentPlacedBindings : agentPlacedRig;
+    auto g = bindings ? layout::bindingGraph (context.bindings()) : layout::rigGraph (context.rig());
+    // Forget blocks that are gone or that the user has moved since
+    for (auto it = placed.begin(); it != placed.end();)
+    {
+        const auto n = std::find_if (g.nodes.begin(), g.nodes.end(), [&it] (const layout::Node& node) { return node.id == it->first; });
+        if (n == g.nodes.end() || n->x != it->second.first || n->y != it->second.second)
+            it = placed.erase (it);
+        else
+            ++it;
+    }
+    bool any = false;
+    for (auto& n : g.nodes)
+    {
+        n.fixed = ! (ends.count (n.id) > 0 && placed.count (n.id) > 0);
+        any = any || ! n.fixed;
+    }
+    if (! any)
+        return {};
+    layout::Options options;
+    options.placeOnly = true;
+    const auto moves = layout::movesFor (g, layout::tidy (g, options));
+    if (moves.empty())
+        return {};
+    if (bindings)
+        bedits::moveBlocks (context.bindings(), moves);
+    else
+        edits::moveBlocks (context.rig(), moves);
+    for (const auto& [id, pos] : moves)
+        if (placed.count (id) > 0)
+            placed[id] = pos;
+
+    // One undo step with the edit: outside a batch, put the model back as it was and replay the
+    // end state (a batch folds its steps itself)
+    if (! batch.open)
+    {
+        auto& undo = bindings ? context.bindings().getUndoManager() : context.rig().getUndoManager();
+        const auto json = [&] { return bindings ? context.bindings().toJsonString() : context.rig().toJsonString(); };
+        const auto end = (bindings ? context.bindings().getTree() : context.rig().getTree()).clone();
+        int undone = 0;
+        while (undone < 8 && json() != startJson && undo.undo())
+            ++undone;
+        if (json() == startJson)
+        {
+            if (bindings)
+                bedits::replaceAll (context.bindings(), end, label);
+            else
+                edits::replaceAll (context.rig(), end, label);
+        }
+        else
+            for (int i = 0; i < undone; ++i)
+                undo.redo();
+    }
+    std::vector<std::string> ids;
+    for (const auto& m : moves)
+        ids.push_back (m.first);
+    return ids;
 }
 
 Reply Controller::arrange (const yup::var& args, Context& context)

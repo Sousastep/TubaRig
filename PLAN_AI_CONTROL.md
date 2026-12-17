@@ -234,6 +234,10 @@ port counts and kinds) and `BindingModel` (via the binding registry: every wire 
    still one undo step. Then a live run with the human's rig and a real AI client. `just test`,
    `just rtsan`, `just swap-test`, `just canvas-fps` (the engine source list changes).
 
+   **As built (11e-3, 2026-12-16):** as planned. A block added with `near` is agent-placed too
+   (it starts below that block); only x / y opt out. Outside a batch, the edit and its placement
+   are folded into one undo step the way `end_batch` folds (undo both, replay the end state).
+
 ### Known limits
 
 - Cords are straight Max-style lines: a long cord can still pass close to a box in a row it

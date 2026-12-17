@@ -2117,3 +2117,46 @@ staircase would go: the fixed stay put, no overlaps, the staircase, no cord thro
 `tidyBindings`, one undo step), `just rtsan` clean, `just swap-test` PASS, `just canvas-fps` 60.0
 fps. Run on a copy of the human's current bindings with their D-pad group selected: the staircase,
 at the group's old top-left. Not seen in the app.
+
+## 11e-3. Tidy layout: agent edits place their blocks — 2026-12-16
+
+Last sub-step of 11e (`PLAN_AI_CONTROL.md` §6).
+
+**Built.**
+- `add_block` / `add_binding_block` without x / y: the block waits at the top row, right of every
+  box (`Controller::provisionalPlace`), and is **agent-placed** (`near` too: it starts below that
+  block; only x / y opt out). The Controller remembers where it put each one.
+- `connect`, `insert_on_cord`, `connect_binding`, `insert_on_wire`: the agent-placed blocks among
+  the edit's ends are placed from their cords (`layout::tidy` with `placeOnly`: the rest fixed):
+  below the source, above the target, between both for an insert, a modulator beside the block it
+  drives; with no room below, what follows moves down a row. Moved boxes are revealed and flashed
+  with the edit.
+- One undo step: outside a batch the edit and its placement are folded (undo both, replay the end
+  state with `replaceAll`); a batch folds them with the rest.
+- A block the user has moved since (its position isn't where the Controller left it), or that's
+  gone, is forgotten: never moved again except by `arrange`. AI off forgets them all.
+- Tool texts: add_block / add_binding_block say to leave out x / y; the MCP instructions say
+  TubaRig places blocks as they're wired, with `arrange` (scope touched) if a build still looks
+  untidy, never `move_blocks`.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+2: `ControlEdits.AgentBlocksArePlacedFromTheirCords`
+(an Overdrive waits at the top right, then inserted between Gain and Out lands between them, the
+rest still, Out lower only if needed; the insert and its placement are one undo step; a Filter
+inserted after it and an LFO wired to it: the chain runs down, the LFO beside the Filter, no
+overlaps; a Filter the user moved stays put when wired again; a block given x / y stays there);
+`ControlBindings.AgentBindingBlocksArePlacedFromTheirWires` (Stick -> SplitAxes -> Scale (inserted)
+-> Target in a batch: in order down the canvas, no overlaps, one undo step);
+`ControlEdits.PlacementNeverStacksBoxes` updated for the top-right wait), `just rtsan` clean,
+`just swap-test` PASS, `just canvas-fps 5 --no-audio` 60.0 fps (paint 1.12 ms). Not run live with
+a real AI client (TubaRig wasn't running; the planned live check is the human's).
+
+**Try.** `just run`, AI: ON, start a new Claude session (new tool texts), ask it to "add a phaser
+and a reverb before my output, with an LFO on the phaser": each box should land in the chain, the
+LFO beside the Phaser, without the agent moving anything.
+
+**Gotchas for next session.**
+- Placement only moves the agent's own unmoved blocks; the user's boxes move only when one has no
+  room below its source (down a row, with what follows).
+- The provisional top-right spot is wherever the canvas's right edge is: a wide canvas puts it
+  far off screen until it's wired (the canvas reveals it).
+- Milestone 11e is done.
