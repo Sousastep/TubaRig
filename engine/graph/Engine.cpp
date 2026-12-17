@@ -80,6 +80,7 @@ Engine::~Engine()
 
 void Engine::prepare (double newSampleRate, int maxBlockSize)
 {
+    stopTake();  // a device or sample-rate change ends a take (audio is stopped)
     {
         const std::lock_guard<std::mutex> guard (compileLock);
         sampleRate = newSampleRate;
@@ -95,36 +96,40 @@ void Engine::prepare (double newSampleRate, int maxBlockSize)
             link->prepare (newSampleRate);
         bindingAnalysis = {};
     }
-    compileAndPublish (nullptr);
+    compileAndPublish (nullptr, {});
 }
 
-void Engine::setRig (RigDescription rig)
+void Engine::setRig (RigDescription rig, std::uint32_t graphActionSeq)
 {
     if (! powered.load (std::memory_order_acquire))
     {
         const std::lock_guard<std::mutex> guard (compileLock);
         currentRig = std::move (rig);  // compiled at power on
+        included.merge (originOf (graphActionSeq));
         return;
     }
     {
         const std::lock_guard<std::mutex> guard (queueLock);
         pending = std::move (rig);
+        pendingOrigin.merge (originOf (graphActionSeq));
     }
     queueSignal.notify_one();
 }
 
-std::string Engine::setRigNow (RigDescription rig)
+std::string Engine::setRigNow (RigDescription rig, std::uint32_t graphActionSeq)
 {
-    return compileAndPublish (&rig);
+    return compileAndPublish (&rig, originOf (graphActionSeq));
 }
 
 std::string Engine::setPower (bool on)
 {
     if (! on)
     {
+        stopTake();  // power off ends a take
         {
             const std::lock_guard<std::mutex> guard (queueLock);
             pending.reset();
+            pendingOrigin = {};
         }
         powered.store (false, std::memory_order_release);
         return {};  // the callback fades out; collectGarbage() or setPower (true) drops the plan
@@ -144,7 +149,7 @@ std::string Engine::setPower (bool on)
         // fresh plan is published, then fades it in.
         powered.store (true, std::memory_order_release);
     }
-    return compileAndPublish (nullptr);
+    return compileAndPublish (nullptr, {});
 }
 
 void Engine::dropWhileOffLocked()
@@ -163,12 +168,15 @@ void Engine::setBindings (BindingDescription bindings)
         const std::lock_guard<std::mutex> guard (compileLock);
         currentBindings = std::move (bindings);
         queue = powered.load (std::memory_order_acquire);
+        if (! queue)
+            included.merge ({ 0, 1 });
     }
     if (! queue)
         return;  // compiled at power on
     {
         const std::lock_guard<std::mutex> guard (queueLock);
         recompilePending = true;  // the current rig, read when it compiles (nodes are reused)
+        pendingOrigin.merge ({ 0, 1 });
     }
     queueSignal.notify_one();
 }
@@ -378,6 +386,7 @@ void Engine::workerLoop()
     for (;;)
     {
         std::optional<RigDescription> rig;
+        Origin origin;
         {
             std::unique_lock<std::mutex> guard (queueLock);
             queueSignal.wait (guard, [this] { return quit || pending.has_value() || recompilePending; });
@@ -386,11 +395,13 @@ void Engine::workerLoop()
             rig = std::move (pending);
             pending.reset();
             recompilePending = false;  // a rig compile picks up the current bindings too
+            origin = pendingOrigin;
+            pendingOrigin = {};
         }
         waitForTransition();
         if (! rig.has_value())
         {
-            compileAndPublish (nullptr);  // bindings changed
+            compileAndPublish (nullptr, origin);  // bindings changed
             continue;
         }
         waitForCpu (*rig);
@@ -401,19 +412,22 @@ void Engine::workerLoop()
             {
                 rig = std::move (pending);
                 pending.reset();
+                origin.merge (pendingOrigin);
+                pendingOrigin = {};
             }
         }
-        compileAndPublish (&*rig);
+        compileAndPublish (&*rig, origin);
     }
 }
 
-std::string Engine::compileAndPublish (const RigDescription* newRig)
+std::string Engine::compileAndPublish (const RigDescription* newRig, Origin origin)
 {
     std::string error;
     {
         const std::lock_guard<std::mutex> guard (compileLock);
         if (newRig != nullptr)
             currentRig = *newRig;
+        included.merge (origin);
         const auto& rig = currentRig;
 
         if (sampleRate <= 0.0 || ! powered.load (std::memory_order_acquire))
@@ -466,7 +480,7 @@ std::string Engine::compileAndPublish (const RigDescription* newRig)
 void Engine::publish (std::unique_ptr<RenderPlan> plan, std::unique_ptr<BindingProgram> bindings)
 {
     livePlan = plan.get();
-    auto* snapshot = new EngineSnapshot { std::move (plan), std::move (bindings) };
+    auto* snapshot = new EngineSnapshot { std::move (plan), std::move (bindings), included.graphSeq, included.manual };
     releasePool.retire (current.exchange (snapshot, std::memory_order_seq_cst));
 }
 
@@ -507,7 +521,7 @@ std::string Engine::getLastWarnings() const
 
 //==============================================================================
 void Engine::process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n,
-                      const ControllerState* pad, const MidiInputState* midi) noexcept TUBARIG_NONBLOCKING
+                      const ControllerState* pad, const MidiInputState* midi, const MidiInBatch* midiEvents) noexcept TUBARIG_NONBLOCKING
 {
     const yup::ScopedNoDenormals noDenormals;
 
@@ -523,17 +537,36 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
         if (outputs[ch] != nullptr)
             std::memset (outputs[ch], 0, sizeof (float) * static_cast<std::size_t> (n));
 
+    // A take (PLAN_CAPTURE §2) records what enters the engine this callback: the clock and
+    // counters it started from (first callback), the pad, MIDI and tempo commands, Link's
+    // changes to the clock, graph actions fired and rig changes landed, then the audio
+    const bool capturing = recorder.begin (n);
+    if (capturing)
+    {
+        if (recorder.needsStart())
+            recorder.noteStart ({ tempoClock.getState(), graphActions.getFired(), seenGraphSeq, seenManualEdits });
+        recorder.notePad (pad != nullptr ? *pad : idlePad);
+        if (midiEvents != nullptr)
+            recorder.noteMidi (*midiEvents);
+    }
+
     // Tempo commands from the UI take effect on sample 0 of this block (also while off)
     LinkBridge::Leads leads;
     for (TempoCommand command; tempoCommands.pop (command);)
     {
         tempoClock.apply (command);
         leads.note (command.type);
+        if (capturing)
+            recorder.noteTempo (command);
     }
 
     // Ableton Link: capture the session, send this block's local changes, follow it
     LinkBridge* link = linkForAudio.load (std::memory_order_acquire);
+    const auto clockBefore = capturing && link != nullptr ? tempoClock.getState() : TempoClock::State {};
     const bool linked = link != nullptr && link->beginBlock (tempoClock, n, leads);
+    if (capturing && link != nullptr)
+        if (const auto after = tempoClock.getState(); ! (after == clockBefore))
+            recorder.noteLink (capture::linkAfterBegin, after);
 
     // Power off and faded out: run nothing (the clock keeps Link's time)
     const bool on = powered.load (std::memory_order_acquire);
@@ -543,6 +576,8 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
         if (linked)
             tempoClock.advance (n);
         publishTempo();
+        if (capturing)
+            recorder.finish (inputs, numInputs, outputs, numOutputs, tempoClock.getBeatPosition());
         return;
     }
     if (on && silent.load (std::memory_order_relaxed))
@@ -557,6 +592,16 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
         if (again == snapshot)
             break;
         snapshot = again;
+    }
+    if (snapshot != nullptr && (snapshot->graphSeq != seenGraphSeq || snapshot->manualEdits != seenManualEdits))
+    {
+        // A rig change lands on this callback: a graph action's (replayed) or a manual one (counted)
+        if (capturing && snapshot->graphSeq != seenGraphSeq)
+            recorder.noteGraphLanded (snapshot->graphSeq);
+        if (capturing && snapshot->manualEdits != seenManualEdits)
+            recorder.noteManualLanded (snapshot->manualEdits);
+        seenGraphSeq = snapshot->graphSeq;
+        seenManualEdits = snapshot->manualEdits;
     }
 
     if (snapshot != nullptr && snapshot->plan != nullptr && snapshot->plan->maxBlock > 0)
@@ -588,8 +633,14 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
                 bindingLeads.note (command.type);
             }
             bindingTempoCommands.clear();
-            if (linked)
+            if (linked && bindingLeads.any())
+            {
                 link->lead (tempoClock, bindingLeads);
+                if (capturing)
+                    recorder.noteLink (capture::linkAfterBindings, tempoClock.getState());
+            }
+            if (capturing)
+                recorder.noteFired (graphActions.getFired());
         }
         bool onsetInBlock = false;
         numInputs = std::min (numInputs, maxDeviceChannels);
@@ -645,8 +696,12 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
                     blockLeads.note (command.type);
                 }
                 blockTempoCommands.clear();
-                if (linked)
+                if (linked && blockLeads.any())
+                {
                     link->lead (tempoClock, blockLeads);
+                    if (capturing)
+                        recorder.noteLink (offset, tempoClock.getState());
+                }
             }
 
             if (fading)
@@ -672,7 +727,75 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
     shownEnvelope.store (analysis.envelope, std::memory_order_relaxed);
     shownPlaying.store (analysis.isPlaying, std::memory_order_relaxed);
 
+    if (capturing)
+        recorder.finish (inputs, numInputs, outputs, numOutputs, tempoClock.getBeatPosition());
     acquired.store (nullptr, std::memory_order_release);
+}
+
+//==============================================================================
+std::string Engine::startTake (capture::TakeSettings settings)
+{
+    double rate = 0.0;
+    int block = 0;
+    {
+        const std::lock_guard<std::mutex> guard (compileLock);
+        rate = sampleRate;
+        block = maxBlock;
+        const auto param = [] (const RigDescription::Node& node, const char* id, float def)
+        {
+            for (const auto& [pid, value] : node.params)
+                if (pid == id)
+                    return value;
+            return def;
+        };
+        std::vector<int> dry, heard;
+        for (const auto& node : currentRig.nodes)
+        {
+            if (node.type == "Input")
+                dry.push_back (static_cast<int> (param (node, "channel", 0.0f)));
+            else if (node.type == "Output")
+            {
+                const int first = static_cast<int> (param (node, "first_channel", 0.0f));
+                heard.push_back (first);
+                heard.push_back (first + 1);
+            }
+        }
+        const auto tidy = [] (std::vector<int>& v, std::vector<int> fallback)
+        {
+            std::sort (v.begin(), v.end());
+            v.erase (std::unique (v.begin(), v.end()), v.end());
+            if (v.empty())
+                v = std::move (fallback);
+        };
+        tidy (dry, { 0 });
+        tidy (heard, { 0, 1 });
+        if (settings.dryChannels.empty())
+            settings.dryChannels = dry;
+        if (settings.heardChannels.empty())
+            settings.heardChannels = heard;
+    }
+    if (! powered.load (std::memory_order_acquire))
+        return "power is off";
+    if (settings.linkPeers == 0)
+        settings.linkPeers = getLinkPeers();
+    return recorder.start (settings, rate, block);
+}
+
+capture::TakeSummary Engine::stopTake()
+{
+    auto summary = recorder.stop();
+    if (! summary.folder.empty())
+    {
+        const std::lock_guard<std::mutex> guard (takeLock);
+        lastTake = summary;
+    }
+    return summary;
+}
+
+capture::TakeSummary Engine::getLastTake() const
+{
+    const std::lock_guard<std::mutex> guard (takeLock);
+    return lastTake;
 }
 
 AnalysisContext Engine::getAnalysis() const noexcept

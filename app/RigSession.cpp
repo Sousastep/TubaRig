@@ -5,6 +5,7 @@
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace tubarig
 {
@@ -83,6 +84,15 @@ yup::Result RigSession::savePerformanceAs (const yup::File& file)
 
 void RigSession::applyGraphAction (const GraphAction& action)
 {
+    // The rig change it makes is tagged with the action's seq, so a take can replay it
+    // (PLAN_CAPTURE §2); everything else is a manual change
+    const auto previousSeq = std::exchange (graphActionSeq, action.seq);
+    struct Restore
+    {
+        std::uint32_t& seq;
+        std::uint32_t previous;
+        ~Restore() { seq = previous; }
+    } restore { graphActionSeq, previousSeq };
     const std::string node (action.node.data()), arg (action.arg.data());
     switch (action.kind)
     {
@@ -261,7 +271,7 @@ yup::String RigSession::getName() const
 void RigSession::apply()
 {
     ++revision;
-    engine.setRig (RigDescription::fromModel (model));
+    engine.setRig (RigDescription::fromModel (model), graphActionSeq);
 }
 
 std::vector<int> RigSession::getOutputFirstChannels() const

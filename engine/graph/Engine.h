@@ -3,6 +3,7 @@
 
 #include "engine/analysis/TubaAnalyzer.h"
 #include "engine/bindings/BindingProgram.h"
+#include "engine/capture/TakeRecorder.h"
 #include "engine/core/Realtime.h"
 #include "engine/graph/RenderPlan.h"
 #include "engine/graph/RigCompiler.h"
@@ -10,6 +11,7 @@
 #include "engine/tempo/LinkBridge.h"
 #include "engine/tempo/TempoClock.h"
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -30,6 +32,9 @@ struct EngineSnapshot
 {
     std::unique_ptr<RenderPlan> plan;
     std::unique_ptr<BindingProgram> bindings;  // may be null (no bindings, or they failed to compile)
+    /** What this snapshot includes (PLAN_CAPTURE §2): the last graph action whose rig change
+        it compiled, and how many manual changes (mouse, AI, loads, binding edits) so far. */
+    std::uint32_t graphSeq = 0, manualEdits = 0;
 };
 
 /** Frees retired snapshots once the audio thread can no longer be using them.
@@ -68,12 +73,14 @@ public:
         fresh nodes for the new rate and block size, synchronously. */
     void prepare (double sampleRate, int maxBlockSize);
 
-    /** Compiles on the worker thread and publishes when done. The newest request wins. */
-    void setRig (RigDescription rig);
+    /** Compiles on the worker thread and publishes when done. The newest request wins.
+        graphActionSeq: the GraphAction (its seq) this change applies; 0 = a manual change.
+        A take records which kind landed when (PLAN_CAPTURE §2). */
+    void setRig (RigDescription rig, std::uint32_t graphActionSeq = 0);
 
     /** Compiles on the calling thread and publishes (tools, tests). Empty string = ok.
         Unlike setRig(), it doesn't wait for the previous swap's fades to finish. */
-    std::string setRigNow (RigDescription rig);
+    std::string setRigNow (RigDescription rig, std::uint32_t graphActionSeq = 0);
 
     /** Bindings (PLAN.md §4.2): compiled with the current rig and published with it. Any
         change to either re-resolves the targets. Same queueing as setRig(). */
@@ -140,9 +147,24 @@ public:
     int getCpuGuardWaits() const noexcept { return cpuGuardWaits.load(); }
 
     /** Audio thread. Any n; split internally into chunks of at most maxBlockSize. Runs the
-        bindings once (reading pad and midi, if given) before the plan. */
+        bindings once (reading pad and midi, if given) before the plan. midiEvents: the MIDI
+        events applied to `midi` for this callback, as drained (a take records them). */
     void process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int n,
-                  const ControllerState* pad = nullptr, const MidiInputState* midi = nullptr) noexcept TUBARIG_NONBLOCKING;
+                  const ControllerState* pad = nullptr, const MidiInputState* midi = nullptr,
+                  const MidiInBatch* midiEvents = nullptr) noexcept TUBARIG_NONBLOCKING;
+
+    /** Takes (PLAN_CAPTURE 12a), main thread. Recording starts at the next callback. Empty
+        dry/heard channels in the settings: the channels the current rig's Input blocks read and
+        its Output blocks send to. A take also ends at power off and at prepare() (a device or
+        sample-rate change). Returns "" or why it couldn't start. */
+    std::string startTake (capture::TakeSettings settings);
+    capture::TakeSummary stopTake();
+    bool isRecording() const noexcept { return recorder.isRecording(); }
+    double getTakeSeconds() const noexcept { return recorder.getSeconds(); }
+    std::uint64_t getTakeBytes() const noexcept { return recorder.getBytes(); }
+    bool isTakeDamaged() const noexcept { return recorder.isDamaged(); }
+    /** The last take that ended (its folder empty if none yet), e.g. one power off ended. */
+    capture::TakeSummary getLastTake() const;
 
     /** Non-audio thread: free retired snapshots (call from a UI timer). */
     void collectGarbage();
@@ -212,8 +234,22 @@ public:
     int getMaxBlockSize() const noexcept { return maxBlock; }
 
 private:
+    /** What a compile includes (PLAN_CAPTURE §2). */
+    struct Origin
+    {
+        std::uint32_t graphSeq = 0;  // the newest graph action included
+        std::uint32_t manual = 0;    // manual changes included
+
+        void merge (const Origin& o) noexcept
+        {
+            graphSeq = std::max (graphSeq, o.graphSeq);
+            manual += o.manual;
+        }
+    };
+    static Origin originOf (std::uint32_t graphActionSeq) noexcept { return graphActionSeq != 0 ? Origin { graphActionSeq, 0 } : Origin { 0, 1 }; }
+
     /** rig null: recompile the current rig (bindings changed). */
-    std::string compileAndPublish (const RigDescription* rig);
+    std::string compileAndPublish (const RigDescription* rig, Origin origin);
     float projectedLoadLocked (const RigDescription& rig) const;
     void waitForCpu (RigDescription& rig);
     void publish (std::unique_ptr<RenderPlan> plan, std::unique_ptr<BindingProgram> bindings);
@@ -239,6 +275,7 @@ private:
     std::vector<std::string> unresolvedTargets;
     double sampleRate = 0.0;
     int maxBlock = 0;
+    Origin included;  // everything compiled (or stored while off) so far
     std::string lastError, lastWarnings;
     std::vector<NodeView> nodeViews;
     std::vector<RigCompiler::State::CompiledCord> cordViews;
@@ -251,6 +288,7 @@ private:
     std::condition_variable queueSignal;
     std::optional<RigDescription> pending;
     bool recompilePending = false;  // bindings changed: recompile whatever rig is current then
+    Origin pendingOrigin;           // what the queued requests are
     bool quit = false;
     std::thread worker;
 
@@ -291,6 +329,12 @@ private:
     std::atomic<LinkBridge*> linkForAudio { nullptr };
     std::atomic<double> outputLatencyMicros { 0.0 };
     bool linkStartStopSync = false;                   // main thread
+
+    // Takes (PLAN_CAPTURE 12a)
+    capture::TakeRecorder recorder;
+    std::uint32_t seenGraphSeq = 0, seenManualEdits = 0;  // audio thread: of the last snapshot run
+    mutable std::mutex takeLock;                          // lastTake
+    capture::TakeSummary lastTake;
 
     // Audio thread scratch for chunking
     static constexpr int maxDeviceChannels = 64;

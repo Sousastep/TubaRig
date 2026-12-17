@@ -90,6 +90,30 @@ public:
     /** For the UI, as of the next sample. */
     TempoSnapshot snapshot() const noexcept;
 
+    /** Everything the clock holds, so a take (PLAN_CAPTURE §2) can put a clock back exactly
+        where it was: restoring a state and running the same commands gives the same contexts,
+        sample for sample. Trivially copyable. */
+    struct State
+    {
+        double sampleRate = 48000.0, bpm = defaultBpm;
+        std::int32_t beatsPerBar = 4;
+        double swing = 0.0;
+        bool playing = true, linkEnabled = false, linkActive = false;
+        double beatsPerSample = 0.0;
+        std::int64_t sampleCount = 0, anchorSample = 0;
+        double anchorBeat = 0.0, lastPosition = 0.0;
+        std::uint64_t generation = 0;
+        std::array<std::int64_t, maxTaps> taps {};
+        std::int32_t numTaps = 0, runTaps = 0;
+        double runFirstBeat = 0.0;
+        std::int64_t tapTimeoutSamples = 96000;
+        double tapTimeoutSeconds = 2.0;
+
+        bool operator== (const State&) const noexcept = default;
+    };
+    State getState() const noexcept;
+    void setState (const State& state) noexcept;
+
 private:
     double positionAt (std::int64_t s) const noexcept
     {

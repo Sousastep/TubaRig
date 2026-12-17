@@ -186,7 +186,7 @@ The edit tools gain `target`. Recording is never started by a tool (the human pr
 Run each in a fresh session (PLAN.md §8). **Opus** for 12a–12b and 12d (engine, determinism,
 DSP measurement); **Sonnet** for 12c and the UI parts of 12e.
 
-1. **12a. Capture format and recorder** (Opus). `engine/capture/`: the take writer (rings, the
+1. **12a. Capture format and recorder** (Opus). *Done 2026-12-17 (PROGRESS.md).* `engine/capture/`: the take writer (rings, the
    writer thread, the folder, `take.json`, WAVs, `control.bin`), the hooks in
    `Engine::process` (controller, tempo commands, Link state, graph-action landings, checksums)
    and in the AudioEngine (MIDI events as drained). `TUBARIG_NONBLOCKING` on everything the

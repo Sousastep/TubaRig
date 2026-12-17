@@ -27,6 +27,23 @@ struct MidiInEvent
 /** One input device's callback thread (producer) -> the audio thread or the UI (consumer). */
 using MidiInQueue = SpscQueue<MidiInEvent, 512>;
 
+/** An event as the audio thread drained it from a slot's queue (size 0: the device went
+    away, its notes let go). A take records these (PLAN_CAPTURE §2). Trivially copyable. */
+struct MidiInRecord
+{
+    std::uint8_t slot = 0;
+    MidiInEvent event;
+};
+
+/** The events drained in one device callback, in order, for Engine::process (which records
+    them while a take runs). `dropped`: drained but not listed (the list was full). */
+struct MidiInBatch
+{
+    const MidiInRecord* events = nullptr;
+    int count = 0;
+    int dropped = 0;
+};
+
 /** A device the bindings may name, open now: its slot, identifier and name (main thread ->
     the compiling thread, through Engine::setIoDirectory). */
 struct IoDevice

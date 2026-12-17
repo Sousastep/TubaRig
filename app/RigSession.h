@@ -96,6 +96,7 @@ private:
     presets::BackupRing backups, bindingBackups;
     int bindingRevision = 0;
     yup::String performanceName, performanceNotes;
+    std::uint32_t graphActionSeq = 0;  // while applying a graph action: its seq (0 = manual)
 };
 
 } // namespace tubarig

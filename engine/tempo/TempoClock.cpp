@@ -54,6 +54,54 @@ void TempoClock::apply (const TempoCommand& c) noexcept
     }
 }
 
+TempoClock::State TempoClock::getState() const noexcept
+{
+    State s;
+    s.sampleRate = sampleRate;
+    s.bpm = bpm;
+    s.beatsPerBar = beatsPerBar;
+    s.swing = swing;
+    s.playing = playing;
+    s.linkEnabled = linkEnabled;
+    s.linkActive = linkActive;
+    s.beatsPerSample = beatsPerSample;
+    s.sampleCount = sampleCount;
+    s.anchorSample = anchorSample;
+    s.anchorBeat = anchorBeat;
+    s.lastPosition = lastPosition;
+    s.generation = generation;
+    s.taps = taps;
+    s.numTaps = numTaps;
+    s.runTaps = runTaps;
+    s.runFirstBeat = runFirstBeat;
+    s.tapTimeoutSamples = tapTimeoutSamples;
+    s.tapTimeoutSeconds = tapTimeoutSeconds;
+    return s;
+}
+
+void TempoClock::setState (const State& s) noexcept
+{
+    sampleRate = s.sampleRate;
+    bpm = s.bpm;
+    beatsPerBar = s.beatsPerBar;
+    swing = s.swing;
+    playing = s.playing;
+    linkEnabled = s.linkEnabled;
+    linkActive = s.linkActive;
+    beatsPerSample = s.beatsPerSample;
+    sampleCount = s.sampleCount;
+    anchorSample = s.anchorSample;
+    anchorBeat = s.anchorBeat;
+    lastPosition = s.lastPosition;
+    generation = s.generation;
+    taps = s.taps;
+    numTaps = s.numTaps;
+    runTaps = s.runTaps;
+    runFirstBeat = s.runFirstBeat;
+    tapTimeoutSamples = s.tapTimeoutSamples;
+    tapTimeoutSeconds = s.tapTimeoutSeconds;
+}
+
 void TempoClock::updateRate() noexcept
 {
     beatsPerSample = bpm / (60.0 * sampleRate);

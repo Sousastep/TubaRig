@@ -58,6 +58,11 @@ public:
 
     static yup::File getSettingsDirectory();
 
+    /** The device's input and output channel counts the engine is called with (hardware-
+        numbered). Main thread, while audio runs. */
+    int getNumHardwareInputs() const noexcept { return numHardwareInputs; }
+    int getNumHardwareOutputs() const noexcept { return numHardwareOutputs; }
+
 private:
     void audioDeviceIOCallbackWithContext (const float* const* inputChannelData,
                                            int numInputChannels,
@@ -76,6 +81,7 @@ private:
     ControllerState audioControllerState;  // audio thread only
     std::atomic<std::array<MidiInQueue, maxMidiInputs>*> midiQueues { nullptr };
     std::unique_ptr<MidiInputState> midiState = std::make_unique<MidiInputState>();  // audio thread only
+    std::array<MidiInRecord, 1024> midiBatch {};  // audio thread: this callback's events, as drained
     std::atomic<std::uint64_t> eventsDrained { 0 };
     bool started = false;
 

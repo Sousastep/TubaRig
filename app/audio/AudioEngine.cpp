@@ -175,7 +175,9 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputCha
     if (drained > 0)
         eventsDrained.fetch_add (drained, std::memory_order_relaxed);
 
-    // 2. MIDI input events -> MidiInputState (size 0: the device went away, its notes let go)
+    // 2. MIDI input events -> MidiInputState (size 0: the device went away, its notes let go),
+    //    listed in order for a take (PLAN_CAPTURE §2)
+    MidiInBatch batch { midiBatch.data(), 0, 0 };
     if (auto* queues = midiQueues.load (std::memory_order_acquire))
         for (int slot = 0; slot < maxMidiInputs; ++slot)
             for (MidiInEvent e; (*queues)[static_cast<std::size_t> (slot)].pop (e);)
@@ -184,6 +186,10 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputCha
                     midiState->releaseDevice (slot);
                 else
                     midiState->apply (slot, e);
+                if (batch.count < static_cast<int> (midiBatch.size()))
+                    midiBatch[static_cast<std::size_t> (batch.count++)] = { static_cast<std::uint8_t> (slot), e };
+                else
+                    ++batch.dropped;
             }
 
     // 3. Bindings, then the compiled Rig, on hardware-numbered channels (inactive ones are null:
@@ -198,7 +204,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputCha
         const int packed = outputMap[static_cast<std::size_t> (ch)];
         hardwareOuts[static_cast<std::size_t> (ch)] = packed >= 0 && packed < numOutputChannels ? outputChannelData[packed] : nullptr;
     }
-    engine.process (hardwareIns.data(), numHardwareInputs, hardwareOuts.data(), numHardwareOutputs, numSamples, &audioControllerState, midiState.get());
+    engine.process (hardwareIns.data(), numHardwareInputs, hardwareOuts.data(), numHardwareOutputs, numSamples, &audioControllerState, midiState.get(), &batch);
 }
 
 } // namespace tubarig

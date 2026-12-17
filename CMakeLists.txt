@@ -98,6 +98,14 @@ set (engine_modules
     yup::yup_dsp
     yup::yup_data_model)
 
+# The commit a build came from, for takes' take.json (PLAN_CAPTURE §2): read at configure time
+execute_process (COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}" OUTPUT_VARIABLE tubarig_git_hash
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if (NOT tubarig_git_hash)
+    set (tubarig_git_hash "unknown")
+endif()
+
 function (tubarig_add_sources target)
     target_sources (${target} PRIVATE ${engine_sources} ${ARGN})
     target_include_directories (${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
@@ -106,6 +114,7 @@ function (tubarig_add_sources target)
     set_target_properties (${target} PROPERTIES FOLDER "TubaRig")
     # Drum Sampler's factory kit ("factory:" paths) loads from the source tree until packaging
     target_compile_definitions (${target} PRIVATE TUBARIG_SAMPLES_DIR="${CMAKE_CURRENT_FUNCTION_LIST_DIR}/presets/samples")
+    target_compile_definitions (${target} PRIVATE TUBARIG_VERSION="${tubarig_version}" TUBARIG_GIT_HASH="${tubarig_git_hash}")
     if (TUBARIG_ENABLE_LINK)
         target_link_libraries (${target} PRIVATE Ableton::Link)
         target_compile_definitions (${target} PRIVATE TUBARIG_ENABLE_LINK=1)

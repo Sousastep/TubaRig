@@ -2160,3 +2160,74 @@ LFO beside the Phaser, without the agent moving anything.
 - The provisional top-right spot is wherever the canvas's right edge is: a wide canvas puts it
   far off screen until it's wired (the canvas reveals it).
 - Milestone 11e is done.
+
+## 12a. Capture: the take format and recorder, Rec — 2026-12-17
+
+First sub-step of milestone 12 (`PLAN_CAPTURE.md`): explicit-record takes of what enters the
+engine. Nothing replays them yet (12b).
+
+**Built.**
+- `engine/capture/`: `ByteRing` (lock-free SPSC bytes, all-or-nothing writes), `TakeFormat`
+  (control.bin records, a float32 WAV writer and reader, `readControlFile`, `readTakeInfo`,
+  `hashSamples`), `TakeRecorder` (audio-thread `begin` / `note*` / `finish` into preallocated
+  buffers and three rings; a writer thread drains them every 10 ms; `start` / `stop` on the main
+  thread with a Dekker hand-over, so a stop never waits for audio that isn't running).
+- A take folder: `take.json` (format, app version, git hash, rate, dry/heard channel maps, device
+  channel counts, length, callbacks, start tempo, manual edits, graph actions, dropped, damaged
+  and why, complete), `rig.tubarig.json`, `bindings.tubabind.json`, `dry.wav` (the Input blocks'
+  channels, raw), `heard.wav` (the Output blocks' pairs; a setting), `control.bin`.
+- control.bin, per device callback: n; on the first, the clock's **whole state**
+  (`TempoClock::State`, new `getState` / `setState`) and the engine's counters; the pad when it
+  changed; MIDI events as drained; UI tempo commands as applied; every change Ableton Link made to
+  the clock (after beginBlock, the bindings' lead, a chunk's blocks' lead); graph actions fired;
+  rig changes landed; the beat after the callback and an FNV-1a hash of the heard channels.
+- **Graph actions are numbered:** `GraphActionQueue` is now a class whose `push` stamps
+  `GraphAction::seq`. `Engine::setRig` / `setRigNow` take that seq (0 = manual);
+  `RigSession::applyGraphAction` passes it. Each `EngineSnapshot` carries the newest graph action
+  and the count of manual changes (rig commits, binding edits, loads, AI) it includes, carried
+  through the worker queue (`Engine::Origin`); the audio thread records which landed when.
+- `Engine::process` gains `const MidiInBatch*` (the events drained this callback); AudioEngine
+  lists them (1024 per callback). `Engine::startTake` (channels from the current rig when not
+  given) / `stopTake` / `isRecording` / `getTakeSeconds` / `getTakeBytes` / `getLastTake`. Power
+  off and `prepare()` (device or rate change) end a take.
+- **Rec** toolbar button, right of the transport: red with `Rec m:ss  N MB` (and `!` once
+  damaged) while recording; overflows after Tap (into `>>` as Record / Stop recording). The status
+  line says where the take went, how long, its size, manual edits not replayed, damage.
+  Right-click: record heard output (on by default, `capture.json`), Show takes in Finder. Takes go
+  to `Application Support/TubaRig/takes/<yyyy-mm-dd hh-mm-ss>/`.
+- CMake: `TUBARIG_VERSION`, `TUBARIG_GIT_HASH` (read at configure time) for take.json.
+
+**Gates.** `just build` 0 warnings; `just test` pass (+5 `Capture.*`: a scripted take through
+`Engine::process` (moving pad, MIDI incl. a device release, UI tempo commands, a Button ->
+GraphAction bypass whose rig lands the next callback, a manual edit, callbacks 1..2048 samples)
+reads back exactly: every n, pad change, MIDI event, tempo command, fired / landed counter, hash;
+dry and heard bit-identical; a fresh clock fed the start state and commands lands on every
+recorded beat; start / stop after 0/1/5 callbacks for 0/1/3/17 callbacks; refusals; tiny rings and
+a sleeping writer mark it damaged (dry, heard, MIDI dropped) keeping whole callbacks only; power
+off and prepare end it; with Link on alone, every Link change is recorded and a replayed clock
+matches each beat), `just rtsan` clean (the capture tests run `Engine::process` recording under
+RTSan), `just swap-test` PASS (32/64/128), `just canvas-fps 5 --no-audio` 60.0 fps (paint
+1.10 ms). Live (full-screen control, with audio, the human's rig): Rec went red and counted, a
+9.4 s take at 48 kHz / 64 samples: 7072 callbacks, control.bin 156 kB (~1 MB/min at 64-sample
+callbacks), dry 1.8 MB, heard 3.6 MB, not damaged; the test take was trashed.
+
+**Try.** `just run`, press **Rec**, play a phrase with the gamepad, press Rec again: the status
+line names the take. Right-click Rec > Show takes in Finder: `dry.wav` and `heard.wav` open in any
+editor.
+
+**Gotchas for next session (12b).**
+- A take starts from the engine's state at that moment (delay tails, LFO phases, binding block
+  state, the analyser), which a fresh offline engine doesn't have: the null test needs a take
+  that starts from known state (e.g. Rec power-cycling or recompiling fresh, or comparing after
+  the history washes out). Decide that first.
+- Replay order per callback: restore the start clock (first record), apply the UI tempo
+  commands, set the Link clock states at their points, apply a landed graph action's rig before
+  the callback, feed the pad and the MIDI (apply them to a MidiInputState) to `process`.
+  Tempo commands from the bindings and blocks aren't recorded: they replay themselves.
+- With Link on, almost every callback records a clock state (~150 bytes): ~7 MB/min at
+  64-sample callbacks. Storing only the fields Link changes would cut it.
+- `device_inputs` is the hardware channel count (64 on the MADIface); dry.wav holds only the
+  Input blocks' channels, fixed at the start: an Input added on another channel mid-take isn't
+  recorded.
+- Mouse drags set params directly (no compile) until mouse-up: only the commit counts as an edit.
+- `TUBARIG_GIT_HASH` is from the last `cmake` configure, not the last build.

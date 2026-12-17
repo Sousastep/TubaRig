@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <set>
 #include <memory>
 #include <optional>
@@ -139,6 +140,39 @@ private:
 };
 
 //==============================================================================
+/** Rec (PLAN_CAPTURE 12a): a click starts or stops a take; a right-click (or ctrl-click) opens
+    its settings. Red while recording. */
+class RecButton final : public yup::TextButton
+{
+public:
+    std::function<void()> onMenu;
+
+    void setRecording (bool recording)
+    {
+        if (recording == shownRecording)
+            return;
+        shownRecording = recording;
+        const auto& colors = tubarig::theme::colors;
+        setColor (yup::TextButton::Style::backgroundColorId, recording ? std::optional<yup::Color> (colors.red) : std::nullopt);
+        setColor (yup::TextButton::Style::textColorId, recording ? std::optional<yup::Color> (yup::Color (0xffffffff)) : std::nullopt);
+        repaint();
+    }
+
+    void mouseDown (const yup::MouseEvent& e) override
+    {
+        if ((e.isRightButtonDown() || e.getModifiers().isControlDown()) && onMenu)
+        {
+            onMenu();
+            return;
+        }
+        yup::TextButton::mouseDown (e);
+    }
+
+private:
+    bool shownRecording = false;
+};
+
+//==============================================================================
 class MainComponent final : public yup::Component
     , private yup::Timer
 {
@@ -177,6 +211,11 @@ public:
         addAndMakeVisible (learnButton);
         aiButton.onClick = [this] { setAiControl (! aiControl.isEnabled()); };
         addAndMakeVisible (aiButton);
+        loadCaptureSettings();
+        recButton.onClick = [this] { toggleRecording(); };
+        recButton.onMenu = [this] { showRecMenu(); };
+        updateRecButton();
+        addAndMakeVisible (recButton);
         addChildComponent (bindingEditor);
         addChildComponent (activeBindings);
         bindingEditor.onLearned = [this] (const yup::String& what) { flash (what); };
@@ -603,8 +642,8 @@ private:
     //==============================================================================
     // The toolbar: items that don't fit go into the >> overflow menu, in this order
     // (status first, BPM last); Power, Load, Save, View, Learn and Play never hide.
-    enum Hideable { hideStatus = 1, hideTheme = 2, hideBeats = 4, hideLink = 8, hideSignature = 16, hideAudio = 32, hideTap = 64, hideBpm = 128, hideAi = 256 };
-    static constexpr int hideOrder[] = { hideStatus, hideTheme, hideAi, hideBeats, hideLink, hideSignature, hideAudio, hideTap, hideBpm };
+    enum Hideable { hideStatus = 1, hideTheme = 2, hideBeats = 4, hideLink = 8, hideSignature = 16, hideAudio = 32, hideTap = 64, hideBpm = 128, hideAi = 256, hideRec = 512 };
+    static constexpr int hideOrder[] = { hideStatus, hideTheme, hideAi, hideBeats, hideLink, hideSignature, hideAudio, hideTap, hideRec, hideBpm };
 
     static int transportMask (int hiddenMask)
     {
@@ -637,6 +676,7 @@ private:
             if ((mask & hideStatus) == 0) w += 16.0f + statusWidth;
             if ((mask & hideTheme) == 0) w += 8.0f + 90.0f;
             if ((mask & hideAi) == 0) w += 8.0f + 70.0f;
+            if ((mask & hideRec) == 0) w += 8.0f + recWidth;
             if (mask != 0) w += 8.0f + 32.0f;
             return w;
         };
@@ -670,6 +710,12 @@ private:
         bar.removeFromLeft (16.0f);
         transportBar.setHiddenParts (transportMask (hiddenItems));
         transportBar.setBounds (bar.removeFromLeft (tubarig::TransportBar::widthFor (transportMask (hiddenItems))));
+        recButton.setVisible ((hiddenItems & hideRec) == 0);
+        if (recButton.isVisible())
+        {
+            bar.removeFromLeft (8.0f);
+            recButton.setBounds (bar.removeFromLeft (recWidth));
+        }
 
         overflowButton.setVisible (hiddenItems != 0);
         if (hiddenItems != 0)
@@ -696,7 +742,7 @@ private:
 
     void showOverflowMenu()
     {
-        constexpr int statusId = 1, themeLightId = 2, themeDarkId = 3, themeHcId = 4, followContrastId = 5, audioId = 6, midiId = 7, aiId = 8, transportFirst = 100;
+        constexpr int statusId = 1, themeLightId = 2, themeDarkId = 3, themeHcId = 4, followContrastId = 5, audioId = 6, midiId = 7, aiId = 8, recId = 9, transportFirst = 100;
         overflowMenu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (overflowButton.getBounds()));
         if (hiddenItems & hideStatus)
         {
@@ -704,6 +750,8 @@ private:
             overflowMenu->addSeparator();
         }
         transportBar.addMenuItems (*overflowMenu, transportMask (hiddenItems), transportFirst);
+        if (hiddenItems & hideRec)
+            overflowMenu->addItem (audio.getEngine().isRecording() ? "Stop recording (" + recText() + ")" : yup::String ("Record a take"), recId);
         if (hiddenItems & hideAudio)
         {
             overflowMenu->addItem ("Audio settings...", audioId);
@@ -752,6 +800,8 @@ private:
                 showMidiSettings();
             else if (chosen == aiId)
                 setAiControl (! aiControl.isEnabled());
+            else if (chosen == recId)
+                toggleRecording();
             else if (chosen >= transportFirst)
                 transportBar.handleMenuItem (chosen, transportFirst);
         });
@@ -797,6 +847,122 @@ private:
                       : "AI control off");
         updateViewButtons();
         repaint();  // the High Contrast accent bar under AI
+    }
+
+    //==============================================================================
+    // Takes (PLAN_CAPTURE 12a): Rec records the dry input, the controllers, MIDI and tempo, and
+    // the rig and bindings it started with, into Application Support/TubaRig/takes/<time>/
+
+    static yup::File getTakesDirectory() { return AudioEngine::getSettingsDirectory().getChildFile ("takes"); }
+    static yup::File getCaptureSettingsFile() { return AudioEngine::getSettingsDirectory().getChildFile ("capture.json"); }
+
+    void loadCaptureSettings()
+    {
+        yup::var doc;
+        if (getCaptureSettingsFile().existsAsFile() && yup::JSON::parse (getCaptureSettingsFile().loadFileAsString(), doc).wasOk())
+            recordHeard = static_cast<bool> (doc.getProperty ("record_heard", true));
+    }
+
+    void saveCaptureSettings() const
+    {
+        auto o = std::make_unique<yup::DynamicObject>();
+        o->setProperty ("record_heard", recordHeard);
+        getCaptureSettingsFile().getParentDirectory().createDirectory();
+        getCaptureSettingsFile().replaceWithText (yup::JSON::toString (yup::var (o.release())));
+    }
+
+    /** "1:23  45 MB" */
+    yup::String recText() const
+    {
+        const auto& engine = audio.getEngine();
+        const int seconds = static_cast<int> (engine.getTakeSeconds());
+        const double mb = static_cast<double> (engine.getTakeBytes()) / (1024.0 * 1024.0);
+        return yup::String (seconds / 60) + ":" + yup::String (seconds % 60).paddedLeft ('0', 2) + "  "
+             + yup::String (mb, mb < 10.0 ? 1 : 0) + " MB";
+    }
+
+    void updateRecButton()
+    {
+        auto& engine = audio.getEngine();
+        const bool recording = engine.isRecording();
+        const auto text = recording ? "Rec " + recText() + (engine.isTakeDamaged() ? " !" : "") : yup::String ("Rec");
+        if (recButton.getButtonText() != text)
+            recButton.setButtonText (text);
+        recButton.setRecording (recording);
+        if (wasRecording && ! recording)
+            reportTake (engine.getLastTake());  // power off, a device change or Stop ended it
+        wasRecording = recording;
+    }
+
+    void reportTake (const capture::TakeSummary& take)
+    {
+        if (take.folder.empty())
+            return;
+        const auto name = yup::File (yup::String (take.folder)).getFileName();
+        const int seconds = static_cast<int> (take.seconds);
+        auto text = "Take saved: " + name + "  (" + yup::String (seconds / 60) + ":" + yup::String (seconds % 60).paddedLeft ('0', 2)
+                  + ", " + yup::String (static_cast<double> (take.bytes) / (1024.0 * 1024.0), 1) + " MB";
+        if (take.manualEdits > 0)
+            text << ", " << static_cast<int> (take.manualEdits) << " manual edit" << (take.manualEdits == 1 ? "" : "s") << " not replayed";
+        text << ")";
+        if (take.damaged)
+            text << "  DAMAGED: " << take.damage;
+        if (! take.error.empty())
+            text << "  " << take.error;
+        flash (text);
+    }
+
+    void toggleRecording()
+    {
+        auto& engine = audio.getEngine();
+        if (engine.isRecording())
+        {
+            engine.stopTake();
+            updateRecButton();
+            return;
+        }
+        if (! audio.isStarted())
+        {
+            flash ("No audio: nothing to record (--no-audio)");
+            return;
+        }
+        getTakesDirectory().createDirectory();
+        capture::TakeSettings settings;
+        auto folder = getTakesDirectory().getChildFile (yup::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S"));
+        for (int i = 2; folder.exists(); ++i)
+            folder = getTakesDirectory().getChildFile (yup::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S") + " " + yup::String (i));
+        settings.folder = folder.getFullPathName().toStdString();
+        settings.rigJson = rig.getModel().toJsonString().toStdString();
+        settings.bindingsJson = rig.getBindings().toJsonString().toStdString();
+        settings.deviceInputs = audio.getNumHardwareInputs();
+        settings.deviceOutputs = audio.getNumHardwareOutputs();
+        settings.recordHeard = recordHeard;
+        if (const auto error = engine.startTake (settings); ! error.empty())
+            flash ("Couldn't record: " + yup::String (error));
+        else
+            flash ("Recording a take" + yup::String (recordHeard ? " (dry, controllers, heard)" : " (dry, controllers)"));
+        updateRecButton();
+    }
+
+    void showRecMenu()
+    {
+        constexpr int heardId = 1, revealId = 2;
+        recMenu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (recButton.getBounds()));
+        recMenu->addItem ("Record what you hear too (heard.wav, doubles the size)", heardId, ! audio.getEngine().isRecording(), recordHeard);
+        recMenu->addItem ("Show takes in Finder", revealId);
+        recMenu->show ([this] (int chosen)
+        {
+            if (chosen == heardId)
+            {
+                recordHeard = ! recordHeard;
+                saveCaptureSettings();
+            }
+            else if (chosen == revealId)
+            {
+                getTakesDirectory().createDirectory();
+                getTakesDirectory().revealToUser();
+            }
+        });
     }
 
     void setLearning (bool learn)
@@ -928,6 +1094,8 @@ private:
     void timerCallback() override
     {
         updateAiClients();
+        if (audio.getEngine().isRecording() || wasRecording)
+            updateRecButton();
         // Nothing repaints unless it changed: with power off (meters frozen) the window is
         // still, except what the gamepad, the clock or the user moves
         if (gamepad.pollUi() > 0 && gamepadView.isShowing())
@@ -1155,6 +1323,10 @@ private:
     };
     std::vector<yup::String> aiClients;  // connected AI clients' names, sorted
     int aiCheckTicks = 0;
+    RecButton recButton;
+    static constexpr float recWidth = 130.0f;
+    yup::PopupMenu::Ptr recMenu;
+    bool recordHeard = true, wasRecording = false;
     ControlContext controlContext { *this };
     AiControl aiControl { controlContext };  // after everything it reads, so it stops first
 

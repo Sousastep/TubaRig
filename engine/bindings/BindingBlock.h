@@ -85,9 +85,29 @@ struct GraphAction
     Kind kind = Kind::bypass;
     std::array<char, 32> node {};  // block id in the Rig ("" for preset)
     std::array<char, 64> arg {};   // bypass: on/off/toggle; variant: next/prev/<name>; preset: <name>
+    std::uint32_t seq = 0;         // set by GraphActionQueue::push: the nth action the bindings fired (from 1)
 };
 
-using GraphActionQueue = SpscQueue<GraphAction, 256>;
+/** Graph actions, audio thread (the bindings) -> main thread. Every push is numbered (a take
+    records which action a rig change came from, PLAN_CAPTURE §2), dropped ones included. */
+class GraphActionQueue
+{
+public:
+    /** Audio thread. Returns false (dropped, but numbered) when full. */
+    bool push (GraphAction action) noexcept
+    {
+        action.seq = ++fired;
+        return queue.push (action);
+    }
+    bool pop (GraphAction& action) noexcept { return queue.pop (action); }
+    bool isEmpty() const noexcept { return queue.isEmpty(); }
+    /** Audio thread: actions pushed so far (the last seq). */
+    std::uint32_t getFired() const noexcept { return fired; }
+
+private:
+    SpscQueue<GraphAction, 256> queue;
+    std::uint32_t fired = 0;  // audio thread
+};
 
 /** How several Parameter Targets writing the same parameter in one tick combine. */
 enum class Combine { last, add, multiply, max, min, priority };
