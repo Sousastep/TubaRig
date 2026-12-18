@@ -230,7 +230,7 @@ to 10 s again). `get_rig` / `get_bindings` take `target` too.
 Run each in a fresh session (PLAN.md §8). **Opus** for 12a–12b and 12d (engine, determinism,
 DSP measurement); **Sonnet** for 12c and the UI parts of 12e.
 
-1. **12a. Capture format and recorder** (Opus). *Done 2026-12-17 (PROGRESS.md).* `engine/capture/`: the take writer (rings, the
+1. **12a. Capture format and recorder** (Opus). *Done 2026-12-17 (PROGRESS_HISTORY.md).* `engine/capture/`: the take writer (rings, the
    writer thread, the folder, `take.json`, WAVs, `control.bin`), the hooks in
    `Engine::process` (controller, tempo commands, Link state, graph-action landings, checksums)
    and in the AudioEngine (MIDI events as drained). `TUBARIG_NONBLOCKING` on everything the
@@ -240,7 +240,7 @@ DSP measurement); **Sonnet** for 12c and the UI parts of 12e.
    trajectory, MIDI, tempo commands, a graph action and varying `n` writes a take that reads
    back exactly; an overflowing ring marks it damaged; start and stop at any callback),
    `just rtsan` clean with capture on, `just swap-test` PASS, `just canvas-fps` 60 fps.
-2. **12b. Exact offline replay** (Opus). *Done 2026-12-17 (PROGRESS.md).* `tubarig-render --take`, the null test and
+2. **12b. Exact offline replay** (Opus). *Done 2026-12-17 (PROGRESS_HISTORY.md).* `tubarig-render --take`, the null test and
    divergence report. New `just replay-test`: captures scripted takes headlessly (the fixtures
    with stutter, LFO JB, Looper, RissetDrop, a GraphAction bypass, Link off and a simulated
    Link timeline, MIDI notes) at 44.1/48/96 kHz and callbacks of 64, 333 and varying sizes,
@@ -248,7 +248,7 @@ DSP measurement); **Sonnet** for 12c and the UI parts of 12e.
    it finds (expect: graph-action landing, background compile timing, any uninitialised state).
    Gates: `just replay-test` PASS, `just test`, `just rtsan`; the human records a real take with
    the gamepad and `tubarig-render --take` nulls it.
-3. **12c. In-app replay** (Sonnet; Opus for the engine side). *Done 2026-12-17 (PROGRESS.md);
+3. **12c. In-app replay** (Sonnet; Opus for the engine side). *Done 2026-12-17 (PROGRESS_HISTORY.md);
    the human mixed a take on replay and A/B'd it.* A **Takes...** window: list,
    rename, notes, delete to Trash, sizes; a replay strip (the dry waveform, play / stop, loop
    region, pre-roll, A/B heard vs now). The engine's input switch between mic and take and
@@ -257,15 +257,15 @@ DSP measurement); **Sonnet** for 12c and the UI parts of 12e.
    Gates: `just test` (the input switch in `Engine::process`: replay from the start matches
    offline replay bit for bit with the take's rig; mic and gamepad ignored while replaying),
    `just rtsan`, `just swap-test`, `just canvas-fps`; the human mixes a take on replay.
-4. **12d. Mix analysis** (Opus). *Done 2026-12-17 (PROGRESS.md).* `engine/analysis/mix/` and
+4. **12d. Mix analysis** (Opus). *Done 2026-12-17 (PROGRESS_HISTORY.md).* `engine/analysis/mix/` and
    `tubarig-render --analyse`; the pictures.
    Gates: `just test` against known signals (EBU R128 test tones and their published
    loudness, a pink-noise tilt, a sine's true peak between samples, an AM tone's modulation
    peak at its rate in beats, mono vs wide noise, a decay of known time), and a render of each
    fixture rig analysed without error. `just rtsan` untouched (offline only).
 5. **12e. Candidates and the agent tools** (Opus for candidates and parallel rendering, Sonnet
-   for the dialogs and canvas view). *Built 2026-12-17 (PROGRESS.md); the automated gates pass,
-   the live run with a real AI client waits for the human.* §4–§5: candidates in `control::Controller`, `target` on
+   for the dialogs and canvas view). *Done 2026-12-17 (PROGRESS_HISTORY.md); the human's live run
+   with a real AI client passed.* §4–§5: candidates in `control::Controller`, `target` on
    the edit tools, the tools, the render pool, the apply dialog, the MCP instructions for the
    workflow.
    Gates: `just test` (`Control*`: edits on a candidate leave live untouched; diff; apply is one
