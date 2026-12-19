@@ -14,7 +14,8 @@ namespace tubarig
 /** The Gain Strip (PLAN_APPENDIX §A6): one thin vertical meter per block in signal order,
     the main path (the longest Input -> Output chain) by default, every block when "all" is
     on. Zones by RMS: green < -18 dBFS, yellow -18..-6, orange -6..-1; a red box latches
-    above -1 dBFS peak until clicked. Block ids run diagonally under the meters. */
+    above -1 dBFS peak until clicked. A modulator's meter is its 0..1 value, linear, in the solid
+    mod colour (not an audio level). Block ids run diagonally under the meters. */
 class GainStrip final : public yup::Component
 {
 public:

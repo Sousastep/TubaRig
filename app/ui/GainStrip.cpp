@@ -139,36 +139,49 @@ void GainStrip::paint (yup::Graphics& g)
         // Zone backdrop, then the RMS bar coloured by zone, then the peak-hold tick
         g.setFillColor (faint);
         g.fillRect (x, top, barW, bottom - top);
-        const float rmsDb = toDb (m->levelRms);
-        const std::pair<float, yup::Color> zones[] = { { -18.0f, green }, { -6.0f, yellow }, { -1.0f, orange }, { 0.0f, red } };
-        float lo = floorDb;
-        for (const auto& [hi, color] : zones)
+        if (m->modulator)
         {
-            const float to = std::min (hi, rmsDb);
-            if (to > lo)
+            // A modulator isn't audio: its current 0..1 value, linear, in one solid mod colour
+            // (as its box meter), with no zones, hold or clip box
+            const float h = (bottom - top) * std::clamp (m->outPeak, 0.0f, 1.0f);
+            g.setFillColor (theme::colors.mod);
+            g.fillRect (x, bottom - h, barW, h);
+            g.setStrokeColor (theme::colors.mod);
+            g.strokeRect (x, top, barW, bottom - top);
+        }
+        else
+        {
+            const float rmsDb = toDb (m->levelRms);
+            const std::pair<float, yup::Color> zones[] = { { -18.0f, green }, { -6.0f, yellow }, { -1.0f, orange }, { 0.0f, red } };
+            float lo = floorDb;
+            for (const auto& [hi, color] : zones)
             {
-                g.setFillColor (color);
-                g.fillRect (x, yOf (to), barW, yOf (lo) - yOf (to));
+                const float to = std::min (hi, rmsDb);
+                if (to > lo)
+                {
+                    g.setFillColor (color);
+                    g.fillRect (x, yOf (to), barW, yOf (lo) - yOf (to));
+                }
+                lo = hi;
             }
-            lo = hi;
-        }
-        if (m->levelHold > 1.0e-4f)
-        {
-            g.setStrokeColor (ink);
-            g.strokeLine (x - 1.0f, yOf (toDb (m->levelHold)), x + barW + 1.0f, yOf (toDb (m->levelHold)));
-        }
-        g.setStrokeColor (ink);
-        g.strokeRect (x, top, barW, bottom - top);
-        if (m->hot || m->clipped)
-        {
-            g.setFillColor (red);
-            g.fillRect (x, top - 7.0f, barW, 5.0f);
-            if (theme::differentiateWithoutColor())
+            if (m->levelHold > 1.0e-4f)
             {
                 g.setStrokeColor (ink);
-                g.strokeRect (x - 0.5f, top - 7.5f, barW + 1.0f, 6.0f);
-                g.setFillColor (ink);
-                g.fillFittedText ("!", font.withHeight (9.0f), { x - 2.0f, top - 17.0f, barW + 4.0f, 10.0f }, yup::Justification::center);
+                g.strokeLine (x - 1.0f, yOf (toDb (m->levelHold)), x + barW + 1.0f, yOf (toDb (m->levelHold)));
+            }
+            g.setStrokeColor (ink);
+            g.strokeRect (x, top, barW, bottom - top);
+            if (m->hot || m->clipped)
+            {
+                g.setFillColor (red);
+                g.fillRect (x, top - 7.0f, barW, 5.0f);
+                if (theme::differentiateWithoutColor())
+                {
+                    g.setStrokeColor (ink);
+                    g.strokeRect (x - 0.5f, top - 7.5f, barW + 1.0f, 6.0f);
+                    g.setFillColor (ink);
+                    g.fillFittedText ("!", font.withHeight (9.0f), { x - 2.0f, top - 17.0f, barW + 4.0f, 10.0f }, yup::Justification::center);
+                }
             }
         }
 
