@@ -115,13 +115,13 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-17
 
 **Presets and files**
 - A new migration: `rig_vN_to_vN+1.cpp`, list it in `RigMigrations.cpp`, bump
-  `RigModel::schemaVersion` (now 9), keep an old-version fixture (the fixtures stay v1 on
+  `RigModel::schemaVersion` (now 10), keep an old-version fixture (the fixtures stay v1 on
   purpose; the factory files v1/v2). Bindings have no migrations: a renamed param leaves user
   Targets red.
   Known red after renames: Delay / Granular `mix` (now `delay_send`), Octave-up fuzz `mix` /
   Sideband growl `blend` (now `dry_db`), DJ Filter Sweep's `sweep` / `mod_depth` (sign flipped),
   and Graph Action variant names `Shifter` / `Pitch-hold crush` (now Two-tap / Pitch-hold),
-  `metronome.bypass` (now Active). Changed meaning, not red: LFO Classic's `retrigger` (1 = Every,
+  `metronome.bypass` (now Active), Crossfade's `fade_mode` (now `fade_a` / `fade_b`). Changed meaning, not red: LFO Classic's `retrigger` (1 = Every,
   2 = Once) and a Delay's `feedback` (the curve %; above 100 clamps).
 - JSON numbers come back as ints when whole, so a loaded DataTree isn't `isEquivalentTo` the one
   saved: compare JSON text, or two loaded trees.

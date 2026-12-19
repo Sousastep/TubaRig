@@ -80,9 +80,11 @@ void addUtility (std::vector<Block>& b)
                    { { "position", "0 % = only A, 100 % = only B, in between = a blend." },
                      { "env_amount", "How much your playing level moves the fade: + plays louder toward B, - toward A." },
                      { "mod_depth", "How far the orange mod inlet moves the fade. 100 %: the modulator can sweep all the way." },
-                     { "fade_mode", "Equal power: steady loudness in the middle. Linear: a straight blend (dips in the middle for "
-                                    "different sounds). JB: A straight, B equal-power (middle: A -6 dB, B -3 dB), for dry on A, "
-                                    "wet on B and an Env Window." } } });
+                     { "fade_a", "How A fades out. Equal power: with B also Equal power, steady loudness in the middle. "
+                                 "Linear: a straight fade (with B Linear: a straight blend, which dips in the middle for "
+                                 "different sounds). Dry on A, wet on B (an Env Window): A Linear, B Equal power." },
+                     { "fade_b", "How B fades in. Equal power: rises quickly, then levels off (-3 dB in the middle). Linear: "
+                                 "a straight fade (-6 dB in the middle)." } } });
 }
 
 void addModulators (std::vector<Block>& b)

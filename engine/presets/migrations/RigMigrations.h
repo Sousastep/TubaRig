@@ -18,5 +18,6 @@ yup::Result rigV5ToV6 (yup::DynamicObject& root);
 yup::Result rigV6ToV7 (yup::DynamicObject& root);
 yup::Result rigV7ToV8 (yup::DynamicObject& root);
 yup::Result rigV8ToV9 (yup::DynamicObject& root);
+yup::Result rigV9ToV10 (yup::DynamicObject& root);
 
 } // namespace tubarig::presets

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Env Window: the port of SousaFX's jb.crossfade position logic, and the Crossfade's Fade mode
-// JB it drives (plan: ~/Documents/JB_crossfade_port/TUBARIG_PORT_PLAN.md).
+// Env Window: the port of SousaFX's jb.crossfade position logic, and the Crossfade it drives
+// (A Linear, B Equal power; plan: ~/Documents/JB_crossfade_port/TUBARIG_PORT_PLAN.md).
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/Engine.h"
 
@@ -412,7 +412,7 @@ double amplitudeAt (const std::vector<float>& v, double hz, double from, double 
 } // namespace
 
 // The SousaFX rig: Input -> Noise Gate (dry, on A), a wet sound on B, isGating -> Env Window ->
-// the Crossfade (JB). Between notes only the dry; a note starts dry and moves into the wet; a
+// the Crossfade (A Linear, B Equal power). Between notes only the dry; a note starts dry and moves into the wet; a
 // loud note stays nearer the dry
 TEST (EnvWindow, DrivesAJbCrossfadeFromTheNoiseGate)
 {
@@ -437,7 +437,7 @@ TEST (EnvWindow, DrivesAJbCrossfadeFromTheNoiseGate)
                   rigNode ("gate", "Noise Gate"),
                   rigNode ("wet", "Input", {}, { { "hpf_hz", 0.0f }, { "channel", 1.0f } }),
                   rigNode ("win", "Env Window"),
-                  rigNode ("fade", "Crossfade", "A/B", { { "fade_mode", 2.0f } }),
+                  rigNode ("fade", "Crossfade", "A/B", { { "fade_a", 1.0f } }),
                   rigNode ("out", "Output") };
     rig.cords = { { "in", "gate", 0, 0 }, { "gate", "fade", 0, 0 }, { "wet", "fade", 0, 1 },
                   { "gate", "win", 1, 1 }, { "win", "fade", 0, 2 }, { "fade", "out", 0, 0 } };
@@ -452,16 +452,16 @@ TEST (EnvWindow, DrivesAJbCrossfadeFromTheNoiseGate)
         float* out[] = { outL.data() + pos, outR.data() + pos };
         engine.process (in, 2, out, 2, n);
     }
-    // The wet's gain is sqrt (q): read it from the 1 kHz tone (amplitude 0.5)
+    // The wet's gain is sin (q x 90 degrees) (B Equal power): read it from the 1 kHz tone (amplitude 0.5)
     const auto wetGain = [&] (double from, double to) { return amplitudeAt (outL, 1000.0, from, to, sr) / 0.5; };
     EXPECT_LT (wetGain (0.5, 0.8), 0.01);   // silence: dry only
     EXPECT_LT (wetGain (0.8, 0.85), 0.3);   // a note starts dry
     // A quiet note (-30.5 dBFS: about 0.49 on the 0..1 scale) settles near q = 0.51
     const double quiet = wetGain (1.6, 1.95);
-    EXPECT_NEAR (quiet, std::sqrt (1.0 - (0.4916 - 0.02) / 0.96), 0.08);
+    EXPECT_NEAR (quiet, std::sin (0.5 * pi * (1.0 - (0.4916 - 0.02) / 0.96)), 0.08);
     EXPECT_LT (wetGain (2.5, 2.8), 0.01);   // silence again
     // A loud one (-6 dBFS: about 0.90) stays nearer the dry
     const double loud = wetGain (3.6, 3.95);
-    EXPECT_NEAR (loud, std::sqrt (1.0 - (0.8997 - 0.02) / 0.96), 0.08);
+    EXPECT_NEAR (loud, std::sin (0.5 * pi * (1.0 - (0.8997 - 0.02) / 0.96)), 0.08);
     EXPECT_LT (loud, quiet - 0.2);
 }

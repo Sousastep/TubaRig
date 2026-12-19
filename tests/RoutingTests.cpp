@@ -3,6 +3,8 @@
 #include "NodeRunner.h"
 #include "engine/blocks/Routing/RoutingBlocks.h"
 #include "engine/graph/BlockRegistry.h"
+#include "engine/graph/RigDescription.h"
+#include "engine/graph/RigModel.h"
 
 #include <gtest/gtest.h>
 
@@ -150,14 +152,15 @@ TEST (Mixer, LevelsAndPan)
     }
 }
 
-// Crossfade: position, envelope and mod inlet; equal power or linear
+// Crossfade: position, envelope and mod inlet; each side Equal power or Linear
 TEST (Crossfade, PositionEnvelopeAndMod)
 {
     const auto a = sine (220.0, 0.2), b = sine (330.0, 0.2);
-    const auto run = [&] (float position, float envAmount, float modValue, float envelope, float mode = 0.0f) {
+    const auto run = [&] (float position, float envAmount, float modValue, float envelope, float fadeA = 0.0f, float fadeB = 0.0f) {
         auto node = BlockRegistry::getInstance().create ("Crossfade", "A/B");
         node->setParam (node->findParam ("position"), position);
-        node->setParam (node->findParam ("fade_mode"), mode);
+        node->setParam (node->findParam ("fade_a"), fadeA);
+        node->setParam (node->findParam ("fade_b"), fadeB);
         node->setParam (node->findParam ("env_amount"), envAmount);
         node->prepareNode (sr, 64);
         AnalysisContext an;
@@ -168,25 +171,25 @@ TEST (Crossfade, PositionEnvelopeAndMod)
         for (std::size_t i = 4800; i < out.size(); ++i)
             ASSERT_NEAR (static_cast<double> (out[i]), ga * static_cast<double> (a[i]) + gb * static_cast<double> (b[i]), 1.0e-5) << what;
     };
+    const double quarter = 0.25 * 3.141592653589793;
     expect (run (0.0f, 0.0f, 0.0f, 0.0f), 1.0, 0.0, "A");
     expect (run (100.0f, 0.0f, 0.0f, 0.0f), 0.0, 1.0, "B");
     expect (run (50.0f, 0.0f, 0.0f, 0.0f), std::sqrt (0.5), std::sqrt (0.5), "middle");
     expect (run (0.0f, 0.0f, 1.0f, 0.0f), 0.0, 1.0, "mod 1 at depth 100 %");
     expect (run (0.0f, 100.0f, 0.0f, 1.0f), 0.0, 1.0, "0 dBFS envelope at 100 %");
     expect (run (0.0f, 100.0f, 0.0f, 0.001f), 1.0, 0.0, "-60 dBFS envelope");
-    expect (run (50.0f, 0.0f, 0.0f, 0.0f, 1.0f), 0.5, 0.5, "linear middle");
-    expect (run (25.0f, 0.0f, 0.0f, 0.0f, 1.0f), 0.75, 0.25, "linear quarter");
-    expect (run (0.0f, 0.0f, 0.6f, 0.0f, 1.0f), 0.4, 0.6, "linear, mod 0.6");
-    // JB: A straight, B on the square-root curve (SousaFX's crossfade, dry on A, wet on B)
-    expect (run (0.0f, 0.0f, 0.0f, 0.0f, 2.0f), 1.0, 0.0, "JB at 0");
-    expect (run (25.0f, 0.0f, 0.0f, 0.0f, 2.0f), 0.75, 0.5, "JB quarter");
-    expect (run (50.0f, 0.0f, 0.0f, 0.0f, 2.0f), 0.5, std::sqrt (0.5), "JB middle");
-    expect (run (75.0f, 0.0f, 0.0f, 0.0f, 2.0f), 0.25, std::sqrt (0.75), "JB three quarters");
-    expect (run (0.0f, 0.0f, 0.937f, 0.0f, 2.0f), 0.063, std::sqrt (0.937), "JB, mod at the Env Window's ceiling");
-    expect (run (100.0f, 0.0f, 0.0f, 0.0f, 2.0f), 0.0, 1.0, "JB at 100");
+    expect (run (50.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f), 0.5, 0.5, "linear middle");
+    expect (run (25.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f), 0.75, 0.25, "linear quarter");
+    expect (run (0.0f, 0.0f, 0.6f, 0.0f, 1.0f, 1.0f), 0.4, 0.6, "linear, mod 0.6");
+    // Mixed: A Linear, B Equal power (dry on A, wet on B), and the other way round
+    expect (run (50.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f), 0.5, std::sqrt (0.5), "A linear, B equal power, middle");
+    expect (run (25.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f), 0.75, std::sin (0.5 * quarter), "A linear, B equal power, quarter");
+    expect (run (25.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f), std::cos (0.5 * quarter), 0.25, "A equal power, B linear, quarter");
+    expect (run (100.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f), 0.0, 1.0, "mixed at 100");
 }
 
-// A Fade mode change blends the laws on a raised cosine over 20 ms: no step, no slope corner
+// A Fade A / Fade B change blends that side's laws on a raised cosine over 20 ms: no step, no
+// slope corner
 TEST (Crossfade, FadeModeChangesAreSmooth)
 {
     const auto tone = sine (41.0, 0.2);
@@ -197,10 +200,12 @@ TEST (Crossfade, FadeModeChangesAreSmooth)
     std::vector<float> out;
     for (std::size_t k = 0; k < blocks; ++k)
     {
-        // Equal power -> JB -> Linear -> JB (the last mid-blend) -> Equal power
+        // Equal power -> A Linear -> both Linear -> A Linear (B mid-blend) -> Equal power
         const std::size_t at = k * 64;
-        const float mode = at < 2400 ? 0.0f : at < 4800 ? 2.0f : at < 7200 ? 1.0f : at < 7680 ? 2.0f : 0.0f;
-        node->setParam (node->findParam ("fade_mode"), mode);
+        const float fadeA = at < 2400 ? 0.0f : at < 7680 ? 1.0f : 0.0f;
+        const float fadeB = at < 4800 ? 0.0f : at < 7200 ? 1.0f : 0.0f;
+        node->setParam (node->findParam ("fade_a"), fadeA);
+        node->setParam (node->findParam ("fade_b"), fadeB);
         const std::vector<float> slice (tone.begin() + static_cast<std::ptrdiff_t> (at), tone.begin() + static_cast<std::ptrdiff_t> (at + 64));
         const auto o = runPorts (*node, { slice, slice });
         out.insert (out.end(), o[0].begin(), o[0].end());
@@ -219,4 +224,39 @@ TEST (Crossfade, FadeModeChangesAreSmooth)
     }
     // Settled at the end: equal power again
     EXPECT_NEAR (static_cast<double> (out.back()), std::sqrt (2.0) * static_cast<double> (tone[out.size() - 1]), 1.0e-5);
+}
+
+// v10: Fade mode becomes Fade A / Fade B: Equal power both, Linear both, JB A Linear B Equal power
+TEST (Presets, CrossfadeFadeModeMigratesToFadeAAndB)
+{
+    const char* v9 = R"({ "schemaVersion": 9, "kind": "rig", "rig": { "type": "Rig", "properties": {}, "children": [
+        { "type": "Node", "properties": { "id": "ep", "type": "Crossfade", "variant": "A/B" }, "children": [
+            { "type": "Param", "properties": { "id": "fade_mode", "value": 0 } } ] },
+        { "type": "Node", "properties": { "id": "lin", "type": "Crossfade", "variant": "A/B" }, "children": [
+            { "type": "Param", "properties": { "id": "position", "value": 30 } },
+            { "type": "Param", "properties": { "id": "fade_mode", "value": 1 } } ] },
+        { "type": "Node", "properties": { "id": "jb", "type": "Crossfade", "variant": "A/B" }, "children": [
+            { "type": "Param", "properties": { "id": "fade_mode", "value": 2 } } ] },
+        { "type": "Node", "properties": { "id": "none", "type": "Crossfade", "variant": "A/B" }, "children": [] } ] } })";
+    RigModel m;
+    ASSERT_TRUE (RigModel::fromJsonString (v9, m).wasOk());
+    const auto desc = RigDescription::fromModel (m);
+    const auto param = [&] (const char* node, const char* id)
+    {
+        for (const auto& n : desc.nodes)
+            if (n.id == node)
+                for (const auto& [pid, value] : n.params)
+                    if (pid == id)
+                        return value;
+        return -1.0f;  // not in the file (its default)
+    };
+    const std::pair<const char*, std::pair<float, float>> expected[] = {
+        { "ep", { -1.0f, -1.0f } }, { "lin", { 1.0f, 1.0f } }, { "jb", { 1.0f, -1.0f } }, { "none", { -1.0f, -1.0f } } };
+    for (const auto& [node, ab] : expected)
+    {
+        EXPECT_EQ (param (node, "fade_a"), ab.first) << node;
+        EXPECT_EQ (param (node, "fade_b"), ab.second) << node;
+        EXPECT_EQ (param (node, "fade_mode"), -1.0f) << node;
+    }
+    EXPECT_EQ (param ("lin", "position"), 30.0f);
 }

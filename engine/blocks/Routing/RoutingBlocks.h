@@ -87,38 +87,44 @@ private:
     std::array<LinearSmoother, numInputs> level, pan;
 };
 
-/** Crossfade A/B: written for TubaRig. Between inputs `a` and `b`, stereo out; Fade mode
-    Equal power (gains cos / sin of the position x 90 degrees: steady loudness for unrelated
-    signals), Linear (1 - p / p: steady level for the same signal on both, no +3 dB bump in
-    the middle) or JB (1 - p / sqrt (p): SousaFX's jb.crossfade with dry on A and wet on B, A
-    straight and B on RNBO's square-root equal-power curve; at the middle A -6 dB, B -3 dB).
-    A mode change blends from the old law to the new over 20 ms (raised cosine). The position
-    is the manual setting, plus the tuba's envelope (7b; −60..0 dBFS → 0..1) x env_amount, plus
+/** Crossfade A/B: written for TubaRig. Between inputs `a` and `b`, stereo out. Each side has
+    its own fade law: Equal power (A cos, B sin of the position x 90 degrees: steady loudness
+    for unrelated signals) or Linear (A 1 - p, B p: steady level for the same signal on both).
+    Both Linear: no +3 dB bump in the middle; A Linear, B Equal power: SousaFX's jb.crossfade
+    shape for dry on A and wet on B (the old JB mode, with sin where it had sqrt). A law change
+    blends from the old law to the new over 20 ms (raised cosine), per side. The position is
+    the manual setting, plus the tuba's envelope (7b; −60..0 dBFS → 0..1) x env_amount, plus
     the `mix` mod inlet x mod_depth, clamped to 0..100 %. */
 class CrossfadeBlock final : public EffectNode
 {
 public:
-    enum Param { position, envAmount, modDepth, fadeMode };
-    enum FadeMode { equalPower, linear, jb, numFadeModes };
+    enum Param { position, envAmount, modDepth, fadeA, fadeB };
+    enum FadeMode { equalPower, linear, numFadeModes };
 
     BlockInfo info() const override;
     void prepare (double sampleRate, int maxBlockSize) override;
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;
 
-    /** The gains of A and B at position p (0..1) for one fade mode. */
-    static void gains (int mode, double p, double& ga, double& gb) noexcept;
+    /** Side A's (b false) or B's gain at position p (0..1) for one fade law. */
+    static double gain (bool b, int mode, double p) noexcept;
 
 private:
-    int modeNow() const noexcept;
+    /** One side's law and its 20 ms blend: the Linear law's weight goes from `from` to `to`
+        on a raised cosine as `t` runs 0 -> 1. */
+    struct Side
+    {
+        double from = 0.0, to = 0.0, t = 1.0;
+        int mode = 0;
+        double weight() const noexcept;
+    };
+    int modeOf (Param p) const noexcept;
+    void follow (Side& side, int mode) noexcept;
 
     double lastEnv = 0.0;
     LinearSmoother positionSmooth, envSmooth, modSmooth;
-    // Fade mode blend: each law's weight goes from `weightFrom` to `weightTo` on a raised cosine
-    // as blend runs 0 -> 1 over 20 ms
-    std::array<double, numFadeModes> weightFrom {}, weightTo {};
-    double blend = 1.0, blendStep = 1.0;
-    int targetMode = 0;
+    Side sideA, sideB;
+    double blendStep = 1.0;
 };
 
 } // namespace tubarig

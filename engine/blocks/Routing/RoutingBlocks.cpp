@@ -271,35 +271,41 @@ BlockInfo CrossfadeBlock::info() const
         { "position", "A / B", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "mix" },
         { "env_amount", "Envelope", -100.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "env_amount" },
         { "mod_depth", "Mod depth", -100.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "mod_depth" },
-        { "fade_mode", "Fade mode", 0.0f, static_cast<float> (numFadeModes - 1), 0.0f, Taper::integer, "", lin, 20.0f, "fade_mode" },
+        { "fade_a", "Fade A", 0.0f, static_cast<float> (numFadeModes - 1), 0.0f, Taper::integer, "", lin, 20.0f, "fade_a" },
+        { "fade_b", "Fade B", 0.0f, static_cast<float> (numFadeModes - 1), 0.0f, Taper::integer, "", lin, 20.0f, "fade_b" },
     };
-    b.params[fadeMode].choices = "Equal power|Linear|JB";
+    b.params[fadeA].choices = "Equal power|Linear";
+    b.params[fadeB].choices = "Equal power|Linear";
     b.tailPolicy = TailPolicy::crossfade;
     return b;
 }
 
-void CrossfadeBlock::gains (int mode, double p, double& ga, double& gb) noexcept
+double CrossfadeBlock::gain (bool b, int mode, double p) noexcept
 {
-    switch (mode)
-    {
-        case linear:
-            ga = 1.0 - p;
-            gb = p;
-            return;
-        case jb:
-            ga = 1.0 - p;
-            gb = std::sqrt (p);
-            return;
-        default:
-            ga = std::cos (0.5 * pi * p);
-            gb = std::sin (0.5 * pi * p);
-            return;
-    }
+    if (mode == linear)
+        return b ? p : 1.0 - p;
+    return b ? std::sin (0.5 * pi * p) : std::cos (0.5 * pi * p);
 }
 
-int CrossfadeBlock::modeNow() const noexcept
+double CrossfadeBlock::Side::weight() const noexcept
 {
-    return std::clamp (static_cast<int> (std::lround (getParam (fadeMode))), 0, numFadeModes - 1);
+    return from + (to - from) * (0.5 - 0.5 * std::cos (pi * t));  // raised cosine: no slope corners
+}
+
+int CrossfadeBlock::modeOf (Param p) const noexcept
+{
+    return std::clamp (static_cast<int> (std::lround (getParam (p))), 0, numFadeModes - 1);
+}
+
+void CrossfadeBlock::follow (Side& side, int mode) noexcept
+{
+    // A new law: blend from wherever the weight is now (mid-blend too)
+    if (mode == side.mode)
+        return;
+    side.from = side.weight();
+    side.to = mode == linear ? 1.0 : 0.0;
+    side.mode = mode;
+    side.t = 0.0;
 }
 
 void CrossfadeBlock::prepare (double sampleRate, int)
@@ -315,11 +321,12 @@ void CrossfadeBlock::reset() noexcept
     positionSmooth.reset (getParam (position) * 0.01f);
     envSmooth.reset (getParam (envAmount) * 0.01f);
     modSmooth.reset (getParam (modDepth) * 0.01f);
-    targetMode = modeNow();
-    weightFrom.fill (0.0);
-    weightFrom[static_cast<std::size_t> (targetMode)] = 1.0;
-    weightTo = weightFrom;
-    blend = 1.0;
+    for (auto [side, p] : { std::pair { &sideA, fadeA }, std::pair { &sideB, fadeB } })
+    {
+        side->mode = modeOf (p);
+        side->from = side->to = side->mode == linear ? 1.0 : 0.0;
+        side->t = 1.0;
+    }
     lastEnv = 0.0;
 }
 
@@ -334,17 +341,8 @@ void CrossfadeBlock::process (AudioPorts& audio, ControlPorts& control, int n) n
     envSmooth.setTarget (getParam (envAmount) * 0.01f);
     modSmooth.setTarget (getParam (modDepth) * 0.01f);
 
-    // A new fade mode: blend from wherever the laws' weights are now (mid-blend too)
-    if (const int m = modeNow(); m != targetMode)
-    {
-        const double shaped = 0.5 - 0.5 * std::cos (pi * blend);
-        for (std::size_t k = 0; k < weightFrom.size(); ++k)
-            weightFrom[k] += (weightTo[k] - weightFrom[k]) * shaped;
-        weightTo.fill (0.0);
-        weightTo[static_cast<std::size_t> (m)] = 1.0;
-        targetMode = m;
-        blend = 0.0;
-    }
+    follow (sideA, modeOf (fadeA));
+    follow (sideB, modeOf (fadeB));
 
     // The analysis envelope is per block: glide across it
     const double env = envNorm (static_cast<double> (control.analysis->envelope));
@@ -357,25 +355,15 @@ void CrossfadeBlock::process (AudioPorts& audio, ControlPorts& control, int n) n
         const double p = std::clamp (static_cast<double> (positionSmooth.next()) + static_cast<double> (envSmooth.next()) * e
                                          + static_cast<double> (modSmooth.next()) * m,
                                      0.0, 1.0);
-        double ga = 0.0, gb = 0.0;
-        if (blend >= 1.0)
-            gains (targetMode, p, ga, gb);
-        else
+        // Each side: its Linear law's weight against its Equal power law's
+        const auto sideGain = [&] (Side& side, bool b)
         {
-            blend = std::min (1.0, blend + blendStep);
-            const double shaped = 0.5 - 0.5 * std::cos (pi * blend);  // raised cosine: no slope corners
-            for (int k = 0; k < numFadeModes; ++k)
-            {
-                const auto ku = static_cast<std::size_t> (k);
-                const double w = weightFrom[ku] + (weightTo[ku] - weightFrom[ku]) * shaped;
-                if (w == 0.0)
-                    continue;
-                double ka = 0.0, kb = 0.0;
-                gains (k, p, ka, kb);
-                ga += w * ka;
-                gb += w * kb;
-            }
-        }
+            if (side.t < 1.0)
+                side.t = std::min (1.0, side.t + blendStep);
+            const double w = side.weight();
+            return w <= 0.0 ? gain (b, equalPower, p) : w >= 1.0 ? gain (b, linear, p) : (1.0 - w) * gain (b, equalPower, p) + w * gain (b, linear, p);
+        };
+        const double ga = sideGain (sideA, false), gb = sideGain (sideB, true);
         const auto fa = static_cast<float> (ga), fb = static_cast<float> (gb);
         for (int ch = 0; ch < outCh; ++ch)
         {
