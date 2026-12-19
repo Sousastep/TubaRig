@@ -900,14 +900,14 @@ private:
         getCaptureSettingsFile().replaceWithText (yup::JSON::toString (yup::var (o.release())));
     }
 
-    /** "1:23  45 MB" */
+    /** "1:23  45.6 MB" (yup::String (double, 0) is full precision, not none: always one decimal) */
     yup::String recText() const
     {
         const auto& engine = audio.getEngine();
         const int seconds = static_cast<int> (engine.getTakeSeconds());
         const double mb = static_cast<double> (engine.getTakeBytes()) / (1024.0 * 1024.0);
         return yup::String (seconds / 60) + ":" + yup::String (seconds % 60).paddedLeft ('0', 2) + "  "
-             + yup::String (mb, mb < 10.0 ? 1 : 0) + " MB";
+             + yup::String (mb, 1) + " MB";
     }
 
     void updateRecButton()
