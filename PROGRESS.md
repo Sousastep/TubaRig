@@ -215,3 +215,39 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-17
   tools ignore `target`, others refuse a non-live one. Kept render WAVs are capped at 2 GB
   (oldest first); `analyses/` is never pruned. The read-only view's rings are computed when
   shown. Changing B in the Takes window restarts the pass.
+
+## UX and effect pass — 2026-12-19
+
+The human's notes after practising; one commit each.
+
+**Built.**
+- Gain Strip: a modulator's meter is its 0..1 value in the solid mod colour (no zones or clip).
+- Rec shows the take's size with one decimal (`yup::String (double, 0)` is full precision).
+- **C** in the main window clears every clip indicator (Gain Strip and box meters), like T taps.
+- Takes window: takes and B renders load on a `Loader` thread (latest wins) with turning dots;
+  right-click (or ctrl-click) the waveform drops the region.
+- Cursor flicker over another window's buttons: YUP's windows each hover the global pointer; the
+  app's input filter drops hover moves for a window another of ours covers
+  (`app/ui/PointerWindow_mac.mm`; YUP_UPSTREAM). Found under lldb (`Desktop::setMouseCursor`).
+- A palette block's help takes the whole Inspector (name, whole description, ports, params).
+- Input: `channel` is a menu of the device's mono inputs; the app switches the chosen ones on
+  (`AudioEngine::requireInputChannels`).
+- Crossfade A/B: Fade A and Fade B (Equal power | Linear each), no JB; rig schema v10.
+- Re-lock (Stutter, LFO JB): 0–50 % never overshoots (zeta 1.5 → 1), 70 % 0.5, 90 % rings, 100 %
+  unstable; for zeta >= 1 the loop never approaches the grid faster than w x err.
+- **Auto Gain** (I/O): Calibrate on, play your loudest; from the first note it listens Listen s,
+  then the app sets Gain = Target − loudest 100 ms RMS and turns Calibrate off (one undo step).
+
+**Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
+while it loads); right-click its waveform. Put Auto Gain after the Input, click Calibrate, play
+loud for 8 s: a flash says your loudest and the new Gain; nudge the interface knob and calibrate
+again: the level after Auto Gain comes back the same. Stutter at Re-lock 0–50 % glides in
+without passing the beat; 70 % swings past once.
+
+**Gotchas.**
+- The Input menu and Auto Gain's flashes were checked by reasoning and tests, not clicked: the
+  automation's clicks were refused (a screen overlay app covers the display); hovers worked.
+- A block can't edit the rig: Auto Gain's result reaches the model through
+  `MainComponent::pollAutoGains` (main window timer), so it calibrates only with the app's
+  window open and the audio running; a calibration during a take isn't replayed.
+- Saved Re-lock values keep their numbers but not their feel (40 % no longer overshoots).
