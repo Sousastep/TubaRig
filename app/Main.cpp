@@ -425,14 +425,33 @@ public:
             setActiveSplitView (View::bindings);
     }
 
-    /** T taps the tempo (the canvas and the other views pass unused keys up to here). */
+    /** T taps the tempo; C clears every red clip indicator (the Gain Strip's and the blocks'
+        meters'). The canvas and the other views pass unused keys up to here. */
     bool keyDown (const yup::KeyPress& key, const yup::Point<float>&) override
     {
         const auto mods = key.getModifiers();
-        if (mods.isCommandDown() || mods.isControlDown() || mods.isAltDown() || key.getTextCharacter() != U't')
+        if (mods.isCommandDown() || mods.isControlDown() || mods.isAltDown())
             return false;
-        transportBar.tap();
-        return true;
+        const auto c = key.getTextCharacter();
+        if (c == U't' || c == U'T')
+        {
+            transportBar.tap();
+            return true;
+        }
+        if (c == U'c' || c == U'C')
+        {
+            clearClipIndicators();
+            return true;
+        }
+        return false;
+    }
+
+    void clearClipIndicators()
+    {
+        meterBank.clearLatches();
+        gainStrip.repaint();
+        rigEditor.repaint();
+        flash ("Cleared the clip indicators");
     }
 
     void paint (yup::Graphics& g) override
