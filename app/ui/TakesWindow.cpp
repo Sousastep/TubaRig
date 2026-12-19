@@ -9,6 +9,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include <utility>
 
 namespace tubarig
 {
@@ -40,6 +44,103 @@ bool setTakeText (const yup::File& folder, const char* key, const yup::String& v
     doc.getDynamicObject()->setProperty (key, value);
     return file.replaceWithText (yup::JSON::toString (doc));
 }
+
+/** Loads off the main thread, so the window keeps drawing (a busy sign) while a take or a
+    render loads (about a second for a long take). One job at a time, the latest wins: a job
+    posted while another waits replaces it, and a finished job's result is dropped if another
+    was posted (or cancel() called) since. A job returns what to do with its result, which
+    poll() runs on the main thread. */
+class Loader
+{
+public:
+    using Apply = std::function<void()>;
+    using Job = std::function<Apply()>;
+
+    Loader() : thread ([this] { run(); }) {}
+
+    ~Loader()
+    {
+        {
+            const std::lock_guard<std::mutex> l (lock);
+            quit = true;
+        }
+        wake.notify_one();
+        thread.join();  // waits for a load under way (at most about a second)
+    }
+
+    void post (Job job)
+    {
+        {
+            const std::lock_guard<std::mutex> l (lock);
+            pending = std::move (job);
+            pendingGeneration = ++generation;
+            ready = nullptr;
+        }
+        wake.notify_one();
+    }
+
+    /** Drops a waiting job and any result not applied yet. */
+    void cancel()
+    {
+        const std::lock_guard<std::mutex> l (lock);
+        pending = nullptr;
+        ready = nullptr;
+        done = ++generation;
+    }
+
+    /** A job was posted whose result hasn't been applied (main thread). */
+    bool isBusy() const
+    {
+        const std::lock_guard<std::mutex> l (lock);
+        return done != generation;
+    }
+
+    /** Main thread: applies a finished job's result, if it's the latest. */
+    void poll()
+    {
+        Apply apply;
+        {
+            const std::lock_guard<std::mutex> l (lock);
+            if (ready == nullptr || readyGeneration != generation)
+                return;
+            apply = std::move (ready);
+            ready = nullptr;
+            done = generation;
+        }
+        apply();
+    }
+
+private:
+    void run()
+    {
+        std::unique_lock<std::mutex> l (lock);
+        for (;;)
+        {
+            wake.wait (l, [this] { return quit || pending != nullptr; });
+            if (quit)
+                return;
+            auto job = std::move (pending);
+            pending = nullptr;
+            const auto g = pendingGeneration;
+            l.unlock();
+            auto apply = job();
+            l.lock();
+            if (g == generation)
+            {
+                ready = std::move (apply);
+                readyGeneration = g;
+            }
+        }
+    }
+
+    mutable std::mutex lock;
+    std::condition_variable wake;
+    Job pending;
+    Apply ready;
+    std::uint64_t generation = 0, pendingGeneration = 0, readyGeneration = 0, done = 0;
+    bool quit = false;
+    std::thread thread;  // last: starts once the rest is built
+};
 } // namespace
 
 //==============================================================================
@@ -152,6 +253,8 @@ public:
         repaint();
     }
 
+    /** Clears what was loaded and starts loading the selected take (Loader): the waveform and
+        the buttons that need it come when it lands (applyLoad). */
     void loadSelected()
     {
         loaded.reset();
@@ -161,8 +264,11 @@ public:
         overview.clear();
         from = to = 0;
         loadError.clear();
+        pendingCandidate.clear();
         if (selected < 0)
         {
+            loader.cancel();
+            busyText.clear();
             nameEditor.setText ({}, yup::dontSendNotification);
             notesEditor.setText ({}, yup::dontSendNotification);
             return;
@@ -171,34 +277,69 @@ public:
         nameEditor.setText (displayName (row), yup::dontSendNotification);
         notesEditor.setText (yup::String (row.info.notes), yup::dontSendNotification);
         notesDirty = false;
+        busyText = "Loading the take";
+        const auto folder = row.folder;
+        loader.post ([this, folder]() -> Loader::Apply
+        {
+            // Off the main thread: only the folder and the loaded data are touched here
+            auto result = std::make_shared<LoadResult>();
+            result->take = capture::loadTake (folder.getFullPathName().toStdString(), result->error);
+            if (result->take != nullptr)
+                result->overview = waveOverview (*result->take);
+            return [this, folder, result] { applyLoad (folder, *result); };
+        });
+    }
+
+    struct LoadResult
+    {
+        std::shared_ptr<capture::LoadedTake> take;
         std::string error;
-        loaded = capture::loadTake (row.folder.getFullPathName().toStdString(), error);
-        if (loaded == nullptr)
+        std::vector<std::pair<float, float>> overview;
+    };
+
+    /** The dry waveform, as min/max per column. */
+    static std::vector<std::pair<float, float>> waveOverview (const capture::LoadedTake& take)
+    {
+        std::vector<std::pair<float, float>> result;
+        const auto& dry = take.dry.channels;
+        if (dry.empty() || dry.front().empty())
+            return result;
+        const auto& x = dry.front();
+        const std::size_t buckets = 2000;
+        const std::size_t per = std::max<std::size_t> (1, (x.size() + buckets - 1) / buckets);
+        for (std::size_t i = 0; i < x.size(); i += per)
         {
-            loadError = yup::String (error);
-            return;
-        }
-        // The dry waveform, as min/max per column
-        const auto& dry = loaded->dry.channels;
-        if (! dry.empty() && ! dry.front().empty())
-        {
-            const auto& x = dry.front();
-            const std::size_t buckets = 2000;
-            const std::size_t per = std::max<std::size_t> (1, (x.size() + buckets - 1) / buckets);
-            for (std::size_t i = 0; i < x.size(); i += per)
+            float lo = 0.0f, hi = 0.0f;
+            for (std::size_t j = i; j < std::min (x.size(), i + per); ++j)
             {
-                float lo = 0.0f, hi = 0.0f;
-                for (std::size_t j = i; j < std::min (x.size(), i + per); ++j)
-                {
-                    lo = std::min (lo, x[j]);
-                    hi = std::max (hi, x[j]);
-                }
-                overview.emplace_back (lo, hi);
+                lo = std::min (lo, x[j]);
+                hi = std::max (hi, x[j]);
             }
+            result.emplace_back (lo, hi);
         }
-        wantHeard = false;
-        if (rendersOf)
-            bSources = rendersOf (row.folder.getFileName().toStdString());
+        return result;
+    }
+
+    /** Main thread: a take finished loading. */
+    void applyLoad (const yup::File& folder, LoadResult& result)
+    {
+        busyText.clear();
+        if (selected < 0 || rows[static_cast<std::size_t> (selected)].folder != folder)
+            return;  // the list changed under it
+        loaded = std::move (result.take);
+        if (loaded == nullptr)
+            loadError = yup::String (result.error);
+        else
+        {
+            overview = std::move (result.overview);
+            wantHeard = false;
+            if (rendersOf)
+                bSources = rendersOf (folder.getFileName().toStdString());
+            if (! pendingCandidate.empty())
+                pickCandidateRender (std::exchange (pendingCandidate, {}));
+        }
+        updateButtons();
+        repaint();
     }
 
     // ==== B: heard.wav, or a candidate's offline render of this take (PLAN_CAPTURE 12e)
@@ -207,40 +348,64 @@ public:
         return bSource == 0 ? yup::String ("as heard") : yup::String (bSources[static_cast<std::size_t> (bSource - 1)].first);
     }
 
-    /** B plays source k (0 heard.wav, else bSources[k - 1]). A playing replay restarts its pass. */
-    bool setB (int k)
+    /** B plays source k (0 heard.wav, else bSources[k - 1], read off the main thread). A
+        playing replay restarts its pass. `then` runs once B is set. */
+    void setB (int k, std::function<void()> then = {})
     {
         if (loaded == nullptr || k < 0 || k > static_cast<int> (bSources.size()))
-            return false;
+            return;
         if (k == 0)
-            playTake.reset();
-        else
         {
-            const auto wav = capture::readWav (bSources[static_cast<std::size_t> (k - 1)].second.getFullPathName().toStdString());
-            if (! wav || wav->channels.empty() || wav->sampleRate != loaded->control.sampleRate
-                || (loaded->heard && wav->channels.size() != loaded->heard->channels.size()))
-            {
-                status = "Can't use that render as B (its channels or rate differ from the take)";
-                repaint();
-                return false;
-            }
-            auto copy = std::make_shared<capture::LoadedTake> (*loaded);
+            playTake.reset();
+            useB (0, then);
+            return;
+        }
+        busyText = "Loading candidate " + yup::String (bSources[static_cast<std::size_t> (k - 1)].first) + "'s render";
+        const auto file = bSources[static_cast<std::size_t> (k - 1)].second;
+        loader.post ([this, k, file, take = loaded, then]() -> Loader::Apply
+        {
+            const auto wav = capture::readWav (file.getFullPathName().toStdString());
+            if (! wav || wav->channels.empty() || wav->sampleRate != take->control.sampleRate
+                || (take->heard && wav->channels.size() != take->heard->channels.size()))
+                return [this]
+                {
+                    busyText.clear();
+                    status = "Can't use that render as B (its channels or rate differ from the take)";
+                    updateButtons();
+                    repaint();
+                };
+            auto copy = std::make_shared<capture::LoadedTake> (*take);
             copy->heard = *wav;
             for (auto& c : copy->heard->channels)
-                c.resize (static_cast<std::size_t> (loaded->samples), 0.0f);
-            playTake = std::move (copy);
-        }
+                c.resize (static_cast<std::size_t> (take->samples), 0.0f);
+            return [this, k, copy, take, then]
+            {
+                busyText.clear();
+                if (take != loaded)
+                    return;
+                playTake = copy;
+                useB (k, then);
+            };
+        });
+        updateButtons();
+        repaint();
+    }
+
+    void useB (int k, const std::function<void()>& then)
+    {
         bSource = k;
         if (isReplaying())
             startPass();
+        if (then)
+            then();
         updateButtons();
         repaint();
-        return true;
     }
 
     void cycleB() { setB ((bSource + 1) % (static_cast<int> (bSources.size()) + 1)); }
 
-    /** show_candidate with a take: that take selected, B on the candidate's render. */
+    /** show_candidate with a take: that take selected, B on the candidate's render (once the
+        take has loaded). */
     void showCandidateRender (const std::string& takeFolder, const std::string& candidate)
     {
         refresh();
@@ -249,10 +414,21 @@ public:
                 select (static_cast<int> (i));
         if (selected < 0 || rows[static_cast<std::size_t> (selected)].folder.getFileName().toStdString() != takeFolder)
             return;
+        if (loaded == nullptr)
+        {
+            pendingCandidate = candidate;  // applyLoad picks it
+            return;
+        }
         bSources = rendersOf ? rendersOf (takeFolder) : decltype (bSources) {};
+        pickCandidateRender (candidate);
+    }
+
+    void pickCandidateRender (const std::string& candidate)
+    {
         for (std::size_t i = 0; i < bSources.size(); ++i)
-            if (bSources[i].first == candidate && setB (static_cast<int> (i) + 1))
-                status = "B is candidate " + yup::String (candidate) + "'s offline render: press Play, then A/B";
+            if (bSources[i].first == candidate)
+                setB (static_cast<int> (i) + 1, [this, candidate]
+                      { status = "B is candidate " + yup::String (candidate) + "'s offline render: press Play, then A/B"; });
         repaint();
     }
 
@@ -313,6 +489,9 @@ public:
             stop();
         const auto folder = rows[static_cast<std::size_t> (selected)].folder;
         loaded.reset();
+        playTake.reset();
+        loader.cancel();
+        busyText.clear();
         if (! folder.moveToTrash())
             status = "Couldn't move the take to the Trash";
         else
@@ -402,6 +581,9 @@ public:
 
     void update()
     {
+        loader.poll();
+        if (loader.isBusy() && isShowing())
+            repaint();  // the busy sign turns
         const auto st = engine.getReplayStatus();
         if (st.active && st.looping)
             startPass();  // the loop's next pass, from its pre-roll
@@ -428,6 +610,7 @@ public:
         abButton.setEnabled (heard);
         abButton.setButtonText (! heard ? "A/B: no heard.wav" : wantHeard ? "B: " + bName() : yup::String ("A: the rig"));
         bSourceButton.setVisible (have && ! bSources.empty());
+        bSourceButton.setEnabled (! loader.isBusy());
         bSourceButton.setButtonText ("B source: " + bName());
         restoreRigButton.setEnabled (selected >= 0);
         restoreBindingsButton.setEnabled (selected >= 0);
@@ -544,7 +727,9 @@ public:
         g.fillRect (waveArea);
         g.setStrokeColor (c.grey);
         g.strokeRect (waveArea);
-        if (loaded == nullptr)
+        if (loaded == nullptr && loader.isBusy())
+            paintBusy (g, waveArea.getCenter(), font, busyText);
+        else if (loaded == nullptr)
         {
             g.setFillColor (c.dim);
             text::fillLine (g, selected < 0 ? yup::String ("Select a take") : "Can't load it: " + loadError, font, waveArea.reduced (8.0f), yup::Justification::center);
@@ -593,6 +778,13 @@ public:
 
         // Status
         yup::String line1, line2;
+        if (loaded != nullptr && loader.isBusy())
+        {
+            paintBusy (g, { statusArea.getX() + 7.0f, statusArea.getY() + 8.0f }, small, {});
+            g.setFillColor (c.ink);
+            text::fillLine (g, busyText + "...", small, statusArea.withHeight (16.0f).withTrimmedLeft (20.0f), yup::Justification::centerLeft);
+            return;
+        }
         if (! status.isEmpty())
             line1 = status;
         else if (st.active)
@@ -686,6 +878,31 @@ public:
     }
 
 private:
+    /** The busy sign: eight dots turning around `centre` (still, with Reduce Motion), and
+        `label` beside it if any. */
+    void paintBusy (yup::Graphics& g, yup::Point<float> centre, const yup::Font& font, const yup::String& label) const
+    {
+        const auto& c = theme::colors;
+        float x = centre.getX();
+        if (label.isNotEmpty())
+        {
+            const float w = text::width (label + "...", font) + 26.0f;
+            x -= w * 0.5f - 7.0f;
+            g.setFillColor (c.ink);
+            text::fillLine (g, label + "...", font, { x + 13.0f, centre.getY() - 9.0f, w, 18.0f }, yup::Justification::centerLeft);
+        }
+        constexpr int dots = 8;
+        const double turn = theme::reduceMotion() ? 0.0 : yup::Time::getMillisecondCounterHiRes() * 0.001 * 1.25;
+        const int lead = static_cast<int> (std::floor (turn * dots)) % dots;
+        for (int i = 0; i < dots; ++i)
+        {
+            const float a = 6.2831853f * static_cast<float> (i) / dots;
+            const int behind = (lead - i + dots) % dots;
+            g.setFillColor (c.ink.withAlpha (1.0f - 0.11f * static_cast<float> (behind)));
+            g.fillEllipse (x + 5.5f * std::sin (a) - 1.5f, centre.getY() - 5.5f * std::cos (a) - 1.5f, 3.0f, 3.0f);
+        }
+    }
+
     std::int64_t sampleAt (float x) const
     {
         const double t = std::clamp (static_cast<double> ((x - waveArea.getX()) / std::max (1.0f, waveArea.getWidth())), 0.0, 1.0);
@@ -706,6 +923,8 @@ private:
     std::vector<std::pair<std::string, yup::File>> bSources;  // candidate renders of this take
     int bSource = 0;
     yup::String loadError, status;
+    yup::String busyText;          // what the Loader is doing
+    std::string pendingCandidate;  // show_candidate's B, once the take has loaded
     std::vector<std::pair<float, float>> overview;
     std::uint64_t from = 0, to = 0;
     bool loop = false, wantHeard = false, notesDirty = false, dragging = false;
@@ -717,6 +936,7 @@ private:
     yup::TextEditor nameEditor, notesEditor;
     yup::TextButton playButton, loopButton, preRollButton, abButton, bSourceButton, restoreRigButton, restoreBindingsButton, deleteButton, revealButton;
     yup::Rectangle<float> listArea, nameLabel, notesLabel, waveArea, waveLabel, statusArea;
+    Loader loader;  // last: its thread stops (destroyed first) before the rest goes
 };
 
 //==============================================================================
