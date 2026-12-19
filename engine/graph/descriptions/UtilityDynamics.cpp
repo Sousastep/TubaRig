@@ -117,8 +117,9 @@ void addModulators (std::vector<Block>& b)
                    "Ported from the human's SousaFX JB_LFO and LFO_PLL (RNBO); the re-lock loop and the swing are TubaRig's.",
                    { { "accel", "Pushes the wave off the tempo: up to +100 % it speeds up (to 12 cycles a second), down to "
                                 "-100 % it slows (to one cycle in 8 s). Back at 0 % it glides back onto the beat." },
-                     { "relock", "How it lands back on the beat after Accel: 0 % glides straight in, 40 % overshoots a bit, "
-                                 "80 % keeps swinging around the beat, 100 % never settles (wild)." },
+                     { "relock", "How it lands back on the beat after Accel. 0 to 50 % never overshoot: 0 % eases in "
+                                 "gently, 50 % glides straight in fastest. Above 50 % it swings past the beat and back: "
+                                 "70 % a little, 90 % keeps swinging, 100 % never settles (wild)." },
                      { "morph", "-100 %: a falling ramp; 0 %: a triangle; +100 %: a rising ramp that swells into the beat." },
                      { "tri_square", "Squares the wave off: 0 % is the plain shape, 100 % an on/off square." },
                      { "pow", "Bends the wave: + makes it stay low and peak briefly, - stays high. On a square it sets how "

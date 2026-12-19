@@ -547,12 +547,21 @@ StutterRelock stutterRelock (float relockPct, double seconds, std::unique_ptr<No
 }
 } // namespace
 
-// Re-lock works as LFO JB's: 0 % glides in without crossing the grid and snaps (click-free),
-// 40 % overshoots then locks, 80 % and 100 % never settle; a subdivision change while
-// re-locking snaps at its wrap
+// Re-lock works as LFO JB's: 0 to 50 % glide in without crossing the grid and snap
+// (click-free), 70 % overshoots then locks, 90 % and 100 % never settle; a subdivision change
+// while re-locking snaps at its wrap
 TEST (Stutter, RelockDampingAsLfoJb)
 {
-    const auto critical = stutterRelock (0.0f, 6.0);
+    for (const float pct : { 0.0f, 25.0f, 40.0f })
+    {
+        const auto res = stutterRelock (pct, 6.0);
+        ASSERT_GE (res.lockedAtBlock, 0) << pct;
+        EXPECT_LT (res.lockedAtBlock * 64, at (5.0)) << pct;
+        const double s = res.engageErr > 0.0 ? 1.0 : -1.0;
+        for (std::size_t k = 151; k < res.err.size(); ++k)
+            EXPECT_GT (res.err[k] * s, -0.003) << "overshoot at block " << k << ", " << pct << " %";
+    }
+    const auto critical = stutterRelock (50.0f, 6.0);
     ASSERT_GT (std::abs (critical.engageErr), 0.05);
     ASSERT_GE (critical.lockedAtBlock, 0);
     EXPECT_GT (critical.lockedAtBlock * 64, 9600);  // not before the 200 ms hold
@@ -566,14 +575,14 @@ TEST (Stutter, RelockDampingAsLfoJb)
     const std::vector<float> aroundSnap (critical.wet.begin() + static_cast<long> (snapAt - 2400), critical.wet.begin() + static_cast<long> (snapAt + 2400));
     EXPECT_LT (sharpest (aroundSnap), 3.0 * sharpest (sine (110.0, at (0.1), 0.3))) << "the snap clicks";
 
-    const auto under = stutterRelock (40.0f, 8.0);
+    const auto under = stutterRelock (70.0f, 8.0);
     ASSERT_GE (under.lockedAtBlock, 0);
     double overshoot = 0.0;
     for (std::size_t k = 151; k < under.err.size(); ++k)
         overshoot = std::max (overshoot, -under.err[k] * sign);
     EXPECT_GT (overshoot, 0.01);
 
-    for (const float pct : { 80.0f, 100.0f })
+    for (const float pct : { 90.0f, 100.0f })
     {
         const auto wild = stutterRelock (pct, 10.0);
         EXPECT_LT (wild.lockedAtBlock, 0) << pct;
@@ -583,9 +592,9 @@ TEST (Stutter, RelockDampingAsLfoJb)
         EXPECT_GT (late, 0.02) << pct;
     }
 
-    // Still re-locking (80 %): a new subdivision snaps onto its grid at the next wrap
+    // Still re-locking (90 %): a new subdivision snaps onto its grid at the next wrap
     std::unique_ptr<NodeRunner> w;
-    ASSERT_LT (stutterRelock (80.0f, 1.5, &w).lockedAtBlock, 0);
+    ASSERT_LT (stutterRelock (90.0f, 1.5, &w).lockedAtBlock, 0);
     w->set ("subdiv", static_cast<float> (sub8));
     w->runWet (std::vector<float> (at (1.2)));
     const auto& st = dynamic_cast<StutterBlock&> (w->getNode());

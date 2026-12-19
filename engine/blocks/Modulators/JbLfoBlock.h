@@ -26,9 +26,9 @@ namespace tubarig
        75 ms ramp. The phase runs free meanwhile.
     3. Back at 0 %: the speed ramps back to the tempo's over 75 ms, holds 200 ms, then a
        phase-locked loop pulls the phase back onto the grid: a 2nd-order loop whose damping is
-       Re-lock (0 % critically damped, 40 % (default) a little overshoot, 80 % rings on and
-       on, 100 % unstable: the swing grows until the speed limit and keeps wobbling around
-       the grid). Its correction is limited to 0.5x..2x speed; its natural frequency is half
+       Re-lock (relock::damping: 0 to 50 % never overshoot, 0 % overdamped, 50 % critically
+       damped; 70 % a little overshoot, 90 % rings on and on, 100 % unstable: the swing grows
+       until the speed limit and keeps wobbling around the grid). Its correction is limited to 0.5x..2x speed; its natural frequency is half
        the LFO's (0.2..2 Hz). Within 0.002 cycles and 1 % of the tempo's speed it snaps onto
        the grid (de-clicked). A Subdivision change while it is re-locking snaps at once.
        (This replaces LFO_PLL's tan() phase detector and fixed 75 ms loop lag, whose damping
@@ -77,7 +77,7 @@ public:
     /** The period multiplier for Accel (-100..100 %) with a subdivision of `subdivSec` s. */
     static double accelMultiplier (double accelPct, double subdivSec) noexcept;
 
-    /** The loop's damping ratio for Re-lock (0..100 %): 1 .. -0.25. */
+    /** The loop's damping ratio for Re-lock (0..100 %): 1.5 .. 1 (50 %) .. -0.25. */
     static double relockDamping (double pct) noexcept { return relock::damping (pct); }
 
     /** True while the PLL is away from the grid (accelerating, holding or re-locking). */

@@ -37,8 +37,8 @@ using Slide = rnbo::Slide;
       (re-reading the slice faster: higher pitch), −100 % lengthens them to twice the
       subdivision (an octave down). Back at 0 %, the grains run at the tempo's speed for 200 ms,
       then LFO JB's re-lock loop (relock::Loop, at the grain rate) pulls them back onto the
-      grid: `relock` is its damping (0 % critically damped, 40 % (default) a little overshoot,
-      80 % rings on, 100 % unstable). Once within 0.002 grains and 1 % of the tempo's speed, it
+      grid: `relock` is its damping (0 to 50 % never overshoot, 50 % critically damped; 70 % a
+      little overshoot, 90 % rings on, 100 % unstable). Once within 0.002 grains and 1 % of the tempo's speed, it
       snaps onto the grid where the grain and the grid have both crossed the next line (the
       window is closed there); a subdivision change with accel at 0 %
       snaps at its wrap (muted there). (Replaces jb.stutter's tan() detector, whose 150 ms

@@ -216,31 +216,37 @@ Relock runRelock (float relockPct, double seconds, NodeRunner** keep = nullptr, 
 
 TEST (JbLfo, RelockDampingFromCriticalToUnstable)
 {
-    EXPECT_DOUBLE_EQ (J::relockDamping (0.0), 1.0);
-    EXPECT_DOUBLE_EQ (J::relockDamping (40.0), 0.5);
-    EXPECT_NEAR (J::relockDamping (80.0), 0.0, 1e-12);
+    EXPECT_DOUBLE_EQ (J::relockDamping (0.0), 1.5);
+    EXPECT_DOUBLE_EQ (J::relockDamping (50.0), 1.0);
+    EXPECT_DOUBLE_EQ (J::relockDamping (70.0), 0.5);
+    EXPECT_NEAR (J::relockDamping (90.0), 0.0, 1e-12);
     EXPECT_DOUBLE_EQ (J::relockDamping (100.0), -0.25);
 
-    // 0 %: critically damped, glides in without crossing the grid, locks within 3 s
-    const auto critical = runRelock (0.0f, 6.0);
-    ASSERT_GT (std::abs (critical.engageErr), 0.1);
-    ASSERT_GE (critical.lockedAtBlock, 0);
-    EXPECT_LT (critical.lockedAtBlock * 64, 3 * 48000);
-    EXPECT_GT (critical.lockedAtBlock * 64, 9600);  // not before the 200 ms hold
-    const double sign = critical.engageErr > 0.0 ? 1.0 : -1.0;
-    for (std::size_t k = 151; k < critical.err.size(); ++k)
-        EXPECT_GT (critical.err[k] * sign, -0.003) << "overshoot at block " << k;
+    // 0 to 50 %: no overshoot, glides in without crossing the grid; 50 % (critically damped)
+    // locks within 3 s, 0 % (overdamped) within 4.5 s
+    double sign = 0.0;
+    for (const float pct : { 0.0f, 25.0f, 40.0f, 50.0f })
+    {
+        const auto res = runRelock (pct, 6.0);
+        ASSERT_GT (std::abs (res.engageErr), 0.1) << pct;
+        ASSERT_GE (res.lockedAtBlock, 0) << pct;
+        EXPECT_LT (res.lockedAtBlock * 64, (pct >= 50.0f ? 3.0 : 4.5) * 48000) << pct;
+        EXPECT_GT (res.lockedAtBlock * 64, 9600) << pct;  // not before the 200 ms hold
+        sign = res.engageErr > 0.0 ? 1.0 : -1.0;
+        for (std::size_t k = 151; k < res.err.size(); ++k)
+            EXPECT_GT (res.err[k] * sign, -0.003) << "overshoot at block " << k << ", " << pct << " %";
+    }
 
-    // 40 %: overshoots (crosses the grid by more than the snap), then locks
-    const auto under = runRelock (40.0f, 8.0);
+    // 70 %: overshoots (crosses the grid by more than the snap), then locks
+    const auto under = runRelock (70.0f, 8.0);
     ASSERT_GE (under.lockedAtBlock, 0);
     double overshoot = 0.0;
     for (std::size_t k = 151; k < under.err.size(); ++k)
         overshoot = std::max (overshoot, -under.err[k] * sign);
     EXPECT_GT (overshoot, 0.01);
 
-    // 80 % (no damping) and 100 % (unstable): never settle
-    for (const float pct : { 80.0f, 100.0f })
+    // 90 % (no damping) and 100 % (unstable): never settle
+    for (const float pct : { 90.0f, 100.0f })
     {
         const auto wild = runRelock (pct, 10.0);
         EXPECT_LT (wild.lockedAtBlock, 0) << pct;
@@ -264,9 +270,9 @@ TEST (JbLfo, AfterRelockSubdivChangesLockAtOnce)
     for (std::size_t s = 200; s < out.size(); s += 11)
         EXPECT_NEAR (out[s], gridWave (base + s, 0.25, 120.0, 48000.0), 1e-5) << s;
 
-    // Still re-locking (80 %: never settles): a subdiv change snaps onto the new grid
+    // Still re-locking (90 %: never settles): a subdiv change snaps onto the new grid
     NodeRunner* w = nullptr;
-    const auto wild = runRelock (80.0f, 1.5, &w);
+    const auto wild = runRelock (90.0f, 1.5, &w);
     ASSERT_LT (wild.lockedAtBlock, 0);
     w->set ("subdiv", 5.0f);
     const auto snapped = w->run (silence (0.3, 48000.0));
