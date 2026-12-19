@@ -37,6 +37,18 @@ void addUtility (std::vector<Block>& b)
                    { { "gain_db", "How much louder (+) or quieter (-), in dB. +6 dB is about twice the level, -60 is nearly silent." },
                      { "mod_db", "How far the orange mod inlet moves the gain, in dB, when the modulation is at full. -12 dB: "
                                  "the modulator dips the sound by up to 12 dB." } } });
+    b.push_back ({ "Auto Gain", "",
+                   "A gain you set by playing, so a touchy input knob doesn't change your level from day to day. Turn "
+                   "Calibrate on and play as loud as you will: from your first note it listens for a few seconds, then "
+                   "sets its Gain so your loudest playing lands on Target, and turns Calibrate off. Put it right after "
+                   "the Input. It doesn't follow your playing afterwards: until the next calibration it's a plain gain.",
+                   "Written for TubaRig.",
+                   { { "gain_db", "The gain in dB. Calibrate sets it (one undo step); you can also set it by hand." },
+                     { "calibrate", "On: listen for your loudest playing, then set Gain and turn off. Off early: use what "
+                                    "it heard so far. Bound to a held button, it listens while you hold it." },
+                     { "listen_s", "How long it listens, in seconds, counted from your first note." },
+                     { "target_db", "Where your loudest playing lands, in dBFS (its loudest 100 ms RMS). -12 leaves room "
+                                    "for peaks above it." } } });
     b.push_back ({ "Crossover", "",
                    "", "Linkwitz-Riley crossovers built from TPT state-variable filters (Zavalishin); written for TubaRig.",
                    { { "slope", "How sharply the bands split: 12, 24 or 48 dB per octave. Steeper keeps each band cleaner. The "
@@ -80,9 +92,9 @@ void addUtility (std::vector<Block>& b)
                    { { "position", "0 % = only A, 100 % = only B, in between = a blend." },
                      { "env_amount", "How much your playing level moves the fade: + plays louder toward B, - toward A." },
                      { "mod_depth", "How far the orange mod inlet moves the fade. 100 %: the modulator can sweep all the way." },
-                     { "fade_a", "How A fades out. Equal power: with B also Equal power, steady loudness in the middle. "
-                                 "Linear: a straight fade (with B Linear: a straight blend, which dips in the middle for "
-                                 "different sounds). Dry on A, wet on B (an Env Window): A Linear, B Equal power." },
+                     { "fade_a", "How A fades out. Equal power (both sides): steady loudness in the middle. Linear (both): "
+                                 "a straight blend, which dips in the middle for different sounds. Dry on A, wet on B (an "
+                                 "Env Window): A Linear, B Equal power." },
                      { "fade_b", "How B fades in. Equal power: rises quickly, then levels off (-3 dB in the middle). Linear: "
                                  "a straight fade (-6 dB in the middle)." } } });
 }
