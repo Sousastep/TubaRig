@@ -331,6 +331,11 @@ void Inspector::paint (yup::Graphics& g)
     g.strokeLine (0.5f, 0.0f, 0.5f, getHeight());
 
     const auto font = labelFont();
+    if (paletteEntry != nullptr)
+    {
+        paintPaletteHelp (g, font, *paletteEntry);
+        return;
+    }
     const auto* s = specs();
     g.setFillColor (ink);
     if (s == nullptr)
@@ -463,6 +468,48 @@ void Inspector::setHover (int row, bool header)
     }
 }
 
+void Inspector::paintPaletteHelp (yup::Graphics& g, const yup::Font& font, const CatalogEntry& b)
+{
+    // The block as it would arrive, over the whole panel (as the Bindings panel does): its
+    // name, what it does (all of it), where it comes from, its ports and its parameters
+    const float width = getWidth() - 20.0f;
+    const float line = text::lineHeight (font);
+    float y = 4.0f;
+    const auto paragraph = [&] (const yup::String& t, const yup::Color& color)
+    {
+        if (t.isEmpty() || y >= getHeight())
+            return;
+        const int lines = std::min (text::numLines (t, font, width), std::max (1, static_cast<int> ((getHeight() - y - 4.0f) / line)));
+        g.setFillColor (color);
+        text::fillLines (g, t, font, { 10.0f, y, width, static_cast<float> (lines) * line }, yup::Justification::topLeft, lines);
+        y += static_cast<float> (lines) * line + 8.0f;
+    };
+    g.setFillColor (ink);
+    text::fillLine (g, yup::String (b.type + (b.variant.empty() ? "" : " " + b.variant)), font.withHeight (12.0f), { 10.0f, y, width, 18.0f },
+                    yup::Justification::centerLeft);
+    y += 24.0f;
+    paragraph (yup::String (b.description), ink);
+    paragraph ("Source: " + yup::String (b.sources), dim);
+
+    const auto names = [] (const std::vector<std::string>& list)
+    {
+        yup::String t;
+        for (const auto& n : list)
+            t << (t.isEmpty() ? "" : ", ") << n;
+        return t;
+    };
+    if (! b.inputNames.empty())
+        paragraph ("Inlets: " + names (b.inputNames), dim);
+    if (! b.outputNames.empty())
+        paragraph ("Outlets: " + names (b.outputNames), dim);
+    std::vector<std::string> params;
+    for (const auto& p : b.params)
+        if (std::string_view (p.id) != "trim_in" && std::string_view (p.id) != "trim_out" && std::string_view (p.id) != "bypass")
+            params.push_back (p.name);
+    if (! params.empty())
+        paragraph ("Parameters: " + names (params), dim);
+}
+
 void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
 {
     const float top = listBottom();
@@ -480,9 +527,9 @@ void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
     const int numParams = s != nullptr ? static_cast<int> (s->size()) : 0;
 
     yup::String title, detail, body, sources;
-    if (paletteEntry != nullptr || (e != nullptr && hoverHeader))
+    if (e != nullptr && hoverHeader)
     {
-        const auto* b = paletteEntry != nullptr ? paletteEntry : e;
+        const auto* b = e;
         title = yup::String (b->type + (b->variant.empty() ? "" : " " + b->variant));
         body = yup::String (b->description);
         sources = "Source: " + yup::String (b->sources);

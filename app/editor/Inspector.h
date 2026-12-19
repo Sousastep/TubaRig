@@ -35,8 +35,8 @@ namespace tubarig
 
     Hover help: a panel at the bottom (the rows scroll above it) shows what the hovered row
     does (its range and default too), or, over the header, what the block does and where its
-    algorithm comes from. A block hovered in the palette shows the same help for that block
-    while the pointer is on it. The texts are CatalogEntry's (engine/graph/descriptions/). */
+    algorithm comes from. A block hovered in the palette takes the whole panel while the pointer
+    is on it: its name, its whole description, its source, ports and parameters. The texts are CatalogEntry's (engine/graph/descriptions/). */
 class Inspector final : public yup::Component
 {
 public:
@@ -103,6 +103,7 @@ private:
     bool isBound (const ParamSpec& spec) const { return bound.count (spec.id) != 0; }
     void openValueEditor (int row);
     void paintHelp (yup::Graphics& g, const yup::Font& font);
+    void paintPaletteHelp (yup::Graphics& g, const yup::Font& font, const CatalogEntry& entry);
 
     RigSession& session;
     Engine& engine;
