@@ -72,6 +72,8 @@ public:
 
     /** The first device output of every Output block's pair (first_channel; 0 if unset). */
     std::vector<int> getOutputFirstChannels() const;
+    /** The device input channel each Input block reads (its `channel`). */
+    std::vector<int> getInputChannels() const;
 
     /** Bumped on every load or commit, so views know to rebuild. */
     int getRevision() const noexcept { return revision; }

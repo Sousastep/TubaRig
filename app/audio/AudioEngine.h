@@ -39,12 +39,21 @@ public:
         without a device. Main thread. */
     std::vector<yup::String> getOutputPairNames() const;
 
+    /** The current device's inputs for the Input block's selector, one per (mono) channel:
+        "1", "2", ... with the device's channel names when it has any ("2  Mic 2"). Empty
+        without a device. Main thread. */
+    std::vector<yup::String> getInputChannelNames() const;
+
     /** The device outputs the rig's Output blocks send to (first channels of their pairs).
         Any of them the device has but hasn't switched on are switched on in the device setup,
         now and when a new device opens, so an Output on 3-4 sounds at once. Switching one off
         in the Audio settings panel afterwards is respected (until the rig or device changes).
         Main thread. */
     void requireOutputPairs (std::vector<int> firstChannels);
+
+    /** The device inputs the rig's Input blocks read: switched on as requireOutputPairs does
+        for outputs, so an Input on channel 3 hears it at once. Main thread. */
+    void requireInputChannels (std::vector<int> channels);
 
     yup::AudioDeviceManager& getDeviceManager() noexcept { return deviceManager; }
     Engine& getEngine() noexcept { return engine; }
@@ -73,7 +82,7 @@ private:
     void audioDeviceAboutToStart (yup::AudioIODevice* device) override;
     void audioDeviceStopped() override;
     void changeListenerCallback (yup::ChangeBroadcaster*) override;
-    void enableRequiredOutputs();
+    void enableRequiredChannels();
 
     Engine engine;  // before deviceManager: the device stops before the engine goes
     yup::AudioDeviceManager deviceManager;
@@ -85,8 +94,8 @@ private:
     std::atomic<std::uint64_t> eventsDrained { 0 };
     bool started = false;
 
-    // Output pairs the rig needs (main thread), and the device they were enabled on
-    std::vector<int> requiredPairs;
+    // Output pairs and inputs the rig needs (main thread), and the device they were enabled on
+    std::vector<int> requiredPairs, requiredInputs;
     yup::String enabledOnDevice;
 
     // The callback's channels are the device's active ones, packed; the engine addresses

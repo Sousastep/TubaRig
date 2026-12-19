@@ -224,6 +224,7 @@ public:
         addChildComponent (activeBindings);
         bindingEditor.onLearned = [this] (const yup::String& what) { flash (what); };
         rigEditor.getInspector().outputPairNames = [this] { return audio.getOutputPairNames(); };
+        rigEditor.getInspector().inputChannelNames = [this] { return audio.getInputChannelNames(); };
         rigEditor.getInspector().onParamClicked = [this] (const std::string& node, const std::string& param, bool learn)
         {
             if (! bindingEditor.isLearning() && ! learn)
@@ -1220,9 +1221,13 @@ private:
         if (rig.getRevision() != outputsRevision)
         {
             // Switch on the device outputs the rig's Output blocks send to (an Output on 3-4)
+            // and the inputs its Input blocks read
             outputsRevision = rig.getRevision();
             if (audio.isStarted())
+            {
                 audio.requireOutputPairs (rig.getOutputFirstChannels());
+                audio.requireInputChannels (rig.getInputChannels());
+            }
         }
         bindingEditor.learnFromGamepad (gamepad.getState());
 

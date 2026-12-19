@@ -47,7 +47,7 @@ yup::String AudioEngine::start (bool withPassThrough)
     {
         deviceManager.addAudioCallback (this);
         deviceManager.addChangeListener (this);  // save choices immediately, not only on quit
-        enableRequiredOutputs();
+        enableRequiredChannels();
     }
     return error;
 }
@@ -57,7 +57,7 @@ void AudioEngine::changeListenerCallback (yup::ChangeBroadcaster*)
     // A new device opens with its default outputs: switch the rig's pairs on there too
     auto* device = deviceManager.getCurrentAudioDevice();
     if (device != nullptr && device->getName() != enabledOnDevice)
-        enableRequiredOutputs();
+        enableRequiredChannels();
     saveDeviceState();
 }
 
@@ -80,6 +80,25 @@ std::vector<yup::String> AudioEngine::getOutputPairNames() const
     return pairs;
 }
 
+std::vector<yup::String> AudioEngine::getInputChannelNames() const
+{
+    std::vector<yup::String> channels;
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (device == nullptr)
+        return channels;
+    const auto names = device->getInputChannelNames();
+    for (int ch = 0; ch < names.size(); ++ch)
+    {
+        auto text = yup::String (ch + 1);
+        const auto a = names[ch].trim();
+        const bool plain = a == yup::String (ch + 1) || a == "Input " + yup::String (ch + 1);  // no extra information
+        if (a.isNotEmpty() && ! plain)
+            text << "  " << a;
+        channels.push_back (text);
+    }
+    return channels;
+}
+
 void AudioEngine::requireOutputPairs (std::vector<int> firstChannels)
 {
     std::sort (firstChannels.begin(), firstChannels.end());
@@ -87,30 +106,46 @@ void AudioEngine::requireOutputPairs (std::vector<int> firstChannels)
     if (firstChannels == requiredPairs)
         return;
     requiredPairs = std::move (firstChannels);
-    enableRequiredOutputs();
+    enableRequiredChannels();
 }
 
-void AudioEngine::enableRequiredOutputs()
+void AudioEngine::requireInputChannels (std::vector<int> channels)
+{
+    std::sort (channels.begin(), channels.end());
+    channels.erase (std::unique (channels.begin(), channels.end()), channels.end());
+    if (channels == requiredInputs)
+        return;
+    requiredInputs = std::move (channels);
+    enableRequiredChannels();
+}
+
+void AudioEngine::enableRequiredChannels()
 {
     auto* device = deviceManager.getCurrentAudioDevice();
     if (device == nullptr)
         return;
     enabledOnDevice = device->getName();
 
-    const int outputs = device->getOutputChannelNames().size();
-    const auto active = device->getActiveOutputChannels();
-    auto wanted = active;
-    for (const int first : requiredPairs)
-        for (int ch = first; ch <= first + 1; ++ch)
-            if (ch >= 0 && ch < outputs)
-                wanted.setBit (ch);
-    if (wanted == active)
+    const auto wantedFrom = [] (const yup::BigInteger& active, int count, const std::vector<int>& required, int width)
+    {
+        auto wanted = active;
+        for (const int first : required)
+            for (int ch = first; ch < first + width; ++ch)
+                if (ch >= 0 && ch < count)
+                    wanted.setBit (ch);
+        return wanted;
+    };
+    const auto outputs = wantedFrom (device->getActiveOutputChannels(), device->getOutputChannelNames().size(), requiredPairs, 2);
+    const auto inputs = wantedFrom (device->getActiveInputChannels(), device->getInputChannelNames().size(), requiredInputs, 1);
+    if (outputs == device->getActiveOutputChannels() && inputs == device->getActiveInputChannels())
         return;
 
     // The restart comes back through audioDeviceAboutToStart, which rebuilds the channel map
     auto setup = deviceManager.getAudioDeviceSetup();
     setup.useDefaultOutputChannels = false;
-    setup.outputChannels = wanted;
+    setup.outputChannels = outputs;
+    setup.useDefaultInputChannels = false;
+    setup.inputChannels = inputs;
     deviceManager.setAudioDeviceSetup (setup, true);
 }
 

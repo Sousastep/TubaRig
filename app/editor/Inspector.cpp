@@ -111,40 +111,60 @@ yup::String Inspector::pairName (int firstChannel)
     return yup::String (firstChannel + 1) + "-" + yup::String (firstChannel + 2);
 }
 
-bool Inspector::isOutputPair (const ParamSpec& spec) const
+Inspector::DeviceMenu Inspector::deviceMenuOf (const ParamSpec& spec) const
 {
-    if (std::string_view (spec.id) != "first_channel")
-        return false;
+    const std::string_view p (spec.id);
+    if (p != "first_channel" && p != "channel")
+        return DeviceMenu::none;
     const auto node = model().findNode (yup::String (id));
-    return node.isValid() && prop (node, ids::type) == "Output";
+    if (! node.isValid())
+        return DeviceMenu::none;
+    const auto type = prop (node, ids::type);
+    if (p == "first_channel" && type == "Output")
+        return DeviceMenu::outputPair;
+    if (p == "channel" && type == "Input")
+        return DeviceMenu::inputChannel;
+    return DeviceMenu::none;
 }
 
-yup::String Inspector::pairText (int firstChannel) const
+yup::String Inspector::deviceMenuText (DeviceMenu kind, int channel) const
 {
-    if (outputPairNames && firstChannel % 2 == 0)
+    if (kind == DeviceMenu::inputChannel)
+    {
+        if (inputChannelNames)
+            if (const auto names = inputChannelNames(); channel >= 0 && static_cast<std::size_t> (channel) < names.size())
+                return names[static_cast<std::size_t> (channel)];
+        return yup::String (channel + 1);
+    }
+    if (outputPairNames && channel % 2 == 0)
     {
         const auto names = outputPairNames();
-        if (const auto k = static_cast<std::size_t> (firstChannel / 2); k < names.size())
+        if (const auto k = static_cast<std::size_t> (channel / 2); k < names.size())
             return names[k];
     }
-    return pairName (firstChannel);
+    return pairName (channel);
 }
 
-void Inspector::chooseOutputPair (const ParamSpec& spec, yup::Rectangle<float> area)
+void Inspector::chooseDeviceChannel (const ParamSpec& spec, yup::Rectangle<float> area)
 {
-    auto names = outputPairNames ? outputPairNames() : std::vector<yup::String>();
-    if (names.empty())  // no device (--no-audio): the usual pairs
-        for (int first = 0; first < 16; first += 2)
-            names.push_back (pairName (first));
+    // Output: stereo pairs, the value their first channel (0, 2, 4, ...). Input: mono channels
+    const auto kind = deviceMenuOf (spec);
+    const bool input = kind == DeviceMenu::inputChannel;
+    const int step = input ? 1 : 2;
+    auto names = input ? (inputChannelNames ? inputChannelNames() : std::vector<yup::String>())
+                       : (outputPairNames ? outputPairNames() : std::vector<yup::String>());
+    if (names.empty())  // no device (--no-audio): the usual channels
+        for (int ch = 0; ch < 16; ch += step)
+            names.push_back (input ? yup::String (ch + 1) : pairName (ch));
     const int current = static_cast<int> (std::lround (valueOf (spec)));
 
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (area));
     for (std::size_t k = 0; k < names.size(); ++k)
-        menu->addItem (names[k], static_cast<int> (k) + 1, true, current == static_cast<int> (k) * 2);
-    if (current % 2 != 0 || current / 2 >= static_cast<int> (names.size()))  // an odd or out-of-range pair from a file
-        menu->addItem (pairName (current) + " (not on this device)", 1000, false, true);
+        menu->addItem (names[k], static_cast<int> (k) + 1, true, current == static_cast<int> (k) * step);
+    if (current % step != 0 || current / step >= static_cast<int> (names.size()))  // an odd or out-of-range channel from a file
+        menu->addItem ((input ? yup::String (current + 1) : pairName (current)) + " (not on this device)", 1000, false, true);
     const std::string specId = spec.id;
-    menu->show ([this, specId] (int chosen)
+    menu->show ([this, specId, step] (int chosen)
     {
         const auto* s = specs();
         if (chosen <= 0 || chosen >= 1000 || s == nullptr)
@@ -152,7 +172,7 @@ void Inspector::chooseOutputPair (const ParamSpec& spec, yup::Rectangle<float> a
         for (const auto& sp : *s)
             if (specId == sp.id)
             {
-                write (sp, static_cast<float> ((chosen - 1) * 2), true);
+                write (sp, static_cast<float> ((chosen - 1) * step), true);
                 session.commit();
                 if (onCommitted)
                     onCommitted();
@@ -371,13 +391,13 @@ void Inspector::paint (yup::Graphics& g)
         auto bar = yup::Rectangle<float> (labelWidth, r.getCenterY() - (rowHeight - 6.0f) * 0.5f, getWidth() - labelWidth - 10.0f, rowHeight - 6.0f);
         if (spec.taper == Taper::toggle)
             bar = bar.withWidth (rowHeight - 6.0f);
-        if (isOutputPair (spec))
+        if (const auto kind = deviceMenuOf (spec); kind != DeviceMenu::none)
         {
-            // A menu, not a slider: the pair (and the device's channel names), clipped (the menu shows it all)
+            // A menu, not a slider: the pair or channel (and the device's names), clipped (the menu shows it all)
             g.setFillColor (ink);
             auto inner = bar.reduced (4.0f, 0.0f);
             text::fillLine (g, "v", font, inner.removeFromRight (10.0f), yup::Justification::centerRight);
-            text::fillLine (g, pairText (static_cast<int> (std::lround (v))), font, inner.withTrimmedRight (6.0f), yup::Justification::centerLeft);
+            text::fillLine (g, deviceMenuText (kind, static_cast<int> (std::lround (v))), font, inner.withTrimmedRight (6.0f), yup::Justification::centerLeft);
             g.setStrokeColor (isBound ? blue : ink);
             g.strokeRect (bar);
             continue;
@@ -538,7 +558,7 @@ void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
     {
         const auto& spec = (*s)[static_cast<std::size_t> (hoverRow)];
         title = spec.name;
-        if (spec.taper != Taper::toggle && spec.choices == nullptr && ! isOutputPair (spec) && ! isBound (spec))
+        if (spec.taper != Taper::toggle && spec.choices == nullptr && ! isDeviceMenu (spec) && ! isBound (spec))
             detail = format (spec, spec.min) + " to " + format (spec, spec.max) + ", default " + format (spec, spec.def);
         if (isBound (spec))
             detail = "Driven by a binding (edit the binding to change it)";
@@ -638,11 +658,11 @@ void Inspector::mouseDown (const yup::MouseEvent& e)
             onBoundParamClicked (id, spec.id);
         return;
     }
-    if (isOutputPair (spec))
+    if (isDeviceMenu (spec))
     {
         const auto r = rowBounds (dragRow);
         dragRow = -1;
-        chooseOutputPair (spec, { labelWidth, r.getY(), getWidth() - labelWidth - 10.0f, r.getHeight() });
+        chooseDeviceChannel (spec, { labelWidth, r.getY(), getWidth() - labelWidth - 10.0f, r.getHeight() });
         return;
     }
     if (spec.taper == Taper::toggle)
@@ -699,7 +719,7 @@ void Inspector::mouseDoubleClick (const yup::MouseEvent& e)
     if (s == nullptr || row < 0 || row >= static_cast<int> (s->size()))
         return;
     const auto& spec = (*s)[static_cast<std::size_t> (row)];
-    if (spec.taper == Taper::toggle || isOutputPair (spec) || isBound (spec) || valueOf (spec) == spec.def)
+    if (spec.taper == Taper::toggle || isDeviceMenu (spec) || isBound (spec) || valueOf (spec) == spec.def)
         return;
     write (spec, spec.def, true);
     session.commit();
@@ -713,7 +733,7 @@ void Inspector::openValueEditor (int row)
     if (s == nullptr || row < 0 || row >= static_cast<int> (s->size()))
         return;
     const auto& spec = (*s)[static_cast<std::size_t> (row)];
-    if (spec.taper == Taper::toggle || isOutputPair (spec) || isBound (spec))
+    if (spec.taper == Taper::toggle || isDeviceMenu (spec) || isBound (spec))
         return;  // a click or a menu does these
     const auto r = rowBounds (row);
     editAnchor.setBounds ({ labelWidth, r.getCenterY() - (rowHeight - 2.0f) * 0.5f, getWidth() - labelWidth - 10.0f, rowHeight - 2.0f });

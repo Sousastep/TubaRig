@@ -27,7 +27,8 @@ namespace tubarig
     and a click reveals and flashes its Targets on the Bindings canvas.
 
     An Output block's `first_channel` is a stereo-pair menu (1-2, 3-4, ... of the device, with
-    its channel names; 1-2 to 15-16 without a device) instead of a slider.
+    its channel names; 1-2 to 15-16 without a device) instead of a slider; an Input block's
+    `channel` is a menu of the device's (mono) input channels (1 to 16 without a device).
 
     A block's file slots (a Drum Sampler's samples) follow its parameters as menu rows: the
     factory sample, the built-in sound, or a WAV file chosen from disk. A file that can't be
@@ -69,6 +70,8 @@ public:
 
     /** The device's output pairs, as AudioEngine::getOutputPairNames() (empty: no device). */
     std::function<std::vector<yup::String>()> outputPairNames;
+    /** The device's input channels, as AudioEngine::getInputChannelNames() (empty: no device). */
+    std::function<std::vector<yup::String>()> inputChannelNames;
 
     /** "3-4" for first_channel 2. */
     static yup::String pairName (int firstChannel);
@@ -95,9 +98,11 @@ private:
     int rowAt (yup::Point<float> p) const;
     yup::Rectangle<float> rowBounds (int row) const;
     const std::vector<float>& rowTops() const;  // n + 1 offsets from the first row; a wrapped name makes its row taller
-    bool isOutputPair (const ParamSpec& spec) const;
-    yup::String pairText (int firstChannel) const;
-    void chooseOutputPair (const ParamSpec& spec, yup::Rectangle<float> area);
+    enum class DeviceMenu { none, outputPair, inputChannel };
+    DeviceMenu deviceMenuOf (const ParamSpec& spec) const;
+    bool isDeviceMenu (const ParamSpec& spec) const { return deviceMenuOf (spec) != DeviceMenu::none; }
+    yup::String deviceMenuText (DeviceMenu kind, int channel) const;
+    void chooseDeviceChannel (const ParamSpec& spec, yup::Rectangle<float> area);
     float listBottom() const;  // the rows end here; the help panel is below
     void setHover (int row, bool header);
     bool isBound (const ParamSpec& spec) const { return bound.count (spec.id) != 0; }

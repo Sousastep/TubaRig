@@ -256,4 +256,20 @@ std::vector<int> RigSession::getOutputFirstChannels() const
     return firsts;
 }
 
+std::vector<int> RigSession::getInputChannels() const
+{
+    std::vector<int> channels;
+    for (const auto& node : RigDescription::fromModel (model).nodes)
+    {
+        if (node.type != "Input")
+            continue;
+        int channel = 0;
+        for (const auto& [id, value] : node.params)
+            if (id == "channel")
+                channel = static_cast<int> (value);
+        channels.push_back (channel);
+    }
+    return channels;
+}
+
 } // namespace tubarig

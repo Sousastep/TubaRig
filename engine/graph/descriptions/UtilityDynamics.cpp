@@ -18,7 +18,8 @@ void addUtility (std::vector<Block>& b)
                    "Where your tuba comes in: one input of the audio interface. Its meter shows the raw signal, before any "
                    "effect. Removes DC and rumble.",
                    "Written for TubaRig.",
-                   { { "channel", "Which input of the audio interface to use. 0 is input 1." },
+                   { { "channel", "Which input of the audio interface to use: one (mono) channel, 1, 2, ... with the "
+                                  "device's channel names." },
                      { "hpf_hz", "Cuts rumble below this frequency, in Hz (stand noise, breath thumps). 0 = off. The lowest tuba "
                                  "notes are around 30-40 Hz." } } });
     b.push_back ({ "Output", "",
