@@ -15,6 +15,7 @@
 #include "engine/blocks/Filter/PhaseRotatorBlock.h"
 #include "engine/blocks/Filter/PortedFilters.h"
 #include "engine/blocks/Filter/Resonators.h"
+#include "engine/blocks/Gain/AutoGainBlock.h"
 #include "engine/blocks/Gain/GainBlock.h"
 #include "engine/blocks/Modulation/ChorusBlocks.h"
 #include "engine/blocks/Modulation/FlangerPhaserBlocks.h"
@@ -74,6 +75,7 @@ BlockRegistry::BlockRegistry()
         { "Input", "", &make<InputBlock>, io },
         { "Output", "", &make<OutputBlock>, io },
         { "Gain", "", &make<GainBlock>, io },
+        { "Auto Gain", "", &make<AutoGainBlock>, io },
         { "Crossover", "2-band", &make<Crossover2Band>, io },
         { "Crossover", "3-band", &make<Crossover3Band>, io },
         { "Mixer", "", &make<MixerBlock>, io },

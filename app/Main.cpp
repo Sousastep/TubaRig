@@ -26,6 +26,7 @@
 #include "app/ui/GamepadView.h"
 #include "app/ui/MidiMonitorView.h"
 #include "app/ui/MidiWindow.h"
+#include "engine/blocks/Gain/AutoGainBlock.h"
 #include "app/ui/PointerWindow.h"
 #include "app/ui/TakesWindow.h"
 #include "app/ui/PaneZoom.h"
@@ -43,6 +44,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <set>
 #include <memory>
 #include <optional>
@@ -446,6 +448,42 @@ public:
             return true;
         }
         return false;
+    }
+
+    /** Auto Gain blocks: say when one starts listening, and write a finished calibration's Gain
+        (and Calibrate off) into the rig, one undo step. */
+    void pollAutoGains()
+    {
+        for (const auto& v : audio.getEngine().getNodes())
+        {
+            auto* block = dynamic_cast<AutoGainBlock*> (v.node.get());
+            if (block == nullptr)
+                continue;
+            const auto state = block->getState();
+            auto& shown = autoGainStates[v.id];
+            if (state == AutoGainBlock::State::listening && shown != state)
+                flash (yup::String (v.id) + ": listening - play as loud as you will ("
+                       + yup::String (static_cast<int> (std::lround (block->getParam (AutoGainBlock::listenSeconds)))) + " s)");
+            shown = state;
+
+            float loudestDb = 0.0f;
+            if (! block->takeResult (loudestDb) || ! rig.getModel().findNode (yup::String (v.id)).isValid())
+                continue;
+            auto& model = rig.getModelForEdit();
+            model.getUndoManager().beginNewTransaction ("Calibrate " + yup::String (v.id));
+            if (loudestDb < -200.0f)
+                flash (yup::String (v.id) + ": heard nothing, Gain unchanged");
+            else
+            {
+                const float target = block->getParam (AutoGainBlock::targetDb);
+                const float gainDb = AutoGainBlock::gainFor (loudestDb, target);
+                edits::setParam (model, v.id, "gain_db", gainDb, false);
+                flash (yup::String (v.id) + ": your loudest was " + yup::String (loudestDb, 1) + " dBFS, Gain now "
+                       + (gainDb >= 0.0f ? "+" : "") + yup::String (gainDb, 1) + " dB (cmd+Z undoes it)");
+            }
+            edits::setParam (model, v.id, "calibrate", 0.0f, false);
+            rig.commit();
+        }
     }
 
     void clearClipIndicators()
@@ -1234,6 +1272,7 @@ private:
         GraphAction action;
         while (audio.getEngine().popGraphAction (action))
             rig.applyGraphAction (action);
+        pollAutoGains();
         audio.getEngine().collectGarbage();
 
         // Drawing follows the window's frames while the engine runs (or a benchmark forces it);
@@ -1307,6 +1346,7 @@ private:
     OscOutput& osc;
     RigSession& rig;
     MeterBank meterBank;
+    std::map<std::string, AutoGainBlock::State> autoGainStates;  // pollAutoGains: the last state shown
     RigEditor rigEditor;
     BindingEditor bindingEditor;
     GainStrip gainStrip;
