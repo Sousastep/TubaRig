@@ -26,6 +26,7 @@
 #include "app/ui/GamepadView.h"
 #include "app/ui/MidiMonitorView.h"
 #include "app/ui/MidiWindow.h"
+#include "app/ui/PointerWindow.h"
 #include "app/ui/TakesWindow.h"
 #include "app/ui/PaneZoom.h"
 #include "app/ui/TextDraw.h"
@@ -1545,7 +1546,8 @@ private:
 };
 
 //==============================================================================
-/** Sees input before the components do: Cmd+= / Cmd+- / Cmd+0 zoom the pane under the pointer
+/** Sees input before the components do: a window behind another of ours gets no hover moves;
+    Cmd+= / Cmd+- / Cmd+0 zoom the pane under the pointer
     (whatever has keyboard focus), and a mouse-down picks the active editor in Split view. */
 class PaneInputFilter final : public yup::DesktopInputFilter
 {
@@ -1569,6 +1571,10 @@ public:
 
     bool mouseEventFiltered (InputEventType type, yup::Component& root, const yup::MouseEvent& event) override
     {
+        // A window behind another of ours doesn't hover (its cursor fought the front one's)
+        if (type == InputEventType::mouseMove)
+            if (const auto* native = root.getNativeComponent(); native != nullptr && ! tubarig::pointer::isFrontmostAtPointer (native->getNativeHandle()))
+                return true;
         if (type == InputEventType::mouseDown)
             content.noteMouseDown (content.getLocalPoint (&root, event.getPosition()));
         return false;  // the click goes on as usual
