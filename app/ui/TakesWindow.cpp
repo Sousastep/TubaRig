@@ -718,7 +718,7 @@ public:
             head << "   " << minutes (total / rate);
             if (from > 0 || to > 0)
                 head << "   region " << minutes (static_cast<double> (from) / rate) << " - " << minutes (static_cast<double> (to > 0 ? to : loaded->samples) / rate)
-                     << " (double-click: all)";
+                     << " (right-click or double-click: all)";
             else
                 head << "   click: play from there, drag: a region";
         }
@@ -818,7 +818,12 @@ public:
                 select (i);
                 return;
             }
-        if (waveArea.contains (p) && loaded != nullptr)
+        if (waveArea.contains (p) && loaded != nullptr && (e.isRightButtonDown() || e.getModifiers().isControlDown()))
+        {
+            clearRegion();  // right-click (or ctrl-click): the whole take again
+            dragStart = -1;
+        }
+        else if (waveArea.contains (p) && loaded != nullptr)
         {
             dragStart = sampleAt (p.getX());
             dragging = false;
@@ -860,12 +865,18 @@ public:
     void mouseDoubleClick (const yup::MouseEvent& e) override
     {
         if (waveArea.contains (e.getPosition()))
-        {
-            from = to = 0;
-            if (isReplaying())
-                startPass();
-            repaint();
-        }
+            clearRegion();
+    }
+
+    /** No region: replay plays the whole take. */
+    void clearRegion()
+    {
+        if (from == 0 && to == 0)
+            return;
+        from = to = 0;
+        if (isReplaying())
+            startPass();
+        repaint();
     }
 
     bool mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel) override
