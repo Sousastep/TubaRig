@@ -794,7 +794,8 @@ private:
 // I. Sinks
 
 /** Writes a Rig parameter. Settings node, param; mode absolute (input in the parameter's
-    units, default), normalized (0..1 along its taper) or relative (input x rate = normalized
+    units, default), normalized (0..1 along its taper; -1..1 when a -1..1 source such as stick x
+    feeds a parameter centred on 0, see BindingCompiler) or relative (input x rate = normalized
     units per second, accumulated from the parameter's value when the binding starts);
     combine last (default), add, multiply, max, min, priority; priority N (default 0): a
     higher-priority writer to the same parameter always wins, equal ones combine. Writes every
@@ -831,7 +832,7 @@ public:
         switch (static_cast<int> (c.num[0]))
         {
             case 0: v = std::clamp (x, spec.min, spec.max); break;
-            case 1: v = fromNormalized (spec, x); break;
+            case 1: v = fromNormalized (spec, c.bipolar ? 0.5f * (x + 1.0f) : x); break;
             default:
                 if (! started)
                     position = toNormalized (spec, slot.node->getParam (slot.param)), started = true;

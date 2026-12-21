@@ -4,6 +4,7 @@
 #include "engine/graph/RenderPlan.h"
 
 #include <algorithm>
+#include <functional>
 #include <set>
 
 namespace tubarig
@@ -80,6 +81,29 @@ std::pair<EffectNode*, int> resolveTarget (const std::vector<std::pair<std::stri
                 if (const int p = byRole (n); p >= 0)
                     return { n, p };
     return { nullptr, -1 };
+}
+
+/** Whether output `port` of a block carries -1..1 (centred on 0) rather than 0..1, from its
+    type, settings and which of its inputs do. A normalized Target fed by one maps -1..1 across a
+    parameter centred on 0 (BlockConfig::bipolar). Unknown blocks read as 0..1. */
+bool bipolarOutput (const std::string& type, int port, const BindingSettings& s, const std::function<bool (int)>& input)
+{
+    if (type == "SplitAxes")
+        return port <= 1;  // x, y; up/down/left/right are 0..1
+    if (type == "MidiBend")
+        return true;
+    if (type == "Smooth" || type == "ValueGate")
+        return input (0);
+    if (type == "Curve")
+        return s.num ("bipolar", 0.0f) > 0.5f && input (0);
+    if (type == "Scale")
+    {
+        const float a = s.num ("out_min", 0.0f), b = s.num ("out_max", 1.0f);
+        return std::min (a, b) < 0.0f && std::max (a, b) > 0.0f;
+    }
+    if (type == "Select")
+        return input (1) || input (2) || input (3) || input (4);
+    return false;
 }
 } // namespace
 
@@ -164,6 +188,7 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
         outputCount += static_cast<int> (next.blocks[d.blocks[i].id].second->info().outputs.size());
     }
     program->outputs.assign (static_cast<std::size_t> (outputCount), Signal {});
+    std::vector<bool> bipolar (static_cast<std::size_t> (outputCount), false);  // per output: -1..1 (bipolarOutput)
 
     for (const auto i : order)
     {
@@ -180,12 +205,17 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
         const auto numInputs = block->info().inputs.size();
         for (std::size_t p = 0; p < numInputs; ++p)
             program->inputs.push_back (&program->unwired);
+        std::vector<bool> bipolarIn (numInputs, false);
         for (const auto* w : feeds[i])
         {
-            const auto src = index[w->from];
-            program->inputs[static_cast<std::size_t> (step.firstInput + w->toPort)] = &program->outputs[static_cast<std::size_t> (firstOutput[src] + w->fromPort)];
+            const auto src = static_cast<std::size_t> (firstOutput[index[w->from]] + w->fromPort);
+            program->inputs[static_cast<std::size_t> (step.firstInput + w->toPort)] = &program->outputs[src];
             step.config.connected |= 1u << static_cast<unsigned> (w->toPort);
+            bipolarIn[static_cast<std::size_t> (w->toPort)] = bipolar[src];
         }
+        const auto inputBipolar = [&bipolarIn] (int p) { return p >= 0 && p < static_cast<int> (bipolarIn.size()) && bipolarIn[static_cast<std::size_t> (p)]; };
+        for (int k = 0; k < static_cast<int> (block->info().outputs.size()); ++k)
+            bipolar[static_cast<std::size_t> (step.firstOutput + k)] = bipolarOutput (b.type, k, b.settings, inputBipolar);
 
         step.config.owner = midiOwner (b.id);
         for (const auto& spec : block->info().settings)
@@ -226,6 +256,7 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
                 step.config.slot = static_cast<int> (it - slots.begin());
                 if (it == slots.end())
                     slots.push_back ({ node, param });
+                step.config.bipolar = inputBipolar (0) && isBipolar (node->getParamSpecs()[static_cast<std::size_t> (param)]);
             }
         }
         else if (b.type == "LooperState")

@@ -120,6 +120,13 @@ inline float toNormalized (const ParamSpec& s, float v) noexcept
     return std::clamp ((v - s.min) / (s.max - s.min), 0.0f, 1.0f);
 }
 
+/** True for a parameter centred on 0 (min = -max, e.g. a DJ Filter's sweep, -100..100 %). A
+    normalized binding Target maps a -1..1 input across such a parameter's whole range. */
+inline bool isBipolar (const ParamSpec& s) noexcept
+{
+    return s.min < 0.0f && s.max > 0.0f && s.taper != Taper::logarithmic && std::abs (s.min + s.max) <= 1.0e-4f * (s.max - s.min);
+}
+
 inline float fromNormalized (const ParamSpec& s, float t) noexcept
 {
     t = std::clamp (t, 0.0f, 1.0f);

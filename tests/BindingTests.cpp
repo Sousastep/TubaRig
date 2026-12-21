@@ -282,6 +282,51 @@ TEST (Bindings, TargetModes)
     EXPECT_FLOAT_EQ (rig.param ("delay", "time_ms"), spec.min);
 }
 
+// A -1..1 source (stick x) into a normalized Target on a parameter centred on 0 (the DJ
+// Filter's sweep, -100..100 %) covers the whole range: -1 -> -100 %, 0 -> 0, 1 -> 100 %. A
+// 0..1 source (a half-axis), or a -1..1 one into a 0..1 parameter, keeps 0..1 = min..max.
+TEST (Bindings, NormalizedTargetReadsBipolarSources)
+{
+    Rig rig;
+    const auto dj = edits::addBlock (rig.model, "DJ Filter", "Sweep", 0, 125);
+    edits::connect (rig.model, "delay", 0, dj, 0);
+    edits::connect (rig.model, dj, 0, "output", 0);
+    BindingModel b;
+    b.addBlock ("stick", "Stick");
+    b.addBlock ("axes", "SplitAxes");
+    b.addBlock ("smooth", "Smooth");  // passes the polarity on
+    b.addBlock ("sweep", "Target");
+    b.addBlock ("half", "Target");
+    b.addBlock ("mix", "Target");
+    b.set ("smooth", "up_ms", 0);
+    b.set ("smooth", "down_ms", 0);
+    b.set ("sweep", "node", dj.c_str());
+    b.set ("sweep", "param", "sweep");
+    b.set ("sweep", "mode", "normalized");
+    b.set ("half", "node", dj.c_str());
+    b.set ("half", "param", "resonance");
+    b.set ("half", "mode", "normalized");
+    b.set ("mix", "node", "delay");
+    b.set ("mix", "param", "feedback");
+    b.set ("mix", "mode", "normalized");
+    b.connect ("stick", 0, "axes", 0);
+    b.connect ("axes", 0, "smooth", 0);  // x
+    b.connect ("smooth", 0, "sweep", 0);
+    b.connect ("axes", 5, "half", 0);  // right, 0..1
+    b.connect ("axes", 0, "mix", 0);   // x into a 0..1 parameter: as before
+    ASSERT_EQ (rig.apply (b), "");
+
+    const auto& res = findCatalogEntry ("DJ Filter", "Sweep")->params[1];
+    for (const float x : { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f })
+    {
+        rig.pad.axes[static_cast<std::size_t> (GamepadAxis::leftX)] = x;
+        rig.run (0.05);
+        EXPECT_NEAR (rig.param (dj.c_str(), "sweep"), 100.0f * x, 0.01f) << x;
+        EXPECT_NEAR (rig.param (dj.c_str(), "resonance"), res.min + std::max (x, 0.0f) * (res.max - res.min), 1.0e-3f * (res.max - res.min)) << x;
+        EXPECT_NEAR (rig.param ("delay", "feedback"), 100.0f * std::max (x, 0.0f), 0.01f) << x;
+    }
+}
+
 TEST (Bindings, StateSurvivesRecompile)
 {
     Rig rig;

@@ -117,6 +117,7 @@ struct BlockConfig
 {
     std::array<float, 16> num {};
     int slot = -1;              // Parameter Target: index into the program's parameter slots (-1 = unresolved: no-op)
+    bool bipolar = false;       // Parameter Target: a -1..1 input into a parameter centred on 0 (normalized reads -1..1)
     unsigned connected = 0;     // bit per input that has a wire
     GraphAction action;         // Graph Action: the request to send
     const LooperSource* looper = nullptr;  // LooperState: the Looper it reads (null = unresolved)

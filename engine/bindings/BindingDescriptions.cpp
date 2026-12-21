@@ -156,7 +156,8 @@ const std::vector<Block>& all()
                     "while bound.",
           { { "node", "Which Rig block to move." },
             { "param", "Which of its parameters." },
-            { "mode", "absolute: the input in the parameter's own units. normalized: 0 to 1 across its range. relative: the "
+            { "mode", "absolute: the input in the parameter's own units. normalized: 0 to 1 across its range (-1 to 1 when a stick axis or bend feeds a parameter centred on 0, like a DJ "
+                      "Filter's sweep). relative: the "
                       "input nudges it up or down." },
             { "combine", "When several Targets move the same parameter: last wins, or add, multiply, max, min, or priority." },
             { "priority", "With several Targets on one parameter, a higher priority always wins." },
