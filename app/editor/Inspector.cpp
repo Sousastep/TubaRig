@@ -196,7 +196,7 @@ void Inspector::refreshBound()
 {
     std::map<std::string, float> now;
     if (! id.empty() && preview == nullptr)
-        for (const auto& b : engine.getBoundParams())
+        for (const auto& b : session.getBoundParams())
             if (b.node == id)
                 now[b.param] = b.value;
     if (now != bound)

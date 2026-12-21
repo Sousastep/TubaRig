@@ -2,6 +2,7 @@
 #include "RigSession.h"
 
 #include "app/audio/AudioEngine.h"
+#include "engine/graph/BoundParams.h"
 #include "engine/graph/GraphActionEdit.h"
 #include "engine/graph/RigEdits.h"
 
@@ -51,6 +52,19 @@ void RigSession::loadStartupBindings()
     if (getCurrentBindingsFile().existsAsFile() && BindingModel::loadFromFile (getCurrentBindingsFile(), bindings).wasOk())
         engine.setBindings (BindingDescription::fromModel (bindings));
     ++bindingRevision;
+}
+
+std::vector<Engine::BoundParam> RigSession::getBoundParams() const
+{
+    if (engine.isPowered() && engine.getSampleRate() > 0.0)
+        return engine.getBoundParams();
+    if (offBoundRevision != revision || offBoundBindingRevision != bindingRevision)
+    {
+        offBound = boundParamsOf (model, bindings);
+        offBoundRevision = revision;
+        offBoundBindingRevision = bindingRevision;
+    }
+    return offBound;
 }
 
 yup::File RigSession::getFactoryDirectory()

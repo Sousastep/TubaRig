@@ -4,6 +4,7 @@
 
 #include "engine/graph/RigEdits.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace tubarig
@@ -30,7 +31,7 @@ ActiveBindings::ActiveBindings (RigSession& s, Engine& e)
 void ActiveBindings::update()
 {
     const auto now = yup::Time::getMillisecondCounterHiRes();
-    auto bound = engine.getBoundParams();
+    auto bound = session.getBoundParams();
     std::vector<Row> next;
     next.reserve (bound.size());
     for (auto& p : bound)
@@ -55,6 +56,9 @@ void ActiveBindings::update()
     std::vector<std::string> nowMissing;
     for (const auto& id : engine.getUnresolvedTargets())
     {
+        // Power off: from the last compile, so skip one that has been fixed since
+        if (std::any_of (rows.begin(), rows.end(), [&id] (const Row& r) { return std::find (r.param.targets.begin(), r.param.targets.end(), id) != r.param.targets.end(); }))
+            continue;
         const auto block = session.getBindings().findBlock (yup::String (id));
         nowMissing.push_back (id + ": " + block.getProperty ("node").toString().toStdString() + "." + block.getProperty ("param").toString().toStdString());
     }

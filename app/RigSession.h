@@ -54,6 +54,9 @@ public:
     /** Saves current.tubabind.json and (if recompile) hands the bindings to the engine. */
     void commitBindings (bool recompile = true);
     int getBindingRevision() const noexcept { return bindingRevision; }
+    /** Every parameter a Target drives: the engine's live values while it runs, else (power off,
+        no audio) the same parameters from the models, with their saved values. */
+    std::vector<Engine::BoundParam> getBoundParams() const;
     yup::Result saveBindingsAs (const yup::File& file);
 
     /** Performance presets (PLAN.md §4.3): a rig + bindings + notes. Loading one replaces
@@ -97,6 +100,8 @@ private:
     bool autoSave = true;
     presets::BackupRing backups, bindingBackups;
     int bindingRevision = 0;
+    mutable std::vector<Engine::BoundParam> offBound;  // getBoundParams() while off, for these revisions
+    mutable int offBoundRevision = -1, offBoundBindingRevision = -1;
     yup::String performanceName, performanceNotes;
     std::uint32_t graphActionSeq = 0;  // while applying a graph action: its seq (0 = manual)
 };

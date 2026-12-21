@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Step 5c: Binding and Performance presets, Target fallback, factory presets.
+#include "engine/graph/BoundParams.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigEdits.h"
 #include "engine/presets/Performance.h"
@@ -12,6 +13,7 @@
 #include <chrono>
 #include <set>
 #include <thread>
+#include <tuple>
 
 using namespace tubarig;
 
@@ -462,3 +464,61 @@ TEST (Presets, EngineAppliesAndCapturesTempoDefaults)
     // (Link enabled, alone or with peers: Link.PerformanceTempoWithPeers)
 }
 } // namespace tubarig
+
+// With the power off (nothing compiled) the models alone say the same: the same params, names
+// and Targets, with the saved values
+TEST (Bindings, BoundParamsFromTheModelsMatchTheEngine)
+{
+    RigModel rig;
+    edits::addBlock (rig, "Input", {}, 0, 0);
+    // Made in the opposite order to the signal: the type fallback takes the first in signal order
+    const auto second = edits::addBlock (rig, "Reverb", "Freeverb", 0, 100);
+    const auto first = edits::addBlock (rig, "Reverb", "Freeverb", 0, 50);
+    edits::addBlock (rig, "Output", {}, 0, 150);
+    ASSERT_TRUE (edits::connect (rig, "input", 0, first, 0));
+    ASSERT_TRUE (edits::connect (rig, first, 0, second, 0));
+    ASSERT_TRUE (edits::connect (rig, second, 0, "output", 0));
+    edits::setParam (rig, second, "decay_s", 3.0f, true);
+
+    BindingModel b;
+    const auto target = [&b] (const char* id, const std::string& node, const char* param, const char* type)
+    {
+        b.addBlock (id, "Target");
+        b.set (id, "node", yup::String (node));
+        b.set (id, "param", param);
+        b.set (id, "node_type", type);
+    };
+    target ("one", second, "mix", "");
+    target ("two", second, "mix", "");
+    target ("decay", second, "decay_s", "");
+    target ("by_type", "gone", "mix", "Reverb");
+    target ("lost", "gone", "mix", "");
+    target ("no_param", second, "nonsense", "");
+
+    Engine engine;
+    engine.prepare (rate, block);
+    engine.setBindings (BindingDescription::fromModel (b));
+    std::this_thread::sleep_for (std::chrono::milliseconds (50));
+    ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (rig)), "");
+
+    const auto sorted = [] (std::vector<Engine::BoundParam> v)
+    {
+        for (auto& p : v)
+            std::sort (p.targets.begin(), p.targets.end());
+        std::sort (v.begin(), v.end(), [] (const auto& x, const auto& y) { return std::tie (x.node, x.param) < std::tie (y.node, y.param); });
+        return v;
+    };
+    const auto live = sorted (engine.getBoundParams()), off = sorted (boundParamsOf (rig, b));
+    ASSERT_EQ (off.size(), 3u);
+    ASSERT_EQ (live.size(), off.size());
+    for (std::size_t i = 0; i < off.size(); ++i)
+    {
+        EXPECT_EQ (off[i].node, live[i].node);
+        EXPECT_EQ (off[i].param, live[i].param);
+        EXPECT_EQ (off[i].name, live[i].name);
+        EXPECT_EQ (off[i].unit, live[i].unit);
+        EXPECT_EQ (off[i].targets, live[i].targets);
+        EXPECT_FLOAT_EQ (off[i].value, live[i].value);  // no block has run: still the saved values
+        EXPECT_FLOAT_EQ (off[i].normalized, live[i].normalized);
+    }
+}

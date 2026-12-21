@@ -262,7 +262,7 @@ public:
             // Show the Targets driving it: in Split view (the Rig side stays active) if the
             // Bindings canvas isn't on screen
             std::set<std::string> targets;
-            for (const auto& b : audio.getEngine().getBoundParams())
+            for (const auto& b : rig.getBoundParams())
                 if (b.node == node && b.param == param)
                     targets.insert (b.targets.begin(), b.targets.end());
             if (targets.empty())
@@ -1440,7 +1440,7 @@ private:
             return { sel.begin(), sel.end() };
         }
 
-        std::vector<Engine::BoundParam> boundParams() const override { return owner.audio.getEngine().getBoundParams(); }
+        std::vector<Engine::BoundParam> boundParams() const override { return owner.rig.getBoundParams(); }
 
         void committed (const control::EditReport& report) override
         {
