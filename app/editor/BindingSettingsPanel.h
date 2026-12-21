@@ -26,6 +26,9 @@ public:
 
     /** A block type hovered in the palette ("" = none). */
     void showPaletteHelp (const std::string& type);
+
+    /** A value is being typed. */
+    bool isEditing() const noexcept { return textEditor.isOpen(); }
     std::function<void()> onCommitted;
     /** The MIDI devices to offer for a device setting (inputs, or outputs). Set by the app. */
     std::function<std::vector<IoDevice> (bool inputs)> midiDevices;

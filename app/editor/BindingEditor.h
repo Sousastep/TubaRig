@@ -56,6 +56,10 @@ public:
     Palette& getPalette() noexcept { return palette; }
     BindingSettingsPanel& getSettingsPanel() noexcept { return settings; }
 
+    /** The pointer is on a palette block (true: its help is up) or has left the palette (false).
+        The main window shows this editor's side panel meanwhile in Split view. */
+    std::function<void (bool showing)> onPaletteHelp;
+
     /** Split view: the settings panel is laid out by the main window; false takes it back. */
     void setPanelExternal (bool external);
 

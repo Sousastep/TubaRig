@@ -238,6 +238,9 @@ The human's notes after practising; one commit each.
 - (12-21) Right-click a Target on the Bindings canvas: its Rig block is selected, revealed and
   flashed (Split view opens with the Rig side active if the Rig canvas is hidden; a Target whose
   block is gone flashes a message).
+- (12-21) Split view: pointing at either palette shows its help in the side panel without a click
+  first; the active side doesn't change (`MainComponent::showPaletteHelpFor`), and its panel is
+  back when the pointer leaves. Not while a value is being typed in the other panel.
 - **Auto Gain** (I/O): Calibrate on, play your loudest; from the first note it listens Listen s,
   then the app sets Gain = Target − loudest 100 ms RMS and turns Calibrate off (one undo step).
 

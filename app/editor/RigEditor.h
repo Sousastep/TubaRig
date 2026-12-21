@@ -55,6 +55,10 @@ public:
     Inspector& getInspector() noexcept { return inspector; }
     Palette& getPalette() noexcept { return palette; }
 
+    /** The pointer is on a palette block (true: its help is up) or has left the palette (false).
+        The main window shows this editor's side panel meanwhile in Split view. */
+    std::function<void (bool showing)> onPaletteHelp;
+
     /** Split view: the inspector is laid out by the main window (beside both canvases); false
         takes it back. */
     void setPanelExternal (bool external);

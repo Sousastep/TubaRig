@@ -246,6 +246,8 @@ public:
                 safe->rigEditor.select (node);
             });
         };
+        rigEditor.onPaletteHelp = [this] (bool showing) { showPaletteHelpFor (View::rig, showing); };
+        bindingEditor.onPaletteHelp = [this] (bool showing) { showPaletteHelpFor (View::bindings, showing); };
         rigEditor.getInspector().outputPairNames = [this] { return audio.getOutputPairNames(); };
         rigEditor.getInspector().inputChannelNames = [this] { return audio.getInputChannelNames(); };
         rigEditor.getInspector().onParamClicked = [this] (const std::string& node, const std::string& param, bool learn)
@@ -382,9 +384,10 @@ public:
             zoom::setBounds (gainStrip, right.removeFromBottom (strip), 1.0f);
             if (split)
             {
-                // The active editor's side panel sits in the right column; the controller view hides
-                auto& panel = activePanel();
-                zoom::setBounds (panel, right, zooms[inspectorPane]);
+                // Both side panels sit in the right column, one visible (updateSidePanel); the
+                // controller view hides
+                zoom::setBounds (rigEditor.getInspector(), right, zooms[inspectorPane]);
+                zoom::setBounds (bindingEditor.getSettingsPanel(), right, zooms[inspectorPane]);
             }
             else
                 layoutController (right);
@@ -688,18 +691,43 @@ private:
         activeBindings.setVisible (v == View::perform);
         gamepadView.setVisible (! split || v == View::perform);
         midiMonitor.setVisible (! split || v == View::perform);
+        updateSidePanel();
         updateViewButtons();
         resized();
         repaint();
     }
 
-    yup::Component& activePanel()
+    /** Split view: shows the active editor's side panel, or the one whose palette is pointed at. */
+    void updateSidePanel()
     {
-        return view == View::bindings ? static_cast<yup::Component&> (bindingEditor.getSettingsPanel())
-                                      : static_cast<yup::Component&> (rigEditor.getInspector());
+        if (! split)
+            return;
+        const auto shown = paletteHelpView.value_or (view);
+        rigEditor.getInspector().setVisible (shown == View::rig);
+        bindingEditor.getSettingsPanel().setVisible (shown == View::bindings);
     }
 
-    /** Split view: both canvases side by side, one side panel (the active editor's) on the right. */
+    /** Split view: pointing at either palette shows its help, without making that editor active
+        (not while a value is being typed in the other's panel: hiding it would drop the text). */
+    void showPaletteHelpFor (View v, bool showing)
+    {
+        if (! split)
+            return;
+        if (showing)
+        {
+            const bool typing = v == View::rig ? bindingEditor.getSettingsPanel().isEditing()
+                                               : rigEditor.getInspector().isEditing();
+            if (typing)
+                return;
+            paletteHelpView = v;
+        }
+        else if (paletteHelpView == v)  // the other palette may already have taken over
+            paletteHelpView.reset();
+        updateSidePanel();
+    }
+
+    /** Split view: both canvases side by side, one side panel on the right (the active editor's;
+        the other's while its palette is pointed at). */
     void setSplit (bool shouldSplit)
     {
         if (shouldSplit == split)
@@ -717,8 +745,6 @@ private:
         bindingEditor.setPanelExternal (true);
         addChildComponent (rigEditor.getInspector());
         addChildComponent (bindingEditor.getSettingsPanel());
-        rigEditor.getInspector().setVisible (view == View::rig);
-        bindingEditor.getSettingsPanel().setVisible (view == View::bindings);
         showView (view);
     }
 
@@ -727,6 +753,7 @@ private:
         if (! split)
             return;
         split = false;
+        paletteHelpView.reset();
         rigEditor.setPanelExternal (false);
         bindingEditor.setPanelExternal (false);
         rigEditor.getInspector().setVisible (true);
@@ -736,8 +763,7 @@ private:
     void setActiveSplitView (View v)
     {
         view = v;
-        rigEditor.getInspector().setVisible (v == View::rig);
-        bindingEditor.getSettingsPanel().setVisible (v == View::bindings);
+        updateSidePanel();
         updateViewButtons();
         resized();
         repaint();
@@ -1379,6 +1405,7 @@ private:
     yup::TextButton powerButton, settingsButton, midiButton, loadButton, saveButton, learnButton, aiButton, themeButton, overflowButton;
     ViewButton viewButton;
     bool split = false;
+    std::optional<View> paletteHelpView;  // Split view: the editor whose palette is pointed at
     int hiddenItems = 0;
     yup::Rectangle<float> statusArea;
     yup::String laidOutStatus;

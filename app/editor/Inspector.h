@@ -49,6 +49,9 @@ public:
     /** A palette item under the pointer (nullptr: none): its description and source take
         the help panel while it's there. */
     void showPaletteHelp (const CatalogEntry* entry);
+
+    /** A value is being typed. */
+    bool isEditing() const noexcept { return valueEditor.isOpen(); }
     /** Shows a candidate's values read-only (nullptr: the live rig again). */
     void setPreview (const RigModel* candidate)
     {
