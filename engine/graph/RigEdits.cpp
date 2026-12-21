@@ -102,11 +102,12 @@ struct CordRef
 {
     std::string from, to;
     int fromPort = 0, toPort = 0;
+    bool faded = false;
 };
 
 CordRef cordOf (const yup::DataTree& c)
 {
-    return { str (c, ids::from), str (c, ids::to), num (c, ids::fromPort), num (c, ids::toPort) };
+    return { str (c, ids::from), str (c, ids::to), num (c, ids::fromPort), num (c, ids::toPort), isFaded (c) };
 }
 
 bool hasCord (const RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
@@ -150,9 +151,21 @@ bool fitsCord (const CatalogEntry& e, PortKind kind)
     return e.numInputs > 0 && e.numOutputs > 0 && e.inputKinds[0] == kind && e.outputKinds[0] == kind;
 }
 
-void addCord (RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort)
+/** Inside the caller's undo transaction. */
+void writeFaded (RigModel& model, yup::DataTree cord, bool on)
+{
+    auto tx = cord.beginTransaction (&model.getUndoManager());
+    if (on)
+        tx.setProperty (ids::faded, true);
+    else
+        tx.removeProperty (ids::faded);
+}
+
+void addCord (RigModel& model, const std::string& from, int fromPort, const std::string& to, int toPort, bool faded = false)
 {
     model.connect (yup::String (from), fromPort, yup::String (to), toPort);
+    if (faded)
+        writeFaded (model, cords (model).back(), true);
 }
 
 /** Inside the caller's undo transaction. */
@@ -251,7 +264,7 @@ void deleteBlocks (RigModel& model, const std::vector<std::string>& ids)
                 if (gone.count (out.to) != 0)
                     stack.push_back (out.to);
                 else
-                    bridges.push_back ({ in.from, out.to, in.fromPort, out.toPort });
+                    bridges.push_back ({ in.from, out.to, in.fromPort, out.toPort, in.faded && out.faded });
             }
         }
     }
@@ -261,7 +274,7 @@ void deleteBlocks (RigModel& model, const std::vector<std::string>& ids)
         model.removeNode (yup::String (id));
     for (const auto& b : bridges)
         if (sameKind (model, b.from, b.fromPort, b.to, b.toPort) && ! hasCord (model, b.from, b.fromPort, b.to, b.toPort) && ! reaches (model, b.to, b.from))
-            addCord (model, b.from, b.fromPort, b.to, b.toPort);
+            addCord (model, b.from, b.fromPort, b.to, b.toPort, b.faded);
 }
 
 bool canInsertTypeOnCord (const RigModel& model, const std::string& type, int cordIndex)
@@ -332,7 +345,7 @@ bool extractBlock (RigModel& model, const std::string& id)
     for (const auto& in : ins)
         for (const auto& out : outs)
             if (sameKind (model, in.from, in.fromPort, out.to, out.toPort) && ! hasCord (model, in.from, in.fromPort, out.to, out.toPort) && ! reaches (model, out.to, in.from))
-                addCord (model, in.from, in.fromPort, out.to, out.toPort);
+                addCord (model, in.from, in.fromPort, out.to, out.toPort, in.faded && out.faded);
     return true;
 }
 
@@ -430,15 +443,19 @@ bool insertOnCords (RigModel& model, const std::string& id, const std::vector<in
     }
     // Every source into inlet 0 (they mix), outlet 0 into every target
     const auto* entry = entryFor (model, id);
+    // A half that stands for several cords is faded only if all of them were
+    const auto allFaded = [&refs] (auto&& sameEnd) { return std::all_of (refs.begin(), refs.end(), [&] (const CordRef& r) { return r.faded || ! sameEnd (r); }); };
     for (const auto& cord : refs)
     {
+        const bool inFaded = allFaded ([&] (const CordRef& r) { return r.from == cord.from && r.fromPort == cord.fromPort; });
+        const bool outFaded = allFaded ([&] (const CordRef& r) { return r.to == cord.to && r.toPort == cord.toPort; });
         if (! hasCord (model, cord.from, cord.fromPort, id, 0))
-            addCord (model, cord.from, cord.fromPort, id, 0);
+            addCord (model, cord.from, cord.fromPort, id, 0, inFaded);
         if (! hasCord (model, id, 0, cord.to, cord.toPort))
-            addCord (model, id, 0, cord.to, cord.toPort);
+            addCord (model, id, 0, cord.to, cord.toPort, outFaded);
         // A dry/wet block (Delay, Octaver, Stutter...) sends both its dry and its wet onward
         if (entry != nullptr && entry->dryWet && sameKind (model, id, 1, cord.to, cord.toPort) && ! hasCord (model, id, 1, cord.to, cord.toPort))
-            addCord (model, id, 1, cord.to, cord.toPort);
+            addCord (model, id, 1, cord.to, cord.toPort, outFaded);
     }
     return true;
 }
@@ -489,6 +506,20 @@ void setCompensation (RigModel& model, int cordIndex, bool on)
         return;
     yup::UndoManager::ScopedTransaction t (model.getUndoManager(), on ? "Latency compensation on" : "Latency compensation off");
     writeCompensation (model, all[static_cast<std::size_t> (cordIndex)], on);
+}
+
+bool isFaded (const yup::DataTree& cord)
+{
+    return static_cast<bool> (cord.getProperty (ids::faded, false));
+}
+
+void setFaded (RigModel& model, int cordIndex, bool on)
+{
+    const auto all = cords (model);
+    if (cordIndex < 0 || cordIndex >= static_cast<int> (all.size()) || isFaded (all[static_cast<std::size_t> (cordIndex)]) == on)
+        return;
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), on ? "Fade cable" : "Unfade cable");
+    writeFaded (model, all[static_cast<std::size_t> (cordIndex)], on);
 }
 
 void setVariant (RigModel& model, const std::string& id, const std::string& variant)
@@ -643,7 +674,7 @@ std::vector<std::string> pasteBlocks (RigModel& model, const Clip& clip, float d
     for (const auto& c : clip.cords)
     {
         const auto r = cordOf (c);
-        addCord (model, renamed[r.from], r.fromPort, renamed[r.to], r.toPort);
+        addCord (model, renamed[r.from], r.fromPort, renamed[r.to], r.toPort, r.faded);
         if (! compensates (c))
             writeCompensation (model, cords (model).back(), false);
     }

@@ -43,6 +43,8 @@ struct CanvasCord
     /** Latency compensation off (Rig cords): drawn with a break mark, two short ticks across
         the cord near its inlet. */
     bool uncompensated = false;
+    /** Drawn at half strength (Rig cords), except while pointed at or selected. */
+    bool faded = false;
 };
 
 /** The shared editor canvas in the Pure Data look (PLAN.md §5): white page, 1-px black
@@ -210,6 +212,8 @@ private:
     std::vector<CanvasCord> cords;
     std::set<std::string> selection;
     int selectedCord = -1;
+    int pointedCord = -1;  // the faded cord under the pointer: drawn at full strength
+    void setPointedCord (int cord);
 
     float zoom = 1.0f;
     yup::Point<float> offset { 40.0f, 30.0f };

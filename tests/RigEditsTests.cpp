@@ -252,3 +252,59 @@ TEST (RigEdits, BlockNamesAreOnlyLabels)
     edits::setName (m, a, "\xc3\xa9\xc3\xa9\xc3\xa9");
     EXPECT_EQ (layout::rigGraph (m).nodes[0].w, plain);
 }
+
+// A faded cord only looks different: saved, undone, pasted, and kept through insert and extract
+TEST (RigEdits, FadedCords)
+{
+    RigModel m;
+    m.addNode ("in", "Input");
+    m.addNode ("g", "Gain");
+    m.addNode ("out", "Output");
+    m.connect ("in", 0, "g", 0);
+    m.connect ("g", 0, "out", 0);
+    const auto faded = [&m] (const char* from, const char* to)
+    {
+        for (const auto& c : edits::cords (m))
+            if (c.getProperty (ids::from).toString() == from && c.getProperty (ids::to).toString() == to)
+                return edits::isFaded (c);
+        ADD_FAILURE() << "no cord " << from << " -> " << to;
+        return false;
+    };
+
+    edits::setFaded (m, 1, true);
+    EXPECT_FALSE (faded ("in", "g"));
+    EXPECT_TRUE (faded ("g", "out"));
+    RigModel loaded;
+    ASSERT_TRUE (RigModel::fromJsonString (m.toJsonString(), loaded).wasOk());
+    EXPECT_FALSE (edits::isFaded (edits::cords (loaded)[0]));
+    EXPECT_TRUE (edits::isFaded (edits::cords (loaded)[1]));
+
+    // One undo step each way; off writes nothing
+    EXPECT_TRUE (m.getUndoManager().undo());
+    EXPECT_FALSE (faded ("g", "out"));
+    EXPECT_TRUE (m.getUndoManager().redo());
+    EXPECT_TRUE (faded ("g", "out"));
+    edits::setFaded (m, 1, false);
+    EXPECT_EQ (m.toJsonString().indexOf ("faded"), -1);
+    edits::setFaded (m, 1, true);
+
+    // Inserted on: both halves; taken out again: one faded cord; undo restores
+    const auto x = edits::addBlock (m, "Gain", {}, 0, 0);
+    ASSERT_TRUE (edits::insertOnCord (m, x, 1));
+    EXPECT_TRUE (faded ("g", x.c_str()));
+    EXPECT_TRUE (faded (x.c_str(), "out"));
+    ASSERT_TRUE (edits::extractBlock (m, x));
+    EXPECT_TRUE (faded ("g", "out"));
+    EXPECT_FALSE (faded ("in", "g"));
+    EXPECT_TRUE (m.getUndoManager().undo());
+    EXPECT_TRUE (faded ("g", x.c_str()));
+
+    // Deleting a block between a plain and a faded cord leaves a plain one
+    edits::deleteBlocks (m, { "g" });
+    EXPECT_FALSE (faded ("in", x.c_str()));
+
+    // Paste keeps it
+    const auto pasted = edits::pasteBlocks (m, edits::copyBlocks (m, { x, "out" }), 10, 10);
+    ASSERT_EQ (pasted.size(), 2u);
+    EXPECT_TRUE (edits::isFaded (edits::cords (m).back()));
+}

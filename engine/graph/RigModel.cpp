@@ -43,7 +43,8 @@ const char* schemaJson = R"({
         "fromPort": { "type": "number", "default": 0, "minimum": 0 },
         "to": { "type": "string", "required": true },
         "toPort": { "type": "number", "default": 0, "minimum": 0 },
-        "compensate": { "type": "boolean", "default": true }
+        "compensate": { "type": "boolean", "default": true },
+        "faded": { "type": "boolean", "default": false }
       }
     }
   }

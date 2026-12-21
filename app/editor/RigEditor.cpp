@@ -258,7 +258,7 @@ void RigEditor::rebuild()
             const bool mod = entry != nullptr && fromPort >= 0 && fromPort < entry->numOutputs
                           && entry->outputKinds[static_cast<std::size_t> (fromPort)] == PortKind::mod;
             cords.push_back ({ from, fromPort, prop (c, ids::to), static_cast<int> (c.getProperty (ids::toPort)),
-                               mod ? CordStyle::mod : CordStyle::audio, ! edits::compensates (c) });
+                               mod ? CordStyle::mod : CordStyle::audio, ! edits::compensates (c), edits::isFaded (c) });
         }
     }
     canvas.setContent (std::move (boxes), std::move (cords));
@@ -652,7 +652,7 @@ void RigEditor::showCordMenu (int cordIndex, yup::Point<float> screen)
     if (cordIndex < 0 || cordIndex >= static_cast<int> (all.size()))
         return;
     const auto& cord = all[static_cast<std::size_t> (cordIndex)];
-    const bool on = edits::compensates (cord);
+    const bool on = edits::compensates (cord), faded = edits::isFaded (cord);
 
     // On: say how much delay it adds now (as last compiled)
     yup::String label ("Latency compensation");
@@ -672,8 +672,16 @@ void RigEditor::showCordMenu (int cordIndex, yup::Point<float> screen)
 
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
     menu->addItem (label, 1, true, on);
-    menu->show ([this, cordIndex, on] (int chosen)
+    menu->addItem ("Faded (50%)", 2, true, faded);
+    menu->show ([this, cordIndex, on, faded] (int chosen)
     {
+        if (chosen == 2)
+        {
+            edits::setFaded (session.getModelForEdit(), cordIndex, ! faded);
+            session.commit (false);  // only a look: the sound doesn't change
+            rebuild();
+            canvas.setSelection (canvas.getSelection());  // unselects the cord, so its new look shows
+        }
         if (chosen != 1)
             return;
         edits::setCompensation (session.getModelForEdit(), cordIndex, ! on);

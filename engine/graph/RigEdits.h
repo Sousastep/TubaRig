@@ -95,6 +95,12 @@ void disconnect (RigModel& model, int cordIndex);
 void setCompensation (RigModel& model, int cordIndex, bool on);
 bool compensates (const yup::DataTree& cord);
 
+/** A cord drawn at half strength, to quiet a busy canvas; the sound doesn't change. One undo
+    step. Kept when a block is inserted on the cord (both halves), copied or pasted; a cord that
+    closes a gap is faded if both sides were. */
+void setFaded (RigModel& model, int cordIndex, bool on);
+bool isFaded (const yup::DataTree& cord);
+
 /** Variant dropdown: the compiler hot-swaps the block (PLAN.md §6). */
 void setVariant (RigModel& model, const std::string& id, const std::string& variant);
 

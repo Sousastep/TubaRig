@@ -17,6 +17,7 @@ struct Kind;
             Param { id, value }        one per non-default parameter
             File { id, path }          one per file slot not at its default (a sample)
           Cord { from, fromPort, to, toPort, compensate }   compensate: only written when false
+          (and `faded`, only when true: the canvas draws the cord at half strength)
 
     Saved as *.tubarig.json: { "schemaVersion": 6, "kind": "rig", "rig": <DataTree JSON> };
     older files are migrated on load (engine/presets/).
@@ -73,7 +74,7 @@ namespace ids
 inline const yup::Identifier Rig ("Rig"), Node ("Node"), Param ("Param"), File ("File"), Cord ("Cord");
 inline const yup::Identifier name ("name"), id ("id"), type ("type"), variant ("variant"), x ("x"), y ("y"),
     value ("value"), path ("path"), from ("from"), fromPort ("fromPort"), to ("to"), toPort ("toPort"),
-    compensate ("compensate");
+    compensate ("compensate"), faded ("faded");
 } // namespace ids
 
 } // namespace tubarig

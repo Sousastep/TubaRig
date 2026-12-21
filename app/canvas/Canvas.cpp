@@ -108,6 +108,7 @@ void Canvas::setContent (std::vector<CanvasBox> newBoxes, std::vector<CanvasCord
 
     boxes = std::move (newBoxes);
     cords = std::move (newCords);
+    pointedCord = -1;  // until the pointer moves again, so a cord just faded shows it
 
     dragStart.clear();
     for (const auto& [id, start, now] : dragged)
@@ -457,10 +458,21 @@ void Canvas::timerCallback()
 void Canvas::mouseMove (const yup::MouseEvent& e)
 {
     setTooltipPort (portHelp ? portAt (e.getPosition()) : std::nullopt, e.getPosition());
+    const int c = boxAt (e.getPosition()) < 0 ? cordAt (e.getPosition()) : -1;
+    setPointedCord (c >= 0 && cords[static_cast<std::size_t> (c)].faded ? c : -1);
+}
+
+void Canvas::setPointedCord (int cord)
+{
+    if (cord == pointedCord)
+        return;
+    pointedCord = cord;
+    repaint();
 }
 
 void Canvas::mouseExit (const yup::MouseEvent&)
 {
+    setPointedCord (-1);
     setTooltipPort (std::nullopt, {});
 }
 
@@ -643,7 +655,8 @@ void Canvas::paintContent (yup::Graphics& g)
         const bool hovered = std::find (hoverCords.begin(), hoverCords.end(), static_cast<int> (i)) != hoverCords.end();
         const bool allowed = hovered && std::find (dropCords.begin(), dropCords.end(), static_cast<int> (i)) != dropCords.end();
         const bool lit = static_cast<int> (i) == selectedCord || hovered;
-        g.setStrokeColor (hovered && ! allowed ? red : (lit ? blue : (c.style == CordStyle::mod ? modColor : ink)));
+        const auto plain = c.style == CordStyle::mod ? modColor : ink;
+        g.setStrokeColor (hovered && ! allowed ? red : (lit ? blue : (c.faded && static_cast<int> (i) != pointedCord ? plain.withMultipliedAlpha (0.5f) : plain)));
         g.setStrokeWidth ((c.style == CordStyle::audio ? 2.0f : 1.0f) * std::max (1.0f, zoom) + (hovered ? 1.0f : 0.0f));
         const auto from = canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], c.fromPort));
         const auto to = canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], c.toPort));
