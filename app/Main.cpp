@@ -225,6 +225,27 @@ public:
         addChildComponent (bindingEditor);
         addChildComponent (activeBindings);
         bindingEditor.onLearned = [this] (const yup::String& what) { flash (what); };
+        bindingEditor.onShowRigBlock = [this] (const std::string& node)
+        {
+            // Select the Target's block on the Rig canvas: in Split view (the Rig side becomes
+            // active, so the Inspector shows it) if the Rig canvas isn't on screen. After the
+            // click, as Split view reparents the side panels.
+            yup::MessageManager::callAsync ([safe = yup::Component::SafePointer<MainComponent> (this), node]
+            {
+                if (safe == nullptr)
+                    return;
+                if (! safe->rig.getModel().findNode (yup::String (node)).isValid())
+                {
+                    safe->flash (yup::String ("no block ") + node + " in the rig");
+                    return;
+                }
+                if (! safe->rigEditor.isShowing())
+                    safe->setSplit (true);
+                if (safe->split && safe->view != View::rig)
+                    safe->setActiveSplitView (View::rig);
+                safe->rigEditor.select (node);
+            });
+        };
         rigEditor.getInspector().outputPairNames = [this] { return audio.getOutputPairNames(); };
         rigEditor.getInspector().inputChannelNames = [this] { return audio.getInputChannelNames(); };
         rigEditor.getInspector().onParamClicked = [this] (const std::string& node, const std::string& param, bool learn)

@@ -235,6 +235,9 @@ The human's notes after practising; one commit each.
 - Crossfade A/B: Fade A and Fade B (Equal power | Linear each), no JB; rig schema v10.
 - Re-lock (Stutter, LFO JB): 0–50 % never overshoots (zeta 1.5 → 1), 70 % 0.5, 90 % rings, 100 %
   unstable; for zeta >= 1 the loop never approaches the grid faster than w x err.
+- (12-21) Right-click a Target on the Bindings canvas: its Rig block is selected, revealed and
+  flashed (Split view opens with the Rig side active if the Rig canvas is hidden; a Target whose
+  block is gone flashes a message).
 - **Auto Gain** (I/O): Calibrate on, play your loudest; from the first note it listens Listen s,
   then the app sets Gain = Target − loudest 100 ms RMS and turns Calibrate off (one undo step).
 

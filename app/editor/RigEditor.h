@@ -42,6 +42,9 @@ public:
     /** Pans to (when the canvas shows) and flashes these blocks, after rebuilding a canvas
         left stale while hidden (AI control's edits). */
     void highlight (const std::set<std::string>& ids);
+    /** Selects this block (the Inspector shows it), pans to it and flashes it; false if the
+        shown rig has no such block. */
+    bool select (const std::string& id);
 
     /** Shows a candidate read-only (PLAN_CAPTURE 12e): its blocks and cords, `marked` ringed,
         no meters, the inspector locked; nullptr shows the live rig again. Call it again (same

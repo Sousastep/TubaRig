@@ -721,8 +721,12 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
 
     if (e.isRightButtonDown())
     {
-        if (boxAt (pos) >= 0)
+        if (const int i = boxAt (pos); i >= 0)
+        {
+            if (onBoxMenu)
+                onBoxMenu (boxes[static_cast<std::size_t> (i)].id, pos);
             return;
+        }
         if (const int c = cordAt (pos); c >= 0 && onCordMenu)
         {
             selectedCord = c;

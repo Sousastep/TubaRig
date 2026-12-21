@@ -296,6 +296,20 @@ void RigEditor::highlight (const std::set<std::string>& ids)
     canvas.flash (ids);
 }
 
+bool RigEditor::select (const std::string& id)
+{
+    if (preview == nullptr && session.getRevision() != shownRevision)
+        rebuild();
+    if (! shown().findNode (yup::String (id)).isValid())
+        return false;
+    canvas.setSelection ({ id });
+    inspector.show (id);
+    if (canvas.isShowing())
+        canvas.reveal ({ id });
+    canvas.flash ({ id });
+    return true;
+}
+
 void RigEditor::undo()
 {
     if (preview != nullptr)

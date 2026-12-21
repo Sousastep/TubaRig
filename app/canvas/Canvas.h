@@ -161,6 +161,8 @@ public:
     std::function<void (yup::Point<float> canvasPos, yup::Point<float> screen)> onBackgroundMenu;
     /** Right-click on a cord (not over a box): the cord is selected first. */
     std::function<void (int cordIndex, yup::Point<float> screen)> onCordMenu;
+    /** Right-click on a box (not in read-only mode). The selection is left as it is. */
+    std::function<void (const std::string& id, yup::Point<float> screen)> onBoxMenu;
 
     /** Extra painting per box after it is drawn (meters beside it). */
     std::function<void (yup::Graphics&, const CanvasBox&, yup::Rectangle<float> screen)> paintBoxExtras;

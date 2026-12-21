@@ -157,6 +157,14 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     };
     canvas.onKey = [this] (const yup::KeyPress& key) { return handleKey (key); };
     canvas.onBackgroundMenu = [this] (yup::Point<float> pos, yup::Point<float> screen) { showAddMenu (pos, screen); };
+    canvas.onBoxMenu = [this] (const std::string& id, yup::Point<float>)
+    {
+        const auto block = shown().findBlock (yup::String (id));
+        if (! block.isValid() || prop (block, bids::type) != "Target" || ! onShowRigBlock)
+            return;
+        if (const auto node = block.getProperty ("node").toString().toStdString(); ! node.empty())
+            onShowRigBlock (node);
+    };
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintValues (g, box, r); };
     canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
     {
