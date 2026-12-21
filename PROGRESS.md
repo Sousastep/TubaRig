@@ -241,6 +241,10 @@ The human's notes after practising; one commit each.
 - **Auto Gain** (I/O): Calibrate on, play your loudest; from the first note it listens Listen s,
   then the app sets Gain = Target − loudest 100 ms RMS and turns Calibrate off (one undo step).
 
+- (12-21) The AI's `arrange` is always its own undo step: refused inside a batch (call it after
+  `end_batch`; scope touched still means that batch's blocks), so one Cmd+Z drops a tidy you
+  dislike and keeps the build.
+
 **Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
 while it loads); right-click its waveform. Put Auto Gain after the Input, click Calibrate, play
 loud for 8 s: a flash says your loudest and the new Gain; nudge the interface knob and calibrate

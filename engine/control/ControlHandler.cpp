@@ -1783,6 +1783,10 @@ Reply Controller::arrange (const yup::var& args, Context& context)
         return Reply::failure ("which: \"rig\" or \"bindings\".");
     if (scope != "all" && scope != "touched" && scope != "ids")
         return Reply::failure ("scope: \"all\", \"touched\" or \"ids\".");
+    // A tidy is always its own undo step, so the human can take it back and keep the build
+    if (batch.open)
+        return Reply::failure ("Not inside a batch: end_batch first, then arrange (scope touched still means that batch's "
+                               "blocks), so the tidy is its own undo step.");
     noticeHandEdits (context);
     const bool bindings = which == "bindings";
     const auto exists = [&] (const std::string& id)
@@ -1791,7 +1795,7 @@ Reply Controller::arrange (const yup::var& args, Context& context)
     std::set<std::string> only;
     if (scope == "touched")
     {
-        const auto& touched = batch.open ? (bindings ? batch.bindings.touched : batch.rig.touched) : (bindings ? lastBindingsTouched : lastRigTouched);
+        const auto& touched = bindings ? lastBindingsTouched : lastRigTouched;
         for (const auto& id : touched)
             if (exists (id))
                 only.insert (id);

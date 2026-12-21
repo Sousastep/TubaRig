@@ -197,8 +197,9 @@ port counts and kinds) and `BindingModel` (via the binding registry: every wire 
 ### The `arrange` tool and the canvas command
 
 - **MCP:** `arrange { which: rig | bindings, scope: all | touched | ids }`. `touched` = the
-  blocks the current (or last) batch added or connected; `ids` = a list. Moves are one undo
-  step; the reply lists how many boxes moved. Reveals and flashes the arranged boxes, as edits do.
+  blocks the last batch added or connected; `ids` = a list. Moves are one undo step, always
+  apart from the build: refused inside a batch (2026-12-21, the human's wish: a tidy they
+  dislike comes back with one Cmd+Z, the build stays). The reply lists how many boxes moved. Reveals and flashes the arranged boxes, as edits do.
 - **Canvas:** **Shift+Cmd+Y** (Cmd+Y is align, so tidy sits beside it) and a right-click canvas
   menu item **Tidy layout**, in both editors: the selection if 2+ boxes are selected (the rest
   fixed), else everything. One undo step.

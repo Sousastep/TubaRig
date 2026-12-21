@@ -987,13 +987,21 @@ TEST (ControlEdits, ArrangeTidiesInOneUndoStep)
     EXPECT_FALSE (call (c, ctx, "arrange", args ({ { "scope", "ids" }, { "ids", unknown } })).ok);
     EXPECT_EQ (ctx.rigModel.toJsonString(), start);
 
-    // A batch builds, arranges what it touched, and still folds into one step
+    // A batch builds and folds into one step; arrange is refused inside it, then tidies what
+    // it touched as a step of its own
     ASSERT_TRUE (call (c, ctx, "begin_batch", object()).ok);
     const auto delay = idOf (call (c, ctx, "add_block", args ({ { "type", "Delay" }, { "x", 900 }, { "y", -400 } })));
     ASSERT_TRUE (call (c, ctx, "insert_on_cord", args ({ { "id", delay }, { "from", "gain" }, { "to", "out" } })).ok);
     const auto lfo = idOf (call (c, ctx, "add_block", args ({ { "type", "LFO" }, { "x", -700 }, { "y", 900 } })));
     ASSERT_TRUE (call (c, ctx, "connect", args ({ { "from", lfo }, { "to", "gain" }, { "to_port", 1 } })).ok);
-    auto r = call (c, ctx, "arrange", args ({ { "scope", "touched" } }));
+    EXPECT_FALSE (call (c, ctx, "arrange", args ({ { "scope", "touched" } })).ok) << "not inside a batch";
+    const auto built = ctx.rigModel.toJsonString();
+    auto r = call (c, ctx, "end_batch", object());
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_EQ (r.result.getProperty ("rig", yup::var()).getProperty ("folded", false), yup::var (true));
+    EXPECT_EQ (ctx.rigModel.toJsonString(), built);
+
+    r = call (c, ctx, "arrange", args ({ { "scope", "touched" } }));
     ASSERT_TRUE (r.ok) << r.error;
     EXPECT_GE (static_cast<int> (r.result.getProperty ("moved", 0)), 2);
     EXPECT_FALSE (ctx.lastReport.recompile);
@@ -1009,17 +1017,16 @@ TEST (ControlEdits, ArrangeTidiesInOneUndoStep)
     EXPECT_LT (node (delay, "y"), node ("out", "y")) << "above its target (out pushed down if needed)";
     EXPECT_EQ (node (lfo, "y"), node ("gain", "y")) << "the LFO beside the block it drives";
     EXPECT_GT (node (lfo, "x"), node ("gain", "x"));
-    const auto built = ctx.rigModel.toJsonString();
-    r = call (c, ctx, "end_batch", object());
-    ASSERT_TRUE (r.ok) << r.error;
-    EXPECT_EQ (r.result.getProperty ("rig", yup::var()).getProperty ("folded", false), yup::var (true));
-    EXPECT_EQ (ctx.rigModel.toJsonString(), built);
+    const auto tidied = ctx.rigModel.toJsonString();
     ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
-    EXPECT_EQ (ctx.rigModel.toJsonString(), start);
+    EXPECT_EQ (ctx.rigModel.toJsonString(), built) << "one Cmd+Z takes back the tidy only";
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
+    EXPECT_EQ (ctx.rigModel.toJsonString(), start) << "a second takes back the build";
     ASSERT_TRUE (ctx.rigModel.getUndoManager().redo());
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().redo());
+    EXPECT_EQ (ctx.rigModel.toJsonString(), tidied);
 
-    // touched after the batch: the last batch's blocks; all: everything, one undo step
-    EXPECT_TRUE (call (c, ctx, "arrange", args ({ { "scope", "touched" } })).ok);
+    // all: everything, one undo step
     const auto beforeAll = ctx.rigModel.toJsonString();
     const int commits = ctx.commits;
     r = call (c, ctx, "arrange", object());

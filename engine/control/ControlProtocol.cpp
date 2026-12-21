@@ -103,8 +103,9 @@ const std::vector<Tool>& tools()
         { "arrange", "Tidy a canvas",
           "Lays out the Rig or the Bindings canvas neatly (one undo step): rows top to bottom in signal order, "
           "cords running straight down where they can, modulators beside the block they drive. scope all (default): "
-          "every block; touched: only the blocks the current (or last) batch added, wired or changed, the rest stay "
-          "put; ids: only those listed. Use it after building instead of placing boxes with move_blocks.",
+          "every block; touched: only the blocks the last batch added, wired or changed, the rest stay put; ids: only "
+          "those listed. Always its own undo step: call it after end_batch, never inside a batch, so the user can "
+          "take the tidy back and keep the build. Use it instead of placing boxes with move_blocks.",
           R"json({"type":"object","properties":{"which":{"type":"string","enum":["rig","bindings"],"default":"rig"},"scope":{"type":"string","enum":["all","touched","ids"],"default":"all"},"ids":{"type":"array","items":{"type":"string"},"minItems":1}},"additionalProperties":false})json",
           false },
         { "undo", "Undo",
