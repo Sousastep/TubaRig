@@ -15,7 +15,7 @@
 namespace tubarig::layout
 {
 
-/** The label a Rig box shows: its type, and its variant after a space (an Output shows its
+/** The label a Rig box shows: its name if it has one, its type (unless the name says it), and its variant after a space (an Output shows its
     channel pair, "1-2"). The canvas draws the same text. */
 std::string rigLabel (const yup::DataTree& node);
 
@@ -23,8 +23,9 @@ std::string rigLabel (const yup::DataTree& node);
     (LFO, Env Follower, Env Window, Mod Crossfade, Pitch Tracker) is a side node. */
 Graph rigGraph (const RigModel& model);
 
-/** Every Bindings block and wire (no side nodes). */
-Graph bindingGraph (const BindingModel& model);
+/** Every Bindings block and wire (no side nodes). `rig`: its blocks' names show on the Targets
+    (bedits::summary), so they set the boxes' widths. */
+Graph bindingGraph (const BindingModel& model, const RigModel* rig = nullptr);
 
 /** The moves (id, new top-left) for the boxes a layout changed, for edits::moveBlocks /
     bedits::moveBlocks (one undo step). */
@@ -35,6 +36,6 @@ std::vector<std::pair<std::string, std::pair<float, float>>> movesFor (const Gra
 std::vector<std::string> tidyRig (RigModel& model, const std::set<std::string>& only = {});
 
 /** The same for the Bindings. */
-std::vector<std::string> tidyBindings (BindingModel& model, const std::set<std::string>& only = {});
+std::vector<std::string> tidyBindings (BindingModel& model, const std::set<std::string>& only = {}, const RigModel* rig = nullptr);
 
 } // namespace tubarig::layout

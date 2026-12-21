@@ -107,11 +107,14 @@ void GainStrip::paint (yup::Graphics& g)
     // the longest one needs (capped); the first meters move right so their labels fit on the left.
     constexpr float diag = 0.70710678f, maxLabelArea = 90.0f;
     const float lineH = text::lineHeight (font);
+    std::vector<yup::String> labels;
     std::vector<float> widths;
     float longest = 0.0f;
     for (const auto& [id, m] : shown)
     {
-        widths.push_back (text::width (yup::String (id), font));
+        const auto name = edits::nameOf (session.getModel(), id);
+        labels.push_back (yup::String (name.empty() ? id : name));
+        widths.push_back (text::width (labels.back(), font));
         longest = std::max (longest, widths.back());
     }
     const float labelArea = std::min (maxLabelArea, longest * diag + lineH * diag) + 4.0f;
@@ -132,7 +135,7 @@ void GainStrip::paint (yup::Graphics& g)
 
     for (std::size_t i = 0; i < shown.size(); ++i)
     {
-        const auto& [id, m] = shown[i];
+        const auto* m = shown[i].second;
         const float cx = left + slot * (static_cast<float> (i) + 0.5f);
         const float x = cx - barW * 0.5f;
 
@@ -190,7 +193,7 @@ void GainStrip::paint (yup::Graphics& g)
             g.addTransform (yup::AffineTransform::rotation (-0.78539816f, cx, labelY));
             g.setFillColor (ink);
             const float w = std::min (widths[i], (labelArea - 4.0f) / diag) + 2.0f;
-            text::fillLine (g, yup::String (id), font, { cx - w, labelY - lineH * 0.5f, w, lineH }, yup::Justification::centerRight);
+            text::fillLine (g, labels[i], font, { cx - w, labelY - lineH * 0.5f, w, lineH }, yup::Justification::centerRight);
         }
     }
 }

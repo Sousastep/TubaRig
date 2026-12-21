@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingEdits.h"
 
+#include "engine/graph/RigEdits.h"
+
 #include <cstdio>
 
 #include <algorithm>
@@ -324,7 +326,7 @@ void set (BindingModel& model, const std::string& id, const std::vector<std::pai
         model.set (yup::String (id), yup::String (key), value);
 }
 
-std::string summary (const yup::DataTree& block)
+std::string summary (const yup::DataTree& block, const RigModel* rig)
 {
     const auto* info = infoForType (str (block, bids::type));
     if (info == nullptr)
@@ -347,6 +349,8 @@ std::string summary (const yup::DataTree& block)
         }
         if (v.empty())
             continue;
+        if (spec.kind == SettingSpec::Kind::node && rig != nullptr)
+            v = edits::spokenName (*rig, v);
         s += (s.empty() || spec.kind == SettingSpec::Kind::param ? (s.empty() ? "" : ".") : " ") + v;
     }
     return s;

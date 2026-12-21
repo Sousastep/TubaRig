@@ -98,6 +98,19 @@ bool compensates (const yup::DataTree& cord);
 /** Variant dropdown: the compiler hot-swaps the block (PLAN.md §6). */
 void setVariant (RigModel& model, const std::string& id, const std::string& variant);
 
+/** The user's own name for a block ("Drum", "Bass line"): only a label, so the id, cords and
+    bindings don't change, and two blocks may share one. Trimmed, one line, at most
+    maxNameLength characters; "" removes it. One undo step; false (no step) if nothing changed. */
+constexpr int maxNameLength = 40;
+bool setName (RigModel& model, const std::string& id, const std::string& name);
+/** Its name, or "" (unnamed, or no such block). */
+std::string nameOf (const RigModel& model, const std::string& id);
+/** The name says the type already ("Drum delay" for a Delay), so labels don't repeat it. */
+bool nameSaysType (const std::string& name, const std::string& type);
+/** What to call a block away from its box (a Target, the meters' lists): "Drum Delay" (the name,
+    then the type unless the name says it), or its id when unnamed or missing. */
+std::string spokenName (const RigModel& model, const std::string& id);
+
 void moveBlock (RigModel& model, const std::string& id, float x, float y);
 /** Several blocks moved in one undo step (a drag of a selection, align, distribute). */
 void moveBlocks (RigModel& model, const std::vector<std::pair<std::string, std::pair<float, float>>>& moves);

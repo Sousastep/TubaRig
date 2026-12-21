@@ -50,6 +50,8 @@ public:
     virtual std::vector<MeterInfo> meters() const = 0;
     /** Params the bindings drive, with their live values. */
     virtual std::vector<Engine::BoundParam> boundParams() const { return {}; }
+    /** The blocks selected on the Rig canvas ("this one"). */
+    virtual std::vector<std::string> selection() const { return {}; }
     /** After every edit: save, recompile (if asked) and show it on its canvas. */
     virtual void committed (const EditReport&) {}
     /** Candidates, references, takes and renders (PLAN_CAPTURE 12e); nullptr where there are

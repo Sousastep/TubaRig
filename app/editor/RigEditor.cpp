@@ -225,6 +225,9 @@ void RigEditor::rebuild()
             const auto type = prop (c, ids::type);
             const auto* entry = findCatalogEntry (type, prop (c, ids::variant));
             b.label = yup::String (type);
+            const auto name = prop (c, ids::name);
+            b.name = yup::String (name);
+            b.nameSaysType = edits::nameSaysType (name, type);
             b.variant = yup::String (entry != nullptr ? entry->variant : prop (c, ids::variant));
             b.hasVariants = variantsOf (type).size() > 1;
             if (type == "Output")  // which device outputs: main vs monitor at a glance ("Output 3-4")
@@ -367,6 +370,15 @@ bool RigEditor::handleKey (const yup::KeyPress& key)
         const auto added = edits::pasteBlocks (session.getModelForEdit(), clipboard, d, d);
         commit();
         canvas.setSelection ({ added.begin(), added.end() });
+    }
+    else if (k == yup::KeyPress::textRKey)
+    {
+        const auto& sel = canvas.getSelection();
+        if (sel.size() == 1)
+        {
+            inspector.show (*sel.begin());
+            inspector.openNameEditor();
+        }
     }
     else if (k == yup::KeyPress::textAKey)
     {

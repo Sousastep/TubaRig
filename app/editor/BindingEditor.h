@@ -51,7 +51,7 @@ public:
 
     /** Shows a candidate's bindings read-only (PLAN_CAPTURE 12e), `marked` ringed, no live
         values, no settings panel; nullptr shows the live bindings again. */
-    void setPreview (const BindingModel* candidate, std::set<std::string> marked = {});
+    void setPreview (const BindingModel* candidate, std::set<std::string> marked = {}, const RigModel* candidateRig = nullptr);
     Canvas& getCanvas() noexcept { return canvas; }
     Palette& getPalette() noexcept { return palette; }
     BindingSettingsPanel& getSettingsPanel() noexcept { return settings; }
@@ -100,6 +100,11 @@ private:
     BindingSettingsPanel settings;
     Palette palette;
     int shownRevision = -1;
+    const RigModel* previewRig = nullptr;  // the candidate's rig: its names
+    const RigModel& shownRig() const { return preview != nullptr && previewRig != nullptr ? *previewRig : session.getModel(); }
+    int shownRigRevision = -1;
+    std::vector<yup::String> targetNames() const;  // what the boxes show of the Rig (blocks' names)
+    std::vector<yup::String> shownTargetNames;
     bool centreFirst = true, centrePending = false;
     std::vector<std::string> unresolved;
     std::map<std::string, std::vector<Signal>> values;

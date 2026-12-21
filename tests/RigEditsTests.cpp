@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "engine/bindings/BindingEdits.h"
+#include "engine/graph/LayoutModels.h"
 #include "engine/graph/RigEdits.h"
 
 #include <gtest/gtest.h>
@@ -194,4 +196,59 @@ TEST (RigEdits, InsertOnSeveralCords)
     for (const auto& c : edits::cords (m))
         toOutput += c.getProperty (ids::from).toString() == "delay" && c.getProperty (ids::to).toString() == "output" ? 1 : 0;
     EXPECT_EQ (toOutput, 2);
+}
+
+TEST (RigEdits, BlockNamesAreOnlyLabels)
+{
+    RigModel m;
+    const auto a = edits::addBlock (m, "Delay", "JB", 0, 0), b = edits::addBlock (m, "Delay", "JB", 0, 60);
+    ASSERT_TRUE (edits::connect (m, a, 0, b, 0));
+    EXPECT_EQ (edits::nameOf (m, b), "");
+    EXPECT_EQ (edits::spokenName (m, b), b);
+    EXPECT_EQ (edits::spokenName (m, "gone"), "gone");
+
+    EXPECT_TRUE (edits::setName (m, b, "  Drum\n"));
+    EXPECT_FALSE (edits::setName (m, b, "Drum"));  // unchanged: no undo step
+    EXPECT_FALSE (edits::setName (m, "gone", "Drum"));
+    EXPECT_EQ (edits::nameOf (m, b), "Drum");
+    EXPECT_EQ (edits::spokenName (m, b), "Drum Delay");
+    EXPECT_EQ (edits::cords (m).size(), 1u);  // the id and its cords stay
+    EXPECT_EQ (layout::rigLabel (m.findNode (yup::String (b))), "Drum Delay JB");
+
+    // A Target says which block, what it is and the param
+    BindingModel bindings;
+    const auto t = bedits::addBlock (bindings, "Target", 0, 0);
+    bedits::set (bindings, t, "node", yup::String (b));
+    bedits::set (bindings, t, "param", "feedback");
+    const auto target = bindings.findBlock (yup::String (t));
+    EXPECT_EQ (bedits::summary (target, &m), "Drum Delay.feedback");
+    EXPECT_EQ (bedits::summary (target), b + ".feedback");
+    EXPECT_GT (layout::bindingGraph (bindings, &m).nodes[0].w, layout::bindingGraph (bindings).nodes[0].w);
+
+    // A name that says the type isn't doubled
+    EXPECT_TRUE (edits::setName (m, a, "solo delay"));
+    EXPECT_EQ (edits::spokenName (m, a), "solo delay");
+    EXPECT_EQ (layout::rigLabel (m.findNode (yup::String (a))), "solo delay JB");
+
+    // Kept by a variant change, a copy and a file; too long is cut; undo and "" take it off
+    edits::setVariant (m, b, "Digital");
+    EXPECT_EQ (edits::nameOf (m, b), "Drum");
+    const auto pasted = edits::pasteBlocks (m, edits::copyBlocks (m, { b }), 20, 20);
+    ASSERT_EQ (pasted.size(), 1u);
+    EXPECT_EQ (edits::nameOf (m, pasted[0]), "Drum");
+    RigModel loaded;
+    ASSERT_TRUE (RigModel::fromJsonString (m.toJsonString(), loaded).wasOk());
+    EXPECT_EQ (edits::nameOf (loaded, b), "Drum");
+    EXPECT_TRUE (edits::setName (m, b, std::string (100, 'x')));
+    EXPECT_EQ (edits::nameOf (m, b).size(), static_cast<std::size_t> (edits::maxNameLength));
+    EXPECT_TRUE (m.getUndoManager().undo());
+    EXPECT_EQ (edits::nameOf (m, b), "Drum");
+    EXPECT_TRUE (edits::setName (m, b, ""));
+    EXPECT_FALSE (m.findNode (yup::String (b)).hasProperty (ids::name));
+
+    // Letters outside ASCII count once in the box's width
+    edits::setName (m, a, "abc");
+    const auto plain = layout::rigGraph (m).nodes[0].w;
+    edits::setName (m, a, "\xc3\xa9\xc3\xa9\xc3\xa9");
+    EXPECT_EQ (layout::rigGraph (m).nodes[0].w, plain);
 }

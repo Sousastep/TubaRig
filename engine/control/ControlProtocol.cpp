@@ -34,9 +34,10 @@ const std::vector<Tool>& tools()
           "ids are what bindings' Targets and get_rig use.",
           R"json({"type":"object","properties":{"type":{"type":"string","description":"Block type, as list_effect_blocks names it (e.g. \"Delay\")"},"variant":{"type":"string","description":"Variant name; omit for the type's default variant"}},"required":["type"],"additionalProperties":false})json" },
         { "get_rig", "Read the rig",
-          "The current Rig: every block (id, type, variant, canvas position, every parameter's current "
+          "The current Rig: every block (id, the user's own name for it if it has one, type, variant, canvas position, every parameter's current "
           "value; choice parameters by name, toggles as true/false) and every cord (index, from block and "
-          "outlet, to block and inlet; ports count from 0). Audio flows from Input blocks to Output blocks.",
+          "outlet, to block and inlet; ports count from 0). Audio flows from Input blocks to Output blocks. "
+          "`selected` lists the blocks selected on the canvas (what the user may mean by \"this one\").",
           noArgs },
         { "list_binding_blocks", "List binding block types",
           "Every binding block type, by palette group (Gamepad, MIDI, OSC, Shape, Logic, Rig, Tempo, "
@@ -95,6 +96,12 @@ const std::vector<Tool>& tools()
         { "set_variant", "Change a block's variant",
           "Swaps a block to another variant of its type (hot-swapped while playing). Params shared by role carry over.",
           R"json({"type":"object","properties":{"id":{"type":"string"},"variant":{"type":"string"}},"required":["id","variant"],"additionalProperties":false})json",
+          false },
+        { "set_block_name", "Name a block",
+          "Gives a block the user's own name for it (\"Drum\", \"Bass line\"), shown on its box, the Gain Strip and "
+          "the Targets that drive it; \"\" removes it. Only a label: every tool still takes the block's id. At most "
+          "40 characters.",
+          R"json({"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":false})json",
           false },
         { "move_blocks", "Move blocks",
           "Moves blocks on the Rig canvas (one undo step). Positions don't change the sound.",

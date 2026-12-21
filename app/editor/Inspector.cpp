@@ -54,6 +54,17 @@ Inspector::Inspector (RigSession& s, Engine& e)
 {
     addChildComponent (editAnchor);
     editAnchor.setWantsMouseEvents (false, false);  // only places the editor: clicks reach the rows
+    addChildComponent (nameAnchor);
+    nameAnchor.setWantsMouseEvents (false, false);
+    nameEditor.onCommit = [this] (const yup::String& typed)
+    {
+        if (preview != nullptr || ! edits::setName (session.getModelForEdit(), id, typed.toStdString()))
+            return;
+        session.commit (false);  // a name doesn't change the sound
+        repaint();
+        if (onCommitted)
+            onCommitted();
+    };
     valueEditor.onCommit = [this] (const yup::String& typed)
     {
         const auto* sp = specs();
@@ -83,6 +94,7 @@ void Inspector::show (const std::string& blockId)
     {
         id = blockId;
         valueEditor.close();
+        nameEditor.close();
         scroll = 0.0f;
         dragRow = -1;
         hoverRow = -1;
@@ -366,10 +378,20 @@ void Inspector::paint (yup::Graphics& g)
     }
 
     const auto node = model().findNode (yup::String (id));
-    g.fillFittedText (yup::String (id), font.withHeight (12.0f), { 10.0f, 4.0f, getWidth() - 20.0f, 18.0f }, yup::Justification::centerLeft);
+    const auto blockName = edits::nameOf (model(), id);
+    auto titleArea = yup::Rectangle<float> (10.0f, 4.0f, getWidth() - 20.0f, 18.0f);
+    if (hoverHeader && preview == nullptr)
+    {
+        const yup::String hint (blockName.empty() ? "click to name" : "click to rename");
+        g.setFillColor (dim);
+        text::fillLine (g, hint, font, titleArea.removeFromRight (text::width (hint, font) + 2.0f), yup::Justification::centerRight);
+        titleArea.removeFromRight (6.0f);
+        g.setFillColor (ink);
+    }
+    text::fillLine (g, yup::String (blockName.empty() ? id : blockName), font.withHeight (12.0f), titleArea, yup::Justification::centerLeft);
     g.setFillColor (dim);
-    g.fillFittedText (yup::String (prop (node, ids::type) + " " + prop (node, ids::variant)), font, { 10.0f, 22.0f, getWidth() - 20.0f, 16.0f },
-                      yup::Justification::centerLeft);
+    text::fillLine (g, yup::String (prop (node, ids::type) + " " + prop (node, ids::variant) + (blockName.empty() ? std::string() : "  (" + id + ")")), font,
+                    { 10.0f, 22.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
 
     for (std::size_t i = 0; i < s->size(); ++i)
     {
@@ -626,6 +648,11 @@ void Inspector::mouseDown (const yup::MouseEvent& e)
     dragRow = rowAt (e.getPosition());
     dragged = false;
     const auto* s = specs();
+    if (s != nullptr && e.getPosition().getY() < headerHeight)
+    {
+        openNameEditor();
+        return;
+    }
     if (dragRow < 0 || s == nullptr)
         return;
     if (dragRow >= static_cast<int> (s->size()))  // a file slot
@@ -725,6 +752,16 @@ void Inspector::mouseDoubleClick (const yup::MouseEvent& e)
     session.commit();
     if (onCommitted)
         onCommitted();
+}
+
+void Inspector::openNameEditor()
+{
+    if (preview != nullptr || specs() == nullptr)
+        return;
+    valueEditor.close();
+    nameAnchor.setBounds ({ 6.0f, 3.0f, getWidth() - 12.0f, 20.0f });
+    nameAnchor.setVisible (true);
+    nameEditor.open (nameAnchor, yup::String (edits::nameOf (model(), id)), this);
 }
 
 void Inspector::openValueEditor (int row)

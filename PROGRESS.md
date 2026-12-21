@@ -244,6 +244,11 @@ The human's notes after practising; one commit each.
 - **Auto Gain** (I/O): Calibrate on, play your loudest; from the first note it listens Listen s,
   then the app sets Gain = Target − loudest 100 ms RMS and turns Calibrate off (one undo step).
 
+- (12-21) **Block names:** click a Rig block's title in the Inspector (or Cmd+R) and type "Drum": the
+  box reads **Drum** Delay JB (type and variant dimmed), Targets `Drum Delay.feedback`, the Gain
+  Strip "Drum". Only a label (`edits::setName`, Node property `name`, no schema bump): ids, cords
+  and bindings don't change. A name that says the type ("Solo delay") doesn't repeat it. The AI
+  reads names and the canvas selection (`get_rig`: `name`, `selected`) and has `set_block_name`.
 - (12-21) The AI's `arrange` is always its own undo step: refused inside a batch (call it after
   `end_batch`; scope touched still means that batch's blocks), so one Cmd+Z drops a tidy you
   dislike and keeps the build.
@@ -260,4 +265,9 @@ without passing the beat; 70 % swings past once.
 - A block can't edit the rig: Auto Gain's result reaches the model through
   `MainComponent::pollAutoGains` (main window timer), so it calibrates only with the app's
   window open and the audio running; a calibration during a take isn't replayed.
+- Show a Rig block away from its box with `edits::spokenName`; box widths count the name
+  (`CanvasBox::heading`, `layout::rigLabel`, `bedits::summary (block, rig)`): change them together.
+- To try the app without touching the user's rig: copy the state files to a scratch home and run the
+  binary with `CFFIXED_USER_HOME=<home>` and `--no-audio`.
+- Running test shards with `&` from zsh nices them by 5, which fails `ControlRenderPool.CapAndCancel`.
 - Saved Re-lock values keep their numbers but not their feel (40 % no longer overshoots).

@@ -41,26 +41,31 @@ float readoutWidth (const BindingBlockInfo& info)
     return w;
 }
 
+/** Characters, not UTF-8 bytes (a block's name may hold any letters). */
+std::size_t chars (const std::string& s) { return static_cast<std::size_t> (yup::String (s).length()); }
+
 std::size_t labelChars (const std::string& label, const std::string& variant)
 {
-    return label.size() + (variant.empty() ? 0 : variant.size() + 1);
+    return chars (label) + (variant.empty() ? 0 : chars (variant) + 1);
 }
 } // namespace
 
 std::string rigLabel (const yup::DataTree& node)
 {
     const auto type = text (node, ids::type);
+    const auto name = text (node, ids::name);
+    const auto label = name.empty() ? type : (edits::nameSaysType (name, type) ? name : name + " " + type);
     if (type == "Output")
     {
         int first = 0;
         for (int i = 0; i < node.getNumChildren(); ++i)
             if (const auto p = node.getChild (i); p.getType() == ids::Param && text (p, ids::id) == "first_channel")
                 first = static_cast<int> (std::lround (static_cast<double> (p.getProperty (ids::value, 0.0))));
-        return type + " " + std::to_string (first + 1) + "-" + std::to_string (first + 2);
+        return label + " " + std::to_string (first + 1) + "-" + std::to_string (first + 2);
     }
     const auto* entry = findCatalogEntry (type, text (node, ids::variant));
     const auto variant = entry != nullptr ? entry->variant : text (node, ids::variant);
-    return variant.empty() ? type : type + " " + variant;
+    return variant.empty() ? label : label + " " + variant;
 }
 
 Graph rigGraph (const RigModel& model)
@@ -82,7 +87,7 @@ Graph rigGraph (const RigModel& model)
         n.numOutputs = entry != nullptr ? entry->numOutputs : 1;
         if (entry != nullptr && ! entry->outputKinds.empty())
             n.side = std::none_of (entry->outputKinds.begin(), entry->outputKinds.end(), [] (PortKind k) { return k == PortKind::audio; });
-        n.w = boxWidth (rigLabel (c).size(), n.numInputs, n.numOutputs);
+        n.w = boxWidth (chars (rigLabel (c)), n.numInputs, n.numOutputs);
         index[n.id] = static_cast<int> (g.nodes.size());
         g.nodes.push_back (std::move (n));
     }
@@ -98,7 +103,7 @@ Graph rigGraph (const RigModel& model)
     return g;
 }
 
-Graph bindingGraph (const BindingModel& model)
+Graph bindingGraph (const BindingModel& model, const RigModel* rig)
 {
     Graph g;
     std::map<std::string, int> index;
@@ -119,7 +124,7 @@ Graph bindingGraph (const BindingModel& model)
             n.numOutputs = static_cast<int> (info->outputs.size());
             n.readout = readoutWidth (*info);
         }
-        n.w = boxWidth (labelChars (type, bedits::summary (c)), n.numInputs, n.numOutputs);
+        n.w = boxWidth (labelChars (type, bedits::summary (c, rig)), n.numInputs, n.numOutputs);
         index[n.id] = static_cast<int> (g.nodes.size());
         g.nodes.push_back (std::move (n));
     }
@@ -171,9 +176,9 @@ std::vector<std::string> tidyRig (RigModel& model, const std::set<std::string>& 
     return apply (rigGraph (model), only, [&model] (const auto& moves) { edits::moveBlocks (model, moves); });
 }
 
-std::vector<std::string> tidyBindings (BindingModel& model, const std::set<std::string>& only)
+std::vector<std::string> tidyBindings (BindingModel& model, const std::set<std::string>& only, const RigModel* rig)
 {
-    return apply (bindingGraph (model), only, [&model] (const auto& moves) { bedits::moveBlocks (model, moves); });
+    return apply (bindingGraph (model, rig), only, [&model] (const auto& moves) { bedits::moveBlocks (model, moves); });
 }
 
 } // namespace tubarig::layout

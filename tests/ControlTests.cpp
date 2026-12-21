@@ -41,6 +41,9 @@ struct FakeContext final : Context
         lastReport = r;
     }
 
+    std::vector<std::string> selection() const override { return selected; }
+
+    std::vector<std::string> selected;
     std::vector<Engine::BoundParam> bound;
     int commits = 0;
     EditReport lastReport;
@@ -1250,4 +1253,37 @@ TEST (Control, McpSessionKeepsTheClientsName)
     ASSERT_TRUE (back.has_value());
     EXPECT_EQ (back->client, yup::String ("id42"));
     EXPECT_EQ (back->clientName, yup::String ("Claude Desktop"));
+}
+
+TEST (ControlEdits, BlockNamesAndSelection)
+{
+    FakeContext c;
+    const auto id = run (c, "add_block", args ({ { "type", "Delay" } })).getProperty ("id", "").toString();
+    auto rig = run (c, "get_rig");
+    EXPECT_FALSE (rig.hasProperty ("selected"));
+    EXPECT_FALSE (findById (rig["blocks"], "id", id)->hasProperty ("name"));
+
+    RigModel before;
+    ASSERT_TRUE (RigModel::fromJsonString (c.rigModel.toJsonString(), before).wasOk());
+    const int commits = c.commits;
+    EXPECT_EQ (run (c, "set_block_name", args ({ { "id", id }, { "name", "Drum" } })).getProperty ("name", "").toString(), yup::String ("Drum"));
+    EXPECT_EQ (c.commits, commits + 1);
+    EXPECT_FALSE (c.lastReport.recompile);
+    EXPECT_FALSE (handle ("set_block_name", args ({ { "id", "gone" }, { "name", "Drum" } }), c).ok);
+    EXPECT_FALSE (handle ("set_block_name", args ({ { "id", id } }), c).ok);
+    EXPECT_TRUE (takesTarget ("set_block_name"));
+
+    c.selected = { id.toStdString() };
+    rig = run (c, "get_rig");
+    EXPECT_EQ (findById (rig["blocks"], "id", id)->getProperty ("name", "").toString(), yup::String ("Drum"));
+    ASSERT_EQ (rig["selected"].size(), 1);
+    EXPECT_EQ (rig["selected"][0].toString(), id);
+
+    run (c, "add_binding_block", args ({ { "type", "Target" }, { "settings", args ({ { "node", id }, { "param", "feedback" } }) } }));
+    const auto bindings = run (c, "get_bindings");
+    EXPECT_EQ (bindings["blocks"][0]["summary"].toString(), yup::String ("Drum Delay.feedback"));
+    EXPECT_EQ (bindings["blocks"][0]["settings"]["node"].toString(), id);  // still by id
+
+    const auto diff = diffModels (before, c.bindingModel, c.rigModel, c.bindingModel);
+    EXPECT_EQ (diff["rig"]["changed"][0]["name"]["to"].toString(), yup::String ("Drum"));
 }

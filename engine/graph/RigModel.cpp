@@ -19,6 +19,7 @@ const char* schemaJson = R"({
         "id": { "type": "string", "required": true },
         "type": { "type": "string", "required": true },
         "variant": { "type": "string", "default": "" },
+        "name": { "type": "string", "default": "" },
         "x": { "type": "number", "default": 0 },
         "y": { "type": "number", "default": 0 }
       },

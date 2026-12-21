@@ -15,8 +15,8 @@ namespace tubarig
     the main path (the longest Input -> Output chain) by default, every block when "all" is
     on. Zones by RMS: green < -18 dBFS, yellow -18..-6, orange -6..-1; a red box latches
     above -1 dBFS peak until clicked (or C in the main window clears them all). A modulator's
-    meter is its 0..1 value, linear, in the solid mod colour (not an audio level). Block ids
-    run diagonally under the meters. */
+    meter is its 0..1 value, linear, in the solid mod colour (not an audio level). Block
+    names (ids where unnamed) run diagonally under the meters. */
 class GainStrip final : public yup::Component
 {
 public:

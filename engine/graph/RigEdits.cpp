@@ -501,6 +501,41 @@ void setVariant (RigModel& model, const std::string& id, const std::string& vari
     tx.setProperty (ids::variant, yup::String (variant));
 }
 
+bool setName (RigModel& model, const std::string& id, const std::string& name)
+{
+    auto node = model.findNode (yup::String (id));
+    const auto clean = yup::String (name).replaceCharacters ("\r\n\t", "   ").trim().substring (0, maxNameLength).trimEnd();
+    if (! node.isValid() || node.getProperty (ids::name, "").toString() == clean)
+        return false;
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Name block");
+    auto tx = node.beginTransaction (&model.getUndoManager());
+    if (clean.isEmpty())
+        tx.removeProperty (ids::name);
+    else
+        tx.setProperty (ids::name, clean);
+    return true;
+}
+
+std::string nameOf (const RigModel& model, const std::string& id)
+{
+    const auto node = model.findNode (yup::String (id));
+    return node.isValid() ? node.getProperty (ids::name, "").toString().toStdString() : std::string();
+}
+
+bool nameSaysType (const std::string& name, const std::string& type)
+{
+    return yup::String (name).containsWholeWordIgnoreCase (yup::String (type));
+}
+
+std::string spokenName (const RigModel& model, const std::string& id)
+{
+    const auto name = nameOf (model, id);
+    if (name.empty())
+        return id;
+    const auto type = str (model.findNode (yup::String (id)), ids::type);
+    return nameSaysType (name, type) ? name : name + " " + type;
+}
+
 void moveBlock (RigModel& model, const std::string& id, float x, float y)
 {
     auto node = model.findNode (yup::String (id));

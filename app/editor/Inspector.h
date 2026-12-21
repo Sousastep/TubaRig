@@ -30,6 +30,9 @@ namespace tubarig
     its channel names; 1-2 to 15-16 without a device) instead of a slider; an Input block's
     `channel` is a menu of the device's (mono) input channels (1 to 16 without a device).
 
+    The title is the block's name, or its id until it has one: click it (or Cmd+R on the canvas)
+    to type a name, which its box, the Gain Strip, Targets and the AI's tools then show.
+
     A block's file slots (a Drum Sampler's samples) follow its parameters as menu rows: the
     factory sample, the built-in sound, or a WAV file chosen from disk. A file that can't be
     read is shown in red (the block plays its built-in sound).
@@ -50,8 +53,10 @@ public:
         the help panel while it's there. */
     void showPaletteHelp (const CatalogEntry* entry);
 
-    /** A value is being typed. */
-    bool isEditing() const noexcept { return valueEditor.isOpen(); }
+    /** A value or the name is being typed. */
+    bool isEditing() const noexcept { return valueEditor.isOpen() || nameEditor.isOpen(); }
+    /** Types the shown block's name over its title. */
+    void openNameEditor();
     /** Shows a candidate's values read-only (nullptr: the live rig again). */
     void setPreview (const RigModel* candidate)
     {
@@ -134,6 +139,8 @@ private:
     yup::InPlaceTextEditor valueEditor;  // right-click: type a value
     yup::Component editAnchor;
     std::string editParam;
+    yup::InPlaceTextEditor nameEditor;  // a click on the title: the block's name
+    yup::Component nameAnchor;
 
     mutable const std::vector<ParamSpec>* laidOut = nullptr;
     mutable std::vector<float> tops;

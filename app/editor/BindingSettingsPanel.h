@@ -68,7 +68,7 @@ private:
     Engine& engine;
     std::string id;
     std::string paletteType;  // hovered in the palette
-    int shownRevision = -1;
+    int shownRevision = -1, shownRigRevision = -1;
     yup::PopupMenu::Ptr menu;
     yup::InPlaceTextEditor textEditor;
     yup::Component editAnchor;

@@ -137,7 +137,7 @@ void Canvas::clearSelection()
 yup::Rectangle<float> Canvas::boxBounds (const CanvasBox& box) const
 {
     // The tidy layout sizes boxes the same way (engine/graph/Layout.h)
-    const auto chars = static_cast<std::size_t> (box.label.length() + (box.variant.isEmpty() ? 0 : box.variant.length() + 1));
+    const auto chars = static_cast<std::size_t> (box.heading().length() + (box.variant.isEmpty() ? 0 : box.variant.length() + 1));
     return { box.pos.getX(), box.pos.getY(), layout::boxWidth (chars, box.numInputs, box.numOutputs), boxHeight };
 }
 
@@ -534,15 +534,31 @@ void Canvas::paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) co
     g.setFillColor (colour);
     const auto f = font.withHeight (fontHeight * zoom);
     auto text = r.reduced (5.0f * zoom, 0.0f);
-    const yup::String displayLabel = (box.error && nonColor) ? ("! " + box.label) : box.label;
+    const yup::String displayLabel = (box.error && nonColor) ? ("! " + box.heading()) : box.heading();
+    const auto detail = box.name.isEmpty() || hc || nonColor ? colour : colour.withAlpha (0.7f);  // after a name
+    const auto paintHeading = [&] (yup::Rectangle<float> area)
+    {
+        if (box.name.isEmpty() || box.nameSaysType)
+        {
+            g.fillFittedText (displayLabel, f, area, yup::Justification::centerLeft);
+            return;
+        }
+        // The user's name, then the type, dimmer
+        const float labelW = static_cast<float> (box.label.length()) * fontHeight * 0.6f * zoom;
+        const float nameW = static_cast<float> (displayLabel.length()) * fontHeight * 0.6f * zoom - labelW;
+        g.fillFittedText (displayLabel.dropLastCharacters (box.label.length() + 1), f, area.removeFromLeft (nameW), yup::Justification::centerLeft);
+        g.setFillColor (detail);
+        g.fillFittedText (box.label, f, area, yup::Justification::centerLeft);
+    };
     if (box.variant.isEmpty())
     {
-        g.fillFittedText (displayLabel, f, text, yup::Justification::centerLeft);
+        paintHeading (text);
     }
     else
     {
         const float labelW = static_cast<float> (displayLabel.length() + 1) * fontHeight * 0.6f * zoom;
-        g.fillFittedText (displayLabel, f, text.removeFromLeft (labelW), yup::Justification::centerLeft);
+        paintHeading (text.removeFromLeft (labelW));
+        g.setFillColor (detail);
         // The variant reads like a Pd message argument; underlined when it opens a menu
         g.fillFittedText (box.variant, f, text, yup::Justification::centerLeft);
         if (box.hasVariants)
@@ -757,7 +773,7 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
         if (box.hasVariants && ! e.getModifiers().isShiftDown() && onVariantClicked)
         {
             const auto r = boxScreenBounds (box);
-            const float x0 = r.getX() + (5.0f + static_cast<float> (box.label.length() + 1) * fontHeight * 0.6f) * zoom;
+            const float x0 = r.getX() + (5.0f + static_cast<float> (box.heading().length() + 1) * fontHeight * 0.6f) * zoom;
             if (pos.getX() >= x0)
             {
                 onVariantClicked (box.id, { x0, r.getY(), r.getRight() - x0, r.getHeight() });

@@ -483,10 +483,11 @@ public:
             auto* block = dynamic_cast<AutoGainBlock*> (v.node.get());
             if (block == nullptr)
                 continue;
+            const yup::String spoken (edits::spokenName (rig.getModel(), v.id));
             const auto state = block->getState();
             auto& shown = autoGainStates[v.id];
             if (state == AutoGainBlock::State::listening && shown != state)
-                flash (yup::String (v.id) + ": listening - play as loud as you will ("
+                flash (spoken + ": listening - play as loud as you will ("
                        + yup::String (static_cast<int> (std::lround (block->getParam (AutoGainBlock::listenSeconds)))) + " s)");
             shown = state;
 
@@ -496,13 +497,13 @@ public:
             auto& model = rig.getModelForEdit();
             model.getUndoManager().beginNewTransaction ("Calibrate " + yup::String (v.id));
             if (loudestDb < -200.0f)
-                flash (yup::String (v.id) + ": heard nothing, Gain unchanged");
+                flash (spoken + ": heard nothing, Gain unchanged");
             else
             {
                 const float target = block->getParam (AutoGainBlock::targetDb);
                 const float gainDb = AutoGainBlock::gainFor (loudestDb, target);
                 edits::setParam (model, v.id, "gain_db", gainDb, false);
-                flash (yup::String (v.id) + ": your loudest was " + yup::String (loudestDb, 1) + " dBFS, Gain now "
+                flash (spoken + ": your loudest was " + yup::String (loudestDb, 1) + " dBFS, Gain now "
                        + (gainDb >= 0.0f ? "+" : "") + yup::String (gainDb, 1) + " dB (cmd+Z undoes it)");
             }
             edits::setParam (model, v.id, "calibrate", 0.0f, false);
@@ -1431,6 +1432,14 @@ private:
         RigModel& rig() override { return owner.rig.getModelForEdit(); }
         control::Studio* studio() override { return &owner.studio; }
 
+        std::vector<std::string> selection() const override
+        {
+            if (owner.rigEditor.isPreviewing())
+                return {};  // the canvas shows a candidate
+            const auto& sel = owner.rigEditor.getCanvas().getSelection();
+            return { sel.begin(), sel.end() };
+        }
+
         std::vector<Engine::BoundParam> boundParams() const override { return owner.audio.getEngine().getBoundParams(); }
 
         void committed (const control::EditReport& report) override
@@ -1590,7 +1599,7 @@ private:
             for (const auto& id : ids (d["bindings"]["changed"], true))
                 bindingsMarked.insert (id);
             rigEditor.setPreview (&c->rig, rigMarked);
-            bindingEditor.setPreview (&c->bindings, bindingsMarked);
+            bindingEditor.setPreview (&c->bindings, bindingsMarked, &c->rig);
             if (view == View::perform)
                 showView (View::rig);
         }

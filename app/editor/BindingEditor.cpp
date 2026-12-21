@@ -6,6 +6,7 @@
 #include "engine/bindings/BindingDescriptions.h"
 #include "engine/graph/Arrange.h"
 #include "engine/graph/LayoutModels.h"
+#include "engine/graph/RigEdits.h"
 
 #include <algorithm>
 #include <cmath>
@@ -225,7 +226,7 @@ void BindingEditor::tidy()
 {
     const auto& sel = canvas.getSelection();
     const std::set<std::string> only = sel.size() >= 2 ? std::set<std::string> (sel.begin(), sel.end()) : std::set<std::string> {};
-    if (layout::tidyBindings (session.getBindingsForEdit(), only).empty())
+    if (layout::tidyBindings (session.getBindingsForEdit(), only, &session.getModel()).empty())
         return;
     session.commitBindings (false);
     rebuild();
@@ -278,6 +279,8 @@ void BindingEditor::rebuild()
 {
     const bool first = shownRevision < 0;
     shownRevision = session.getBindingRevision();
+    shownRigRevision = session.getRevision();
+    shownTargetNames = targetNames();
 
     const auto& model = shown();
     std::vector<CanvasBox> boxes;
@@ -292,7 +295,7 @@ void BindingEditor::rebuild()
             b.id = prop (c, bids::id);
             const auto* info = bedits::infoForType (prop (c, bids::type));
             b.label = yup::String (prop (c, bids::type));
-            b.variant = yup::String (bedits::summary (c));
+            b.variant = yup::String (bedits::summary (c, &shownRig()));
             b.pos = { static_cast<float> (static_cast<double> (c.getProperty (bids::x))), static_cast<float> (static_cast<double> (c.getProperty (bids::y))) };
             b.numInputs = info != nullptr ? static_cast<int> (info->inputs.size()) : 0;
             b.numOutputs = info != nullptr ? static_cast<int> (info->outputs.size()) : 0;
@@ -315,16 +318,27 @@ void BindingEditor::rebuild()
     }
 }
 
-void BindingEditor::setPreview (const BindingModel* candidate, std::set<std::string> marked)
+void BindingEditor::setPreview (const BindingModel* candidate, std::set<std::string> marked, const RigModel* candidateRig)
 {
     const bool entering = preview == nullptr && candidate != nullptr;
     preview = candidate;
+    previewRig = candidate != nullptr ? candidateRig : nullptr;
     canvas.setReadOnly (candidate != nullptr);
     canvas.setMarked (candidate != nullptr ? std::move (marked) : std::set<std::string> {});
     if (entering)
         canvas.clearSelection();
     rebuild();
     repaint();
+}
+
+std::vector<yup::String> BindingEditor::targetNames() const
+{
+    std::vector<yup::String> names;
+    const auto& tree = shown().getTree();
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+        if (const auto node = prop (tree.getChild (i), yup::Identifier ("node")); ! node.empty())
+            names.push_back (yup::String (edits::spokenName (shownRig(), node)));
+    return names;
 }
 
 void BindingEditor::update (bool live)
@@ -335,6 +349,16 @@ void BindingEditor::update (bool live)
         unresolved = std::move (nowUnresolved);
         rebuild();
         repaint();
+    }
+    // A Rig block named (or renamed, or undone): the Targets that drive it read differently
+    if (session.getRevision() != shownRigRevision)
+    {
+        shownRigRevision = session.getRevision();
+        if (targetNames() != shownTargetNames)
+        {
+            rebuild();
+            repaint();
+        }
     }
     // The number boxes repaint when a value moves (or a square's blink starts or ends)
     auto nowValues = engine.getBindingValues();

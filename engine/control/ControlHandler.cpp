@@ -306,7 +306,7 @@ Reply describeEffectBlock (const var& args)
     return Reply::success (r);
 }
 
-Reply getRig (const RigModel& model, const std::vector<Engine::BoundParam>& bound)
+Reply getRig (const RigModel& model, const std::vector<Engine::BoundParam>& bound, const std::vector<std::string>& selection)
 {
     const auto& tree = model.getTree();
     yup::Array<var> nodes;
@@ -321,6 +321,8 @@ Reply getRig (const RigModel& model, const std::vector<Engine::BoundParam>& boun
 
         auto node = object();
         set (node, "id", n.getProperty (ids::id));
+        if (const auto name = n.getProperty (ids::name, "").toString(); name.isNotEmpty())
+            set (node, "name", name);
         set (node, "type", yup::String (type));
         if (e != nullptr && ! e->variant.empty())
             set (node, "variant", yup::String (e->variant));
@@ -407,6 +409,8 @@ Reply getRig (const RigModel& model, const std::vector<Engine::BoundParam>& boun
     set (r, "name", tree.getProperty (ids::name, ""));
     set (r, "blocks", nodes);
     set (r, "cords", cords);
+    if (! selection.empty())
+        set (r, "selected", strings (selection));
     return Reply::success (r);
 }
 
@@ -538,7 +542,7 @@ Reply describeBindingBlock (const var& args)
     return Reply::success (r);
 }
 
-Reply getBindings (const BindingModel& model)
+Reply getBindings (const BindingModel& model, const RigModel& rig)
 {
     const auto& tree = model.getTree();
     yup::Array<var> blocks;
@@ -562,7 +566,7 @@ Reply getBindings (const BindingModel& model)
             set (settings, name.toString().toRawUTF8(), value.isDouble() ? number (static_cast<double> (value)) : value);
         }
         set (block, "settings", settings);
-        set (block, "summary", yup::String (bedits::summary (b)));
+        set (block, "summary", yup::String (bedits::summary (b, &rig)));
         if (bedits::infoForType (b.getProperty (bids::type).toString().toStdString()) == nullptr)
             set (block, "error", "unknown block type");
         blocks.add (block);
@@ -604,13 +608,15 @@ Reply getBindings (const BindingModel& model)
     return Reply::success (r);
 }
 
-Reply getMeters (const Context& context)
+Reply getMeters (Context& context)
 {
     yup::Array<var> list;
     for (const auto& m : context.meters())
     {
         auto o = object();
         set (o, "id", yup::String (m.id));
+        if (const auto name = edits::nameOf (context.rig(), m.id); ! name.empty())
+            set (o, "name", yup::String (name));
         if (m.modulator)
             set (o, "value", number (m.value));
         else
@@ -650,6 +656,8 @@ Reply status (Context& context)
     set (rigInfo, "name", rig.getProperty (ids::name, ""));
     set (rigInfo, "blocks", count (rig, ids::Node));
     set (rigInfo, "cords", count (rig, ids::Cord));
+    if (const auto selected = context.selection(); ! selected.empty())
+        set (rigInfo, "selected", strings (selected));
     set (r, "rig", rigInfo);
     auto bindingInfo = object();
     set (bindingInfo, "name", bindings.getProperty (bids::name, ""));
@@ -897,13 +905,13 @@ Reply Controller::handle (const yup::String& tool, const yup::var& args, Context
     if (tool == "describe_effect_block")
         return describeEffectBlock (args);
     if (tool == "get_rig")
-        return getRig (context.rig(), context.boundParams());
+        return getRig (context.rig(), context.boundParams(), context.selection());
     if (tool == "list_binding_blocks")
         return listBindingBlocks (args);
     if (tool == "describe_binding_block")
         return describeBindingBlock (args);
     if (tool == "get_bindings")
-        return getBindings (context.bindings());
+        return getBindings (context.bindings(), context.rig());
     if (tool == "get_meters")
         return getMeters (context);
     if (tool == "add_binding_block" || tool == "delete_binding_blocks" || tool == "connect_binding" || tool == "disconnect_binding"
@@ -1113,6 +1121,25 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
         set (r, "id", yup::String (id));
         set (r, "variant", yup::String (variant));
         report.blocks = { id };
+        return done();
+    }
+
+    if (tool == "set_block_name")
+    {
+        const auto id = argText (args, "id");
+        if (! model.findNode (yup::String (id)).isValid())
+            return noBlock (id);
+        if (! args.getProperty ("name", var()).isString())
+            return Reply::failure ("Give name (\"\" removes it).");
+        const auto previous = edits::nameOf (model, id);
+        const bool changed = edits::setName (model, id, argText (args, "name"));
+        set (r, "id", yup::String (id));
+        set (r, "name", yup::String (edits::nameOf (model, id)));
+        set (r, "previous", yup::String (previous));
+        if (! changed)
+            return Reply::success (r);
+        report.blocks = { id };
+        report.recompile = false;
         return done();
     }
 
@@ -1588,7 +1615,7 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
         if (! applySettings (context, id, args.getProperty ("settings", var()), problem, notes))
             return Reply::failure (yup::String (problem));
         set (r, "id", yup::String (id));
-        set (r, "summary", yup::String (bedits::summary (model.findBlock (yup::String (id)))));
+        set (r, "summary", yup::String (bedits::summary (model.findBlock (yup::String (id)), &context.rig())));
         if (! notes.empty())
             set (r, "warnings", strings (notes));
         report.blocks = { id };
@@ -1704,7 +1731,7 @@ Reply Controller::endBatch (Context& context)
 
 std::pair<float, float> Controller::provisionalPlace (Context& context, bool bindings) const
 {
-    const auto g = bindings ? layout::bindingGraph (context.bindings()) : layout::rigGraph (context.rig());
+    const auto g = bindings ? layout::bindingGraph (context.bindings(), &context.rig()) : layout::rigGraph (context.rig());
     if (g.nodes.empty())
         return { 0.0f, 0.0f };
     float right = std::numeric_limits<float>::lowest(), top = std::numeric_limits<float>::max();
@@ -1717,7 +1744,7 @@ std::vector<std::string> Controller::placeFromCords (Context& context, bool bind
                                                      const yup::String& startJson, const char* label)
 {
     auto& placed = bindings ? agentPlacedBindings : agentPlacedRig;
-    auto g = bindings ? layout::bindingGraph (context.bindings()) : layout::rigGraph (context.rig());
+    auto g = bindings ? layout::bindingGraph (context.bindings(), &context.rig()) : layout::rigGraph (context.rig());
     // Forget blocks that are gone or that the user has moved since
     for (auto it = placed.begin(); it != placed.end();)
     {
@@ -1818,7 +1845,7 @@ Reply Controller::arrange (const yup::var& args, Context& context)
             return Reply::failure ("scope \"ids\": give ids, a list of block ids.");
     }
 
-    const auto moved = bindings ? layout::tidyBindings (context.bindings(), only) : layout::tidyRig (context.rig(), only);
+    const auto moved = bindings ? layout::tidyBindings (context.bindings(), only, &context.rig()) : layout::tidyRig (context.rig(), only);
     auto r = object();
     set (r, "moved", static_cast<int> (moved.size()));
     if (moved.empty())
@@ -1965,6 +1992,14 @@ var diffModels (const RigModel& fromRig, const BindingModel& fromBindings, const
                     set (e, "params", params);
                     any = true;
                 }
+            }
+            if (const auto from = str (na, ids::name), to = str (nb, ids::name); from != to)
+            {
+                auto pair = object();
+                set (pair, "from", yup::String (from));
+                set (pair, "to", yup::String (to));
+                set (e, "name", pair);
+                any = true;
             }
             if (filesOf (na) != filesOf (nb))
             {

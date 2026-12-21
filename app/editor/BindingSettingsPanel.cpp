@@ -63,7 +63,7 @@ BindingSettingsPanel::BindingSettingsPanel (RigSession& s, Engine& e)
 
 void BindingSettingsPanel::show (const std::string& blockId)
 {
-    if (blockId != id || session.getBindingRevision() != shownRevision)
+    if (blockId != id || session.getBindingRevision() != shownRevision || session.getRevision() != shownRigRevision)
     {
         if (blockId != id)
         {
@@ -73,6 +73,7 @@ void BindingSettingsPanel::show (const std::string& blockId)
         }
         id = blockId;
         shownRevision = session.getBindingRevision();
+        shownRigRevision = session.getRevision();  // a Target's block may have a new name
         repaint();
     }
 }
@@ -158,6 +159,8 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
             else
                 v = spec.kind == SettingSpec::Kind::text ? yup::String (spec.defText) : "(choose)";
         }
+        else if (spec.kind == SettingSpec::Kind::node)
+            v = yup::String (edits::spokenName (session.getModel(), v.toStdString()));
         g.setStrokeColor (ink);
         g.strokeRect (r);
         g.setFillColor (isDefault ? dim : ink);
@@ -391,7 +394,8 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
                 if (rig.getChild (i).getType() == ids::Node)
                 {
                     const auto nid = rig.getChild (i).getProperty (ids::id).toString().toStdString();
-                    items.push_back ({ nid, nid + "  (" + rig.getChild (i).getProperty (ids::type).toString().toStdString() + ")" });
+                    const auto spoken = edits::spokenName (session.getModel(), nid);
+                    items.push_back ({ nid, spoken + "  (" + (spoken != nid ? nid : rig.getChild (i).getProperty (ids::type).toString().toStdString()) + ")" });
                 }
             break;
         case SettingSpec::Kind::param:

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "engine/bindings/BindingModel.h"
+#include "engine/graph/RigModel.h"
 
 namespace tubarig::bedits
 {
@@ -53,8 +54,9 @@ std::vector<yup::DataTree> wires (const BindingModel& model);
 const BindingBlockInfo* infoFor (const BindingModel& model, const std::string& id);
 const BindingBlockInfo* infoForType (const std::string& type);
 
-/** "delay.feedback", "a", "scaled_radial": the settings marked inLabel, for the box. */
-std::string summary (const yup::DataTree& block);
+/** "delay.feedback", "a", "scaled_radial": the settings marked inLabel, for the box.
+    With the rig, a named Rig block reads by its name: "Drum Delay.feedback" (edits::spokenName). */
+std::string summary (const yup::DataTree& block, const RigModel* rig = nullptr);
 
 /** The type of a block's output port (for cord styles). */
 PortType outputType (const BindingModel& model, const std::string& id, int port);

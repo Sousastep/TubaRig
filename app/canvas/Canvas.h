@@ -23,6 +23,10 @@ struct CanvasBox
     yup::Point<float> pos;  // top-left, canvas units
     int numInputs = 0, numOutputs = 0;
     std::vector<bool> modInputs, modOutputs;  // modulation ports: drawn in the mod colour
+    yup::String name {};        // the user's own name, first and in ink; label and variant are dimmed after it
+    bool nameSaysType = false;  // the name holds the label ("Drum delay"): the label isn't repeated
+    /** What comes before the variant: "Drum Delay". */
+    yup::String heading() const { return name.isEmpty() ? label : (nameSaysType ? name : name + " " + label); }
     bool error = false;  // drawn red (e.g. a binding Target whose parameter is gone)
 };
 
