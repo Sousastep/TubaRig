@@ -18,7 +18,7 @@ void addTimeAndSpace (std::vector<Block>& b)
                                        "Feedback settings get the same boost, so they ring a little longer." },
                      { "lowcut_hz", "Thins the echoes below this frequency, in Hz, so they don't muddy the low end." },
                      { "tone_hz", "Darkens the echoes above this frequency, in Hz." },
-                     { "delay_send", "How much of your sound goes into the delay, in dB (-60 = none). Turn it down and the "
+                     { "delay_send", "How much of your sound goes into the delay, in dB (-inf = none). Turn it down and the "
                                      "echoes already going keep ringing. Your dry sound isn't affected." },
                      { "trim_out", "How loud the echoes are (the wet outlet), in dB. The dry outlet isn't affected." },
                      { "bypass", "Off: the dry outlet plays your sound; the echoes already going ring out." },
@@ -65,7 +65,7 @@ void addTimeAndSpace (std::vector<Block>& b)
                    { { "drive_db", "How hard the echoes hit the input, in dB: grit, and it keeps runaway feedback in check." },
                      { "clock_mod_hz", "How fast the clock wobbles, in Hz (chorus-like movement in the echoes)." },
                      { "clock_mod", "How much the clock wobbles, in %." },
-                     { "hiss_db", "The chip's background hiss, in dB." } } });
+                     { "hiss_db", "The chip's background hiss, in dB. -inf = off." } } });
     b.push_back ({ "Delay", "Reverse",
                    "Every echo plays backwards, like a tape reversed: swells that rise into each note.",
                    "sousa_fx_generator dly_reverse_echo (rated 5, the human's own).",
@@ -94,7 +94,7 @@ void addTimeAndSpace (std::vector<Block>& b)
                      { "reverse", "The chance that a grain plays backwards, in %." },
                      { "feedback", "Feeds the cloud back into itself, in %." },
                      { "lowcut_hz", "Thins the grains below this frequency, in Hz." },
-                     { "delay_send", "How much of your sound goes into the cloud, in dB (-60 = none). Turn it down and the "
+                     { "delay_send", "How much of your sound goes into the cloud, in dB (-inf = none). Turn it down and the "
                                      "cloud already going keeps sounding. Your dry sound isn't affected." },
                      { "trim_out", "How loud the cloud is (the wet outlet), in dB. The dry outlet isn't affected." },
                      { "bypass", "Off: the dry outlet plays your sound; the cloud already going rings out." } } });
@@ -196,7 +196,7 @@ void addPerformance (std::vector<Block>& b)
                    "3-4) so the audience doesn't hear it.",
                    "Written for TubaRig.",
                    { { "active", "Turns the click on or off. It only clicks while the transport plays." },
-                     { "level_db", "How loud the click is, in dB." },
+                     { "level_db", "How loud the click is, in dB. -inf = off." },
                      { "subdiv_click", "Adds softer ticks between the beats: eighths, triplets or sixteenths." },
                      { "accent_db", "How much louder beat 1 is, in dB." },
                      { "tone_hz", "The pitch of the click, in Hz." },
@@ -217,19 +217,19 @@ void addPerformance (std::vector<Block>& b)
     };
     static const char* const files[4] = { "file:pad1", "file:pad2", "file:pad3", "file:pad4" };
     static const char* const texts[4][6] = {
-        { "Plays the kick when pressed. Bind it to a gamepad button.", "How loud the kick is, in dB. -60 = off.",
+        { "Plays the kick when pressed. Bind it to a gamepad button.", "How loud the kick is, in dB. -inf = off.",
           "Where the kick sits left to right.", "Tunes the kick up or down, in semitones.",
           "While the pad is held, plays the kick again on every note of this length, in time.",
           "Which sound the kick pad plays: the factory sample, the built-in sound, or your own WAV file." },
-        { "Plays the snare when pressed. Bind it to a gamepad button.", "How loud the snare is, in dB. -60 = off.",
+        { "Plays the snare when pressed. Bind it to a gamepad button.", "How loud the snare is, in dB. -inf = off.",
           "Where the snare sits left to right.", "Tunes the snare up or down, in semitones.",
           "While the pad is held, plays the snare again on every note of this length, in time.",
           "Which sound the snare pad plays: the factory sample, the built-in sound, or your own WAV file." },
-        { "Plays the clap when pressed. Bind it to a gamepad button.", "How loud the clap is, in dB. -60 = off.",
+        { "Plays the clap when pressed. Bind it to a gamepad button.", "How loud the clap is, in dB. -inf = off.",
           "Where the clap sits left to right.", "Tunes the clap up or down, in semitones.",
           "While the pad is held, plays the clap again on every note of this length, in time.",
           "Which sound the clap pad plays: the factory sample, the built-in sound, or your own WAV file." },
-        { "Plays the tom when pressed. Bind it to a gamepad button.", "How loud the tom is, in dB. -60 = off.",
+        { "Plays the tom when pressed. Bind it to a gamepad button.", "How loud the tom is, in dB. -inf = off.",
           "Where the tom sits left to right.", "Tunes the tom up or down, in semitones.",
           "While the pad is held, plays the tom again on every note of this length, in time (a drum roll).",
           "Which sound the tom pad plays: the factory sample, the built-in sound, or your own WAV file." },
@@ -271,7 +271,7 @@ void addPerformance (std::vector<Block>& b)
                      { "quantize", "When a press takes effect: right away (Free), on the next beat, or on the next bar." },
                      { "looper_length", "How many bars the loop is. Auto: the nearest whole bar to when you press again." },
                      { "overdub_fb", "How loud the old layers stay on each overdub pass, in %. 100 % keeps them all." },
-                     { "loop_level_db", "How loud the loop plays back, in dB." } } });
+                     { "loop_level_db", "How loud the loop plays back, in dB. -inf = off." } } });
 
     // RissetDrop
     b.push_back ({ "RissetDrop", "",

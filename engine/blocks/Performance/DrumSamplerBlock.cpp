@@ -10,7 +10,6 @@ namespace tubarig
 namespace
 {
 constexpr double twoPi = 6.283185307179586;
-constexpr float offDb = -60.0f;  // padN_level_db at its minimum is silence
 constexpr double envAttack = 0.001, envRelease = 0.060;  // the kick outlet's envelope
 
 ParamSpec padSpec (int pad, DrumSamplerBlock::PadParam p)
@@ -35,7 +34,7 @@ ParamSpec padSpec (int pad, DrumSamplerBlock::PadParam p)
         case DrumSamplerBlock::gate:
             return { id, name, 0.0f, 1.0f, 0.0f, Taper::toggle, "", SmoothMode::none, 0.0f, id };
         case DrumSamplerBlock::levelDb:
-            return { id, name, offDb, 6.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, id };
+            return silentAtMin ({ id, name, offLevelDb, 6.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, id });
         case DrumSamplerBlock::pan:
             return { id, name, -100.0f, 100.0f, 0.0f, Taper::linear, "%", SmoothMode::none, 0.0f, id };
         case DrumSamplerBlock::tune:
@@ -58,7 +57,6 @@ ParamSpec padSpec (int pad, DrumSamplerBlock::PadParam p)
     return {};
 }
 
-float levelGain (float db) noexcept { return db <= offDb ? 0.0f : dbToGain (db); }
 
 /** Four-point Hermite on a buffer that is zero outside [0, n). */
 inline float hermite (const float* x, int n, double pos) noexcept
@@ -219,7 +217,7 @@ void DrumSamplerBlock::reset() noexcept
     for (int p = 0; p < numPads; ++p)
     {
         auto& pad = pads[static_cast<std::size_t> (p)];
-        pad.level.reset (levelGain (getParam (paramIndex (p, levelDb))));
+        pad.level.reset (dbToGainOrOff (getParam (paramIndex (p, levelDb))));
         pad.pressed = false;
         pad.lastHit = 0.0;
     }
@@ -395,7 +393,7 @@ void DrumSamplerBlock::process (AudioPorts& audio, ControlPorts& control, int n)
     for (int p = 0; p < numPads; ++p)
     {
         auto& pad = pads[static_cast<std::size_t> (p)];
-        pad.level.setTarget (levelGain (getParam (paramIndex (p, levelDb))));
+        pad.level.setTarget (dbToGainOrOff (getParam (paramIndex (p, levelDb))));
 
         bool any = false;
         for (auto& v : voices)

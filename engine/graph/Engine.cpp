@@ -359,6 +359,7 @@ std::vector<Engine::BoundParam> Engine::getBoundParams() const
         b.unit = spec.unit;
         b.value = slot.node->getParam (slot.param);
         b.normalized = toNormalized (spec, b.value);
+        b.off = isOff (spec, b.value);
         bound.push_back (std::move (b));
     }
     return bound;

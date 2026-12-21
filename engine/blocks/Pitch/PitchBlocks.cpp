@@ -48,7 +48,7 @@ void HilbertPair::process (double x, double& re, double& im) noexcept
 //==============================================================================
 ParamSpec OctaverBlock::dryThruParam()
 {
-    return { "dry_db", "Dry thru", offLevelDb, 0.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "dry" };
+    return silentAtMin ({ "dry_db", "Dry thru", offLevelDb, 0.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "dry" });
 }
 
 void OctaverBlock::dryTick (double xl, double xr, double& dl, double& dr) noexcept
@@ -62,9 +62,9 @@ void OctaverBlock::dryTick (double xl, double xr, double& dl, double& dr) noexce
 std::vector<ParamSpec> SubOctaver::paramSpecs() const
 {
     return {
-        { "sub1_db", "-1 octave", -60.0f, 6.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "sub1" },
-        { "sub2_db", "-2 octaves", -60.0f, 6.0f, -60.0f, Taper::decibels, "dB", lin, 20.0f, "sub2" },
-        { "twelfth_db", "12th up", -60.0f, 6.0f, -60.0f, Taper::decibels, "dB", lin, 20.0f, "twelfth" },
+        silentAtMin ({ "sub1_db", "-1 octave", -60.0f, 6.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "sub1" }),
+        silentAtMin ({ "sub2_db", "-2 octaves", -60.0f, 6.0f, -60.0f, Taper::decibels, "dB", lin, 20.0f, "sub2" }),
+        silentAtMin ({ "twelfth_db", "12th up", -60.0f, 6.0f, -60.0f, Taper::decibels, "dB", lin, 20.0f, "twelfth" }),
         { "shape", "Sine / square", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "shape" },
         { "tone_hz", "Tone", 60.0f, 4000.0f, 500.0f, Taper::logarithmic, "Hz", mul, 20.0f, "tone" },
         { "glide_ms", "Glide", 0.0f, 200.0f, 15.0f, Taper::linear, "ms", lin, 20.0f, "glide" },

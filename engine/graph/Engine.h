@@ -113,6 +113,7 @@ public:
     {
         std::string node, param, name, unit;
         float value = 0.0f, normalized = 0.0f;
+        bool off = false;  // a level at -inf dB (ParamSpec::offAtMin)
         std::vector<std::string> targets;  // the ids of the Target blocks that write it
     };
     /** Main thread: every parameter a resolved Target writes, with its current value, in the

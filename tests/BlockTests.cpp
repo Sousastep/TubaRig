@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // EQ against its analytic curve (PLAN.md §7: ±0.1 dB) and Overdrive behaviour.
 #include "NodeRunner.h"
+#include "engine/graph/RigEdits.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <random>
@@ -111,6 +113,37 @@ double expectedDb (const EqCase& c, double f, double sr)
     return db;
 }
 } // namespace
+
+// Every level that reaches -60 dB is off there and marked so (the app shows -inf dB); what stays a
+// number isn't a loudness
+TEST (Levels, MinimumMeansSilenceAndIsMarked)
+{
+    int marked = 0;
+    for (const auto& e : blockCatalog())
+        for (const auto& p : e.params)
+        {
+            const std::string id (p.id);
+            const bool level = std::string (p.unit) == "dB" && p.min <= -60.0f && id != "threshold_db" && id != "mod_db";
+            EXPECT_EQ (p.offAtMin, level) << e.type << " " << e.variant << " " << id;
+            marked += p.offAtMin ? 1 : 0;
+        }
+    EXPECT_GT (marked, 10);
+}
+
+TEST (Levels, GainAndMetronomeAtMinimumAreExactlySilent)
+{
+    const std::vector<float> in (48000, 0.5f);
+    const auto peak = [] (const std::vector<float>& v)
+    {
+        float m = 0.0f;
+        for (const float x : v)
+            m = std::max (m, std::abs (x));
+        return m;
+    };
+    EXPECT_EQ (peak (test::NodeRunner ("Gain", "", { { "gain_db", -60.0f } }, 48000.0, 64).run (in)), 0.0f);
+    EXPECT_NEAR (peak (test::NodeRunner ("Gain", "", { { "gain_db", -59.0f } }, 48000.0, 64).run (in)), 0.5f * std::pow (10.0f, -59.0f / 20.0f), 1.0e-6f);
+    EXPECT_EQ (peak (test::NodeRunner ("Metronome", "", { { "level_db", -60.0f } }, 48000.0, 64).run (in)), 0.0f);
+}
 
 //==============================================================================
 TEST (EqBlock, MatchesAnalyticCurve)

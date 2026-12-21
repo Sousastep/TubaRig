@@ -108,7 +108,8 @@ const char* taperName (Taper t)
     return "linear";
 }
 
-/** A param value as get_rig shows it: a choice by name, a toggle as a bool, else a number. */
+/** A param value as get_rig shows it: a choice by name, a toggle as a bool, a level that is off as
+    "-inf" (JSON has no such number), else a number. */
 var paramValue (const ParamSpec& spec, float v)
 {
     if (spec.taper == Taper::toggle)
@@ -116,6 +117,8 @@ var paramValue (const ParamSpec& spec, float v)
     if (spec.choices != nullptr)
         if (const auto name = choiceName (spec, v); ! name.empty())
             return var (yup::String (std::string (name)));
+    if (isOff (spec, v))
+        return var ("-inf");
     return number (v);
 }
 
@@ -274,6 +277,8 @@ Reply describeEffectBlock (const var& args)
         set (p, "name", s.name);
         set (p, "min", number (s.min));
         set (p, "max", number (s.max));
+        if (s.offAtMin)
+            set (p, "min_is", "-inf dB (off, silent): shown and accepted as \"-inf\"");
         set (p, "default", paramValue (s, s.def));
         if (*s.unit != 0)
             set (p, "unit", s.unit);

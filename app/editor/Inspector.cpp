@@ -32,6 +32,8 @@ yup::String format (const ParamSpec& s, float v)
         return v >= 0.5f ? "on" : "off";
     if (const auto name = choiceName (s, v); ! name.empty())
         return yup::String (name.data(), name.size());
+    if (isOff (s, v))
+        return yup::String ("-inf ") + s.unit;
     const float a = std::abs (v);
     const int decimals = s.taper == Taper::integer || a >= 100.0f ? 0 : (a >= 10.0f ? 1 : 2);
     return yup::String (v, decimals) + (*s.unit != 0 ? " " + yup::String (s.unit) : yup::String());
@@ -42,6 +44,8 @@ yup::String editText (const ParamSpec& s, float v)
 {
     if (const auto name = choiceName (s, v); ! name.empty())
         return yup::String (name.data(), name.size());
+    if (isOff (s, v))
+        return "-inf";
     if (s.taper == Taper::integer)
         return yup::String (static_cast<int> (std::lround (v)));
     return yup::String (v, 4).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");

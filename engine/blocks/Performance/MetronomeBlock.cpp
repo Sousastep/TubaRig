@@ -25,7 +25,7 @@ BlockInfo MetronomeBlock::info() const
     b.outputs = { { "out", 1 } };
     b.params = {
         { "active", "Active", 0.0f, 1.0f, 1.0f, Taper::toggle, "", SmoothMode::none, 0.0f, "active" },
-        { "level_db", "Level", -60.0f, 0.0f, -6.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "level" },
+        silentAtMin ({ "level_db", "Level", -60.0f, 0.0f, -6.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "level" }),
         { "subdiv_click", "Subdivision", 0.0f, 3.0f, 0.0f, Taper::integer, "", SmoothMode::none, 0.0f, "subdiv_click" },
         { "accent_db", "Accent", 0.0f, 12.0f, 6.0f, Taper::linear, "dB", SmoothMode::none, 0.0f, "accent" },
         { "tone_hz", "Tone", 600.0f, 2400.0f, 1200.0f, Taper::logarithmic, "Hz", SmoothMode::none, 0.0f, "tone" },
@@ -53,7 +53,7 @@ void MetronomeBlock::reset() noexcept
         v.on = false;
     tracker.reset();
     haveNext = false;
-    level.reset (dbToGain (getParam (levelDb)));
+    level.reset (dbToGainOrOff (getParam (levelDb)));
 }
 
 void MetronomeBlock::trigger (Kind kind, double offset) noexcept
@@ -134,7 +134,7 @@ void MetronomeBlock::renderVoice (Voice& v, float* out, int n) noexcept
 void MetronomeBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcept
 {
     const auto& t = *control.tempo;
-    level.setTarget (dbToGain (getParam (levelDb)));
+    level.setTarget (dbToGainOrOff (getParam (levelDb)));
 
     // New clicks: every grid line of 1/divisions beat in [start, end) of this block
     tracker.begin (t, sr, n);

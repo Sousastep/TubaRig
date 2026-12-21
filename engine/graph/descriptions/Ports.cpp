@@ -71,7 +71,7 @@ const std::vector<Block>& portEntries()
           { { "out:dry", "Dry (left): your sound, untouched (Delay send doesn't change it). Wire it AND the wet outlet onward." },
             { "out:wet", "Wet (right): only the grain cloud, at Out trim. Wire it AND the dry outlet onward." } } },
         { "Octaver", "", "", "",
-          { { "out:dry", "Dry (left): your sound at Dry thru (-60 dB = off). Wire it AND the wet outlet onward." },
+          { { "out:dry", "Dry (left): your sound at Dry thru (-inf = off). Wire it AND the wet outlet onward." },
             { "out:wet", "Wet (right): only the octave sound, none of your dry. Wire it AND the dry outlet onward." } } },
         { "Stutter", "", "", "",
           { { "out:dry", "Dry (left): your sound, turned off while the repeats play (Dry mode Gated), or always on (Thru). "

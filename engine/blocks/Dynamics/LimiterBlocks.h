@@ -265,6 +265,7 @@ private:
     int detectHold = 0, detectLeft = 0, holdLeft = 0;
     bool open = false;
     LinearSmoother rangeSmooth;
+    LinearSmoother silence;  // 1 with Range at its minimum: the closed gate reaches 0, not -80 dB
 };
 
 /** Transient Shaper LDR: the level-independent relative-level microdynamics processor,

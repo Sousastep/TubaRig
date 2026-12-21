@@ -17,7 +17,7 @@ constexpr double holdMs = 1000.0;
 
 yup::String format (const Engine::BoundParam& p)
 {
-    const auto v = std::abs (p.value) >= 100.0f ? yup::String (p.value, 0) : yup::String (p.value, 2);
+    const auto v = p.off ? yup::String ("-inf") : std::abs (p.value) >= 100.0f ? yup::String (p.value, 0) : yup::String (p.value, 2);
     return yup::String (p.unit).isEmpty() ? v : v + " " + p.unit;
 }
 } // namespace

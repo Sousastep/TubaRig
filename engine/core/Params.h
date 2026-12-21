@@ -32,7 +32,20 @@ struct ParamSpec
     const char* role = "";  // role tag: variants of a family share values by role
     const char* choices = nullptr;  // integer params: "A|B|C", the names of min, min + 1, ...
     const char* description = "";   // what it does, for the inspector's hover help (else from BlockDescriptions)
+    bool offAtMin = false;          // the minimum means off (exact silence): shown as "-inf dB" (silentAtMin)
 };
+
+/** A level in dB whose minimum is exact silence, -inf dB (the block must make it so:
+    dbToGainOrOff). */
+constexpr ParamSpec silentAtMin (ParamSpec s) noexcept
+{
+    s.offAtMin = true;
+    return s;
+}
+
+/** How near its minimum such a level counts as off (less than the Inspector can show). */
+constexpr float offMarginDb = 0.05f;
+constexpr bool isOff (const ParamSpec& s, float v) noexcept { return s.offAtMin && v <= s.min + offMarginDb; }
 
 /** The name of an integer param's value from its `choices`, or "" if it has none. */
 inline std::string_view choiceName (const ParamSpec& s, float v) noexcept
@@ -53,6 +66,7 @@ inline std::string_view choiceName (const ParamSpec& s, float v) noexcept
 /** A value typed by the user (the inspector's right-click editor): a number (a trailing unit
     or other text after it is ignored: "-6 dB", "250ms"), or for a param with `choices` one of
     its names (case-insensitive). Clamped to the range; integer and toggle params are rounded.
+    "-inf" is the minimum of a level that is silent there (offAtMin).
     Nothing if the text is neither. */
 inline std::optional<float> parseParamValue (const ParamSpec& s, std::string_view text)
 {
@@ -93,6 +107,8 @@ inline std::optional<float> parseParamValue (const ParamSpec& s, std::string_vie
     const std::string str (text);
     char* end = nullptr;
     const float v = std::strtof (str.c_str(), &end);
+    if (end != str.c_str() && s.offAtMin && std::isinf (v) && v < 0.0f)
+        return s.min;
     if (end == str.c_str() || ! std::isfinite (v))
         return std::nullopt;
     float r = std::clamp (v, std::min (s.min, s.max), std::max (s.min, s.max));
@@ -142,10 +158,10 @@ inline float fromNormalized (const ParamSpec& s, float t) noexcept
 }
 
 inline float dbToGain (float db) noexcept { return db <= -100.0f ? 0.0f : std::pow (10.0f, db * 0.05f); }
-/** A level in dB whose minimum, -60 dB, means off (exact silence): Delay send, Octaver Dry
-    thru, Mixer levels. */
+/** The usual minimum of a level that is off (exact silence) there: Gain, Delay send, Octaver Dry
+    thru, Mixer levels... Mark its ParamSpec with silentAtMin(). */
 constexpr float offLevelDb = -60.0f;
-inline float dbToGainOrOff (float db) noexcept { return db <= offLevelDb + 0.05f ? 0.0f : std::pow (10.0f, db * 0.05f); }
+inline float dbToGainOrOff (float db) noexcept { return db <= offLevelDb + offMarginDb ? 0.0f : std::pow (10.0f, db * 0.05f); }
 
 inline float gainToDb (float gain) noexcept { return gain <= 1.0e-5f ? -100.0f : 20.0f * std::log10 (gain); }
 

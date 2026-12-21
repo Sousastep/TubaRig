@@ -264,6 +264,10 @@ The human's notes after practising; one commit each.
   shows its palette help in the side panel (either canvas in Split view, if neither has a
   selection). `Canvas::getPointedBox`, polled by `updateHover` from the main window's timer (not
   `drawUpdate`: it can switch the side panel).
+- (12-21) **-inf dB:** a level whose minimum is silence is marked `silentAtMin ({...})` (`Params.h`,
+  `ParamSpec::offAtMin`); the Inspector, Active Bindings and the AI show "-inf" there and take it
+  typed. Newly truly silent at the minimum: Gain, Metronome Level, Noise Gate Range (-80), BBD Hiss
+  (-90). Thresholds, trims and Gain's Mod depth stay numbers.
 
 **Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
 while it loads); right-click its waveform. Put Auto Gain after the Input, click Calibrate, play
@@ -286,4 +290,8 @@ without passing the beat; 70 % swings past once.
   `boundParamsOf` (`engine/graph/BoundParams.cpp`) mirrors `resolveTarget` in
   BindingProgram.cpp: change them together.
 - `--no-audio` shows 120 BPM whatever `tempo.json` says: the clock only moves in the callback.
+- A new dB level reaching -60 must be silent there (`dbToGainOrOff`) and marked: the
+  `Levels.MinimumMeansSilenceAndIsMarked` test fails otherwise. Takes recorded before 12-21 with a
+  gate shut or a Gain at -60 dB no longer null on replay (they had a -80 / -60 dB residue).
+- `Layout.HundredBoxesAreQuick` (< 5 ms) can fail when test shards share the CPU: rerun it alone.
 - Saved Re-lock values keep their numbers but not their feel (40 % no longer overshoots).

@@ -76,6 +76,18 @@ TEST (ParamTyping, NumbersUnitsChoicesAndClamping)
     EXPECT_FALSE (parseParamValue (gain, "nan").has_value());
     EXPECT_FALSE (parseParamValue (gain, "inf").has_value());
 
+    EXPECT_FALSE (parseParamValue (gain, "-inf").has_value());  // its minimum isn't silence
+
+    // A level that is silent at its minimum: "-inf" is that minimum, and only the bottom reads as off
+    const auto level = silentAtMin (gain);
+    EXPECT_FLOAT_EQ (*parseParamValue (level, "-inf"), -60.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (level, " -INF dB "), -60.0f);
+    EXPECT_FLOAT_EQ (*parseParamValue (level, "-infinity"), -60.0f);
+    EXPECT_FALSE (parseParamValue (level, "inf").has_value());
+    EXPECT_TRUE (isOff (level, -60.0f));
+    EXPECT_FALSE (isOff (level, -59.9f));
+    EXPECT_FALSE (isOff (gain, -60.0f));
+
     const ParamSpec freq { "cutoff", "Cutoff", 20.0f, 20000.0f, 1000.0f, Taper::logarithmic, "Hz" };
     EXPECT_FLOAT_EQ (*parseParamValue (freq, "250Hz"), 250.0f);
     EXPECT_FLOAT_EQ (*parseParamValue (freq, "5"), 20.0f);

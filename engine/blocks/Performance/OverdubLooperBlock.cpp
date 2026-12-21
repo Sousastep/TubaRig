@@ -20,7 +20,6 @@ inline float hermite (float xm1, float x0, float x1, float x2, float f) noexcept
     return ((c3 * f + c2) * f + c1) * f + x0;
 }
 
-float levelGain (float db) noexcept { return db <= -60.0f ? 0.0f : dbToGain (db); }
 } // namespace
 
 BlockInfo OverdubLooperBlock::info() const
@@ -36,7 +35,7 @@ BlockInfo OverdubLooperBlock::info() const
         { "quantize", "Quantize", 0.0f, 2.0f, 2.0f, Taper::integer, "", SmoothMode::none, 0.0f, "quantize" },
         { "looper_length", "Length", 0.0f, 5.0f, 0.0f, Taper::integer, "", SmoothMode::none, 0.0f, "overdub_length" },
         { "overdub_fb", "Overdub feedback", 0.0f, 100.0f, 100.0f, Taper::linear, "%", SmoothMode::none, 0.0f, "overdub_fb" },
-        { "loop_level_db", "Loop level", -60.0f, 6.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "loop_level" },
+        silentAtMin ({ "loop_level_db", "Loop level", -60.0f, 6.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "loop_level" }),
     };
     b.params[quantize].choices = "Free|Beat|Bar";
     b.params[looperLength].choices = "Auto|1 bar|2 bars|4 bars|8 bars|16 bars";
@@ -71,7 +70,7 @@ void OverdubLooperBlock::reset() noexcept
     lastDown = -doubleTapSamples - 1;
     lastAction = Action::none;
     prevBypassed = getParam (numBlockParams() + EffectNode::bypass) >= 0.5f;
-    level.reset (levelGain (getParam (loopLevelDb)));
+    level.reset (dbToGainOrOff (getParam (loopLevelDb)));
     beats.reset();
     publish();
 }
@@ -529,7 +528,7 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
         sampleClock = false;
         prevPosition = -1.0;
     }
-    level.setTarget (levelGain (getParam (loopLevelDb)));
+    level.setTarget (dbToGainOrOff (getParam (loopLevelDb)));
     const float fb = std::clamp (getParam (overdubFb) * 0.01f, 0.0f, 1.0f);
 
     const bool bypassed = getParam (numBlockParams() + EffectNode::bypass) >= 0.5f;

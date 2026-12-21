@@ -10,7 +10,7 @@ BlockInfo GainBlock::info() const
     b.type = "Gain";
     b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("mod") };
     b.outputs = { { "out", PortSpec::autoChannels } };
-    b.params = { { "gain_db", "Gain", -60.0f, 24.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "gain" },
+    b.params = { silentAtMin ({ "gain_db", "Gain", -60.0f, 24.0f, 0.0f, Taper::decibels, "dB", SmoothMode::linear, 20.0f, "gain" }),
                  { "mod_db", "Mod depth", -60.0f, 24.0f, 0.0f, Taper::linear, "dB", SmoothMode::linear, 20.0f, "mod_depth" } };
     b.tailPolicy = TailPolicy::instant;
     return b;
@@ -25,13 +25,13 @@ void GainBlock::prepare (double sampleRate, int)
 
 void GainBlock::reset() noexcept
 {
-    gain.reset (dbToGain (getParam (gainDb)));
+    gain.reset (dbToGainOrOff (getParam (gainDb)));
     modDepth.reset (getParam (modDb));
 }
 
 void GainBlock::process (AudioPorts& audio, ControlPorts&, int n) noexcept
 {
-    gain.setTarget (dbToGain (getParam (gainDb)));
+    gain.setTarget (dbToGainOrOff (getParam (gainDb)));
     modDepth.setTarget (getParam (modDb));
 
     const auto& in = *audio.inputs[0];

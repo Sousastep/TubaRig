@@ -93,6 +93,7 @@ std::vector<Engine::BoundParam> boundParamsOf (const RigModel& rig, const Bindin
         b.unit = found.spec->unit;
         b.value = savedValue (rig, found);
         b.normalized = toNormalized (*found.spec, b.value);
+        b.off = isOff (*found.spec, b.value);
         b.targets.push_back (block.id);
         bound.push_back (std::move (b));
     }

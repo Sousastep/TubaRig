@@ -34,7 +34,7 @@ void addUtility (std::vector<Block>& b)
                    "Makes the sound louder or quieter. Its orange mod inlet turns it into a VCA: an LFO there makes tremolo, an "
                    "Env Follower makes ducking or swells.",
                    "Written for TubaRig.",
-                   { { "gain_db", "How much louder (+) or quieter (-), in dB. +6 dB is about twice the level, -60 is nearly silent." },
+                   { { "gain_db", "How much louder (+) or quieter (-), in dB. +6 dB is about twice the level, -inf is silent." },
                      { "mod_db", "How far the orange mod inlet moves the gain, in dB, when the modulation is at full. -12 dB: "
                                  "the modulator dips the sound by up to 12 dB." } } });
     b.push_back ({ "Auto Gain", "",
@@ -66,10 +66,10 @@ void addUtility (std::vector<Block>& b)
                          { "high_hz", "Where the mid band ends and the high band begins, in Hz." } } });
 
     std::vector<Param> mixer;
-    static const char* const levels[] = { "How loud inlet 1 is in the mix, in dB. -60 = off.",
-                                          "How loud inlet 2 is in the mix, in dB. -60 = off.",
-                                          "How loud inlet 3 is in the mix, in dB. -60 = off.",
-                                          "How loud inlet 4 is in the mix, in dB. -60 = off." };
+    static const char* const levels[] = { "How loud inlet 1 is in the mix, in dB. -inf = off.",
+                                          "How loud inlet 2 is in the mix, in dB. -inf = off.",
+                                          "How loud inlet 3 is in the mix, in dB. -inf = off.",
+                                          "How loud inlet 4 is in the mix, in dB. -inf = off." };
     static const char* const pans[] = { "Where inlet 1 sits left to right: -100 % left, 0 centre, +100 % right.",
                                         "Where inlet 2 sits left to right: -100 % left, 0 centre, +100 % right.",
                                         "Where inlet 3 sits left to right: -100 % left, 0 centre, +100 % right.",
@@ -289,7 +289,7 @@ void addDynamics (std::vector<Block>& b)
                      { "attack_ms", "How fast the gate opens, in milliseconds." },
                      { "hold_ms", "How long it stays open after the sound drops, in milliseconds." },
                      { "release_ms", "How fast it closes, in milliseconds. Longer lets notes fade naturally." },
-                     { "range_db", "How much it turns the sound down when shut, in dB. -80 = silent; -20 just softens the noise." } } });
+                     { "range_db", "How much it turns the sound down when shut, in dB. -inf = silent; -20 just softens the noise." } } });
     b.push_back ({ "Transient Shaper", "LDR",
                    "Changes the attack of each note without a threshold: punchier tonguing, or smoother legato with more "
                    "sustain.",

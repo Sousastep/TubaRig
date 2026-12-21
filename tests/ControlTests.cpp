@@ -647,6 +647,11 @@ TEST (ControlEdits, SetParamValuesAndSafety)
     r = call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "gain_db" }, { "value", -1000 } }));
     ASSERT_TRUE (r.ok);
     EXPECT_FLOAT_EQ (paramOf (ctx.rigModel, "gain", "gain_db"), gainMin);
+    EXPECT_EQ (r.result.getProperty ("value", 0).toString(), yup::String ("-inf"));  // silent there
+    EXPECT_TRUE (call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "gain_db" }, { "value", -40 } })).ok);
+    r = call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "gain_db" }, { "value", "-inf" } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_FLOAT_EQ (paramOf (ctx.rigModel, "gain", "gain_db"), gainMin);
     r = call (c, ctx, "set_param", args ({ { "id", "gain" }, { "param", "volume" }, { "value", 1 } }));
     EXPECT_FALSE (r.ok);
     EXPECT_TRUE (r.error.contains ("gain_db")) << r.error;

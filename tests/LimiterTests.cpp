@@ -155,6 +155,39 @@ TEST (Limiter, ClipperModes)
     EXPECT_GT (peakDb (NodeRunner ("Limiter", "Clipper", { { "mode", 2.0f }, { "gain_db", 12.0f } }, sr, 64).run (half), 0.25, 0.5), -20.0);
 }
 
+// Range at its minimum is -inf: exact silence once shut, reached without a click; just above it, not
+TEST (NoiseGate, RangeAtMinimumIsSilentAndClickFree)
+{
+    // A 41 Hz note that drops 50 dB to under the threshold at 0.3 s, so the closing gate has a signal to cut
+    const auto in = tone (41.2, 1.0, [] (double t) { return t < 0.3 ? 0.3 : 0.001; });
+    const auto from = static_cast<std::ptrdiff_t> (0.7 * sr);
+    const auto worst = [&] (const std::vector<float>& v)
+    {
+        float m = 0.0f;
+        std::for_each (v.begin() + from, v.end(), [&] (float x) { m = std::max (m, std::abs (x)); });
+        return m;
+    };
+    const auto shut = NodeRunner ("Noise Gate", "", {}, sr, 64).run (in);
+    EXPECT_EQ (worst (shut), 0.0f);
+    const auto above = NodeRunner ("Noise Gate", "", { { "range_db", -79.0f } }, sr, 64).run (in);
+    EXPECT_NEAR (db (static_cast<double> (worst (above))), db (0.001) - 79.0, 0.2);
+
+    // The way down is the same line as at -79.9 dB, less a floor of 1e-4 of the input at most
+    const auto almost = NodeRunner ("Noise Gate", "", { { "range_db", -79.9f } }, sr, 64).run (in);
+    for (std::size_t i = 0; i < in.size(); ++i)
+        ASSERT_NEAR (shut[i], almost[i], 0.3f * 3.0e-3f) << i;
+
+    // Range turned from 0 dB to the bottom while shut glides to silence
+    NodeRunner turned ("Noise Gate", "", { { "range_db", 0.0f } }, sr, 64);
+    const auto quiet = tone (41.2, 0.5, [] (double) { return 0.003; });
+    turned.run (quiet);
+    turned.set ("range_db", -80.0f);
+    const auto after = turned.run (quiet);
+    EXPECT_EQ (after.back(), 0.0f);
+    for (std::size_t i = 1; i < after.size(); ++i)
+        ASSERT_LT (std::abs (after[i] - after[i - 1]), 1.0e-4f) << i;
+}
+
 // Gate: opens on notes, shuts on noise after hold + release, hysteresis, no chatter on low notes
 TEST (NoiseGate, OpensClosesHysteresisAndLowNotes)
 {

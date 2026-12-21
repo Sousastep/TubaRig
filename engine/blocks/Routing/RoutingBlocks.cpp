@@ -179,23 +179,18 @@ BlockInfo MixerBlock::info() const
     b.inputs = { { "in 1", PortSpec::autoChannels }, { "in 2", PortSpec::autoChannels }, { "in 3", PortSpec::autoChannels }, { "in 4", PortSpec::autoChannels } };
     b.outputs = { { "out", 2 } };
     b.params = {
-        { "level_1", "In 1 level", -60.0f, 12.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "level_1" },
+        silentAtMin ({ "level_1", "In 1 level", -60.0f, 12.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "level_1" }),
         { "pan_1", "In 1 pan", -100.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "pan_1" },
-        { "level_2", "In 2 level", -60.0f, 12.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "level_2" },
+        silentAtMin ({ "level_2", "In 2 level", -60.0f, 12.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "level_2" }),
         { "pan_2", "In 2 pan", -100.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "pan_2" },
-        { "level_3", "In 3 level", -60.0f, 12.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "level_3" },
+        silentAtMin ({ "level_3", "In 3 level", -60.0f, 12.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "level_3" }),
         { "pan_3", "In 3 pan", -100.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "pan_3" },
-        { "level_4", "In 4 level", -60.0f, 12.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "level_4" },
+        silentAtMin ({ "level_4", "In 4 level", -60.0f, 12.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "level_4" }),
         { "pan_4", "In 4 pan", -100.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "pan_4" },
     };
     b.tailPolicy = TailPolicy::crossfade;
     return b;
 }
-
-namespace
-{
-float levelGain (float db) noexcept { return db <= -59.95f ? 0.0f : std::pow (10.0f, 0.05f * db); }
-} // namespace
 
 void MixerBlock::prepare (double sampleRate, int)
 {
@@ -211,7 +206,7 @@ void MixerBlock::reset() noexcept
 {
     for (int k = 0; k < numInputs; ++k)
     {
-        level[static_cast<std::size_t> (k)].reset (levelGain (getParam (2 * k)));
+        level[static_cast<std::size_t> (k)].reset (dbToGainOrOff (getParam (2 * k)));
         pan[static_cast<std::size_t> (k)].reset (getParam (2 * k + 1) * 0.01f);
     }
 }
@@ -229,7 +224,7 @@ void MixerBlock::process (AudioPorts& audio, ControlPorts&, int n) noexcept
         const int inCh = in.getNumChannels();
         auto& lv = level[static_cast<std::size_t> (k)];
         auto& pn = pan[static_cast<std::size_t> (k)];
-        lv.setTarget (levelGain (getParam (2 * k)));
+        lv.setTarget (dbToGainOrOff (getParam (2 * k)));
         pn.setTarget (getParam (2 * k + 1) * 0.01f);
         if (! lv.isSmoothing() && lv.getCurrent() == 0.0f)
         {

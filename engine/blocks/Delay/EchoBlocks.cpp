@@ -16,6 +16,7 @@ constexpr auto mul = SmoothMode::multiplicative;
 constexpr double pi = 3.141592653589793;
 constexpr double dubWetLevel = 0.576;
 
+constexpr float minHissDb = -90.0f;  // off
 double dbToGain (double db) { return std::exp (db * 0.11512925464970229); }
 double modWrap (double x) { return x - std::floor (x); }
 double glide (double seconds, double rate) { return 1.0 - std::exp (-1.0 / (seconds * rate)); }
@@ -56,7 +57,7 @@ double cubic (double a, double w, double x, double y, double z)
 //==============================================================================
 ParamSpec delaySendParam()
 {
-    return { "delay_send", "Delay send", offLevelDb, 0.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "delay_send" };
+    return silentAtMin ({ "delay_send", "Delay send", offLevelDb, 0.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "delay_send" });
 }
 
 void EchoBlock::tick (double xl, double xr, double, double& yl, double& yr) noexcept
@@ -122,7 +123,7 @@ std::vector<ParamSpec> BbdDelay::paramSpecs() const
         { "drive_db", "Drive", 0.0f, 24.0f, 6.0f, Taper::linear, "dB", lin, 20.0f, "drive" },
         { "clock_mod_hz", "Clock mod rate", 0.1f, 8.0f, 0.6f, Taper::logarithmic, "Hz", mul, 20.0f, "" },
         { "clock_mod", "Clock mod", 0.0f, 100.0f, 20.0f, Taper::linear, "%", lin, 20.0f, "" },
-        { "hiss_db", "Hiss", -90.0f, -40.0f, -70.0f, Taper::linear, "dB", lin, 20.0f, "" },
+        silentAtMin ({ "hiss_db", "Hiss", minHissDb, -40.0f, -70.0f, Taper::linear, "dB", lin, 20.0f, "" }),
         { "lowcut_hz", "Low cut", 20.0f, 600.0f, 80.0f, Taper::logarithmic, "Hz", mul, 20.0f, "hp" },
         delaySendParam(),
         tempo::syncParam(),
@@ -163,7 +164,8 @@ void BbdDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
     const double drv = dbToGain (static_cast<double> (next (driveDb)));
     const double fbG = loopGainNow (feedback, barBoostDb, timeS);  // past 1, the input node's clipping bounds it
     const double cutR = dcPole (static_cast<double> (next (lowcutHz)), sr);
-    const double hissA = dbToGain (static_cast<double> (next (hissDb)));
+    const float hissLevel = next (hissDb);
+    const double hissA = hissLevel <= minHissDb + offMarginDb ? 0.0 : dbToGain (static_cast<double> (hissLevel));
     const double avgA = glide (0.01, sr);
     constexpr double ref = 0.25;
 

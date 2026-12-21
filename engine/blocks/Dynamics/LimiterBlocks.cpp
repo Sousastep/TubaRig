@@ -675,6 +675,12 @@ double ClipperLimiter::tickCore (double& left, double& right) noexcept
 }
 
 //==============================================================================
+namespace
+{
+constexpr float minRangeDb = -80.0f;  // shut is silent
+bool rangeIsOff (float db) noexcept { return db <= minRangeDb + offMarginDb; }
+} // namespace
+
 BlockInfo NoiseGate::info() const
 {
     BlockInfo b;
@@ -687,7 +693,7 @@ BlockInfo NoiseGate::info() const
         { "attack_ms", "Attack", 0.02f, 50.0f, 0.5f, Taper::logarithmic, "ms", mul, 20.0f, "attack" },
         { "hold_ms", "Hold", 0.0f, 1000.0f, 30.0f, Taper::linear, "ms", lin, 20.0f, "hold" },
         { "release_ms", "Release", 1.0f, 2000.0f, 150.0f, Taper::logarithmic, "ms", mul, 20.0f, "release" },
-        { "range_db", "Range", -80.0f, 0.0f, -80.0f, Taper::linear, "dB", lin, 20.0f, "range" },
+        silentAtMin ({ "range_db", "Range", minRangeDb, 0.0f, minRangeDb, Taper::linear, "dB", lin, 20.0f, "range" }),
     };
     b.tailPolicy = TailPolicy::crossfade;
     return b;
@@ -700,6 +706,7 @@ void NoiseGate::prepare (double sampleRate, int maxBlockSize)
     detectHold = static_cast<int> (0.025 * sr);
     detectDecay = coeff (5.0, sr);
     rangeSmooth.prepare (sr, 20.0f);
+    silence.prepare (sr, 20.0f);
     reset();
 }
 
@@ -709,7 +716,9 @@ void NoiseGate::reset() noexcept
     closed = 1.0;
     open = false;
     detectLeft = holdLeft = 0;
-    rangeSmooth.reset (getParam (rangeDb));
+    const bool off = rangeIsOff (getParam (rangeDb));
+    rangeSmooth.reset (off ? minRangeDb : getParam (rangeDb));
+    silence.reset (off ? 1.0f : 0.0f);
 }
 
 void NoiseGate::process (AudioPorts& audio, ControlPorts&, int n) noexcept
@@ -728,7 +737,10 @@ void NoiseGate::process (AudioPorts& audio, ControlPorts&, int n) noexcept
     const double opening = 1000.0 / (static_cast<double> (getParam (attackMs)) * sr);  // per sample, of the whole way
     const double closing = 1000.0 / (static_cast<double> (getParam (releaseMs)) * sr);
     const int holdSamples = static_cast<int> (static_cast<double> (getParam (holdMs)) * 0.001 * sr);
-    rangeSmooth.setTarget (getParam (rangeDb));
+    const bool off = rangeIsOff (getParam (rangeDb));
+    rangeSmooth.setTarget (off ? minRangeDb : getParam (rangeDb));
+    silence.setTarget (off ? 1.0f : 0.0f);
+    const double floorGain = fromDb (static_cast<double> (minRangeDb));
     float peak = 0.0f;
 
     for (int i = 0; i < n; ++i)
@@ -763,13 +775,15 @@ void NoiseGate::process (AudioPorts& audio, ControlPorts&, int n) noexcept
         }
         closed = open ? std::max (0.0, closed - opening) : std::min (1.0, closed + closing);
 
-        // A straight line in dB from 0 to the range (a fade that sounds even all the way down)
-        const double g = fromDb (static_cast<double> (rangeSmooth.next()) * closed);
+        // A straight line in dB from 0 to the range (a fade that sounds even all the way down);
+        // with Range at -inf the line runs to -80 dB and is shifted by that floor, so it ends at 0
+        const double line = fromDb (static_cast<double> (rangeSmooth.next()) * closed);
+        const double g = std::max (0.0, line - static_cast<double> (silence.next()) * floorGain * ((1.0 - line) / (1.0 - floorGain)));
         for (int ch = 0; ch < numCh; ++ch)
             out.channel (ch)[i] = static_cast<float> (static_cast<double> (in.channel (std::min (ch, inCh - 1))[i]) * g);
         if (gating != nullptr)
             gating[i] = static_cast<float> (closed);
-        peak = std::max (peak, static_cast<float> (-toDb (g)));
+        peak = std::max (peak, static_cast<float> (-toDb (line)));
     }
     showGainReduction (peak);
 }

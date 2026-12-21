@@ -18,7 +18,7 @@ void addPitch (std::vector<Block>& b)
     // Octaver
     b.push_back ({ "Octaver", "",
                    "", "",
-                   { { "dry_db", "Dry thru: how loud your own sound is on the dry outlet, in dB (-60 = off). The wet outlet "
+                   { { "dry_db", "Dry thru: how loud your own sound is on the dry outlet, in dB (-inf = off). The wet outlet "
                                  "isn't affected." },
                      { "trim_out", "How loud the octave sound is (the wet outlet), in dB. The dry outlet isn't affected." },
                      { "bypass", "Off: the dry outlet plays your sound at full level and the wet goes quiet." } } });
@@ -26,9 +26,9 @@ void addPitch (std::vector<Block>& b)
                    "Synth notes one and two octaves below what you play (and a 12th above), following your pitch: huge sub "
                    "bass. Two outlets: your sound (dry) and the synth (wet).",
                    "Written for TubaRig (uses the tuba pitch tracker).",
-                   { { "sub1_db", "Level of the note one octave down, in dB. -60 = off." },
-                     { "sub2_db", "Level of the note two octaves down, in dB. -60 = off." },
-                     { "twelfth_db", "Level of the note an octave and a fifth up (a 12th), in dB. -60 = off." },
+                   { { "sub1_db", "Level of the note one octave down, in dB. -inf = off." },
+                     { "sub2_db", "Level of the note two octaves down, in dB. -inf = off." },
+                     { "twelfth_db", "Level of the note an octave and a fifth up (a 12th), in dB. -inf = off." },
                      { "shape", "0 % smooth sine, 100 % buzzy square (synth bass)." },
                      { "tone_hz", "Darkens the synth notes above this frequency, in Hz." },
                      { "glide_ms", "How long the synth notes slide to a new pitch, in milliseconds." } } });
@@ -42,7 +42,7 @@ void addPitch (std::vector<Block>& b)
                      { "odd_even", "Leans toward odd (-) or even (+) sidebands: hollow or full." },
                      { "bar_morph", "How much the sound morphs in time with the bars, in %." },
                      { "morph_div", "How many morphs per bar." },
-                     { "dry_db", "Dry thru: your own sound on the dry outlet, in dB (-60 = off). It is phase-matched to the "
+                     { "dry_db", "Dry thru: your own sound on the dry outlet, in dB (-inf = off). It is phase-matched to the "
                                  "growl, so the two blend without hollowness." },
                      { "out_gain_db", "The growl's level (the wet outlet), in dB." } } });
     b.push_back ({ "Octaver", "Octave-up fuzz",
