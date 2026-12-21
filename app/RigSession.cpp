@@ -16,6 +16,7 @@ RigSession::RigSession (Engine& e)
     : engine (e)
     , backups (getBackupDirectory(), "current", ".tubarig.json")
     , bindingBackups (getBackupDirectory(), "current", ".tubabind.json")
+    , tempoMemory (getTempoFile())
 {
 }
 
@@ -27,6 +28,24 @@ yup::File RigSession::getBackupDirectory()
 yup::File RigSession::getCurrentBindingsFile()
 {
     return AudioEngine::getSettingsDirectory().getChildFile ("current.tubabind.json");
+}
+
+yup::File RigSession::getTempoFile()
+{
+    return AudioEngine::getSettingsDirectory().getChildFile ("tempo.json");
+}
+
+void RigSession::loadStartupTempo()
+{
+    if (const auto tempo = tempoMemory.load())
+        engine.applyTempoDefaults (*tempo);
+}
+
+void RigSession::updateTempoMemory()
+{
+    // A replay runs at its take's tempo, which isn't the user's choice
+    if (autoSave && ! engine.isReplaying())
+        tempoMemory.update (engine.captureTempoDefaults(), yup::Time::getMillisecondCounterHiRes());
 }
 
 yup::File RigSession::getPresetDirectory()
@@ -236,6 +255,7 @@ void RigSession::saveOnQuit()
 {
     if (! autoSave)
         return;
+    tempoMemory.flush();
     getCurrentRigFile().getParentDirectory().createDirectory();
     model.saveToFile (getCurrentRigFile());
     if (bindings.getTree().getNumChildren() > 0 || getCurrentBindingsFile().existsAsFile())

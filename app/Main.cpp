@@ -1299,6 +1299,7 @@ private:
                 midi.releaseAllNotes();  // the bindings stop: nothing would end the notes
         }
         transportBar.update();
+        rig.updateTempoMemory();
         if (statusText() != laidOutStatus)
         {
             resized();  // the status may now fit, or not
@@ -2149,6 +2150,7 @@ public:
         {
             rig->loadStartupBindings();
         }
+        rig->loadStartupTempo();
 
         if (! args.contains ("--no-audio"))
         {

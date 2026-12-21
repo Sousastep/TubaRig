@@ -6,6 +6,7 @@
 #include "engine/graph/RigModel.h"
 #include "engine/presets/BackupRing.h"
 #include "engine/presets/Performance.h"
+#include "engine/presets/TempoMemory.h"
 
 namespace tubarig
 {
@@ -47,6 +48,10 @@ public:
         current.tubabind.json, or a file. Loading one saves it as current. */
     yup::Result loadBindingsFile (const yup::File& file);
     void loadStartupBindings();
+    /** The last session's BPM, beats per bar and swing (tempo.json); Link and Play start off. */
+    void loadStartupTempo();
+    /** Often (main window timer): keeps tempo.json up to date with the engine's tempo. */
+    void updateTempoMemory();
     const BindingModel& getBindings() const noexcept { return bindings; }
 
     /** For the Binding editor: change the bindings, then commitBindings(). */
@@ -84,6 +89,7 @@ public:
 
     static yup::File getCurrentRigFile();
     static yup::File getBackupDirectory();
+    static yup::File getTempoFile();
     static yup::File getCurrentBindingsFile();
     /** Graph Action "preset" loads <name>.tubarig.json from here. */
     static yup::File getPresetDirectory();
@@ -99,6 +105,7 @@ private:
     int revision = 0;
     bool autoSave = true;
     presets::BackupRing backups, bindingBackups;
+    TempoMemory tempoMemory;
     int bindingRevision = 0;
     mutable std::vector<Engine::BoundParam> offBound;  // getBoundParams() while off, for these revisions
     mutable int offBoundRevision = -1, offBoundBindingRevision = -1;

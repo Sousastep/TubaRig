@@ -252,6 +252,14 @@ The human's notes after practising; one commit each.
 - (12-21) The AI's `arrange` is always its own undo step: refused inside a batch (call it after
   `end_batch`; scope touched still means that batch's blocks), so one Cmd+Z drops a tidy you
   dislike and keeps the build.
+- (12-21) **Faded cables:** right-click a Rig cable, Faded (50%): drawn at half strength until
+  pointed at or selected; only a look (Cord property `faded`, no schema bump, one undo step).
+  Inserting a block fades both halves; a cord that closes a gap is faded if both sides were.
+- (12-21) With power off (or no audio) bound params stay blue and locked in the Inspector, and
+  Active Bindings lists them, with their saved values: `RigSession::getBoundParams()`.
+- (12-21) BPM, beats per bar and swing survive a relaunch (`tempo.json`, written 1 s after a
+  change and at quit, not during a replay). Link and Play always start off; loading a
+  Performance still sets its own tempo.
 
 **Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
 while it loads); right-click its waveform. Put Auto Gain after the Input, click Calibrate, play
@@ -270,4 +278,8 @@ without passing the beat; 70 % swings past once.
 - To try the app without touching the user's rig: copy the state files to a scratch home and run the
   binary with `CFFIXED_USER_HOME=<home>` and `--no-audio`.
 - Running test shards with `&` from zsh nices them by 5, which fails `ControlRenderPool.CapAndCancel`.
+- UI code asks `RigSession::getBoundParams()`, not the engine's (empty while off).
+  `boundParamsOf` (`engine/graph/BoundParams.cpp`) mirrors `resolveTarget` in
+  BindingProgram.cpp: change them together.
+- `--no-audio` shows 120 BPM whatever `tempo.json` says: the clock only moves in the callback.
 - Saved Re-lock values keep their numbers but not their feel (40 % no longer overshoots).

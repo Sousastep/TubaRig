@@ -4,6 +4,7 @@
 #include "NodeRunner.h"
 #include "engine/core/Subdivision.h"
 #include "engine/graph/Engine.h"
+#include "engine/presets/TempoMemory.h"
 #include "engine/tempo/TempoClock.h"
 
 #include <gtest/gtest.h>
@@ -452,4 +453,57 @@ TEST (TempoEngine, NodeRunnerAdvancesTheClockPerBlock)
     EXPECT_EQ (runner.lastTempo.bpm, 137.0);
     EXPECT_DOUBLE_EQ (runner.lastTempo.beatAtBlockStart, 999 * 137.0 / (60.0 * 48000.0));
     EXPECT_DOUBLE_EQ (probeTempo.beatAtBlockStart, runner.lastTempo.beatAtBlockStart);
+}
+
+// The tempo is kept between launches: written once a change settles, never by an engine that
+// didn't run, and a broken file is ignored
+TEST (Tempo, MemoryKeepsTheTempoBetweenLaunches)
+{
+    const auto file = yup::File::createTempFile (".json");
+    file.deleteFile();
+    {
+        TempoMemory m (file);
+        EXPECT_FALSE (m.load().has_value());
+        m.update ({}, 0.0);
+        m.update ({}, 5000.0);
+        EXPECT_FALSE (file.existsAsFile());  // nothing changed
+
+        const TempoDefaults t { 96.5, 3, 0.25, true };
+        m.update (t, 6000.0);
+        m.update (t, 6500.0);
+        EXPECT_FALSE (file.existsAsFile());  // still settling
+        m.update (t, 7100.0);
+        EXPECT_TRUE (file.existsAsFile());
+    }
+    {
+        TempoMemory m (file);
+        const auto t = m.load();
+        ASSERT_TRUE (t.has_value());
+        EXPECT_EQ (*t, (TempoDefaults { 96.5, 3, 0.25, false }));  // Link isn't kept
+
+        // The audio never ran: the engine still says 120, and the file stays
+        m.update ({}, 0.0);
+        m.update ({}, 5000.0);
+        m.flush();
+        EXPECT_DOUBLE_EQ (TempoMemory (file).load()->bpm, 96.5);
+
+        // Quit just after a change
+        m.update ({ 140.0, 4, 0.0, false }, 5100.0);
+        m.flush();
+        EXPECT_DOUBLE_EQ (TempoMemory (file).load()->bpm, 140.0);
+    }
+    // Applied to an engine, it's the tempo from the first block
+    {
+        Engine engine;
+        engine.prepare (48000.0, 64);
+        engine.applyTempoDefaults (*TempoMemory (file).load());
+        float in[64] = {}, l[64], r[64];
+        const float* ins[] = { in };
+        float* outs[] = { l, r };
+        engine.process (ins, 1, outs, 2, 64);
+        EXPECT_DOUBLE_EQ (engine.getTempoSnapshot().bpm, 140.0);
+    }
+    file.replaceWithText ("not json");
+    EXPECT_FALSE (TempoMemory (file).load().has_value());
+    file.deleteFile();
 }
