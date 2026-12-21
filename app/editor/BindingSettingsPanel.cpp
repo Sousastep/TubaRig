@@ -275,7 +275,7 @@ void BindingSettingsPanel::paintHelp (yup::Graphics& g, const yup::Font& font, c
     {
         g.setFillColor (dim);
         text::fillLines (g, info != nullptr ? "Point at a setting, a port, or the block's name to see what it does."
-                                            : "Point at a block in the palette to see what it does, or select one for its settings.",
+                                            : "Point at a block (in the palette or on the canvas) to see what it does, or select one for its settings.",
                          font, area, yup::Justification::topLeft, std::max (1, static_cast<int> (area.getHeight() / line)));
         return;
     }

@@ -596,7 +596,7 @@ void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
     {
         g.setFillColor (dim);
         text::fillLines (g, e != nullptr ? "Point at a parameter, or at the block's name, to see what it does."
-                                         : "Point at a block in the palette to see what it does, or select one for its parameters.",
+                                         : "Point at a block (in the palette or on the canvas) to see what it does, or select one for its parameters.",
                          font, area, yup::Justification::topLeft, std::max (1, static_cast<int> (area.getHeight() / line)));
         return;
     }

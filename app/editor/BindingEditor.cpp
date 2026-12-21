@@ -116,9 +116,8 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     };
     palette.onHover = [this] (const Palette::Item* item)
     {
-        settings.showPaletteHelp (item != nullptr ? item->type : std::string());
-        if (onPaletteHelp)
-            onPaletteHelp (item != nullptr);
+        paletteHelp = item != nullptr ? item->type : std::string();
+        showHelp();
     };
     palette.onDrop = [this] (const Palette::Item& item, yup::Point<float> p)
     {
@@ -339,6 +338,25 @@ std::vector<yup::String> BindingEditor::targetNames() const
         if (const auto node = prop (tree.getChild (i), yup::Identifier ("node")); ! node.empty())
             names.push_back (yup::String (edits::spokenName (shownRig(), node)));
     return names;
+}
+
+void BindingEditor::updateHover (bool allowed)
+{
+    const auto id = allowed ? canvas.getPointedBox() : std::string();
+    const auto block = id.empty() ? yup::DataTree() : shown().findBlock (yup::String (id));
+    canvasHelp = block.isValid() ? prop (block, bids::type) : std::string();
+    showHelp();
+}
+
+void BindingEditor::showHelp()
+{
+    const auto& help = paletteHelp.empty() ? canvasHelp : paletteHelp;
+    if (help == shownHelp)
+        return;
+    shownHelp = help;
+    settings.showPaletteHelp (help);
+    if (onPaletteHelp)
+        onPaletteHelp (! help.empty());
 }
 
 void BindingEditor::update (bool live)

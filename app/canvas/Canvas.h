@@ -136,6 +136,10 @@ public:
     /** The selected boxes (in the canvas's order) and their bounds in canvas units. */
     std::vector<std::pair<std::string, yup::Rectangle<float>>> getSelectedBounds() const;
 
+    /** The box under the resting pointer, for the editors' hover help: "" while a box is
+        selected, during a drag or a palette drop, and when the pointer is elsewhere. */
+    std::string getPointedBox() const;
+
     /** Called on any mouse-down in the canvas (the editor becomes the active one in Split view). */
     std::function<void()> onActivated;
 
@@ -212,6 +216,7 @@ private:
     std::vector<CanvasCord> cords;
     std::set<std::string> selection;
     int selectedCord = -1;
+    std::optional<yup::Point<float>> pointer;  // the pointer, while it is over the canvas and no button is down
     int pointedCord = -1;  // the faded cord under the pointer: drawn at full strength
     void setPointedCord (int cord);
 

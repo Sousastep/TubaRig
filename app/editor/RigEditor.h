@@ -36,6 +36,11 @@ public:
         repaints every frame; otherwise only when something changes. */
     void update (bool live = true);
 
+    /** Main thread, 60 Hz, from the timer (it may switch Split view's side panel): with nothing
+        selected, the block under the pointer shows its help in the side panel, as in the
+        palette. allowed: false while the other canvas of Split view has a selection. */
+    void updateHover (bool allowed);
+
     void undo();
     void redo();
 
@@ -55,7 +60,7 @@ public:
     Inspector& getInspector() noexcept { return inspector; }
     Palette& getPalette() noexcept { return palette; }
 
-    /** The pointer is on a palette block (true: its help is up) or has left the palette (false).
+    /** The help of a block pointed at, in the palette or on the canvas, is up (true) or gone (false).
         The main window shows this editor's side panel meanwhile in Split view. */
     std::function<void (bool showing)> onPaletteHelp;
 
@@ -77,6 +82,8 @@ public:
 
 private:
     void rebuild();
+    void showHelp();
+    const CatalogEntry *paletteHelp = nullptr, *canvasHelp = nullptr, *shownHelp = nullptr;  // pointed at in the palette, on the canvas
     void commit();
     void dropFromPalette (const std::string& type, const std::string& variant, yup::Point<float> canvasScreen);
     void showVariantMenu (const std::string& id, yup::Rectangle<float> area);

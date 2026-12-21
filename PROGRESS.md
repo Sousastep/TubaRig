@@ -260,6 +260,10 @@ The human's notes after practising; one commit each.
 - (12-21) BPM, beats per bar and swing survive a relaunch (`tempo.json`, written 1 s after a
   change and at quit, not during a replay). Link and Play always start off; loading a
   Performance still sets its own tempo.
+- (12-21) **Hover help on the canvases:** with no block selected, pointing at a Rig or Bindings block
+  shows its palette help in the side panel (either canvas in Split view, if neither has a
+  selection). `Canvas::getPointedBox`, polled by `updateHover` from the main window's timer (not
+  `drawUpdate`: it can switch the side panel).
 
 **Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
 while it loads); right-click its waveform. Put Auto Gain after the Input, click Calibrate, play

@@ -59,9 +59,8 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     palette.onDrop = [this] (const Palette::Item& item, yup::Point<float> p) { dropFromPalette (item.type, item.variant, p); };
     palette.onHover = [this] (const Palette::Item* item)
     {
-        inspector.showPaletteHelp (item != nullptr ? findCatalogEntry (item->type, item->variant) : nullptr);
-        if (onPaletteHelp)
-            onPaletteHelp (item != nullptr);
+        paletteHelp = item != nullptr ? findCatalogEntry (item->type, item->variant) : nullptr;
+        showHelp();
     };
     palette.previewLabel = [] (const Palette::Item& item)
     {
@@ -290,6 +289,25 @@ void RigEditor::update (bool live)
     inspector.show (sel.size() == 1 ? *sel.begin() : std::string());
     if (live)
         canvas.repaint();  // meters, analysis, looper readouts
+}
+
+void RigEditor::updateHover (bool allowed)
+{
+    const auto id = allowed ? canvas.getPointedBox() : std::string();
+    const auto node = id.empty() ? yup::DataTree() : shown().findNode (yup::String (id));
+    canvasHelp = node.isValid() ? findCatalogEntry (prop (node, ids::type), prop (node, ids::variant)) : nullptr;
+    showHelp();
+}
+
+void RigEditor::showHelp()
+{
+    const auto* help = paletteHelp != nullptr ? paletteHelp : canvasHelp;
+    if (help == shownHelp)
+        return;
+    shownHelp = help;
+    inspector.showPaletteHelp (help);
+    if (onPaletteHelp)
+        onPaletteHelp (help != nullptr);
 }
 
 void RigEditor::highlight (const std::set<std::string>& ids)

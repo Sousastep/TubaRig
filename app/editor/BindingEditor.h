@@ -28,6 +28,11 @@ public:
     /** Main thread, 60 Hz. */
     void update (bool live = true);
 
+    /** Main thread, 60 Hz, from the timer (it may switch Split view's side panel): with nothing
+        selected, the block under the pointer shows its help in the side panel, as in the
+        palette. allowed: false while the other canvas of Split view has a selection. */
+    void updateHover (bool allowed);
+
     /** Learn (PLAN.md §5). */
     void setLearning (bool shouldLearn);
     bool isLearning() const noexcept { return learning; }
@@ -56,7 +61,7 @@ public:
     Palette& getPalette() noexcept { return palette; }
     BindingSettingsPanel& getSettingsPanel() noexcept { return settings; }
 
-    /** The pointer is on a palette block (true: its help is up) or has left the palette (false).
+    /** The help of a block pointed at, in the palette or on the canvas, is up (true) or gone (false).
         The main window shows this editor's side panel meanwhile in Split view. */
     std::function<void (bool showing)> onPaletteHelp;
 
@@ -77,6 +82,8 @@ public:
 
 private:
     void rebuild();
+    void showHelp();
+    std::string paletteHelp, canvasHelp, shownHelp;  // block types pointed at in the palette, on the canvas
     void commit();
     bool handleKey (const yup::KeyPress& key);
     void paintValues (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);

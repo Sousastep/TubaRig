@@ -698,7 +698,8 @@ private:
         repaint();
     }
 
-    /** Split view: shows the active editor's side panel, or the one whose palette is pointed at. */
+    /** Split view: shows the active editor's side panel, or the one whose palette (or, with
+        nothing selected, canvas block) is pointed at. */
     void updateSidePanel()
     {
         if (! split)
@@ -708,7 +709,7 @@ private:
         bindingEditor.getSettingsPanel().setVisible (shown == View::bindings);
     }
 
-    /** Split view: pointing at either palette shows its help, without making that editor active
+    /** Split view: pointing at a block in either palette or canvas shows its help, without making that editor active
         (not while a value is being typed in the other's panel: hiding it would drop the text). */
     void showPaletteHelpFor (View v, bool showing)
     {
@@ -1317,6 +1318,12 @@ private:
             }
         }
         bindingEditor.learnFromGamepad (gamepad.getState());
+
+        // Hover help on the canvases: only with nothing selected on any canvas in view
+        const bool rigFree = ! rigEditor.isVisible() || rigEditor.getCanvas().getSelection().empty();
+        const bool bindingsFree = ! bindingEditor.isVisible() || bindingEditor.getCanvas().getSelection().empty();
+        rigEditor.updateHover (rigEditor.isVisible() && rigFree && bindingsFree);
+        bindingEditor.updateHover (bindingEditor.isVisible() && rigFree && bindingsFree);
 
         GraphAction action;
         while (audio.getEngine().popGraphAction (action))

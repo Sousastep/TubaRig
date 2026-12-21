@@ -455,8 +455,18 @@ void Canvas::timerCallback()
     repaint();
 }
 
+std::string Canvas::getPointedBox() const
+{
+    // Hit-tested now, not at the last move: the page may have scrolled, or the box gone
+    if (! pointer.has_value() || ! selection.empty() || interaction != Interaction::idle || previewLabel.has_value())
+        return {};
+    const int i = boxAt (*pointer);
+    return i >= 0 ? boxes[static_cast<std::size_t> (i)].id : std::string();
+}
+
 void Canvas::mouseMove (const yup::MouseEvent& e)
 {
+    pointer = e.getPosition();
     setTooltipPort (portHelp ? portAt (e.getPosition()) : std::nullopt, e.getPosition());
     const int c = boxAt (e.getPosition()) < 0 ? cordAt (e.getPosition()) : -1;
     setPointedCord (c >= 0 && cords[static_cast<std::size_t> (c)].faded ? c : -1);
@@ -472,6 +482,7 @@ void Canvas::setPointedCord (int cord)
 
 void Canvas::mouseExit (const yup::MouseEvent&)
 {
+    pointer.reset();
     setPointedCord (-1);
     setTooltipPort (std::nullopt, {});
 }
@@ -950,6 +961,7 @@ bool Canvas::wireAllowed (const PortHit& target) const
 void Canvas::mouseUp (const yup::MouseEvent& e)
 {
     const auto pos = e.getPosition();
+    pointer = getLocalBounds().contains (pos) ? std::optional (pos) : std::nullopt;
     const auto was = interaction;
     interaction = Interaction::idle;
     if (was == Interaction::draggingWire)
