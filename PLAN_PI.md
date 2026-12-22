@@ -1,7 +1,7 @@
 # TubaRig: headless on a Raspberry Pi 5 (milestone 13)
 
 **Date:** 2026-12-21. From the human's request and the discussion that followed (in this file).
-**Status:** 13a done 2026-12-22 (numbers in `PROGRESS.md`); 13b skipped for now; 13c done 2026-12-22, except the full hour of playing; 13d not started.
+**Status:** 13a done 2026-12-22 (numbers in `PROGRESS.md`); 13b skipped for now; 13c done 2026-12-22, except the full hour of playing; 13d done 2026-12-22.
 
 **Goal.** Build a rig on the Mac, copy its files to a Raspberry Pi 5, and play the same rig there
 with no screen: audio interface and gamepad plugged in, sound soon after power-on.
@@ -132,7 +132,9 @@ also covers ssh, sshfs and an Android hotspot).
   the logs since the last copy, so leave it off while debugging crashes in 13c.
 - **Pulling the plug on stage** can corrupt the card. Once the player is stable, turn on Raspberry Pi
   OS's read-only overlay (`raspi-config`); log2ram is then unnecessary, and exporting a new rig
-  needs either the overlay off or a separate writable place for rigs. Decide in 13d.
+  needs either the overlay off or a separate writable place for rigs. **Decided in 13d: leave it off.** The player
+  writes nothing but its log, `just send-rig` syncs the card, and with the overlay every new rig would need two reboots.
+  Better insurance is a spare card with a copy of this one. Look again if a card ever breaks.
 - **Bluetooth pairing** without a desktop: `bluetoothctl`, then `pair`, `connect` and `trust` (trust
   lets the controller reconnect by itself). If it connects and drops in a loop, `remove` it and pair
   again.

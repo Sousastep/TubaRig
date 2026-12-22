@@ -21,7 +21,7 @@ yup::Result read (const yup::String& json, const Kind& kind, yup::var& payload, 
     if (version < 1)
         return yup::Result::fail ("missing schemaVersion");
     if (version > kind.currentVersion)
-        return yup::Result::fail ("file is from a newer TubaRig (schemaVersion " + yup::String (version) + ")");
+        return yup::Result::fail ("file is from a newer TubaRig (schemaVersion " + yup::String (version) + "): update this one");
 
     while (version < kind.currentVersion)
     {

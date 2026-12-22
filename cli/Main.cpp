@@ -9,6 +9,9 @@
 //   tubarig-render --take DIR [--rig R --bindings B] [--from s --to s] [--out OUT.wav] [--presets DIR]
 //                  (offline replay of a take, PLAN_CAPTURE 12b: renders it and says whether it
 //                  nulls against what was heard; exit 0 = nulls, 3 = differs, 1 = error)
+//                  (--performance P.tubaperf.json instead of --rig and --bindings)
+//   tubarig-render --export-player FOLDER --rig R [--bindings B] [--name NAME] [--bpm BPM]
+//                  (the app's "Export for player", from files; PLAN_PI 13d)
 //   tubarig-render --replay-test                (record and replay scripted takes; ReplayTest.cpp)
 //   tubarig-render --analyse A.json (--in REF.wav|.aiff | --take DIR [--render]) [--from s --to s]
 //                  [--tempo BPM] [--pair N] [--overlay OTHER.json] [--label NAME]
@@ -27,6 +30,7 @@
 #include "engine/capture/TakeReplay.h"
 #include "SwapTest.h"
 #include "engine/graph/Engine.h"
+#include "engine/presets/PlayerExport.h"
 
 #include <yup_audio_formats/yup_audio_formats.h>
 
@@ -62,6 +66,7 @@ int usage()
                           "       tubarig-render --edit-test [--block 64]\n"
                           "       tubarig-render --drift-test\n"
                           "       tubarig-render --take DIR [--rig R.tubarig.json] [--bindings B.tubabind.json] [--from s] [--to s] [--out OUT.wav] [--presets DIR]\n"
+                          "       tubarig-render --export-player FOLDER --rig R.tubarig.json [--bindings B.tubabind.json] [--name NAME] [--bpm BPM]\n"
                           "       tubarig-render --replay-test\n"
                           "       tubarig-render --analyse A.json (--in REF.wav|.aiff | --take DIR [--render] [--rig R] [--bindings B]) [--from s] [--to s] [--tempo BPM] [--pair N] [--overlay OTHER.json] [--label NAME]\n"
                           "       tubarig-render --rig RIG --in IN.wav --out OUT.wav ... --analyse A.json [--overlay OTHER.json]\n"
@@ -78,10 +83,21 @@ double toDb (float v)
 
 /** --take: offline replay (PLAN_CAPTURE §3). A region is still rendered from the take's start
     (state is never approximated); only the region is written. */
-int renderTake (const char* take, const char* rigPath, const char* bindingsPath, const char* outPath, const char* presets, double from, double to)
+int renderTake (const char* take, const char* performancePath, const char* rigPath, const char* bindingsPath, const char* outPath, const char* presets, double from, double to)
 {
     const auto cwd = yup::File::getCurrentWorkingDirectory();
     tubarig::capture::ReplayOptions options;
+    if (performancePath != nullptr)
+    {
+        tubarig::Performance p;
+        if (const auto r = tubarig::Performance::loadFromFile (cwd.getChildFile (performancePath), p); r.failed())
+        {
+            std::fprintf (stderr, "tubarig-render: %s\n", r.getErrorMessage().toRawUTF8());
+            return 1;
+        }
+        options.rigJson = p.rig.toJsonString().toStdString();
+        options.bindingsJson = p.bindings.toJsonString().toStdString();
+    }
     if (rigPath != nullptr)
         options.rigJson = cwd.getChildFile (rigPath).loadFileAsString().toStdString();
     if (bindingsPath != nullptr)
@@ -122,6 +138,33 @@ int renderTake (const char* take, const char* rigPath, const char* bindingsPath,
     }
     return result.nulls ? 0 : 3;
 }
+
+/** --export-player: the app's "Export for player" from files. */
+int exportPlayer (const char* parent, const char* rigPath, const char* bindingsPath, const char* name, double bpm)
+{
+    if (rigPath == nullptr)
+        return usage();
+    const auto cwd = yup::File::getCurrentWorkingDirectory();
+    tubarig::Performance p;
+    p.name = yup::String::fromUTF8 (name);
+    p.tempo.bpm = bpm;
+    auto r = tubarig::RigModel::loadFromFile (cwd.getChildFile (rigPath), p.rig);
+    if (r.wasOk() && bindingsPath != nullptr)
+        r = tubarig::BindingModel::loadFromFile (cwd.getChildFile (bindingsPath), p.bindings);
+    tubarig::playerexport::Report report;
+    if (r.wasOk())
+        r = tubarig::playerexport::write (p, yup::File::getSpecialLocation (yup::File::userApplicationDataDirectory).getChildFile ("Application Support/TubaRig/presets"),
+                                          cwd.getChildFile (parent), yup::Time::getCurrentTime(), report);
+    if (r.failed())
+    {
+        std::fprintf (stderr, "tubarig-render: %s\n", r.getErrorMessage().toRawUTF8());
+        return 1;
+    }
+    std::printf ("%s: %d samples\n", report.folder.getFullPathName().toRawUTF8(), report.samples);
+    for (const auto& m : report.missing)
+        std::printf ("  missing: %s\n", m.c_str());
+    return report.missing.empty() ? 0 : 3;
+}
 } // namespace
 
 int main (int argc, char* argv[])
@@ -131,6 +174,10 @@ int main (int argc, char* argv[])
         std::printf ("tubarig-render 0.1.0\n");
         return 0;
     }
+
+    if (const char* parent = argValue (argc, argv, "--export-player"))
+        return exportPlayer (parent, argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--name", "Rig"),
+                             std::atof (argValue (argc, argv, "--bpm", "120")));
 
     if (hasFlag (argc, argv, "--bench"))
     {
@@ -186,7 +233,7 @@ int main (int argc, char* argv[])
     }
 
     if (const char* take = argValue (argc, argv, "--take"))
-        return renderTake (take, argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--out"),
+        return renderTake (take, argValue (argc, argv, "--performance"), argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--out"),
                            argValue (argc, argv, "--presets"), std::atof (argValue (argc, argv, "--from", "0")),
                            std::atof (argValue (argc, argv, "--to", "-1")));
 

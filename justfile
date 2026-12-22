@@ -104,6 +104,10 @@ bench-linux *args:
 push-pi host="jbaylies@192.168.1.38":
     git push ssh://{{host}}/~/TubaRig HEAD:main
 
+# Copy TubaRig's newest "Export for player" to the Pi and play it there: `just send-rig`, or a folder: `just send-rig "/path/to/export"`
+send-rig folder="" host="jbaylies@192.168.1.38":
+    ./scripts/send-rig.sh "{{host}}" "{{folder}}"
+
 # Tempo drift gate (PLAN_TEMPO §2): 5 simulated minutes per rate/block/tempo, < 1 sample per minute
 drift-test:
     cmake --preset rtsan

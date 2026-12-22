@@ -303,7 +303,7 @@ public:
         addAndMakeVisible (loadButton);
 
         saveButton.setButtonText ("Save rig...");
-        saveButton.onClick = [this] { saveRig(); };
+        saveButton.onClick = [this] { showSaveMenu(); };
         addAndMakeVisible (saveButton);
 
         addAndMakeVisible (rigEditor);
@@ -1188,6 +1188,37 @@ private:
         });
     }
 
+    void showSaveMenu()
+    {
+        saveMenu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (saveButton.getBounds()));
+        saveMenu->addItem (saveButton.getButtonText(), 1);
+        saveMenu->addItem ("Export for player (rig, bindings and samples)", 2);
+        saveMenu->show ([this] (int chosen)
+        {
+            if (chosen == 1)
+                saveRig();
+            else if (chosen == 2)
+                exportForPlayer();
+        });
+    }
+
+    /** A folder for the headless player (PLAN_PI 13d), shown in Finder. */
+    void exportForPlayer()
+    {
+        tubarig::playerexport::Report report;
+        if (const auto r = rig.exportForPlayer (report); r.failed())
+        {
+            flash ("Export failed: " + r.getErrorMessage());
+            return;
+        }
+        yup::String text = "Exported for the player, " + yup::String (report.samples) + " samples";
+        if (! report.missing.empty())
+            text << ". MISSING: " << yup::String (report.missing.front())
+                 << (report.missing.size() > 1 ? " and " + yup::String (static_cast<int> (report.missing.size()) - 1) + " more" : yup::String());
+        flash (text);
+        report.folder.revealToUser();
+    }
+
     void saveRig()
     {
         const auto v = view;
@@ -1381,7 +1412,7 @@ private:
     int hiddenItems = 0;
     yup::Rectangle<float> statusArea;
     yup::String laidOutStatus;
-    yup::PopupMenu::Ptr overflowMenu;
+    yup::PopupMenu::Ptr overflowMenu, saveMenu;
     yup::String flashText;
     double flashUntil = 0.0;
     yup::FileChooser::Ptr chooser;

@@ -126,7 +126,31 @@ yup::Result RigModel::loadFromFile (const yup::File& file, RigModel& result)
 {
     if (! file.existsAsFile())
         return yup::Result::fail ("no such file: " + file.getFullPathName());
-    return fromJsonString (file.loadFileAsString(), result);
+    if (auto r = fromJsonString (file.loadFileAsString(), result); r.failed())
+        return r;
+    result.resolveFiles (file.getParentDirectory());
+    return yup::Result::ok();
+}
+
+void RigModel::resolveFiles (const yup::File& folder)
+{
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+    {
+        const auto node = tree.getChild (i);
+        if (node.getType() != ids::Node)
+            continue;
+        for (int k = 0; k < node.getNumChildren(); ++k)
+        {
+            auto file = node.getChild (k);
+            if (file.getType() != ids::File)
+                continue;
+            const auto path = file.getProperty (ids::path).toString();
+            if (path.isEmpty() || path.startsWith ("factory:") || path.startsWith ("builtin:") || yup::File::isAbsolutePath (path))
+                continue;
+            auto t = file.beginTransaction();
+            t.setProperty (ids::path, folder.getChildFile (path).getFullPathName());
+        }
+    }
 }
 
 yup::String RigModel::toJsonString() const

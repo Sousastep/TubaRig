@@ -60,6 +60,10 @@ public:
     /** A block's file (a sample path; see FileSlot), as a File child. */
     void setFile (const yup::String& nodeId, const yup::String& fileId, const yup::String& path);
 
+    /** Turns sample paths relative to `folder` (an export for the player, PLAN_PI 13d) into absolute ones;
+        "factory:", "builtin:" and absolute paths stay. Loading a file does it with the file's folder. Not an undo step. */
+    void resolveFiles (const yup::File& folder);
+
     yup::DataTree findNode (const yup::String& id) const;
 
     static const yup::DataTreeSchema::Ptr& getSchema();

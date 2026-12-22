@@ -430,3 +430,29 @@ xruns, at most 56 C, no throttling.
   the rig ignores them; with one light lit they are A/B/X/Y, as on the Mac. The profile button is between View and Menu.
 - The current rig mutes the metronome and the drum pads while its drum looper plays: one press of B with nothing sounding
   records a silent loop, and the player seems dead. Double-tap B stops it, holding it for 1 s clears it.
+
+## 13d: Export for player — 2026-12-22
+
+**Built.** In the app, **Save > Export for player** makes a folder in `Application Support/TubaRig/exports` (shown in Finder)
+with the rig, bindings, tempo, every sample they use (the factory's too) and the rigs its Graph Actions load. From the Mac,
+`just send-rig` copies the newest one to the Pi and restarts the player with it.
+- `engine/presets/PlayerExport.*`: the export, and which one is newest (by the time written inside, not the file dates). Paths in it are
+  relative; `RigModel::resolveFiles` makes them absolute when a file is loaded, so the Mac app opens an exported performance too.
+- The player's `PERFORMANCE` is now a folder (`~/rigs`): it plays the newest export that loads, and waits for one if there is none. A
+  file or one export still works. It logs `MISSING SAMPLE`, refused newer files ("update this one") and rig channels the interface hasn't got.
+- `~/.config/TubaRig/player.json` on the Pi moves channels: `{ "outputs": { "3": 1, "4": 2 }, "inputs": { "1": 2 } }` (from 1; 0 = nowhere;
+  outputs that meet are summed; `engine/io/ChannelMap.h`). Not needed on the Zoom.
+- `tubarig-render --export-player FOLDER --rig R [--bindings B] [--name N] [--bpm T]` exports from files; `--take DIR --performance P` replays a take
+  with an export.
+- Read-only overlay: left off (PLAN_PI §4).
+
+**Checked.** 937 tests pass on the Mac and the Pi; `just rtsan` passes (`swap-test` not run: no DSP changed). SousaFX exported on the Mac plays on
+the Pi unedited (heard by nobody yet, only its log). The human's 115 s take, replayed through an export: identical to the take's own rig on the Mac, and on the Pi
+at most -138 dBFS away from the Mac. On the Pi: a dropped-in export starts by itself, a newer file is refused, a missing sample and unmapped channels are logged.
+
+**Gotchas.**
+- An export takes the tempo showing: with `--no-audio` that is 120 whatever `tempo.json` says.
+- The export's name is the performance's, else the rig's (what the last Load or Save called it).
+- If the newest export is refused, the player plays the one before it: read what `just send-rig` prints.
+- Old exports stay on both computers until someone deletes them (about 0.7 MB each with this rig).
+- A `.tubaperf.json` directly in `~/rigs` isn't an export: it plays only when `PERFORMANCE` names it.

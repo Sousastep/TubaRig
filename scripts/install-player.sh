@@ -14,7 +14,9 @@ if [[ ! -f "$conf" ]]; then
     install -d -o "$SUDO_USER" -g "$SUDO_USER" "$home/.config/TubaRig"
     cat > "$conf" <<CONF
 # The player's rig and audio interface. After a change: sudo systemctl restart tubarig-player
-PERFORMANCE=$home/rigs/gig.tubaperf.json
+# A folder of exports ("Export for player" in TubaRig, then just send-rig): the newest is played.
+# Or one export, or one .tubaperf.json
+PERFORMANCE=$home/rigs
 # Part of the interface's name (tubarig-player --list)
 DEVICE=AMS-24
 RATE=48000
@@ -23,6 +25,7 @@ BLOCK=128
 PERIODS=2
 CONF
     chown "$SUDO_USER:$SUDO_USER" "$conf"
+    install -d -o "$SUDO_USER" -g "$SUDO_USER" "$home/rigs"
 fi
 
 sed -e "s|@USER@|$SUDO_USER|g; s|@REPO@|$repo|g; s|@HOME@|$home|g" "$repo/player/tubarig-player.service" > /etc/systemd/system/tubarig-player.service

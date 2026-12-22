@@ -52,7 +52,10 @@ yup::Result Performance::loadFromFile (const yup::File& file, Performance& resul
 {
     if (! file.existsAsFile())
         return yup::Result::fail ("no such file: " + file.getFullPathName());
-    return fromJsonString (file.loadFileAsString(), result);
+    if (auto r = fromJsonString (file.loadFileAsString(), result); r.failed())
+        return r;
+    result.rig.resolveFiles (file.getParentDirectory());
+    return yup::Result::ok();
 }
 
 yup::String Performance::toJsonString (const RigModel& rig, const BindingModel& bindings, const yup::String& name, const yup::String& notes,

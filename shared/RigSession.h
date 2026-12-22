@@ -6,6 +6,7 @@
 #include "engine/graph/RigModel.h"
 #include "engine/presets/BackupRing.h"
 #include "engine/presets/Performance.h"
+#include "engine/presets/PlayerExport.h"
 #include "engine/presets/TempoMemory.h"
 
 namespace tubarig
@@ -94,8 +95,14 @@ public:
     static yup::File getBackupDirectory();
     static yup::File getTempoFile();
     static yup::File getCurrentBindingsFile();
-    /** Graph Action "preset" loads <name>.tubarig.json from here. */
+    /** Graph Action "preset" loads <name>.tubarig.json from here, unless setPresetDirectory() named another. */
     static yup::File getPresetDirectory();
+    void setPresetDirectory (const yup::File& folder) { presetDirectory = folder; }
+
+    /** "Export for player..." (PLAN_PI 13d): the current rig and bindings with every sample they need, in a new
+        folder of getExportDirectory(). */
+    yup::Result exportForPlayer (playerexport::Report& report) const;
+    static yup::File getExportDirectory();
     static yup::String defaultRigJson();
 
 private:
@@ -113,6 +120,7 @@ private:
     mutable std::vector<Engine::BoundParam> offBound;  // getBoundParams() while off, for these revisions
     mutable int offBoundRevision = -1, offBoundBindingRevision = -1;
     yup::String performanceName, performanceNotes;
+    yup::File presetDirectory = getPresetDirectory();
     std::uint32_t graphActionSeq = 0;  // while applying a graph action: its seq (0 = manual)
 };
 

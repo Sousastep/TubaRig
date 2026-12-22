@@ -2,16 +2,22 @@
 //
 // tubarig-player: a rig without a screen (PLAN_PI 13c), for a Raspberry Pi.
 //
-//   tubarig-player --performance FILE [--device NAME] [--rate 48000] [--block 128] [--periods 2] [--ai]
+//   tubarig-player --performance PATH [--device NAME] [--rate 48000] [--block 128] [--periods 2] [--ai]
 //   tubarig-player --rig FILE [--bindings FILE] ...
 //   tubarig-player --latency [--device NAME] ...   loopback cable, output 1 -> input 1
 //   tubarig-player --gamepad                       names what is pressed; A and B try the two motors
 //   tubarig-player --list                          the audio interfaces
 //
+// PATH: a performance file, a folder exported for the player, or a folder of those: then the
+// newest that loads (PLAN_PI 13d). ~/.config/TubaRig/player.json can move channels (engine/io/ChannelMap.h).
+//
 // It never writes the rig. Its log goes to stdout (journald under systemd). Exit codes: 0 stopped,
 // 1 the latency test failed, 2 wrong options or an unreadable rig (restarting won't help).
 
 #include "player/AlsaDuplex.h"
+#include "engine/graph/RigEdits.h"
+#include "engine/io/ChannelMap.h"
+#include "engine/presets/PlayerExport.h"
 #include "shared/AutoGainPoll.h"
 #include "shared/ControlStatus.h"
 #include "shared/LiveInputs.h"
@@ -92,7 +98,10 @@ public:
         , audio ([this] (const float* const* ins, int numIns, float* const* outs, int numOuts, int n)
                  {
                      const yup::ScopedNoDenormals noDenormals;
-                     live.process (engine, ins, numIns, outs, numOuts, n);
+                     (void) numIns;
+                     (void) numOuts;
+                     channels.run (ins, outs, n, [this, n] (const float* const* rigIns, int numRigIns, float* const* rigOuts, int numRigOuts)
+                                   { live.process (engine, rigIns, numRigIns, rigOuts, numRigOuts, n); });
                  })
         , ai (*this)
         , meters_ (engine)
@@ -128,27 +137,78 @@ public:
     /** Loads the rig and starts. */
     yup::Result start()
     {
-        auto loaded = yup::Result::ok();
-        if (options.performance != yup::File())
-            loaded = session.loadPerformanceFile (options.performance);
-        else
+        loadChannelMap();
+        if (options.performance == yup::File())
         {
-            loaded = session.loadFile (options.rig);
+            auto loaded = session.loadFile (options.rig);
             if (loaded.wasOk() && options.bindings != yup::File())
                 loaded = session.loadBindingsFile (options.bindings);
+            if (loaded.failed())
+                return loaded;
+            haveRig = true;
+            say ("rig: " + session.getName());
         }
-        if (loaded.failed())
-            return loaded;
-        say ("rig: " + (session.getPerformanceName().isNotEmpty() ? session.getPerformanceName() : session.getName()));
+        else if (! options.performance.exists())
+            return yup::Result::fail ("no such file or folder: " + options.performance.getFullPathName());
+        else if (! loadPerformance() && ! options.performance.isDirectory())
+            return yup::Result::fail ("nothing to play");
 
         if (options.ai)
             say (ai.setEnabled (true) ? yup::String ("AI control on (this machine only)") : "AI control: " + ai.getError());
-        openAudio();
+        if (haveRig)
+            openAudio();
+        else
+            say ("waiting for an export in " + options.performance.getFullPathName());
         startTimerHz (60);
         return yup::Result::ok();
     }
 
 private:
+    /** The newest export that loads (or the one file). Says why others didn't, once each. */
+    bool loadPerformance()
+    {
+        nextLoad = yup::Time::getMillisecondCounterHiRes() + 2000.0;
+        for (const auto& file : playerexport::candidates (options.performance))
+        {
+            if (const auto r = session.loadPerformanceFile (file); r.failed())
+            {
+                if (! refused.contains (file.getFullPathName()))
+                    say (file.getFullPathName() + ": " + r.getErrorMessage());
+                refused.addIfNotAlreadyThere (file.getFullPathName());
+                continue;
+            }
+            if (const auto presets = file.getSiblingFile ("presets"); presets.isDirectory())
+                session.setPresetDirectory (presets);
+            say ("rig: " + session.getPerformanceName() + " (" + file.getFullPathName() + ")");
+            haveRig = true;
+            return true;
+        }
+        return false;
+    }
+
+    void loadChannelMap()
+    {
+        const auto file = control::appDataDirectory().getChildFile ("player.json");
+        if (! file.existsAsFile())
+            return;
+        if (const auto r = ChannelMap::parse (file.loadFileAsString(), channels); r.failed())
+            say ("player.json ignored: " + r.getErrorMessage());
+        else
+            say ("channels moved by player.json");
+    }
+
+    /** What the rig asks for that this interface hasn't got: heard as silence. */
+    void checkChannels()
+    {
+        for (const int first : session.getOutputFirstChannels())
+            for (int c = first; c < first + 2; ++c)
+                if (channels.outputFor (c, audio.getNumOutputs()) < 0)
+                    say ("the rig's output " + yup::String (c + 1) + " goes nowhere here (player.json can move it)");
+        for (const int c : session.getInputChannels())
+            if (channels.inputFor (c, audio.getNumInputs()) < 0)
+                say ("the rig's input " + yup::String (c + 1) + " isn't here (player.json can move it)");
+    }
+
     void openAudio()
     {
         const auto error = yup::String::fromUTF8 (audio.open (options.audio, [this]
@@ -158,6 +218,7 @@ private:
                                                                       engine.prepare (options.audio.rate, options.audio.block);
                                                                   engine.setOutputLatencyMicros (1.0e6 * options.audio.block * options.audio.periods / options.audio.rate);  // for Link
                                                                   prepared = true;
+                                                                  channels.prepare (audio.getNumInputs(), audio.getNumOutputs(), options.audio.block);
                                                               }).c_str());
         nextOpen = yup::Time::getMillisecondCounterHiRes() + 1000.0;
         greeted = false;
@@ -211,6 +272,14 @@ private:
             midi.setLiveOwners (session.getMidiOwners());
         }
 
+        if (! haveRig)
+        {
+            live.drainWhileStopped();
+            if (now < nextLoad || ! loadPerformance())
+                return;
+            openAudio();
+        }
+
         const bool opened = prepared && lastOpenError.isEmpty() && ! closed;
         if (opened && ! audio.isRunning())
         {
@@ -234,6 +303,7 @@ private:
             {
                 saidRunning = true;
                 say ("playing: " + describeAudio());
+                checkChannels();
                 if (! audio.hasRealtimePriority())
                     say ("no real-time priority (LimitRTPRIO=95 allows it): expect dropouts");
                 audio.takeLoad();
@@ -258,6 +328,10 @@ private:
 
     void report (double now)
     {
+        // Looking every frame would cost for nothing
+        if (now < nextCheck)
+            return reportAudio (now);
+        nextCheck = now + 500.0;
         yup::String problems;
         for (const auto& [what, text] : { std::pair { "rig: ", engine.getLastError() }, std::pair { "rig warning: ", engine.getLastWarnings() },
                                           std::pair { "bindings: ", engine.getBindingError() } })
@@ -265,10 +339,20 @@ private:
                 problems << what << yup::String::fromUTF8 (text.c_str()) << "\n";
         for (const auto& id : engine.getUnresolvedTargets())
             problems << "bindings: Target " << yup::String (id) << " has nothing to move\n";
+        for (const auto& v : engine.getNodes())
+            if (const auto* entry = findCatalogEntry (v.node->getInfo().type, v.node->getInfo().variant))
+                for (std::size_t i = 0; i < entry->files.size(); ++i)
+                    if (v.node->isFileMissing (static_cast<int> (i)))
+                        problems << "MISSING SAMPLE: " << yup::String (edits::spokenName (session.getModel(), v.id)) << ", " << entry->files[i].name << ": "
+                                 << yup::String (edits::filePath (session.getModel(), v.id, entry->files[i].id)) << "\n";
         if (problems != lastProblems && problems.isNotEmpty())
             say (problems.trimEnd());
         lastProblems = problems;
+        reportAudio (now);
+    }
 
+    void reportAudio (double now)
+    {
         if (const auto x = audio.xruns.load(); x != lastXruns && now >= nextXrunLine)
         {
             say ("xrun: " + yup::String (static_cast<int> (x - lastXruns)) + " (" + yup::String (static_cast<int> (x)) + " since the start)");
@@ -313,16 +397,18 @@ private:
     OscOutput osc;
     RigSession session;
     LiveInputs live;
+    ChannelMap channels;
     AlsaDuplex audio;  // after all it uses: it stops first
     AiControl ai;
     MeterBank meters_;
     AutoGainPoll autoGains;
 
-    bool prepared = false, closed = false, saidRunning = false, greeted = false;
-    double nextOpen = 0.0, nextReport = 0.0, nextXrunLine = 0.0;
+    bool haveRig = false, prepared = false, closed = false, saidRunning = false, greeted = false;
+    double nextLoad = 0.0, nextCheck = 0.0, nextOpen = 0.0, nextReport = 0.0, nextXrunLine = 0.0;
     std::uint64_t blocksAtOpen = 0;
     std::uint32_t lastXruns = 0;
     int ownersRevision = -1;
+    yup::StringArray refused;
     yup::String lastOpenError, lastProblems, midiText;
 };
 
@@ -471,7 +557,7 @@ int run (int argc, char** argv)
         return watchGamepad();
     if (options.performance == yup::File() && options.rig == yup::File())
     {
-        say ("tubarig-player --performance FILE [--device NAME] [--rate 48000] [--block 128] [--periods 2] [--ai]");
+        say ("tubarig-player --performance PATH [--device NAME] [--rate 48000] [--block 128] [--periods 2] [--ai]");
         return 2;
     }
 

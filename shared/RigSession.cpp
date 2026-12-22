@@ -107,6 +107,24 @@ yup::Result RigSession::loadPerformanceFile (const yup::File& file)
     return yup::Result::ok();
 }
 
+yup::File RigSession::getExportDirectory()
+{
+    return control::appDataDirectory().getChildFile ("exports");
+}
+
+yup::Result RigSession::exportForPlayer (playerexport::Report& report) const
+{
+    Performance p;
+    if (auto r = RigModel::fromJsonString (model.toJsonString(), p.rig); r.failed())
+        return r;
+    if (auto r = BindingModel::fromJsonString (bindings.toJsonString(), p.bindings); r.failed())
+        return r;
+    p.name = performanceName.isNotEmpty() ? performanceName : getName();
+    p.notes = performanceNotes;
+    p.tempo = engine.captureTempoDefaults();
+    return playerexport::write (p, presetDirectory, getExportDirectory(), yup::Time::getCurrentTime(), report);
+}
+
 yup::Result RigSession::savePerformanceAs (const yup::File& file)
 {
     const auto name = file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false);
@@ -132,7 +150,7 @@ void RigSession::applyGraphAction (const GraphAction& action)
         commit();
     else if (! edit.presetName.empty())
     {
-        if (auto r = loadFile (getPresetDirectory().getChildFile (yup::String (edit.presetName) + ".tubarig.json")); r.failed())
+        if (auto r = loadFile (presetDirectory.getChildFile (yup::String (edit.presetName) + ".tubarig.json")); r.failed())
         {
             yup::Logger::outputDebugString ("TubaRig: preset action: " + r.getErrorMessage());
             return;
