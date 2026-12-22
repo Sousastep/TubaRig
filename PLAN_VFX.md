@@ -222,6 +222,8 @@ gate is closed; 14a decides where that goes.
     (from 3 it goes back down), and nothing between 3.5 and 4.5 is ever sent.
   - *Skip* is never picked and never lingered on: a drift glides from 7 to 9 in one step.
   - Both apply with the angle mask only, as today.
+  - The Skip list and the useful range come from the bell's **layout** (§7): the donut numbers belong to the
+    human's spiral. Never 4 applies to every bell.
 - **Palette.** The five palette values, each fixed or random, re-rolled by a trigger.
 - **LED Bell** (output). The connected bell, maximum brightness (66 % default), mask type, on/off, and a
   delay in ms to line the light up with the sound.
@@ -257,6 +259,17 @@ designing for it now would make the blocks vaguer for everyone.
 
 What it costs now is three habits: Looks never contain bytes, LED counts or Teensy details; the LED positions are data
 (a layout), not code; and the output is one replaceable block.
+
+**The first other bell** (an interested player's, 2026-12-22): **8 straight strips from the center to the
+edge.** What that changes:
+- The layout is two numbers and a direction: strips, LEDs per strip, and whether each runs outward or back. So a
+  layout is either *Spokes* (those settings) or *Table* (a position per LED, as the human's).
+- Only 8 angles exist, so high division counts just repeat low ones (9 looks like 1), and with no curve 8 lights every
+  strip alike. The useful range is small: about 1-4 plus 8, minus 4. Curve, radius and width carry the show.
+- "Index from center" means nothing on spokes; that layout offers the angle mask only.
+- So Looks give divisions as a choice from the layout's range, not as a fixed number that suits one bell.
+
+14c's preview draws both layouts, which tests this early without that bell.
 
 When another player wants in (14g), there are two routes:
 1. They run the human's firmware with their own LED counts and wiring table.
@@ -308,10 +321,19 @@ first. 13a should be run early in any case: it says whether the Pi can carry the
 
 ## 9. Open questions for the human
 
-1. How is the Pi powered at gigs? If the bell's V-mount battery could run it too, that's one less thing to
-   carry. Check its 5 V budget against the LEDs and the Pi before trying.
-2. What LEDs, layout and controller does the other interested player's bell have? It decides 14g's route.
+1. ~~How is the Pi powered at gigs?~~ Answered 2026-12-22: the same V-mount runs the Pi and the LEDs
+   (PLAN_PI.md §4, Power). The human plans to replace the LEDs' inverter and adapter with a buck converter; see below.
+2. ~~What layout does the other player's bell have?~~ 8 strips, center to edge (§7). Still open: how many LEDs per
+   strip, which type, and what controller. The controller decides 14g's route.
 3. What went wrong with the Teensy 4.0? Not needed here, but worth a line in the firmware's README.
+
+**Notes for the buck converter** (D-tap to 5 V, replacing the inverter and adapter):
+- The firmware limits the LEDs to 40 W, 8 A at 5 V: use one rated 10 A or more, and fuse the D-tap side.
+- Set and measure 5.0-5.2 V before connecting the LEDs.
+- It isn't isolated, as the adapter probably is, so the LEDs and the Pi then share the battery's ground.
+  Keep the LED ground wire thick and secure: if it comes loose, the LED current may return through the
+  Teensy's USB and the Pi. Listen for new noise in the audio.
+- Don't run the Pi from the same converter: the LEDs' surges could dip its 5 V.
 
 ## 10. Risks
 

@@ -139,6 +139,17 @@ also covers ssh, sshfs and an Android hotspot).
 - **Gamepad:** those scripts read evdev directly and found X and Y swapped (`BTN_WEST` is the
   physical north button), and Select / Start swapped at times. SDL's mapping should handle this;
   check every button in 13c. Rumble worked there through the kernel's force feedback.
+- **Power** (the human's setup, 2026-12-22): one SmallRig VB99 Pro mini V-mount (99 Wh) runs everything.
+  The Pi is on its USB-C; the LEDs are on its D-tap, through a Kondor Blue Spark (an AC inverter)
+  and a 5 V 50 W adapter. It lasted a full 90-minute set with RNBO, though the Pi was probably underpowered.
+  - The Pi 5 wants 5 V at 5 A. "100 W" USB-C means 20 V; at 5 V such ports usually give 3 A (not
+    confirmed for this battery). Without 5 A the Pi limits **all its USB ports together to 600 mA**, which
+    the interface, Teensy and gamepad share.
+  - In 13a, on this battery with everything plugged in and the CPU busy, record `vcgencmd get_throttled` (`0x0` =
+    no trouble since boot) and `vcgencmd get_config usb_max_current_enable` (0 = the 600 mA limit). If the USB devices
+    drop out, power the interface separately or use a real 5 V 5 A source. `usb_max_current_enable=1`
+    lifts the limit but adds no power, so it isn't a fix by itself.
+  - A slowed-down CPU looks like a slow engine: benchmark on the battery **and** on a 27 W supply.
 - **Visuals:** the scripts' `oscserial` passes RNBO's OSC to the Teensy (sousaVFX). Milestone 14
   (`PLAN_VFX.md`) replaces it: `tubarig-player` will send to the Teensy itself (14f, after 13c).
 
@@ -149,7 +160,8 @@ also covers ssh, sshfs and an Android hotspot).
    1-2, monitor with the metronome on 3-4), so no channel remapping should be needed.
 2. What buffer size or latency is good enough on stage?
 3. How should presets be switched on the Pi: one rig at boot, or a gamepad combination?
-4. Power, case and cooling: should the Pi run from a battery?
+4. ~~Should the Pi run from a battery?~~ Answered 2026-12-22: yes, as with RNBO (§4, Power). Still open:
+   the case and cooling.
 
 ## 6. Risks
 
