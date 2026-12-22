@@ -403,15 +403,22 @@ Pi) makes it a boot service; its rig and settings are in `~/.config/TubaRig/play
 
 The 930 tests pass on both the Mac and the Pi.
 
-**To do.** An hour of playing without xruns; replugging the interface and the gamepad; both outs by ear; round-trip latency
-(`tubarig-player --latency --device AMS`, cable from output 1 to input 1, service stopped); cold boot to sound; the
-Elite 2 over Bluetooth (buttons, paddles, rumble).
+**Checked with the human** (2026-12-22, service installed, Elite 2 over Bluetooth): metronome on 3-4 only and drums on both
+outs, as wired; every button right, both sticks and triggers full range, both rumble motors; pad off for 10 s and the Zoom
+unplugged for 10 s both came back by themselves, no xruns.
+
+**To do.** Round-trip latency (`~/latency.sh` on the Pi, with sudo, cable from output 1 to input 1); cold boot to sound; 10
+minutes of playing now, and the full hour later (the human's choice).
 
 **Gotchas.**
 - A Performance written by hand needs `schemaVersion` 2: a v1 file's tempo is reset to 120 by the migration.
 - The interface can only be opened once: stop the service before running the player by hand.
 - Exit code 2 (wrong options, unreadable rig) isn't restarted by the service; everything else is.
 - A Bluetooth pad on Linux reads full left / up on both sticks until its first report: `GamepadInput::hasReported`.
-- Restart the service without sudo: `kill $(pgrep -f "tubarig-player --performance")` (systemd starts it again).
+- Restart the service without sudo: `kill $(systemctl show -p MainPID --value tubarig-player)` (systemd starts it again).
 - Paired from a shell with `bluetoothctl` (`agent`, `scan on`, `pair`, `trust`, `connect`); `tubarig-player --gamepad`
   names each press and rumbles on A (heavy motor) and B (light), beside the running service.
+- Elite 2 paddles over Bluetooth on Linux: with no profile light lit they come as one unmapped key (0xf0, a bit per paddle) and
+  the rig ignores them; with one light lit they are A/B/X/Y, as on the Mac. The profile button is between View and Menu.
+- The current rig mutes the metronome and the drum pads while its drum looper plays: one press of B with nothing sounding
+  records a silent loop, and the player seems dead. Double-tap B stops it, holding it for 1 s clears it.
