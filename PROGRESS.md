@@ -456,3 +456,35 @@ at most -138 dBFS away from the Mac. On the Pi: a dropped-in export starts by it
 - If the newest export is refused, the player plays the one before it: read what `just send-rig` prints.
 - Old exports stay on both computers until someone deletes them (about 0.7 MB each with this rig).
 - A `.tubaperf.json` directly in `~/rigs` isn't an export: it plays only when `PERFORMANCE` names it.
+
+## 14a: signals for the visuals — 2026-12-22
+
+**Built** (`PLAN_VFX.md` §4). Nothing lights up yet: these are the values 14b will send to the bell.
+- **VFX Send** (Rig, I/O): `mod` (0..1 as it is) plus `audio` (its level: Floor, Top, Attack, Release), added up, limited to
+  0..1. No outlet. Its meter is the value it sends. `VisualSource::getVisualValue()` reads it from any thread.
+- **Stutter and both Loopers** carry modulation along with the sound: inlet `mod`, outlets `mod dry` and `mod wet`, read and written at
+  the same positions as the audio (reverse, accel, overdub, undo). The memory is allocated by the compiler when `mod` is first wired (`ModLane`).
+- **Mod Crossfade:** `curve` 1-8 (1 = as before) and a `mute` inlet (from a Noise Gate's `isGating`). **LooperState:** a `finished` trigger.
+- `tubarig-render --take DIR [--rig R --bindings B] --sends OUT.csv` writes what each VFX Send sent, once per callback.
+- The human's rig with it all wired: `build-visuals/SousaFX visuals.tubaperf.json` (not in git; made from the rig as it was at 17:28).
+  A second Env Window ("visuals", no `gating`, Ceiling 100 %) has its own Target on the same control.
+
+**Checked.** All tests pass (956; 958 with RTSan), and `rtsan`, `swap-test` and `replay-test`. Before and after this change, the 30 fixture rigs
+and the human's take on their rig render bit for bit the same; so does the take with the new rig: the sends don't touch the sound.
+In that take, bass follows the wobble while playing and goes on with the loop after it, and drum follows each hit.
+
+**Pi.** The 956 tests pass there. The human's take, flat out at 128 samples (4 to 5 runs each, in turns): the current rig 32.0 % of the deadline
+on average before this change and 32.3 % after it, with nothing wired; the new rig 33.2 %, worst 40 %, and 39 MB more memory. (Two of the
+runs of each new build came out 3 points higher across all blocks, before and after wiring alike; not explained, left out here: with them the worst is 45 %.)
+
+**Try.** Quit TubaRig, `just run`, view Perform, Load perf..., the file above. In the Rig, watch the meters of the three VFX Sends: *bass* moves with the
+wobble; loop it and stop playing: it goes on with the loop; Stutter on: it chops with the sound. *drum* jumps on each hit. *solo* follows how loud you
+play. The sound should be the same as before.
+
+**Gotchas.**
+- An older build refuses this rig ("uses a port that doesn't exist"). The Pi has the new build since 2026-12-22; the player runs it from its next start.
+- While you play over a loop, both wobbles add up in *bass*, so it sits near full more often. *solo* also shows quiet
+  sounds below the noise gates. Both are wiring, to be judged on the bell (14e).
+- A mute on the bass signal belongs before the Stutter and Looper; at the send it would darken a loop that plays on.
+- A lane wired in the middle of a loop is silent (0) for what was recorded before.
+- `ReplayOptions` / `ReplayResult` edited while a build runs gives a test binary with mixed layouts (nonsense replay failures): touch the header, build again.
