@@ -378,7 +378,7 @@ lit); the rig playing through the Zoom, the gamepad (Bluetooth only, the human's
 - The take's replay on today's Release build fires 2 graph actions near its end that the take didn't.
 - `apt-daily` and `man-db` timers are active on the Pi: turn them off for gigs (13c).
 
-## 13c: the headless player — 2026-12-22 (in progress: the checks below marked "to do")
+## 13c: the headless player — 2026-12-22
 
 **Built.** `tubarig-player` (`player/`, Linux only, built by `just build-linux`): loads a Performance (or `--rig` +
 `--bindings`), plays it through the interface chosen by name, saves nothing. `scripts/install-player.sh` (sudo, on the
@@ -407,8 +407,16 @@ The 930 tests pass on both the Mac and the Pi.
 outs, as wired; every button right, both sticks and triggers full range, both rumble motors; pad off for 10 s and the Zoom
 unplugged for 10 s both came back by themselves, no xruns.
 
-**To do.** Round-trip latency (`~/latency.sh` on the Pi, with sudo, cable from output 1 to input 1); cold boot to sound; 10
-minutes of playing now, and the full hour later (the human's choice).
+**Round trip** (cable, Zoom, 2 blocks buffered, 10 measurements each, all identical): 64 samples 341 = 7.10 ms, 128 samples
+389 = 8.10 ms, 256 samples 623 = 12.98 ms. No xruns. 64 gains only 1 ms over 128: stay on 128.
+
+**Cold boot:** 21 s from plugging in to the metronome (the human's stopwatch). The player was playing 6.7 s after the Linux
+kernel started, so most of the rest is before it; what takes that time wasn't looked into.
+
+**Playing:** three songs as live, with everything sounding right. The 15 minutes since that boot: average 30-34 %, worst 46.9 %, no
+xruns, at most 56 C, no throttling.
+
+**Still open:** the full hour of playing (the human put it off); the player on the V-mount battery.
 
 **Gotchas.**
 - A Performance written by hand needs `schemaVersion` 2: a v1 file's tempo is reset to 120 by the migration.

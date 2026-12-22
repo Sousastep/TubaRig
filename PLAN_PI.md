@@ -1,7 +1,7 @@
 # TubaRig: headless on a Raspberry Pi 5 (milestone 13)
 
 **Date:** 2026-12-21. From the human's request and the discussion that followed (in this file).
-**Status:** 13a done 2026-12-22 (numbers in `PROGRESS.md`); 13b skipped for now; 13c built 2026-12-22, its checks on the hardware in progress (`PROGRESS.md`); 13d not started.
+**Status:** 13a done 2026-12-22 (numbers in `PROGRESS.md`); 13b skipped for now; 13c done 2026-12-22, except the full hour of playing; 13d not started.
 
 **Goal.** Build a rig on the Mac, copy its files to a Raspberry Pi 5, and play the same rig there
 with no screen: audio interface and gamepad plugged in, sound soon after power-on.
