@@ -128,7 +128,7 @@ void GamepadInput::onSdlEvent (const SDL_Event& event)
 
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         {
-            if (event.gaxis.which != active)
+            if (event.gaxis.which != active || ! hasReported (event.gaxis.axis, event.gaxis.value))
                 return;
 
             GamepadEvent e;
@@ -217,14 +217,18 @@ void GamepadInput::activate (SDL_JoystickID id, std::uint64_t timestampNs)
     if (pad == nullptr)
         return;
 
+    stickSeen = {};
     for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; ++a)
     {
+        const auto raw = SDL_GetGamepadAxis (pad, static_cast<SDL_GamepadAxis> (a));
+        if (! hasReported (a, raw))
+            continue;
         GamepadEvent e;
         e.kind = GamepadEvent::Kind::axis;
         e.deviceId = id;
         e.timestampNs = timestampNs;
         e.index = static_cast<std::uint8_t> (a);
-        e.value = normaliseAxis (a, SDL_GetGamepadAxis (pad, static_cast<SDL_GamepadAxis> (a)));
+        e.value = normaliseAxis (a, raw);
         deliver (e);
     }
 
@@ -241,6 +245,22 @@ void GamepadInput::activate (SDL_JoystickID id, std::uint64_t timestampNs)
         e.value = 1.0f;
         deliver (e);
     }
+}
+
+bool GamepadInput::hasReported (int axis, Sint16 raw) noexcept
+{
+#if YUP_LINUX
+    if (axis >= 0 && axis < static_cast<int> (stickSeen.size()))
+    {
+        auto& seen = stickSeen[static_cast<std::size_t> (axis)];
+        seen = seen || raw != SDL_JOYSTICK_AXIS_MIN;
+        return seen;
+    }
+#else
+    (void) axis;
+    (void) raw;
+#endif
+    return true;
 }
 
 void GamepadInput::playRumble (const RumbleRequest& r)

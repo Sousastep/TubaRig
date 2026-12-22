@@ -411,3 +411,7 @@ Elite 2 over Bluetooth (buttons, paddles, rumble).
 - A Performance written by hand needs `schemaVersion` 2: a v1 file's tempo is reset to 120 by the migration.
 - The interface can only be opened once: stop the service before running the player by hand.
 - Exit code 2 (wrong options, unreadable rig) isn't restarted by the service; everything else is.
+- A Bluetooth pad on Linux reads full left / up on both sticks until its first report: `GamepadInput::hasReported`.
+- Restart the service without sudo: `kill $(pgrep -f "tubarig-player --performance")` (systemd starts it again).
+- Paired from a shell with `bluetoothctl` (`agent`, `scan on`, `pair`, `trust`, `connect`); `tubarig-player --gamepad`
+  names each press and rumbles on A (heavy motor) and B (light), beside the running service.

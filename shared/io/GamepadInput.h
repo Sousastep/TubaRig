@@ -9,6 +9,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <atomic>
 #include <functional>
 #include <thread>
@@ -64,6 +65,9 @@ private:
     void openGamepad (SDL_JoystickID id, std::uint64_t timestampNs);
     void closeGamepad (SDL_JoystickID id, std::uint64_t timestampNs);
     void activate (SDL_JoystickID id, std::uint64_t timestampNs);
+    /** False while a stick axis is where Linux puts it before a Bluetooth gamepad's first report:
+        exactly the minimum (full left / up), though the stick is at rest. Poll thread. */
+    bool hasReported (int axis, Sint16 raw) noexcept;
     void deliver (const GamepadEvent& e);
     void playRumble (const RumbleRequest& r);  // poll thread
 
@@ -76,6 +80,7 @@ private:
     // poll thread
     std::vector<SDL_Gamepad*> open;
     std::vector<SDL_Event> pendingDeviceEvents;
+    std::array<bool, 4> stickSeen {};  // of the active gamepad: hasReported
     std::atomic<SDL_JoystickID> activeId { 0 };
 
     std::atomic<bool> stopRequested { false };

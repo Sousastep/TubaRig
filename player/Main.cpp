@@ -5,6 +5,7 @@
 //   tubarig-player --performance FILE [--device NAME] [--rate 48000] [--block 128] [--periods 2] [--ai]
 //   tubarig-player --rig FILE [--bindings FILE] ...
 //   tubarig-player --latency [--device NAME] ...   loopback cable, output 1 -> input 1
+//   tubarig-player --gamepad                       names what is pressed; A and B try the two motors
 //   tubarig-player --list                          the audio interfaces
 //
 // It never writes the rig. Its log goes to stdout (journald under systemd). Exit codes: 0 stopped,
@@ -24,7 +25,9 @@
 #include <yup_events/yup_events.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
@@ -67,7 +70,7 @@ struct Options
 {
     yup::File performance, rig, bindings;
     AlsaSettings audio;
-    bool ai = false, latency = false;
+    bool ai = false, latency = false, gamepad = false;
 };
 } // namespace
 
@@ -354,6 +357,50 @@ int measureLatency (const AlsaSettings& settings)
     return 0;
 }
 
+/** Prints the gamepad's presses, and how far each axis went, until it is stopped. The service may
+    keep running: both hear the gamepad. */
+int watchGamepad()
+{
+    GamepadQueue unused;
+    RumbleQueue noRumble;
+    SDL_SetHint (SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    GamepadInput gamepad (unused, noRumble);
+    std::array<float, SDL_GAMEPAD_AXIS_COUNT> lowest {}, highest {};
+    gamepad.onActiveChanged = [&] { say ("gamepad: " + (gamepad.getActiveName().isEmpty() ? yup::String ("none") : gamepad.getActiveName())); };
+    gamepad.onEvent = [&] (const GamepadEvent& e)
+    {
+        if (e.kind == GamepadEvent::Kind::buttonDown)
+        {
+            const auto button = static_cast<SDL_GamepadButton> (e.index);
+            const char* name = SDL_GetGamepadStringForButton (button);
+            say ("pressed " + yup::String (name != nullptr ? name : "?") + " (" + yup::String (static_cast<int> (e.index)) + ")");
+            if (button == SDL_GAMEPAD_BUTTON_SOUTH)
+                gamepad.rumble ({ 0.8f, 0.0f, 400, false });
+            if (button == SDL_GAMEPAD_BUTTON_EAST)
+                gamepad.rumble ({ 0.0f, 0.8f, 400, false });
+        }
+        else if (e.kind == GamepadEvent::Kind::axis && e.index < lowest.size())
+        {
+            auto& low = lowest[e.index];
+            auto& high = highest[e.index];
+            const bool news = std::floor (e.value * 2.0f) < std::floor (low * 2.0f) || std::floor (e.value * 2.0f) > std::floor (high * 2.0f);
+            low = std::min (low, e.value);
+            high = std::max (high, e.value);
+            if (news)
+                say ("axis " + yup::String (SDL_GetGamepadStringForAxis (static_cast<SDL_GamepadAxis> (e.index))) + " " + yup::String (low, 2) + " to " + yup::String (high, 2));
+        }
+    };
+    while (stopAsked == 0)
+    {
+        gamepad.pollUi();
+        for (GamepadEvent e; unused.pop (e);)
+        {
+        }
+        yup::Thread::sleep (5);
+    }
+    return 0;
+}
+
 int run (int argc, char** argv)
 {
     yup::StringArray args;
@@ -373,6 +420,8 @@ int run (int argc, char** argv)
             options.ai = true;
         else if (a == "--latency")
             options.latency = true;
+        else if (a == "--gamepad")
+            options.gamepad = true;
         else if (i + 1 < args.size())
         {
             const auto value = args[++i];
@@ -418,6 +467,8 @@ int run (int argc, char** argv)
 
     if (options.latency)
         return measureLatency (s);
+    if (options.gamepad)
+        return watchGamepad();
     if (options.performance == yup::File() && options.rig == yup::File())
     {
         say ("tubarig-player --performance FILE [--device NAME] [--rate 48000] [--block 128] [--periods 2] [--ai]");
