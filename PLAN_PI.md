@@ -47,8 +47,8 @@ the slowest callback, not the average.
 
 **13a. Build and benchmark on the Pi** (Opus)
 - A Linux arm64 preset (Ninja, Release, `TUBARIG_BUILD_APP=OFF`) for the engine, `tubarig-render`
-  and tests, built on the Pi (64-bit Raspberry Pi OS). YUP lists Linux as a regular CI target; log
-  whatever fails on arm64 in `YUP_UPSTREAM.md`.
+  and tests, built on the Pi (Raspberry Pi OS Lite, 64-bit, Trixie: §4). YUP lists Linux as a
+  regular CI target; log whatever fails on arm64 in `YUP_UPSTREAM.md`.
 - `tubarig-render --bench`: runs a rig, bindings and WAV for a set time and reports the average, 99.9th
   percentile and worst callback as a share of its deadline, plus the most expensive blocks.
   With `--take` it uses the take's controller moves, so stutters, loops and variant
@@ -81,9 +81,12 @@ the slowest callback, not the average.
 - `tubarig-player --performance FILE [--device NAME] [--rate 48000] [--block 64]`. Auto-save off.
 - Work the main window's timer does today (Graph Actions, Auto Gain's result) needs a home in the
   player: list it all before starting.
-- A systemd service starts it at boot, restarts it if it fails, and grants real-time priority.
-  It waits for the interface and gamepad, and recovers when either is replugged.
-- Status without a screen: a log, a rumble when the rig is ready, and the AI control socket over an
+- A systemd service starts it at boot, restarts it if it fails, and sets `LimitRTPRIO=95` and
+  `LimitMEMLOCK=infinity` itself: services bypass PAM, so the audio group's limits in
+  `/etc/security/limits.d` never apply (learned in `sousaFX-rpi-scripts`). It waits for the interface and gamepad, and recovers when either is replugged.
+- Choose the interface by name, not ALSA card number: the HDMI outputs are cards too, so the
+  number moves (the SousaFX notes have it as 1 and as 3).
+- Status without a screen: a log (journald), a rumble when the rig is ready, and the AI control socket over an
   SSH tunnel (it stays local-only).
 - Gates: cold boot to sound measured; an hour of playing with no xruns; unplugging and replugging
   the gamepad and interface; round-trip latency measured on the human's interface; Elite 2 buttons,
@@ -100,20 +103,59 @@ the slowest callback, not the average.
 - Gates: SousaFX exported on the Mac plays on the Pi unedited; a take replayed on both sounds the same.
   Don't expect a perfect null: the math libraries and compilers differ.
 
-## 4. Open questions for the human
+## 4. The Pi's system
 
-1. Which audio interface will the Pi use, and does it need two output pairs (SousaFX sends a second
-   mix with the metronome to outputs 3-4)?
+**Raspberry Pi OS Lite, 64-bit, Trixie** (Debian 13). No desktop, maintained by Raspberry Pi, and
+its CMake (3.31) meets our minimum; Bookworm's (3.25) doesn't. Start from the plain image: RNBO's
+(`raspios-trixie-lite-64bit-rnbooscquery-...`) is built on the same one, but its runner would hold
+the audio interface (on that image, `sudo service rnbooscquery stop` first).
+
+**Kernel:** the standard one first. If 13a or 13c shows late callbacks that aren't our own CPU use,
+try Raspberry Pi's real-time (PREEMPT_RT) kernel package.
+
+**Setup notes**, mostly from the human's RNBO setup on a Pi:
+`~/Documents/Max 8/Projects/sousaFX-rpi-scripts/.github/README.md` (read it before 13a and 13c; it
+also covers ssh, sshfs and an Android hotspot).
+
+- **Before the first `apt upgrade`:** "Processing triggers for man-db" takes ages on an SD card.
+  Turn its automatic update off (from <https://askubuntu.com/a/1437819>; only the man page search
+  index stops being refreshed):
+
+  ```bash
+  echo "set man-db/auto-update false" | sudo debconf-communicate; sudo dpkg-reconfigure man-db
+  ```
+
+- **[log2ram](https://github.com/azlux/log2ram):** keeps `/var/log` in RAM (128 MB by default) and
+  copies it to the SD card daily and at a clean shutdown: fewer writes, less wear. Its README has a
+  Trixie-specific apt pin, and advises capping journald (`SystemMaxUse=20M`). Pulling the plug loses
+  the logs since the last copy, so leave it off while debugging crashes in 13c.
+- **Pulling the plug on stage** can corrupt the card. Once the player is stable, turn on Raspberry Pi
+  OS's read-only overlay (`raspi-config`); log2ram is then unnecessary, and exporting a new rig
+  needs either the overlay off or a separate writable place for rigs. Decide in 13d.
+- **Bluetooth pairing** without a desktop: `bluetoothctl`, then `pair`, `connect` and `trust` (trust
+  lets the controller reconnect by itself). If it connects and drops in a loop, `remove` it and pair
+  again.
+- **Gamepad:** those scripts read evdev directly and found X and Y swapped (`BTN_WEST` is the
+  physical north button), and Select / Start swapped at times. SDL's mapping should handle this;
+  check every button in 13c. Rumble worked there through the kernel's force feedback.
+- **Visuals:** the scripts' `oscserial` passes RNBO's OSC to the Teensy (sousaVFX). TubaRig's OSC
+  Send blocks could feed it on the same Pi; its addresses are RNBO's, so one side must adapt.
+
+## 5. Open questions for the human
+
+1. Is the Pi's audio interface still the Zoom AMS-24 from the SousaFX notes? SousaFX sends a second
+   mix with the metronome to outputs 3-4, so check that Linux offers both output pairs.
 2. What buffer size or latency is good enough on stage?
 3. How should presets be switched on the Pi: one rig at boot, or a gamepad combination?
 4. Power, case and cooling: should the Pi run from a battery?
 
-## 5. Risks
+## 6. Risks
 
 | Risk | Default |
 | --- | --- |
 | The slowest callbacks miss the deadline though the average is fine | 13a reports the worst case and uses a real take; a larger buffer is the first remedy. |
 | Memory: each RissetDrop holds ~32 MB at 48 kHz, and loopers and delays hold audio too | Report peak memory in 13a. |
 | USB audio on Linux varies by interface | Test the human's own one early in 13c. |
+| SD card wear, or corruption when the power is pulled | log2ram, then the read-only overlay (§4). |
 | Thermal throttling in a closed case | Active cooler; the 10-minute benchmark. |
 | The Mac and Pi versions drift apart | One source tree; the schema check above. |
