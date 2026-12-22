@@ -377,3 +377,37 @@ lit); the rig playing through the Zoom, the gamepad (Bluetooth only, the human's
   priority. The `performance` governor resets to `ondemand` at every boot: the player's service must set it.
 - The take's replay on today's Release build fires 2 graph actions near its end that the take didn't.
 - `apt-daily` and `man-db` timers are active on the Pi: turn them off for gigs (13c).
+
+## 13c: the headless player — 2026-12-22 (in progress: the checks below marked "to do")
+
+**Built.** `tubarig-player` (`player/`, Linux only, built by `just build-linux`): loads a Performance (or `--rig` +
+`--bindings`), plays it through the interface chosen by name, saves nothing. `scripts/install-player.sh` (sudo, on the
+Pi) makes it a boot service; its rig and settings are in `~/.config/TubaRig/player.conf`.
+- `shared/`: what the app and the player both use, moved out of `app/` (gamepad, MIDI, OSC, AI control, `RigSession`,
+  `MeterBank`), plus `LiveInputs` (the callback's gamepad and MIDI side), `AutoGainPoll`, `ControlStatus`, `LoopbackProbe`.
+- `player/AlsaDuplex` instead of YUP's ALSA device (why: `YUP_UPSTREAM.md`): real-time priority, 2 blocks of output
+  buffered, xruns counted. When the interface goes, it tries again every second, and the rig carries on where it was.
+- The main window's timer work, in `Player::timerCallback`: graph actions, Auto Gain's results, note-offs of deleted or
+  stopped MIDI blocks, freeing old plans. Problems and a load line per minute go to the log (`journalctl -fu tubarig-player`).
+- Both motors rumble for 0.35 s when sound and gamepad are both there (at boot, and after either comes back).
+- AI control is on in the service: `ssh jbaylies@192.168.1.38 TubaRig/build-linux/tubarig-mcp` is an MCP server for the
+  Pi's rig, so no tunnel is needed. Its edits are heard but lost at a restart.
+
+**Measured** (48 kHz, current rig with its outputs sent nowhere, Zoom, wall power, nobody playing, no gamepad).
+
+| Block | Load average | Worst | Xruns |
+| --- | --- | --- | --- |
+| 128, 1 min | 41.4 % | 47.1 % | 0 |
+| 128, 3 min while all four cores compiled | 40 % | 62.3 % | 0 |
+| 64, 1 min | 40.2 % | 45.8 % | 0 |
+
+The 930 tests pass on both the Mac and the Pi.
+
+**To do.** An hour of playing without xruns; replugging the interface and the gamepad; both outs by ear; round-trip latency
+(`tubarig-player --latency --device AMS`, cable from output 1 to input 1, service stopped); cold boot to sound; the
+Elite 2 over Bluetooth (buttons, paddles, rumble).
+
+**Gotchas.**
+- A Performance written by hand needs `schemaVersion` 2: a v1 file's tempo is reset to 120 by the migration.
+- The interface can only be opened once: stop the service before running the player by hand.
+- Exit code 2 (wrong options, unreadable rig) isn't restarted by the service; everything else is.
