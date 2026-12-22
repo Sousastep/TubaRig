@@ -115,6 +115,16 @@ const std::vector<Block>& all()
             { "in:c", "An on/off input." },
             { "in:d", "An on/off input." },
             { "out:out", "The result, on or off." } } },
+        { "Compare", "Turns a value into an on/off signal by comparing it: on while a is >=, >, ==, !=, <= or < b. E.g. on "
+                     "while a stick is past 0.7, or while a menu is on item 2.",
+          { { "op", "How a is compared: >= at least, > above, == equal, != not equal, <= at most, < below." },
+            { "value", "What a is compared with while b is unwired." },
+            { "hysteresis", "Stops flicker near the limit (not for == and !=): once on, a must move back this much "
+                            "past it to turn off. 0 = off." },
+            { "tolerance", "== and != only: how close counts as equal." },
+            { "in:a", "The value to test." },
+            { "in:b", "What to compare it with. Wired, it replaces the value setting." },
+            { "out:out", "On while the comparison is true." } } },
         { "Select", "Picks one of four values by an index: e.g. a Menu choosing between four fixed settings.",
           { { "offset", "Subtracted from the index first: offset 1 makes index 1 pick in0." },
             { "in:index", "Which value to pick: 0 to 3." },

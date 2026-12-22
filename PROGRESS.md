@@ -271,11 +271,15 @@ The human's notes after practising; one commit each.
 - (12-21) **Scroll while dragging** (as in Max): hold a block and two-finger scroll or Cmd+scroll, and
   it stays under the pointer; a cord or selection box being dragged follows too. The usual scroll
   limits apply (`Canvas::mouseWheel` moves `downScreen` with the canvas, then redoes the drag).
+- (12-21) **Compare** (Bindings, Logic): on while `a` is `>=`, `>`, `==`, `!=`, `<=` or `<` `b`, or the
+  `value` setting while `b` is unwired. `hysteresis` (default 0) keeps a greater / less gate on
+  until `a` is that far back past the limit; `tolerance` (0.0001) is how close `==` / `!=` count as equal.
 
 **Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
 while it loads); right-click its waveform. Put Auto Gain after the Input, click Calibrate, play
 loud for 8 s: a flash says your loudest and the new Gain; nudge the interface knob and calibrate
-again: the level after Auto Gain comes back the same. Stutter at Re-lock 0–50 % glides in
+again: the level after Auto Gain comes back the same. Stick magnitude → Compare
+(value 0.7, hysteresis 0.1) → a Target: on past 0.7, off again only below 0.6. Stutter at Re-lock 0–50 % glides in
 without passing the beat; 70 % swings past once.
 
 **Gotchas.**

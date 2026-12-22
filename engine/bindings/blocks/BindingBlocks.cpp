@@ -529,6 +529,56 @@ public:
     }
 };
 
+/** Compares `a` with `b` (unwired: with the setting `value`) by `op`. For the four greater / less
+    ops the gate, once on, turns off only when `a` is `hysteresis` past the point where it would
+    otherwise (0 = a plain comparison); for == and != `tolerance` is how close counts as equal. */
+class CompareBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("Compare", { { "a", P::value }, { "b", P::value } }, { { "out", P::gate } },
+                          { { "op", SettingSpec::Kind::choice, ">=|>|==|!=|<=|<", 0, "", true },
+                            { "value", SettingSpec::Kind::number, "", 0.5f },
+                            { "hysteresis", SettingSpec::Kind::number, "", 0.0f },
+                            { "tolerance", SettingSpec::Kind::number, "", 0.0001f } },
+                          "on while a is >=, >, ==, !=, <= or < b (or a typed value)", "Logic")
+
+    std::string configure (const BindingSettings& s, BlockConfig& c) const override
+    {
+        std::string e;
+        c.num[0] = static_cast<float> (choice (s, "op", { ">=", ">", "==", "!=", "<=", "<" }, ">=", e));
+        c.num[1] = s.num ("value", 0.5f);
+        c.num[2] = std::max (s.num ("hysteresis", 0.0f), 0.0f);
+        c.num[3] = std::max (s.num ("tolerance", 0.0001f), 0.0f);
+        return e;
+    }
+
+    void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext&) noexcept override
+    {
+        const int op = static_cast<int> (c.num[0]);
+        if (op != lastOp)
+            state = false;  // the old op's hysteresis doesn't hold the new one on
+        lastOp = op;
+
+        const float a = in[0]->x;
+        const float b = (c.connected & 2u) != 0 ? in[1]->x : c.num[1];
+        const float h = state ? c.num[2] : 0.0f;
+        switch (op)
+        {
+            case 0: state = a >= b - h; break;
+            case 1: state = a > b - h; break;
+            case 2: state = std::abs (a - b) <= c.num[3]; break;
+            case 3: state = std::abs (a - b) > c.num[3]; break;
+            case 4: state = a <= b + h; break;
+            default: state = a < b + h; break;
+        }
+        out[0].x = state ? 1.0f : 0.0f;
+    }
+
+private:
+    int lastOp = -1;
+    bool state = false;
+};
+
 /** Index chooses one of four Values. Setting offset (subtracted from the index, default 0). */
 class SelectBlock final : public BindingBlock
 {
@@ -909,8 +959,8 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             v.push_back (std::move (e));
         for (auto& e : std::vector<Entry> {
             entry<ScaleBlock>(), entry<CurveBlock>(), entry<SmoothBlock>(),      // Shape
-            entry<ToggleBlock>(), entry<LongPressBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(), entry<LogicBlock>(), entry<SelectBlock>(),
-            entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
+            entry<ToggleBlock>(), entry<LongPressBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(), entry<LogicBlock>(), entry<CompareBlock>(),
+            entry<SelectBlock>(), entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
             entry<TargetBlock>(), entry<GraphActionBlock>(),                    // Rig
          })
             v.push_back (std::move (e));
