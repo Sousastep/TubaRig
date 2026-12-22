@@ -346,7 +346,8 @@ Each ends with gates green and a short demo note.
 - **YDSP** (YUP's JIT DSP language): fast A/B auditioning of generator variants, and a later "write your own effect" block. Needs a JIT entitlement (`com.apple.security.cs.allow-jit`) for notarized macOS builds; spike that first. A recompiled YDSP kernel would be a new `EffectNode` going through the normal SwapManager path. Limits: mono streams, no graph-level feedback, stepped params unless `smooth()`.
 - **Debug MCP endpoint** using `yup_ai`, so an agent can inspect and drive the running app (list nodes, read meters, load presets, inject gamepad input). Debug builds only.
 - **Plugin build** (AU/VST3/CLAP via `yup_audio_plugin(...)`), with a thin adapter wrapping a Rig as a `yup::AudioProcessor`.
-- **Multi-core:** borrow YUP's audio-workgroup joining for parallel branches if CPU gets tight.
+- **Raspberry Pi 5, headless:** planned as milestone 13 (`PLAN_PI.md`): the same rig files played without a screen. Compiling a rig to C++ (as RNBO does) was considered and set aside there: the graph's overhead is about 2 %.
+- **Multi-core** (see also `PLAN_PI.md` 13b)**:** borrow YUP's audio-workgroup joining for parallel branches if CPU gets tight.
 - **Ableton Live Link** (<https://github.com/Ableton/link>): share tempo, beat phase and start/stop with Live and other Link apps on the network. The Clock block follows or leads the Link session; the audio thread reads Link's realtime-safe session state each block. **License:** Link is GPLv2+; TubaRig is GPL-2.0-or-later for exactly this reason, so Link can be built in directly.
 - **MIDI and OSC:** built in milestone 10 (`PLAN_MIDI_OSC.md`): MIDI in and out, OSC out. OSC in waits for a request.
 - **More gamepads:** DualSense (gyro, touchpad), Switch Pro, 8BitDo via SDL mappings (`gamecontrollerdb.txt`).
