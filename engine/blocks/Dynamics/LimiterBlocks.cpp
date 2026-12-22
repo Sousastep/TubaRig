@@ -714,6 +714,7 @@ void NoiseGate::reset() noexcept
 {
     detector = 0.0;
     closed = 1.0;
+    shownClosed.store (1.0f, std::memory_order_relaxed);
     open = false;
     detectLeft = holdLeft = 0;
     const bool off = rangeIsOff (getParam (rangeDb));
@@ -785,7 +786,14 @@ void NoiseGate::process (AudioPorts& audio, ControlPorts&, int n) noexcept
             gating[i] = static_cast<float> (closed);
         peak = std::max (peak, static_cast<float> (-toDb (line)));
     }
+    shownClosed.store (static_cast<float> (closed), std::memory_order_relaxed);
     showGainReduction (peak);
+}
+
+float NoiseGate::getGateClosed() const noexcept
+{
+    // Bypassed, process() stops: what was last shown would stay for good
+    return getParam (numBlockParams() + bypass) >= 0.5f ? 0.0f : shownClosed.load (std::memory_order_relaxed);
 }
 
 //==============================================================================

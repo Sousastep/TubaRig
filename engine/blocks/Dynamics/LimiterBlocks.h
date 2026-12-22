@@ -3,8 +3,10 @@
 #pragma once
 
 #include "engine/blocks/Dynamics/CompressorBlocks.h"
+#include "engine/core/Gate.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
@@ -248,7 +250,7 @@ private:
     range (how far it closes; -80 dB = shut). The `gating` mod
     outlet is how closed it is (0 open .. 1 closed), and so is its GR meter. A wired
     sidechain inlet is what it listens to. */
-class NoiseGate final : public DynamicsBlock
+class NoiseGate final : public DynamicsBlock, public GateSource
 {
 public:
     enum Param { thresholdDb, hysteresisDb, attackMs, holdMs, releaseMs, rangeDb };
@@ -259,8 +261,10 @@ public:
     void prepare (double sampleRate, int maxBlockSize) override;
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;
+    float getGateClosed() const noexcept override;
 
 private:
+    std::atomic<float> shownClosed { 1.0f };  // `closed` after the last block, for getGateClosed()
     double sr = 48000.0, detector = 0.0, closed = 1.0, detectDecay = 0.0;
     int detectHold = 0, detectLeft = 0, holdLeft = 0;
     bool open = false;

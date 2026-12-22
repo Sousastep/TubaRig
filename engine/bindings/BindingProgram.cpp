@@ -278,6 +278,25 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
                 result.warnings += "bindings: looper state " + b.id + " (" + nodeId + ") not found; it reads stopped\n";
             }
         }
+        else if (b.type == "GateState")
+        {
+            // A Noise Gate by id, else the first live one of `node_type`
+            const auto nodeId = b.settings.str ("node", ""), type = b.settings.str ("node_type", "");
+            const GateSource* found = nullptr;
+            for (const auto& [id, n] : nodes)
+                if (id == nodeId)
+                    found = dynamic_cast<const GateSource*> (n);
+            if (found == nullptr && ! type.empty())
+                for (const auto& [id, n] : nodes)
+                    if (found == nullptr && type == n->info().type)
+                        found = dynamic_cast<const GateSource*> (n);
+            step.config.gate = found;
+            if (found == nullptr)
+            {
+                result.unresolved.push_back (b.id);
+                result.warnings += "bindings: gate state " + b.id + " (" + nodeId + ") not found; it reads closed\n";
+            }
+        }
         program->steps.push_back (std::move (step));
         program->ids.push_back (b.id);
     }

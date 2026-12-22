@@ -281,6 +281,10 @@ The human's notes after practising; one commit each.
   `max_taps` (3) answers at once; only the first press can be a hold (`hold_ms` 500, 0 = off).
 - (12-21) **Polar** (Gamepad): `magnitude` 0..1 and `angle` 0..1 clockwise from up (0.25 right), kept
   while the stick is pushed less than `hold_below` (0.05).
+- (12-21) **GateState** (Rig): follows a Noise Gate chosen by `node`: `open` while it is fully open
+  (or bypassed), `closed` while fully closed, both off while its attack or release runs. An
+  `is_playing` with your own threshold, hold and release (`GateSource`, `engine/core/Gate.h`). Its
+  node menu, and LooperState's, list only blocks of the right type (`SettingSpec::choices` of a node).
 
 **Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
 while it loads); right-click its waveform. Put Auto Gain after the Input, click Calibrate, play
@@ -291,6 +295,8 @@ without passing the beat; 70 % swings past once.
 Bindings: Button `held` → MultiTap, `tap1` / `tap2` / `hold` → three Toggles: a single tap answers
 0.3 s late; with `max_taps` 2 a double tap answers at once. LB `held` → Latch `set`, its release →
 `reset`, Deadzone `inDeadzone` → `reset_when`: on from the press until LB is up and the stick at rest.
+GateState on your gate, `open` in place of an EngineInput `is_playing`: it turns on when you play and
+off as soon as the gate starts to close; `closed` comes on once its release has finished.
 
 **Gotchas.**
 - The Input menu and Auto Gain's flashes were checked by reasoning and tests, not clicked: the

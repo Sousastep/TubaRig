@@ -515,7 +515,7 @@ class LooperStateBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("LooperState", {}, { { "state", P::index }, { "position", P::value }, { "recording", P::gate }, { "loop_start", P::trigger } },
-                          { { "node", K::node, "", 0, "", true }, { "node_type", K::text } },
+                          { { "node", K::node, "Looper", 0, "", true }, { "node_type", K::text } },
                           "a Looper's state, its position in the loop, recording, and a trigger on each loop start", "Tempo")
 
     std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }

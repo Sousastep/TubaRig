@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "engine/core/Gate.h"
 #include "engine/core/Looper.h"
 #include "engine/core/Analysis.h"
 #include "engine/core/EffectNode.h"
@@ -53,7 +54,7 @@ struct SettingSpec
     enum class Kind { choice, number, node, param, arg, text, midiIn, midiOut };  // midiIn/Out: a device menu (stores `device` and `device_id`)
     const char* key;
     Kind kind;
-    const char* choices = "";  // choice: "a|b|c" (first = default, unless defText names one)
+    const char* choices = "";  // choice: "a|b|c" (first = default, unless defText names one); node: the block type its menu lists ("" = all)
     float def = 0.0f;          // number
     const char* defText = "";  // text, node, param, arg; choice: the default if not the first
     bool inLabel = false;      // shown on the box after the type ("Button a")
@@ -121,6 +122,7 @@ struct BlockConfig
     unsigned connected = 0;     // bit per input that has a wire
     GraphAction action;         // Graph Action: the request to send
     const LooperSource* looper = nullptr;  // LooperState: the Looper it reads (null = unresolved)
+    const GateSource* gate = nullptr;      // GateState: the Noise Gate it reads (null = unresolved)
     int device = -1;            // MIDI blocks: the device slot (MidiInputState::anyDevice = any; -1 = not open: idle)
     std::uint32_t owner = 0;    // midiOwner (block id): tags what a sink sends
     std::array<char, 64> text {};   // OSC Send: the address

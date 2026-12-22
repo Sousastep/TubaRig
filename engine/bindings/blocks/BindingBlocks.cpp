@@ -1036,6 +1036,26 @@ private:
     bool started = false;
 };
 
+/** Whether a Noise Gate, chosen by `node` (a Rig block id; `node_type` is the fallback, as for
+    Target), is fully open or fully closed: two Gates, both off while its attack or release runs.
+    Read once per device block, as of the last one. No such gate: closed. */
+class GateStateBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("GateState", {}, { { "open", P::gate }, { "closed", P::gate } },
+                          { { "node", SettingSpec::Kind::node, "Noise Gate", 0, "", true }, { "node_type", SettingSpec::Kind::text } },
+                          "whether a Noise Gate is fully open or fully closed", "Rig")
+
+    std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
+
+    void tick (const BlockConfig& c, const Signal* const*, Signal* out, const TickContext&) noexcept override
+    {
+        const float closed = c.gate != nullptr ? c.gate->getGateClosed() : 1.0f;
+        out[0].x = closed <= 0.0f ? 1.0f : 0.0f;
+        out[1].x = closed >= 1.0f ? 1.0f : 0.0f;
+    }
+};
+
 /** On a Trigger, asks the main thread to change the Rig. Settings action (bypass, variant,
     preset), node (the Rig block id), arg (bypass: toggle/on/off; variant: next/prev/<name>;
     preset: <name>). */
@@ -1100,7 +1120,7 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             entry<ToggleBlock>(), entry<LatchBlock>(), entry<LongPressBlock>(), entry<MultiTapBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(),
             entry<LogicBlock>(), entry<CompareBlock>(),
             entry<SelectBlock>(), entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
-            entry<TargetBlock>(), entry<GraphActionBlock>(),                    // Rig
+            entry<TargetBlock>(), entry<GraphActionBlock>(), entry<GateStateBlock>(), // Rig
          })
             v.push_back (std::move (e));
         for (auto& e : tempoBindingEntries())

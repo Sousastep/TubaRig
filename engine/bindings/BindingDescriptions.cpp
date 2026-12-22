@@ -209,6 +209,12 @@ const std::vector<Block>& all()
             { "node", "Which Rig block (bypass and variant)." },
             { "arg", "bypass: toggle, on or off. variant: next, prev or a name. preset: the preset's name." },
             { "in:trigger", "Does it once each time this fires." } } },
+        { "GateState", "Tells whether a Noise Gate in the rig is open or closed: \"is the tuba playing\" by a threshold, hold and "
+                       "release you set yourself, on the gate. While the gate is opening or closing, both outlets are off.",
+          { { "node", "Which Noise Gate block in the rig." },
+            { "node_type", "If that block is gone, the first block of this type is used." },
+            { "out:open", "On while the gate is fully open (or bypassed)." },
+            { "out:closed", "On while the gate is fully closed." } } },
 
         // Tempo
         { "EngineInput", "Reads the engine: the tempo and beat, or the tuba analysis (level, pitch, playing, onsets).",

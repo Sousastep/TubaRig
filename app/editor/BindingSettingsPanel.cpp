@@ -38,6 +38,19 @@ std::vector<std::string> split (const char* choices)
 }
 
 std::string prop (const yup::DataTree& t, const char* key) { return t.getProperty (yup::Identifier (key)).toString().toStdString(); }
+
+/** Why a block with a `node` setting is red: "no delay.feedback in the rig" (a Target), or the
+    block it reads isn't chosen or isn't there. */
+yup::String unresolvedText (const yup::DataTree& block)
+{
+    const auto node = prop (block, "node"), type = block.getProperty (bids::type).toString().toStdString();
+    if (type == "GateState" || type == "LooperState")
+    {
+        const char* what = type == "GateState" ? "Noise Gate" : "Looper";
+        return node.empty() ? yup::String ("choose a ") + what + " (node)" : yup::String ("no ") + what + " " + node + " in the rig";
+    }
+    return yup::String ("no ") + node + "." + prop (block, "param") + " in the rig: does nothing";
+}
 } // namespace
 
 BindingSettingsPanel::BindingSettingsPanel (RigSession& s, Engine& e)
@@ -177,7 +190,7 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
         const bool midi = std::any_of (info->settings.begin(), info->settings.end(), [] (const SettingSpec& sp)
                                        { return sp.kind == SettingSpec::Kind::midiIn || sp.kind == SettingSpec::Kind::midiOut; });
         text::fillLine (g, midi ? yup::String ("MIDI device ") + prop (block, "device") + " isn't on: does nothing"
-                                : yup::String ("no ") + prop (block, "node") + "." + prop (block, "param") + " in the rig: does nothing", font,
+                                : unresolvedText (block), font,
                           { 10.0f, y + 4.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
     }
     paintHelp (g, font, info);
@@ -391,7 +404,8 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
             break;
         case SettingSpec::Kind::node:
             for (int i = 0; i < rig.getNumChildren(); ++i)
-                if (rig.getChild (i).getType() == ids::Node)
+                if (rig.getChild (i).getType() == ids::Node
+                    && (spec.choices[0] == 0 || rig.getChild (i).getProperty (ids::type).toString() == spec.choices))
                 {
                     const auto nid = rig.getChild (i).getProperty (ids::id).toString().toStdString();
                     const auto spoken = edits::spokenName (session.getModel(), nid);

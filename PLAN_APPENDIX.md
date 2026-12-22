@@ -176,6 +176,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | ◆ Graph Action | load preset, swap variant, bypass, mute a path, enable a send |
 | Transport / Looper | tap, start, stop, clear, set length |
 | Monitor | names a value for the Perform view |
+| GateState | reads a chosen Noise Gate: `open` and `closed` Gates (fully open / fully closed), an `is_playing` with your own threshold. Built 2026-12-21 |
 | Rumble | on a Trigger, rumbles the controller: low and high motor strength, duration, active pad or all pads. Built 2026-12-08 (§A12) |
 
 **Deliberately missing:** general loops and arrays, strings, scripting, MIDI. Expression + Macro cover the long tail. If a SousaFX behavior can't be expressed, add the smallest block that closes the gap.
