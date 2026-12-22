@@ -278,7 +278,7 @@ The human's notes after practising; one commit each.
 **Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
 while it loads); right-click its waveform. Put Auto Gain after the Input, click Calibrate, play
 loud for 8 s: a flash says your loudest and the new Gain; nudge the interface knob and calibrate
-again: the level after Auto Gain comes back the same. Stick magnitude → Compare
+again: the level after Auto Gain comes back the same. Stick → Deadzone → SplitAxes `up` → Compare
 (value 0.7, hysteresis 0.1) → a Target: on past 0.7, off again only below 0.6. Stutter at Re-lock 0–50 % glides in
 without passing the beat; 70 % swings past once.
 
