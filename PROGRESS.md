@@ -349,13 +349,31 @@ problem to log. The suite passes: 930 tests, as on the Mac, none skipped for nee
 - Dearest blocks: Overdrive Simper 2.7 %, Chorus Wide ITD 2.1 %, Overdrive Tube Screamer 2.0 %, Reverb
   Coupled rooms 1.5 %, each Limiter Clean about 1 %; bindings, analysis and mixing 3.8 %.
 
-**Not measured.** The V-mount battery; real-time priority and the `performance` governor (need sudo); USB
-audio, gamepad and MIDI (13c).
+**On the V-mount battery** (2026-12-22, about 45 % charge). Zoom AMS-24 streaming silence both ways, Teensy plugged
+in, real-time priority (SCHED_FIFO 80), clock held at 2.4 GHz, current rig, paced:
+
+| Block | Run | Average | 99.9th | Worst | Latest start |
+| --- | --- | --- | --- | --- | --- |
+| 64 | 60 s | 32.9 % | 44.7 % | 51.6 % | 2 % |
+| 64 | 60 s, variants every 5 s | 35.2 % | 53.8 % | 65.0 % | 77 % |
+| 64 | 11.5 min | 34.3 % | 49.1 % | 64.9 % (repeats 40.3 %) | 104 % |
+| 64 | 60 s, all four cores busy | 35.9 % | 47.3 % | 54.4 % | 5.5 % |
+| 128 | 60 s, variants every 5 s | 31.9 % | 44.1 % | 50.6 % | 1.5 % |
+
+- No callback over its deadline, no slowdown, 60 °C at most (67 °C with all cores busy).
+- The battery gives 5 V at 3 A (`/proc/device-tree/chosen/power/max_current`), so USB is limited to 600 mA in all; the
+  Zoom and Teensy stayed connected. `get_throttled` was 0x50000 from the start: one undervoltage about 7 s into the boot,
+  2 s long, none in the tests. The input fell to 4.85 V, 4.78 V with all cores busy (the warning is near 4.63 V).
+- **Outcome:** 13b skipped for now (the human: no need to optimize a lot; anything under RNBO's 256 is welcome). Plan
+  13c on 128 samples; 64 is worth trying there.
+
+**Not measured.** A full set's length on the battery, or a nearly empty one; the LEDs' load (not checked whether they were
+lit); the rig playing through the Zoom, the gamepad (Bluetooth only, the human's plan) and MIDI (13c).
 
 **Gotchas.**
 - The Pi's checkout is `~/TubaRig` (`receive.denyCurrentBranch updateInstead`): `just push-pi` updates its files,
   and is refused if they were edited there. The take and rig copies are in `~/bench`, results in `~/bench/out`.
-- At normal priority a paced callback sometimes starts more than a whole 64-sample block late: 13c needs real-time
-  priority and the `performance` governor before 64 samples can be judged.
+- At normal priority a paced callback often enough starts more than a whole 64-sample block late: 13c needs real-time
+  priority. The `performance` governor resets to `ondemand` at every boot: the player's service must set it.
 - The take's replay on today's Release build fires 2 graph actions near its end that the take didn't.
 - `apt-daily` and `man-db` timers are active on the Pi: turn them off for gigs (13c).

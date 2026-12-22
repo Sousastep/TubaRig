@@ -1,7 +1,7 @@
 # TubaRig: headless on a Raspberry Pi 5 (milestone 13)
 
 **Date:** 2026-12-21. From the human's request and the discussion that followed (in this file).
-**Status:** 13a done 2026-12-22 (numbers in `PROGRESS.md`); 13b or not is the human's decision; 13c, 13d not started.
+**Status:** 13a done 2026-12-22 (numbers in `PROGRESS.md`); 13b skipped for now; 13c (plan on 128 samples) and 13d not started.
 
 **Goal.** Build a rig on the Mac, copy its files to a Raspberry Pi 5, and play the same rig there
 with no screen: audio interface and gamepad plugged in, sound soon after power-on.
@@ -142,8 +142,8 @@ also covers ssh, sshfs and an Android hotspot).
 - **Power** (the human's setup, 2026-12-22): one SmallRig VB99 Pro mini V-mount (99 Wh) runs everything.
   The Pi is on its USB-C; the LEDs are on its D-tap, through a Kondor Blue Spark (an AC inverter)
   and a 5 V 50 W adapter. It lasted a full 90-minute set with RNBO, though the Pi was probably underpowered.
-  - The Pi 5 wants 5 V at 5 A. "100 W" USB-C means 20 V; at 5 V such ports usually give 3 A (not
-    confirmed for this battery). Without 5 A the Pi limits **all its USB ports together to 600 mA**, which
+  - The Pi 5 wants 5 V at 5 A. "100 W" USB-C means 20 V; at 5 V such ports usually give 3 A (this
+    one does: measured in 13a). Without 5 A the Pi limits **all its USB ports together to 600 mA**, which
     the interface, Teensy and gamepad share.
   - In 13a, on this battery with everything plugged in and the CPU busy, record `vcgencmd get_throttled` (`0x0` =
     no trouble since boot) and `vcgencmd get_config usb_max_current_enable` (0 = the 600 mA limit). If the USB devices
