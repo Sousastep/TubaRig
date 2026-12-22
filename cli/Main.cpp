@@ -15,8 +15,12 @@
 //                  (mix analysis, PLAN_CAPTURE 12d: JSON plus spectrogram, spectrum and envelope
 //                  PNGs beside it; a render adds --analyse A.json to the --rig form)
 //   tubarig-render --analyse-fixtures DIR       (every fixture rig rendered and analysed)
+//   tubarig-render --bench (--take DIR [--rig R --bindings B] | --rig R [--bindings B] --in IN.wav |
+//                  --performance P.tubaperf.json --in IN.wav) [--block 64] [--seconds 60] [--realtime]
+//                  [--bpm BPM] [--swap ID,ID]  (callback times against the deadline, PLAN_PI 13a; Bench.h)
 
 #include "Analyse.h"
+#include "Bench.h"
 #include "DriftTest.h"
 #include "RenderRig.h"
 #include "ReplayTest.h"
@@ -62,6 +66,7 @@ int usage()
                           "       tubarig-render --analyse A.json (--in REF.wav|.aiff | --take DIR [--render] [--rig R] [--bindings B]) [--from s] [--to s] [--tempo BPM] [--pair N] [--overlay OTHER.json] [--label NAME]\n"
                           "       tubarig-render --rig RIG --in IN.wav --out OUT.wav ... --analyse A.json [--overlay OTHER.json]\n"
                           "       tubarig-render --analyse-fixtures DIR\n"
+                          "       tubarig-render --bench (--take DIR [--rig R] [--bindings B] | --rig R [--bindings B] --in IN.wav | --performance P.tubaperf.json --in IN.wav) [--block 64] [--seconds 60] [--realtime] [--bpm BPM] [--swap ID,ID]\n"
                           "       tubarig-render --version\n");
     return 2;
 }
@@ -125,6 +130,26 @@ int main (int argc, char* argv[])
     {
         std::printf ("tubarig-render 0.1.0\n");
         return 0;
+    }
+
+    if (hasFlag (argc, argv, "--bench"))
+    {
+        BenchSettings bench;
+        bench.takePath = argValue (argc, argv, "--take", "");
+        bench.rigPath = argValue (argc, argv, "--rig", "");
+        bench.bindingsPath = argValue (argc, argv, "--bindings", "");
+        bench.performancePath = argValue (argc, argv, "--performance", "");
+        bench.inPath = argValue (argc, argv, "--in", "");
+        bench.block = std::atoi (argValue (argc, argv, "--block", "64"));
+        bench.seconds = std::atof (argValue (argc, argv, "--seconds", "60"));
+        bench.bpm = std::atof (argValue (argc, argv, "--bpm", "0"));
+        bench.swapNodes = argValue (argc, argv, "--swap", "");
+        bench.realtime = hasFlag (argc, argv, "--realtime");
+        const bool hasRig = ! bench.rigPath.empty() || ! bench.performancePath.empty();
+        if (bench.block < 1 || bench.seconds <= 0.0 || bench.takePath.empty() == bench.inPath.empty() || (bench.takePath.empty() && ! hasRig)
+            || (! bench.performancePath.empty() && (! bench.rigPath.empty() || ! bench.bindingsPath.empty())))
+            return usage();
+        return runBench (bench);
     }
 
     if (hasFlag (argc, argv, "--drift-test"))

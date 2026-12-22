@@ -74,6 +74,36 @@ rtsan:
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/metronome.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-metronome.wav --block 64 --bpm 137
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/full_chain.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-full-chain.wav --block 64 --tail 4 --bpm 137
 
+# Raspberry Pi 5 (PLAN_PI 13a), run on the Pi: engine, CLI and tests in Release (build-linux/).
+# `just jobs=2 build-linux` if compiling runs out of memory (4 GB takes 4)
+jobs := "4"
+build-linux:
+    @test -f build-linux/CMakeCache.txt || cmake --preset linux-arm64
+    cmake --build --preset linux-arm64 --parallel {{jobs}}
+
+# The test suite on the Pi, in 4 processes; Link's tests alone afterwards (parallel ones find each other)
+test-linux: build-linux
+    #!/usr/bin/env bash
+    fail=0; pids=()
+    for i in 0 1 2 3; do
+        GTEST_TOTAL_SHARDS=4 GTEST_SHARD_INDEX=$i ./build-linux/tubarig-tests --gtest_brief=1 --gtest_filter='-Link.*:{{linux_skip}}' & pids+=($!)
+    done
+    for p in "${pids[@]}"; do wait $p || fail=1; done
+    ./build-linux/tubarig-tests --gtest_brief=1 --gtest_filter='Link.*' || fail=1
+    exit $fail
+
+# Tests that need macOS, skipped by name on the Pi
+linux_skip := ""
+
+# Callback times against the deadline, with the Pi's temperature, clock speed and throttling logged:
+# `just bench-linux --take DIR --block 64 --seconds 60 --realtime` (cli/Bench.h). On the Pi
+bench-linux *args:
+    ./scripts/bench-pi.sh {{args}}
+
+# Send the committed branch to the Pi's checkout (set up once: PROGRESS.md 13a). From the Mac
+push-pi host="jbaylies@192.168.1.38":
+    git push ssh://{{host}}/~/TubaRig HEAD:main
+
 # Tempo drift gate (PLAN_TEMPO §2): 5 simulated minutes per rate/block/tempo, < 1 sample per minute
 drift-test:
     cmake --preset rtsan

@@ -217,7 +217,10 @@ public:
         const auto v = static_cast<float> (nanoseconds / static_cast<double> (std::max (1, numSamples)));
         const float c = costNs.load (std::memory_order_relaxed);
         costNs.store (c == 0.0f ? v : c + (v - c) * 0.02f, std::memory_order_relaxed);
+        totalCostNs.store (totalCostNs.load (std::memory_order_relaxed) + nanoseconds, std::memory_order_relaxed);  // one writer
     }
+    /** All the time it has taken since it was made, in nanoseconds (tubarig-render --bench). */
+    double getTotalCostNs() const noexcept { return totalCostNs.load (std::memory_order_relaxed); }
 
     MeterSlot& getInputMeter() noexcept { return inMeter; }
     MeterSlot& getOutputMeter() noexcept { return outMeter; }
@@ -249,6 +252,7 @@ private:
     int dryDelayPos = 0;
     MeterSlot inMeter, outMeter;
     std::atomic<float> costNs { 0.0f };
+    std::atomic<double> totalCostNs { 0.0 };
 };
 
 using EffectNodePtr = std::shared_ptr<EffectNode>;

@@ -20,14 +20,29 @@
         "TUBARIG_BUILD_APP": "OFF",
         "TUBARIG_RTSAN": "ON"
       }
+    },
+    {
+      "name": "linux-arm64",
+      "displayName": "Raspberry Pi 5 (Ninja + clang, Release; engine, CLI, tests)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-linux",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "TUBARIG_BUILD_APP": "OFF"
+      }
     }
   ],
   "buildPresets": [
     { "name": "default", "configurePreset": "default", "configuration": "Debug" },
-    { "name": "rtsan", "configurePreset": "rtsan" }
+    { "name": "rtsan", "configurePreset": "rtsan" },
+    { "name": "linux-arm64", "configurePreset": "linux-arm64" }
   ],
   "testPresets": [
     { "name": "default", "configurePreset": "default", "configuration": "Debug", "output": { "outputOnFailure": true } },
-    { "name": "rtsan", "configurePreset": "rtsan", "output": { "outputOnFailure": true } }
+    { "name": "rtsan", "configurePreset": "rtsan", "output": { "outputOnFailure": true } },
+    { "name": "linux-arm64", "configurePreset": "linux-arm64", "output": { "outputOnFailure": true } }
   ]
 }
