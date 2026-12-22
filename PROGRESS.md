@@ -268,6 +268,9 @@ The human's notes after practising; one commit each.
   `ParamSpec::offAtMin`); the Inspector, Active Bindings and the AI show "-inf" there and take it
   typed. Newly truly silent at the minimum: Gain, Metronome Level, Noise Gate Range (-80), BBD Hiss
   (-90). Thresholds, trims and Gain's Mod depth stay numbers.
+- (12-21) **Scroll while dragging** (as in Max): hold a block and two-finger scroll or Cmd+scroll, and
+  it stays under the pointer; a cord or selection box being dragged follows too. The usual scroll
+  limits apply (`Canvas::mouseWheel` moves `downScreen` with the canvas, then redoes the drag).
 
 **Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
 while it loads); right-click its waveform. Put Auto Gain after the Input, click Calibrate, play
@@ -293,5 +296,6 @@ without passing the beat; 70 % swings past once.
 - A new dB level reaching -60 must be silent there (`dbToGainOrOff`) and marked: the
   `Levels.MinimumMeansSilenceAndIsMarked` test fails otherwise. Takes recorded before 12-21 with a
   gate shut or a Gain at -60 dB no longer null on replay (they had a -80 / -60 dB residue).
+- Test shards run at once also disturb each other's Link sessions: rerun `Link.*` alone.
 - `Layout.HundredBoxesAreQuick` (< 5 ms) can fail when test shards share the CPU: rerun it alone.
 - Saved Re-lock values keep their numbers but not their feel (40 % no longer overshoots).

@@ -1004,6 +1004,7 @@ void Canvas::mouseUp (const yup::MouseEvent& e)
 
 bool Canvas::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel)
 {
+    const auto pressed = screenToCanvas (downScreen);
     if (e.getModifiers().isCommandDown())
     {
         zoomBy (std::pow (1.12f, wheel.getDeltaY()), e.getPosition());
@@ -1017,6 +1018,19 @@ bool Canvas::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wh
         const auto previous = offset;
         offset = offset + yup::Point<float> (-wheel.getDeltaX(), wheel.getDeltaY()) * 20.0f;
         clampOffset (previous);
+    }
+
+    // Scrolled or zoomed with the button held (as in Max): the press stays at its place on the
+    // canvas, and what is being dragged stays under the pointer
+    if (interaction == Interaction::panning)
+    {
+        panStart = offset;
+        downScreen = lastScreen;
+    }
+    else if (interaction != Interaction::idle)
+    {
+        downScreen = canvasToScreen (pressed);
+        mouseDrag (e);
     }
     repaint();
     return true;
