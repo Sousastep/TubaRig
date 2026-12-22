@@ -89,7 +89,8 @@ the slowest callback, not the average.
 - Status without a screen: a log (journald), a rumble when the rig is ready, and the AI control socket over an
   SSH tunnel (it stays local-only).
 - Gates: cold boot to sound measured; an hour of playing with no xruns; unplugging and replugging
-  the gamepad and interface; round-trip latency measured on the human's interface; Elite 2 buttons,
+  the gamepad and interface; both stereo outs of the Zoom AMS-24 carry
+  the right mix (main 1-2, monitor 3-4); round-trip latency measured on it; Elite 2 buttons,
   paddles and rumble checked over USB and Bluetooth (they may differ from macOS).
 
 **13d. Moving a rig over** (Sonnet)
@@ -143,8 +144,9 @@ also covers ssh, sshfs and an Android hotspot).
 
 ## 5. Open questions for the human
 
-1. Is the Pi's audio interface still the Zoom AMS-24 from the SousaFX notes? SousaFX sends a second
-   mix with the metronome to outputs 3-4, so check that Linux offers both output pairs.
+1. ~~Which audio interface?~~ Answered 2026-12-21: the **Zoom AMS-24**. The human's RNBO setup sent
+   the main mix and the monitor mix to its two separate stereo outs, as SousaFX does here (main on
+   1-2, monitor with the metronome on 3-4), so no channel remapping should be needed.
 2. What buffer size or latency is good enough on stage?
 3. How should presets be switched on the Pi: one rig at boot, or a gamepad combination?
 4. Power, case and cooling: should the Pi run from a battery?
@@ -155,7 +157,7 @@ also covers ssh, sshfs and an Android hotspot).
 | --- | --- |
 | The slowest callbacks miss the deadline though the average is fine | 13a reports the worst case and uses a real take; a larger buffer is the first remedy. |
 | Memory: each RissetDrop holds ~32 MB at 48 kHz, and loopers and delays hold audio too | Report peak memory in 13a. |
-| USB audio on Linux varies by interface | Test the human's own one early in 13c. |
+| USB audio on Linux varies by interface | The Zoom AMS-24's two stereo outs were already used with RNBO; test them through YUP's ALSA code early in 13c. |
 | SD card wear, or corruption when the power is pulled | log2ram, then the read-only overlay (§4). |
 | Thermal throttling in a closed case | Active cooler; the 10-minute benchmark. |
 | The Mac and Pi versions drift apart | One source tree; the schema check above. |
