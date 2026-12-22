@@ -31,7 +31,8 @@
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
-        "TUBARIG_BUILD_APP": "OFF"
+        "TUBARIG_BUILD_APP": "OFF",
+        "TUBARIG_BUILD_PLAYER": "ON"
       }
     }
   ],

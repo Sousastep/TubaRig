@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "app/io/AiControl.h"
+#include "shared/io/AiControl.h"
 
 #include "engine/control/Studio.h"
 

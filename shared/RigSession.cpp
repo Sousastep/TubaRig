@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "RigSession.h"
 
-#include "app/audio/AudioEngine.h"
+#include "engine/control/ControlProtocol.h"
 #include "engine/graph/BoundParams.h"
 #include "engine/graph/GraphActionEdit.h"
 #include "engine/graph/RigEdits.h"
@@ -22,17 +22,17 @@ RigSession::RigSession (Engine& e)
 
 yup::File RigSession::getBackupDirectory()
 {
-    return AudioEngine::getSettingsDirectory().getChildFile ("backups");
+    return control::appDataDirectory().getChildFile ("backups");
 }
 
 yup::File RigSession::getCurrentBindingsFile()
 {
-    return AudioEngine::getSettingsDirectory().getChildFile ("current.tubabind.json");
+    return control::appDataDirectory().getChildFile ("current.tubabind.json");
 }
 
 yup::File RigSession::getTempoFile()
 {
-    return AudioEngine::getSettingsDirectory().getChildFile ("tempo.json");
+    return control::appDataDirectory().getChildFile ("tempo.json");
 }
 
 void RigSession::loadStartupTempo()
@@ -50,7 +50,7 @@ void RigSession::updateTempoMemory()
 
 yup::File RigSession::getPresetDirectory()
 {
-    return AudioEngine::getSettingsDirectory().getChildFile ("presets");
+    return control::appDataDirectory().getChildFile ("presets");
 }
 
 yup::Result RigSession::loadBindingsFile (const yup::File& file)
@@ -179,7 +179,7 @@ yup::Result RigSession::saveBindingsAs (const yup::File& file)
 
 yup::File RigSession::getCurrentRigFile()
 {
-    return AudioEngine::getSettingsDirectory().getChildFile ("current.tubarig.json");
+    return control::appDataDirectory().getChildFile ("current.tubarig.json");
 }
 
 yup::String RigSession::defaultRigJson()
@@ -288,6 +288,16 @@ std::vector<int> RigSession::getOutputFirstChannels() const
         firsts.push_back (first);
     }
     return firsts;
+}
+
+std::vector<std::uint32_t> RigSession::getMidiOwners() const
+{
+    std::vector<std::uint32_t> owners;
+    const auto& tree = bindings.getTree();
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+        if (tree.getChild (i).getType() == bids::Block)
+            owners.push_back (midiOwner (tree.getChild (i).getProperty (bids::id).toString().toStdString()));
+    return owners;
 }
 
 std::vector<int> RigSession::getInputChannels() const

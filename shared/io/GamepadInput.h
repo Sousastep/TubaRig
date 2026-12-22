@@ -44,6 +44,9 @@ public:
     /** Main thread: applies pending events to getState(). Returns the number applied. */
     int pollUi();
 
+    /** Main thread: rumbles the active gamepad (the headless player's "ready"). */
+    void rumble (const RumbleRequest& r) { ownRumbles.push (r); }
+
     /** Main thread only. */
     const ControllerState& getState() const noexcept { return uiState; }
     yup::String getActiveName() const;
@@ -66,6 +69,7 @@ private:
 
     GamepadQueue& audioQueue;
     RumbleQueue& rumbleQueue;  // consumer: the poll thread
+    RumbleQueue ownRumbles;    // main thread -> the poll thread
     GamepadQueue uiQueue;
     ControllerState uiState;  // main thread
 

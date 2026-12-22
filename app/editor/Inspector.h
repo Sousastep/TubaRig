@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "app/RigSession.h"
+#include "shared/RigSession.h"
 #include "engine/graph/RigEdits.h"
 
 #include <yup_gui_dialogs/yup_gui_dialogs.h>

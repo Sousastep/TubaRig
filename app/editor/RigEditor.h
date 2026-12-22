@@ -4,11 +4,11 @@
 #include <set>
 #include <string>
 
-#include "app/RigSession.h"
+#include "shared/RigSession.h"
 #include "app/canvas/Canvas.h"
 #include "app/canvas/Palette.h"
 #include "app/editor/Inspector.h"
-#include "app/ui/MeterBank.h"
+#include "shared/MeterBank.h"
 #include "engine/blocks/Delay/LooperBlock.h"
 #include "engine/blocks/Performance/OverdubLooperBlock.h"
 #include "engine/graph/RigEdits.h"

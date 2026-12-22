@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "app/RigSession.h"
-#include "app/ui/MeterBank.h"
+#include "shared/RigSession.h"
+#include "shared/MeterBank.h"
 
 #include <yup_gui_widgets/yup_gui_widgets.h>
 

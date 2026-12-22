@@ -75,10 +75,10 @@ the slowest callback, not the average.
   sound is measured and the human listens to it.
 
 **13c. The headless player, `tubarig-player`** (Opus)
-- A console app: ALSA audio (`yup_audio_devices`), the SDL gamepad poll thread, MIDI, OSC, Link.
+- A console app: ALSA audio (its own `player/AlsaDuplex`, not `yup_audio_devices`: `YUP_UPSTREAM.md`), the SDL gamepad poll thread, MIDI, OSC, Link.
   Reuse `AudioEngine`, `GamepadInput`, `MidiDevices`, `OscOutput` and `RigSession`: they live in `app/`
   but their headers need no `yup_gui`, so move what is shared rather than copying it.
-- `tubarig-player --performance FILE [--device NAME] [--rate 48000] [--block 64]`. Auto-save off.
+- `tubarig-player --performance FILE [--device NAME] [--rate 48000] [--block 128] [--periods 2] [--ai]`. Auto-save off.
 - Work the main window's timer does today (Graph Actions, Auto Gain's result) needs a home in the
   player: list it all before starting.
 - A systemd service starts it at boot, restarts it if it fails, and sets `LimitRTPRIO=95` and

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "app/io/MidiDevices.h"
+#include "shared/io/MidiDevices.h"
 
 #include <yup_gui_widgets/yup_gui_widgets.h>
 

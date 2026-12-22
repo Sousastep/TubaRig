@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// tubarig-player: a rig without a screen (PLAN_PI 13c), for a Raspberry Pi.
+//
+//   tubarig-player --performance FILE [--device NAME] [--rate 48000] [--block 128] [--periods 2] [--ai]
+//   tubarig-player --rig FILE [--bindings FILE] ...
+//   tubarig-player --latency [--device NAME] ...   loopback cable, output 1 -> input 1
+//   tubarig-player --list                          the audio interfaces
+//
+// It never writes the rig. Its log goes to stdout (journald under systemd). Exit codes: 0 stopped,
+// 1 the latency test failed, 2 wrong options or an unreadable rig (restarting won't help).
+
+#include "player/AlsaDuplex.h"
+#include "shared/AutoGainPoll.h"
+#include "shared/ControlStatus.h"
+#include "shared/LiveInputs.h"
+#include "shared/LoopbackProbe.h"
+#include "shared/RigSession.h"
+#include "shared/io/AiControl.h"
+#include "shared/io/GamepadInput.h"
+#include "shared/io/MidiDevices.h"
+#include "shared/io/OscOutput.h"
+
+#include <yup_events/yup_events.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <sys/mman.h>
+#include <sys/resource.h>
+
+namespace tubarig::player
+{
+
+namespace
+{
+volatile std::sig_atomic_t stopAsked = 0;
+
+void say (const yup::String& text)
+{
+    std::printf ("%s\n", text.toRawUTF8());
+    std::fflush (stdout);
+}
+
+yup::String percent (double share) { return yup::String (share * 100.0, 1) + " %"; }
+
+/** The whole program in memory, so the audio thread never waits for a page. Only without a limit
+    on it (the service lifts it): under one, later allocations would fail instead. */
+void lockMemory()
+{
+    rlimit limit {};
+    if (getrlimit (RLIMIT_MEMLOCK, &limit) != 0 || limit.rlim_cur != RLIM_INFINITY)
+        say ("memory not locked (LimitMEMLOCK=infinity allows it)");
+    else if (mlockall (MCL_CURRENT | MCL_FUTURE) != 0)
+        say ("memory not locked: " + yup::String (std::strerror (errno)));
+}
+
+yup::String temperature()
+{
+    const auto text = yup::File ("/sys/class/thermal/thermal_zone0/temp").loadFileAsString().trim();
+    return text.isEmpty() ? yup::String() : ", " + yup::String (text.getIntValue() / 1000) + " C";
+}
+
+struct Options
+{
+    yup::File performance, rig, bindings;
+    AlsaSettings audio;
+    bool ai = false, latency = false;
+};
+} // namespace
+
+//==============================================================================
+/** What the app's main window does between audio blocks, without the window: opens the interface
+    (and opens it again after an unplug), applies the bindings' graph actions and Auto Gain's
+    results, frees what the engine dropped, and says how it is going. */
+class Player final : private yup::Timer,
+                     private control::Context
+{
+public:
+    explicit Player (const Options& o)
+        : options (o)
+        , gamepad (gamepadQueue, rumbleQueue)
+        , midi (engine)
+        , osc (engine)
+        , session (engine)
+        , live (gamepadQueue)
+        , audio ([this] (const float* const* ins, int numIns, float* const* outs, int numOuts, int n)
+                 {
+                     const yup::ScopedNoDenormals noDenormals;
+                     live.process (engine, ins, numIns, outs, numOuts, n);
+                 })
+        , ai (*this)
+        , meters_ (engine)
+    {
+        engine.setRumbleQueue (&rumbleQueue);
+        live.setMidiQueues (&midi.getAudioQueues());
+        session.setAutoSave (false);
+        gamepad.onActiveChanged = [this]
+        {
+            const auto name = gamepad.getActiveName();
+            say (name.isEmpty() ? yup::String ("gamepad gone") : "gamepad: " + name);
+            greeted = false;
+        };
+        midi.onDevicesChanged = [this] { sayMidi(); };
+        sayMidi();
+    }
+
+    ~Player() override
+    {
+        stopTimer();
+        ai.setEnabled (false);
+        if (audio.isRunning())
+        {
+            engine.setPower (false);  // fades out
+            for (int i = 0; i < 50 && ! engine.isSilent(); ++i)
+                yup::Thread::sleep (5);
+        }
+        audio.close();
+        midi.releaseAllNotes();
+        engine.setRumbleQueue (nullptr);
+    }
+
+    /** Loads the rig and starts. */
+    yup::Result start()
+    {
+        auto loaded = yup::Result::ok();
+        if (options.performance != yup::File())
+            loaded = session.loadPerformanceFile (options.performance);
+        else
+        {
+            loaded = session.loadFile (options.rig);
+            if (loaded.wasOk() && options.bindings != yup::File())
+                loaded = session.loadBindingsFile (options.bindings);
+        }
+        if (loaded.failed())
+            return loaded;
+        say ("rig: " + (session.getPerformanceName().isNotEmpty() ? session.getPerformanceName() : session.getName()));
+
+        if (options.ai)
+            say (ai.setEnabled (true) ? yup::String ("AI control on (this machine only)") : "AI control: " + ai.getError());
+        openAudio();
+        startTimerHz (60);
+        return yup::Result::ok();
+    }
+
+private:
+    void openAudio()
+    {
+        const auto error = yup::String::fromUTF8 (audio.open (options.audio, [this]
+                                                              {
+                                                                  // After an unplug the rig goes on where it was: loops, latches and all
+                                                                  if (! prepared)
+                                                                      engine.prepare (options.audio.rate, options.audio.block);
+                                                                  engine.setOutputLatencyMicros (1.0e6 * options.audio.block * options.audio.periods / options.audio.rate);  // for Link
+                                                                  prepared = true;
+                                                              }).c_str());
+        nextOpen = yup::Time::getMillisecondCounterHiRes() + 1000.0;
+        greeted = false;
+        if (error.isNotEmpty())
+        {
+            if (error != lastOpenError)  // once, not every second
+                say ("waiting for audio: " + error);
+            lastOpenError = error;
+            return;
+        }
+        lastOpenError.clear();
+        blocksAtOpen = audio.blocks.load();
+        saidRunning = false;
+    }
+
+    yup::String describeAudio() const
+    {
+        return yup::String::fromUTF8 (audio.getName().c_str()) + ", " + yup::String (options.audio.rate) + " Hz, " + yup::String (options.audio.block)
+             + " x " + yup::String (options.audio.periods) + ", " + yup::String (audio.getNumInputs()) + " in " + yup::String (audio.getNumOutputs()) + " out";
+    }
+
+    void sayMidi()
+    {
+        yup::StringArray names;
+        for (const auto& d : midi.getOpen (true))
+            names.add ("in " + yup::String (d.name));
+        for (const auto& d : midi.getOpen (false))
+            names.add ("out " + yup::String (d.name));
+        const auto text = names.joinIntoString (", ");
+        if (text != midiText)
+            say ("MIDI: " + (text.isEmpty() ? yup::String ("none") : text));
+        midiText = text;
+    }
+
+    void timerCallback() override
+    {
+        if (stopAsked != 0)
+        {
+            stopTimer();
+            yup::MessageManager::getInstance()->stopDispatchLoop();
+            return;
+        }
+
+        const double now = yup::Time::getMillisecondCounterHiRes();
+        gamepad.pollUi();
+        midi.pollUi();
+        osc.pollUi();
+        if (session.getBindingRevision() != ownersRevision)
+        {
+            ownersRevision = session.getBindingRevision();
+            midi.setLiveOwners (session.getMidiOwners());
+        }
+
+        const bool opened = prepared && lastOpenError.isEmpty() && ! closed;
+        if (opened && ! audio.isRunning())
+        {
+            say ("audio lost: " + yup::String::fromUTF8 (audio.getLostReason().c_str()));
+            audio.close();
+            midi.releaseAllNotes();  // the bindings stand still: nothing would end them
+            closed = true;
+        }
+        if (! audio.isRunning())
+        {
+            live.drainWhileStopped();
+            if (now >= nextOpen)
+            {
+                closed = false;
+                openAudio();
+            }
+        }
+        else if (audio.blocks.load() > blocksAtOpen)
+        {
+            if (! saidRunning)
+            {
+                saidRunning = true;
+                say ("playing: " + describeAudio());
+                if (! audio.hasRealtimePriority())
+                    say ("no real-time priority (LimitRTPRIO=95 allows it): expect dropouts");
+                audio.takeLoad();
+                nextReport = now + 60000.0;
+            }
+            if (! greeted && gamepad.getState().connected)
+            {
+                greeted = true;
+                gamepad.rumble ({ 0.6f, 0.6f, 350, false });  // ready: sound and gamepad
+            }
+        }
+
+        GraphAction action;
+        while (engine.popGraphAction (action))
+            session.applyGraphAction (action);
+        autoGains.poll (engine, session, [] (const yup::String& text) { say (text); });
+        engine.collectGarbage();
+        if (options.ai)
+            meters_.update (1.0 / 60.0);
+        report (now);
+    }
+
+    void report (double now)
+    {
+        yup::String problems;
+        for (const auto& [what, text] : { std::pair { "rig: ", engine.getLastError() }, std::pair { "rig warning: ", engine.getLastWarnings() },
+                                          std::pair { "bindings: ", engine.getBindingError() } })
+            if (! text.empty())
+                problems << what << yup::String::fromUTF8 (text.c_str()) << "\n";
+        for (const auto& id : engine.getUnresolvedTargets())
+            problems << "bindings: Target " << yup::String (id) << " has nothing to move\n";
+        if (problems != lastProblems && problems.isNotEmpty())
+            say (problems.trimEnd());
+        lastProblems = problems;
+
+        if (const auto x = audio.xruns.load(); x != lastXruns && now >= nextXrunLine)
+        {
+            say ("xrun: " + yup::String (static_cast<int> (x - lastXruns)) + " (" + yup::String (static_cast<int> (x)) + " since the start)");
+            lastXruns = x;
+            nextXrunLine = now + 1000.0;
+        }
+        if (saidRunning && audio.isRunning() && now >= nextReport)
+        {
+            const auto load = audio.takeLoad();
+            say ("load " + percent (load.average) + ", worst " + percent (load.worst) + ", xruns " + yup::String (static_cast<int> (audio.xruns.load())) + temperature());
+            nextReport = now + 60000.0;
+        }
+    }
+
+    // ==== AI control (tubarig-mcp, over ssh): the rig as it plays; edits last until the player stops
+    RigModel& rig() override { return session.getModelForEdit(); }
+    BindingModel& bindings() override { return session.getBindingsForEdit(); }
+    yup::var status() const override
+    {
+        auto r = control::engineStatus (engine, audio.isRunning(), audio.isRunning() ? describeAudio() : yup::String ("none"));
+        control::set (r, "xruns", static_cast<int> (audio.xruns.load()));
+        control::set (r, "gamepad", gamepad.getActiveName());
+        control::set (r, "player", "headless: edits are heard but not saved");
+        return r;
+    }
+    std::vector<control::MeterInfo> meters() const override { return control::meterInfos (meters_); }
+    std::vector<Engine::BoundParam> boundParams() const override { return session.getBoundParams(); }
+    void committed (const control::EditReport& edit) override
+    {
+        if (edit.bindings)
+            session.commitBindings (edit.recompile);
+        else
+            session.commit (edit.recompile);
+    }
+
+    Options options;
+    GamepadQueue gamepadQueue;
+    RumbleQueue rumbleQueue;
+    mutable Engine engine;
+    GamepadInput gamepad;
+    MidiDevices midi;
+    OscOutput osc;
+    RigSession session;
+    LiveInputs live;
+    AlsaDuplex audio;  // after all it uses: it stops first
+    AiControl ai;
+    MeterBank meters_;
+    AutoGainPoll autoGains;
+
+    bool prepared = false, closed = false, saidRunning = false, greeted = false;
+    double nextOpen = 0.0, nextReport = 0.0, nextXrunLine = 0.0;
+    std::uint64_t blocksAtOpen = 0;
+    std::uint32_t lastXruns = 0;
+    int ownersRevision = -1;
+    yup::String lastOpenError, lastProblems, midiText;
+};
+
+//==============================================================================
+int measureLatency (const AlsaSettings& settings)
+{
+    LoopbackProbe probe;
+    AlsaDuplex audio ([&probe] (const float* const* ins, int numIns, float* const* outs, int numOuts, int n)
+                      { probe.process (ins, numIns, outs, numOuts, n); });
+    if (const auto error = audio.open (settings, [&] { probe.prepare (settings.rate); }); ! error.empty())
+    {
+        std::printf ("latency: %s\n", error.c_str());
+        return 2;
+    }
+    for (int i = 0; i < 120 && probe.getNumMeasurements() < 10 && stopAsked == 0 && audio.isRunning(); ++i)
+        yup::Thread::sleep (100);
+    audio.close();
+
+    std::vector<int> values;
+    for (int i = 0; i < probe.getNumMeasurements(); ++i)
+        values.push_back (probe.getMeasurement (i));
+    if (values.empty())
+    {
+        std::printf ("latency: no impulse came back. Check the loopback cable (output 1 -> input 1) and the input gain.\n");
+        return 1;
+    }
+    std::sort (values.begin(), values.end());
+    const int median = values[values.size() / 2];
+    std::printf ("latency: %s, %d Hz, %d x %d: %zu measurements, min %d, median %d, max %d samples = %.2f ms round trip, xruns %u\n",
+                 audio.getName().c_str(), settings.rate, settings.block, settings.periods, values.size(), values.front(), median, values.back(),
+                 median * 1000.0 / settings.rate, audio.xruns.load());
+    return 0;
+}
+
+int run (int argc, char** argv)
+{
+    yup::StringArray args;
+    for (int i = 1; i < argc; ++i)
+        args.add (yup::String::fromUTF8 (argv[i]));
+
+    Options options;
+    for (int i = 0; i < args.size(); ++i)
+    {
+        const auto& a = args[i];
+        if (a == "--list")
+        {
+            std::printf ("%s", AlsaDuplex::listCards().c_str());
+            return 0;
+        }
+        if (a == "--ai")
+            options.ai = true;
+        else if (a == "--latency")
+            options.latency = true;
+        else if (i + 1 < args.size())
+        {
+            const auto value = args[++i];
+            const auto file = yup::File::getCurrentWorkingDirectory().getChildFile (value);
+            if (a == "--performance")
+                options.performance = file;
+            else if (a == "--rig")
+                options.rig = file;
+            else if (a == "--bindings")
+                options.bindings = file;
+            else if (a == "--device")
+                options.audio.device = value.toStdString();
+            else if (a == "--rate")
+                options.audio.rate = value.getIntValue();
+            else if (a == "--block")
+                options.audio.block = value.getIntValue();
+            else if (a == "--periods")
+                options.audio.periods = value.getIntValue();
+            else
+            {
+                say ("unknown option " + a);
+                return 2;
+            }
+        }
+        else
+        {
+            say ("unknown option, or one without its value: " + a);
+            return 2;
+        }
+    }
+    const auto& s = options.audio;
+    if (s.rate < 8000 || s.rate > 192000 || s.block < 16 || s.block > 2048 || s.periods < 2 || s.periods > 16)
+    {
+        say ("--rate 8000..192000, --block 16..2048, --periods 2..16");
+        return 2;
+    }
+
+    struct sigaction action {};
+    action.sa_handler = [] (int) { stopAsked = 1; };
+    sigaction (SIGINT, &action, nullptr);
+    sigaction (SIGTERM, &action, nullptr);
+    std::signal (SIGPIPE, SIG_IGN);
+
+    if (options.latency)
+        return measureLatency (s);
+    if (options.performance == yup::File() && options.rig == yup::File())
+    {
+        say ("tubarig-player --performance FILE [--device NAME] [--rate 48000] [--block 128] [--periods 2] [--ai]");
+        return 2;
+    }
+
+    lockMemory();
+    SDL_SetHint (SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    const yup::ScopedYupInitialiser_GUI initialiser;
+    yup::MessageManager::getInstance()->setCurrentThreadAsMessageThread();
+    Player player (options);
+    if (const auto r = player.start(); r.failed())
+    {
+        say (r.getErrorMessage());
+        return 2;
+    }
+    yup::MessageManager::getInstance()->runDispatchLoop();
+    say ("stopping");
+    return 0;
+}
+
+} // namespace tubarig::player
+
+int main (int argc, char** argv) { return tubarig::player::run (argc, argv); }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "MidiDevices.h"
 
-#include "app/audio/AudioEngine.h"
+#include "engine/control/ControlProtocol.h"
 
 #include <algorithm>
 #include <chrono>
@@ -110,7 +110,7 @@ MidiDevices::~MidiDevices()
 
 yup::File MidiDevices::getSettingsFile()
 {
-    return AudioEngine::getSettingsDirectory().getChildFile ("midi-devices.json");
+    return control::appDataDirectory().getChildFile ("midi-devices.json");
 }
 
 void MidiDevices::load()

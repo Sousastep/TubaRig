@@ -81,6 +81,8 @@ void GamepadInput::run()
 
         for (RumbleRequest r; rumbleQueue.pop (r);)
             playRumble (r);
+        for (RumbleRequest r; ownRumbles.pop (r);)
+            playRumble (r);
 
         // 1 kHz while a gamepad is open (its reports come every 8 ms); with none, hot-plug
         // only needs a look every 10 ms, so the thread mostly sleeps

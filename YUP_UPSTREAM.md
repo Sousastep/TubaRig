@@ -117,7 +117,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - Upstream? yes
 - YUP commit: d138723b
 - What happens / what we need: JUCE's `juce_osc` didn't come over, so there is no OSC encoder, decoder, sender or receiver.
-- Our workaround: `engine/io/Osc.cpp` encodes OSC 1.0 messages (one argument or none, no bundles); `app/io/OscOutput` sends them with `yup::DatagramSocket` (PLAN_MIDI_OSC.md 10c). OSC input isn't built.
+- Our workaround: `engine/io/Osc.cpp` encodes OSC 1.0 messages (one argument or none, no bundles); `shared/io/OscOutput` sends them with `yup::DatagramSocket` (PLAN_MIDI_OSC.md 10c). OSC input isn't built.
 - Suggested message: Is an OSC module (like juce_osc: OSCSender/OSCReceiver, messages and bundles) planned? We send OSC from TubaRig with our own encoder over DatagramSocket for now.
 
 ## Stock Audio settings window has its own MIDI section
@@ -209,3 +209,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: on desktop, `SDLComponentNative::timerCallback()` polls `SDL_GetGlobalMouseState`, converts it to its own window's coordinates and calls `handleMouseMoveOrDrag` whenever it changed, without checking that its window is the one under the pointer. With two app windows overlapping, the one behind also hovers whatever lies under the pointer in its own content and calls `Desktop::setMouseCursor` (global) on each move, so the cursor flips between the front window's (a button's hand) and the back window's (an arrow) many times a second.
 - Our workaround: `app/ui/PointerWindow_mac.mm` (`pointer::isFrontmostAtPointer`, walking `[NSApp orderedWindows]`) and the app's `DesktopInputFilter` (`PaneInputFilter` in `app/Main.cpp`) drops `mouseMove` for a window that another of ours covers at the pointer.
 - Suggested message: Each SDL window's timer polls the global mouse position and dispatches hover moves to its own components even when another app window is in front at that point, so two overlapping windows fight over the (global) cursor: it flickers between a button's hand in the front window and an arrow from the window behind. Could the poll skip windows that aren't frontmost at the pointer (e.g. `[NSWindow windowNumberAtPoint:belowWindowWithWindowNumber:]` on macOS, `WindowFromPoint` on Windows)?
+
+## ALSA device: normal priority, hidden xruns, dead after an unplug
+- Kind: bug
+- Status: open
+- Upstream? yes
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: in `native/yup_ALSA_linux.cpp` (read, not all of it reproduced; Raspberry Pi 5, class-compliant USB interface): (1) `ALSAThread::open` calls `startThread (Priority::high)`, which is `SCHED_OTHER` on Linux, so any busy process delays the callback; `startRealtimeThread` isn't used. (2) The stop threshold is the ring's boundary and silence is filled in, so an underrun never returns `-EPIPE` and `getXRunCount()` stays 0. (3) Always 4 periods, so the output is buffered three blocks deep, with no way to ask for 2. (4) When the interface is unplugged, `run()` breaks on "Read failure" without `audioDeviceError` / `audioDeviceStopped`, and nothing tells the device manager. (5) The period size granted isn't checked against the one asked for.
+- Our workaround: `player/AlsaDuplex` opens ALSA itself (`SCHED_FIFO`, linked streams, exact period and buffer sizes, xruns counted, a lost interface reported). The headless player doesn't use `AudioDeviceManager`.
+- Suggested message: On Linux the ALSA thread runs at SCHED_OTHER; could it use `startRealtimeThread` (falling back when not permitted)? Also, with stop_threshold = boundary the xrun counter can't move, the 4 periods are fixed, and unplugging a USB interface ends the thread without telling the callback or the device manager. We wrote our own small duplex loop and are happy to share it.

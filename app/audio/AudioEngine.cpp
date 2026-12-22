@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "AudioEngine.h"
 
+#include "engine/control/ControlProtocol.h"
+
 #include <yup_audio_basics/yup_audio_basics.h>
 
 #include <algorithm>
@@ -10,7 +12,7 @@ namespace tubarig
 {
 
 AudioEngine::AudioEngine (GamepadQueue& queue)
-    : gamepadQueue (queue)
+    : live (queue)
 {
 }
 
@@ -23,13 +25,7 @@ AudioEngine::~AudioEngine()
 
 yup::File AudioEngine::getSettingsDirectory()
 {
-    // YUP's userApplicationDataDirectory is ~/Library on macOS (as in JUCE)
-    const auto base = yup::File::getSpecialLocation (yup::File::userApplicationDataDirectory);
-#if YUP_MAC
-    return base.getChildFile ("Application Support").getChildFile ("TubaRig");
-#else
-    return base.getChildFile ("TubaRig");
-#endif
+    return control::appDataDirectory();
 }
 
 yup::String AudioEngine::start (bool withPassThrough)
@@ -161,7 +157,7 @@ void AudioEngine::saveDeviceState() const
 
 void AudioEngine::audioDeviceAboutToStart (yup::AudioIODevice* device)
 {
-    audioControllerState = {};
+    live.resetController();
 
     // Hardware channel -> packed callback index (see outputMap)
     const auto mapChannels = [] (const yup::BigInteger& active, int count, std::array<int, maxChannels>& map)
@@ -199,35 +195,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputCha
 {
     const yup::ScopedNoDenormals noDenormals;
 
-    // 1. Gamepad events -> ControllerState (the bindings read it)
-    GamepadEvent event;
-    std::uint64_t drained = 0;
-    while (gamepadQueue.pop (event))
-    {
-        audioControllerState.apply (event);
-        ++drained;
-    }
-    if (drained > 0)
-        eventsDrained.fetch_add (drained, std::memory_order_relaxed);
-
-    // 2. MIDI input events -> MidiInputState (size 0: the device went away, its notes let go),
-    //    listed in order for a take (PLAN_CAPTURE §2)
-    MidiInBatch batch { midiBatch.data(), 0, 0 };
-    if (auto* queues = midiQueues.load (std::memory_order_acquire))
-        for (int slot = 0; slot < maxMidiInputs; ++slot)
-            for (MidiInEvent e; (*queues)[static_cast<std::size_t> (slot)].pop (e);)
-            {
-                if (e.size == 0)
-                    midiState->releaseDevice (slot);
-                else
-                    midiState->apply (slot, e);
-                if (batch.count < static_cast<int> (midiBatch.size()))
-                    midiBatch[static_cast<std::size_t> (batch.count++)] = { static_cast<std::uint8_t> (slot), e };
-                else
-                    ++batch.dropped;
-            }
-
-    // 3. Bindings, then the compiled Rig, on hardware-numbered channels (inactive ones are null:
+    // The gamepad, MIDI, bindings and the compiled Rig, on hardware-numbered channels (inactive ones are null:
     //    an Input reads silence, an Output on them sends nowhere)
     for (int ch = 0; ch < numHardwareInputs; ++ch)
     {
@@ -239,7 +207,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputCha
         const int packed = outputMap[static_cast<std::size_t> (ch)];
         hardwareOuts[static_cast<std::size_t> (ch)] = packed >= 0 && packed < numOutputChannels ? outputChannelData[packed] : nullptr;
     }
-    engine.process (hardwareIns.data(), numHardwareInputs, hardwareOuts.data(), numHardwareOutputs, numSamples, &audioControllerState, midiState.get(), &batch);
+    live.process (engine, hardwareIns.data(), numHardwareInputs, hardwareOuts.data(), numHardwareOutputs, numSamples);
 }
 
 } // namespace tubarig

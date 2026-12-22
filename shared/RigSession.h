@@ -83,6 +83,9 @@ public:
     /** The device input channel each Input block reads (its `channel`). */
     std::vector<int> getInputChannels() const;
 
+    /** midiOwner() of every binding block that exists now (MidiDevices::setLiveOwners). */
+    std::vector<std::uint32_t> getMidiOwners() const;
+
     /** Bumped on every load or commit, so views know to rebuild. */
     int getRevision() const noexcept { return revision; }
     yup::String getName() const;

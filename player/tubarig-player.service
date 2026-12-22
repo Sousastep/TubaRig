@@ -1,0 +1,26 @@
+# The headless player at boot (PLAN_PI 13c). Installed by scripts/install-player.sh, which fills in
+# @USER@, @REPO@ and @HOME@.
+[Unit]
+Description=TubaRig player
+After=sound.target
+# Keep trying for good: the player itself waits for the interface and the gamepad
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+# The rig and the interface; edit player.conf, then: sudo systemctl restart tubarig-player
+EnvironmentFile=@HOME@/.config/TubaRig/player.conf
+# "+": as root. The clock at full speed, for steady callbacks (it resets to ondemand at every boot)
+ExecStartPre=+/bin/sh -c 'for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo performance > "$g"; done'
+ExecStart=@REPO@/build-linux/tubarig-player --performance ${PERFORMANCE} --device ${DEVICE} --rate ${RATE} --block ${BLOCK} --periods ${PERIODS} --ai
+Restart=always
+RestartSec=1
+# 2: wrong options or an unreadable rig
+RestartPreventExitStatus=2
+TimeoutStopSec=5
+# Services don't get the limits of /etc/security/limits.d
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
+
+[Install]
+WantedBy=multi-user.target

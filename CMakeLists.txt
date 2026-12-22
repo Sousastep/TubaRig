@@ -9,6 +9,7 @@ endif()
 set (CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option (TUBARIG_BUILD_APP "Build the TubaRig GUI app (off in the rtsan preset)" ON)
+option (TUBARIG_BUILD_PLAYER "Build the headless player, tubarig-player (Linux with ALSA only)" OFF)
 option (TUBARIG_RTSAN "Build engine, CLI and tests with -fsanitize=realtime (needs clang >= 20)" OFF)
 option (TUBARIG_ENABLE_LINK "Build Ableton Link support" ON)
 
@@ -48,6 +49,9 @@ set (YUP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set (YUP_BUILD_PLUGINS OFF CACHE BOOL "" FORCE)
 set (YUP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set (YUP_ENABLE_SDL_JOYSTICK ON CACHE BOOL "" FORCE)   # SDL gamepad API (app/io/GamepadInput)
+if (TUBARIG_BUILD_PLAYER AND NOT TUBARIG_BUILD_APP)
+    set (SDL_UNIX_CONSOLE_BUILD ON CACHE BOOL "" FORCE)  # SDL for the gamepad only: no X11 or Wayland
+endif()
 add_subdirectory ("${yup_dir}" yup)
 
 # ==== GoogleTest
@@ -81,7 +85,7 @@ if (MSVC)
 else()
     set (strict_warnings "-Wall;-Wextra;-Wpedantic;-Wshadow;-Wconversion;-Wsign-conversion;-Wfloat-conversion;-Wdouble-promotion")
     if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        list (PREPEND strict_warnings "--system-header-prefix=yup_;--system-header-prefix=xsimd/;--system-header-prefix=gtest/;--system-header-prefix=gmock/;--system-header-prefix=ableton/;--system-header-prefix=asio/")
+        list (PREPEND strict_warnings "--system-header-prefix=yup_;--system-header-prefix=SDL3/;--system-header-prefix=xsimd/;--system-header-prefix=gtest/;--system-header-prefix=gmock/;--system-header-prefix=ableton/;--system-header-prefix=asio/")
     endif()
 endif()
 
@@ -130,6 +134,10 @@ function (tubarig_add_sources target)
     endif()
 endfunction()
 
+# ==== What the app and the headless player share: gamepad, MIDI, OSC, AI control, the session
+file (GLOB_RECURSE shared_sources CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/shared/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/shared/*.h")
+
 # ==== App
 if (TUBARIG_BUILD_APP)
     yup_standalone_app (
@@ -158,7 +166,7 @@ if (TUBARIG_BUILD_APP)
             "${CMAKE_CURRENT_LIST_DIR}/app/*.mm")
         list (APPEND app_sources ${app_objc_sources})
     endif()
-    tubarig_add_sources (TubaRig ${app_sources})
+    tubarig_add_sources (TubaRig ${app_sources} ${shared_sources})
     if (APPLE AND app_objc_sources)
         set_source_files_properties (${app_objc_sources} TARGET_DIRECTORY TubaRig
             PROPERTIES COMPILE_OPTIONS "${strict_warnings};-fobjc-arc")
@@ -182,6 +190,28 @@ yup_standalone_app (
 file (GLOB_RECURSE cli_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/cli/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/cli/*.h")
 tubarig_add_sources (tubarig-render ${cli_sources})
+
+# ==== Headless player (PLAN_PI 13c): a rig on a Raspberry Pi, no screen
+if (TUBARIG_BUILD_PLAYER)
+    if (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message (FATAL_ERROR "TUBARIG_BUILD_PLAYER needs Linux (ALSA)")
+    endif()
+    find_package (ALSA REQUIRED)
+    yup_standalone_app (
+        TARGET_NAME tubarig-player
+        TARGET_VERSION ${tubarig_version}
+        TARGET_IDE_GROUP "TubaRig"
+        TARGET_APP_NAMESPACE "quest.sousastep"
+        MODULES
+            ${engine_modules}
+            yup::yup_events
+            yup::yup_audio_devices)
+    file (GLOB_RECURSE player_sources CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_LIST_DIR}/player/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/player/*.h")
+    tubarig_add_sources (tubarig-player ${player_sources} ${shared_sources})
+    target_link_libraries (tubarig-player PRIVATE ALSA::ALSA)
+    target_compile_definitions (tubarig-player PRIVATE TUBARIG_FACTORY_DIR="${CMAKE_CURRENT_LIST_DIR}/presets/factory")
+endif()
 
 # ==== AI control bridge (PLAN_AI_CONTROL.md): an MCP stdio server that forwards to the running
 # app. Only the protocol files, not the engine: it never touches audio.

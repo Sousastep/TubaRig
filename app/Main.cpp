@@ -11,13 +11,13 @@
 //                                   loopback round-trip latency (just latency)
 
 #include "app/audio/AudioEngine.h"
-#include "app/RigSession.h"
+#include "shared/RigSession.h"
 #include "app/audio/LatencyProbe.h"
-#include "app/io/AiControl.h"
+#include "shared/io/AiControl.h"
 #include "engine/control/Studio.h"
-#include "app/io/GamepadInput.h"
-#include "app/io/MidiDevices.h"
-#include "app/io/OscOutput.h"
+#include "shared/io/GamepadInput.h"
+#include "shared/io/MidiDevices.h"
+#include "shared/io/OscOutput.h"
 #include "app/editor/BindingEditor.h"
 #include "app/editor/RigEditor.h"
 #include "engine/graph/RigEdits.h"
@@ -26,7 +26,8 @@
 #include "app/ui/GamepadView.h"
 #include "app/ui/MidiMonitorView.h"
 #include "app/ui/MidiWindow.h"
-#include "engine/blocks/Gain/AutoGainBlock.h"
+#include "shared/AutoGainPoll.h"
+#include "shared/ControlStatus.h"
 #include "app/ui/PointerWindow.h"
 #include "app/ui/TakesWindow.h"
 #include "app/ui/PaneZoom.h"
@@ -476,40 +477,7 @@ public:
 
     /** Auto Gain blocks: say when one starts listening, and write a finished calibration's Gain
         (and Calibrate off) into the rig, one undo step. */
-    void pollAutoGains()
-    {
-        for (const auto& v : audio.getEngine().getNodes())
-        {
-            auto* block = dynamic_cast<AutoGainBlock*> (v.node.get());
-            if (block == nullptr)
-                continue;
-            const yup::String spoken (edits::spokenName (rig.getModel(), v.id));
-            const auto state = block->getState();
-            auto& shown = autoGainStates[v.id];
-            if (state == AutoGainBlock::State::listening && shown != state)
-                flash (spoken + ": listening - play as loud as you will ("
-                       + yup::String (static_cast<int> (std::lround (block->getParam (AutoGainBlock::listenSeconds)))) + " s)");
-            shown = state;
-
-            float loudestDb = 0.0f;
-            if (! block->takeResult (loudestDb) || ! rig.getModel().findNode (yup::String (v.id)).isValid())
-                continue;
-            auto& model = rig.getModelForEdit();
-            model.getUndoManager().beginNewTransaction ("Calibrate " + yup::String (v.id));
-            if (loudestDb < -200.0f)
-                flash (spoken + ": heard nothing, Gain unchanged");
-            else
-            {
-                const float target = block->getParam (AutoGainBlock::targetDb);
-                const float gainDb = AutoGainBlock::gainFor (loudestDb, target);
-                edits::setParam (model, v.id, "gain_db", gainDb, false);
-                flash (spoken + ": your loudest was " + yup::String (loudestDb, 1) + " dBFS, Gain now "
-                       + (gainDb >= 0.0f ? "+" : "") + yup::String (gainDb, 1) + " dB (cmd+Z undoes it)");
-            }
-            edits::setParam (model, v.id, "calibrate", 0.0f, false);
-            rig.commit();
-        }
-    }
+    void pollAutoGains() { autoGains.poll (audio.getEngine(), rig, [this] (const yup::String& text) { flash (text); }); }
 
     void clearClipIndicators()
     {
@@ -1286,12 +1254,7 @@ private:
         {
             // Notes a deleted MIDI Note Out block left sounding stop
             midiOwnersRevision = rig.getBindingRevision();
-            std::vector<std::uint32_t> owners;
-            const auto& tree = rig.getBindings().getTree();
-            for (int i = 0; i < tree.getNumChildren(); ++i)
-                if (tree.getChild (i).getType() == bids::Block)
-                    owners.push_back (midiOwner (tree.getChild (i).getProperty (bids::id).toString().toStdString()));
-            midi.setLiveOwners (std::move (owners));
+            midi.setLiveOwners (rig.getMidiOwners());
         }
         if (const bool powered = audio.getEngine().isPowered(); powered != wasPowered)
         {
@@ -1402,7 +1365,7 @@ private:
     OscOutput& osc;
     RigSession& rig;
     MeterBank meterBank;
-    std::map<std::string, AutoGainBlock::State> autoGainStates;  // pollAutoGains: the last state shown
+    AutoGainPoll autoGains;
     RigEditor rigEditor;
     BindingEditor bindingEditor;
     GainStrip gainStrip;
@@ -1481,58 +1444,13 @@ private:
 
         yup::var status() const override
         {
-            auto& engine = owner.audio.getEngine();
-            auto r = control::object();
-            control::set (r, "powered", engine.isPowered());
-            auto audioInfo = control::object();
-            control::set (audioInfo, "running", owner.audio.isStarted());
-            control::set (audioInfo, "device", owner.deviceStatus());
-            control::set (r, "audio", audioInfo);
-            const auto tempo = engine.getTempoSnapshot();
-            auto tempoInfo = control::object();
-            control::set (tempoInfo, "bpm", std::round (tempo.bpm * 100.0) / 100.0);
-            control::set (tempoInfo, "beats_per_bar", tempo.beatsPerBar);
-            control::set (tempoInfo, "playing", tempo.playing);
-            control::set (tempoInfo, "link", tempo.linkEnabled);
-            control::set (r, "tempo", tempoInfo);
-            if (const auto e = engine.getLastError(); ! e.empty())
-                control::set (r, "rig_error", yup::String (e));
-            if (const auto w = engine.getLastWarnings(); ! w.empty())
-                control::set (r, "rig_warnings", yup::String (w));
-            if (const auto e = engine.getBindingError(); ! e.empty())
-                control::set (r, "bindings_error", yup::String (e));
-            if (const auto u = engine.getUnresolvedTargets(); ! u.empty())
-            {
-                yup::Array<yup::var> list;
-                for (const auto& id : u)
-                    list.add (yup::String (id));
-                control::set (r, "unresolved_targets", list);
-            }
+            auto r = control::engineStatus (owner.audio.getEngine(), owner.audio.isStarted(), owner.deviceStatus());
             const char* views[] = { "rig", "bindings", "perform" };
             control::set (r, "view", owner.split ? "split" : views[static_cast<int> (owner.view)]);
             return r;
         }
 
-        std::vector<control::MeterInfo> meters() const override
-        {
-            std::vector<control::MeterInfo> list;
-            for (const auto& id : owner.meterBank.getOrder())
-            {
-                const auto* m = owner.meterBank.find (id);
-                if (m == nullptr)
-                    continue;
-                control::MeterInfo info;
-                info.id = id;
-                info.level = m->levelRms;
-                info.hold = m->levelHold;
-                info.grShare = m->grShare;
-                info.clipped = m->clipped;
-                info.modulator = m->modulator;
-                info.value = m->outPeak;
-                list.push_back (info);
-            }
-            return list;
-        }
+        std::vector<control::MeterInfo> meters() const override { return control::meterInfos (owner.meterBank); }
 
         MainComponent& owner;
     };

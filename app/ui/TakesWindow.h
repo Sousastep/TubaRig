@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "app/RigSession.h"
+#include "shared/RigSession.h"
 #include "engine/capture/LiveReplay.h"
 #include "engine/graph/Engine.h"
 

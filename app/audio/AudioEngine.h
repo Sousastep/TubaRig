@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "app/io/GamepadInput.h"
+#include "shared/LiveInputs.h"
 #include "engine/graph/Engine.h"
-#include "engine/io/ControllerState.h"
-#include "engine/io/Midi.h"
 
 #include <yup_audio_devices/yup_audio_devices.h>
 
@@ -60,10 +58,10 @@ public:
 
     /** The MIDI input queues, one per device slot (MidiDevices), drained each block into the
         MidiInputState the bindings read. Set before audio starts; null = no MIDI. */
-    void setMidiQueues (std::array<MidiInQueue, maxMidiInputs>* queues) noexcept { midiQueues.store (queues, std::memory_order_release); }
+    void setMidiQueues (std::array<MidiInQueue, maxMidiInputs>* queues) noexcept { live.setMidiQueues (queues); }
 
     /** Number of gamepad events the audio thread has drained (for diagnostics). */
-    std::uint64_t getGamepadEventsDrained() const noexcept { return eventsDrained.load (std::memory_order_relaxed); }
+    std::uint64_t getGamepadEventsDrained() const noexcept { return live.getGamepadEventsDrained(); }
 
     static yup::File getSettingsDirectory();
 
@@ -86,12 +84,7 @@ private:
 
     Engine engine;  // before deviceManager: the device stops before the engine goes
     yup::AudioDeviceManager deviceManager;
-    GamepadQueue& gamepadQueue;
-    ControllerState audioControllerState;  // audio thread only
-    std::atomic<std::array<MidiInQueue, maxMidiInputs>*> midiQueues { nullptr };
-    std::unique_ptr<MidiInputState> midiState = std::make_unique<MidiInputState>();  // audio thread only
-    std::array<MidiInRecord, 1024> midiBatch {};  // audio thread: this callback's events, as drained
-    std::atomic<std::uint64_t> eventsDrained { 0 };
+    LiveInputs live;  // the gamepad's and MIDI's side of the callback
     bool started = false;
 
     // Output pairs and inputs the rig needs (main thread), and the device they were enabled on
