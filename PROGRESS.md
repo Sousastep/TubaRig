@@ -320,3 +320,42 @@ off as soon as the gate starts to close; `closed` comes on once its release has 
 - Test shards run at once also disturb each other's Link sessions: rerun `Link.*` alone.
 - `Layout.HundredBoxesAreQuick` (< 5 ms) can fail when test shards share the CPU: rerun it alone.
 - Saved Re-lock values keep their numbers but not their feel (40 % no longer overshoots).
+
+## 13a: build and benchmark on the Pi — 2026-12-22
+
+**Built.** Preset `linux-arm64` (Ninja, clang 19, Release, `build-linux/`), `just build-linux`,
+`test-linux`, `bench-linux` (on the Pi), `just push-pi` (from the Mac), and `tubarig-render --bench`
+(`cli/Bench.h`: a take, or a rig / Performance over a WAV; `--realtime` paces it, `--swap ID,ID` changes
+variants every 5 s). Engine, CLI and tests build on the Pi without errors, about 10 min clean; no YUP
+problem to log. The suite passes: 930 tests, as on the Mac, none skipped for needing macOS.
+
+**Numbers.** Share of the deadline, 48 kHz, the human's take, official supply, in the case (it has a fan).
+"Repeats" = worst callback after taking each one's best of the passes, so without the system's interruptions.
+
+| Flat out, 2.4 GHz | Block | Average | 99.9th | Worst | Repeats | M4 average |
+| --- | --- | --- | --- | --- | --- | --- |
+| The take's rig (49 blocks) | 64 | 29.3 % | 38.2 % | 281.6 % (5 over) | 36.0 % | 7.5 % |
+| | 128 | 28.6 % | 34.3 % | 39.3 % | 34.2 % | 7.4 % |
+| | 256 | 28.1 % | 33.2 % | 37.8 % | 32.7 % | 7.3 % |
+| Current rig (51 blocks) | 64 | 32.0 % | 39.7 % | 47.0 % | 40.1 % | 8.0 % |
+| | 128 | 31.2 % | 37.7 % | 43.3 % | 38.0 % | 7.9 % |
+| | 256 | 30.7 % | 36.2 % | 42.3 % | 36.3 % | 7.8 % |
+
+- Factory presets: average 4–11 %, worst 19.4 % (Gain Stage, 64). Peak memory about 240 MB.
+- Current rig paced as a device would, 11.5 min at 64: average 40.6 %, worst 68.7 %, none over. The `ondemand`
+  governor sat at 1.9 GHz. At most 55 °C, `get_throttled` 0x0 throughout (flat out: 64 °C).
+- The same with the clock held at 2.4 GHz (a busy loop on another core), 60 s each: at 128 worst 44.7 %, 49.4 %
+  with reverb and chorus variants changing every 5 s; at 64 worst 96.6 % and 63.9 %.
+- Dearest blocks: Overdrive Simper 2.7 %, Chorus Wide ITD 2.1 %, Overdrive Tube Screamer 2.0 %, Reverb
+  Coupled rooms 1.5 %, each Limiter Clean about 1 %; bindings, analysis and mixing 3.8 %.
+
+**Not measured.** The V-mount battery; real-time priority and the `performance` governor (need sudo); USB
+audio, gamepad and MIDI (13c).
+
+**Gotchas.**
+- The Pi's checkout is `~/TubaRig` (`receive.denyCurrentBranch updateInstead`): `just push-pi` updates its files,
+  and is refused if they were edited there. The take and rig copies are in `~/bench`, results in `~/bench/out`.
+- At normal priority a paced callback sometimes starts more than a whole 64-sample block late: 13c needs real-time
+  priority and the `performance` governor before 64 samples can be judged.
+- The take's replay on today's Release build fires 2 graph actions near its end that the take didn't.
+- `apt-daily` and `man-db` timers are active on the Pi: turn them off for gigs (13c).
