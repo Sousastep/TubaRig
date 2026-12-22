@@ -447,7 +447,7 @@ with the rig, bindings, tempo, every sample they use (the factory's too) and the
 - Read-only overlay: left off (PLAN_PI §4).
 
 **Checked.** 937 tests pass on the Mac and the Pi; `just rtsan` passes (`swap-test` not run: no DSP changed). SousaFX exported on the Mac plays on
-the Pi unedited (heard by nobody yet, only its log). The human's 115 s take, replayed through an export: identical to the take's own rig on the Mac, and on the Pi
+the Pi unedited; the human then changed a binding, exported, ran `just send-rig` and played it there: it worked. The human's 115 s take, replayed through an export: identical to the take's own rig on the Mac, and on the Pi
 at most -138 dBFS away from the Mac. On the Pi: a dropped-in export starts by itself, a newer file is refused, a missing sample and unmapped channels are logged.
 
 **Gotchas.**
