@@ -139,8 +139,8 @@ also covers ssh, sshfs and an Android hotspot).
 - **Gamepad:** those scripts read evdev directly and found X and Y swapped (`BTN_WEST` is the
   physical north button), and Select / Start swapped at times. SDL's mapping should handle this;
   check every button in 13c. Rumble worked there through the kernel's force feedback.
-- **Visuals:** the scripts' `oscserial` passes RNBO's OSC to the Teensy (sousaVFX). TubaRig's OSC
-  Send blocks could feed it on the same Pi; its addresses are RNBO's, so one side must adapt.
+- **Visuals:** the scripts' `oscserial` passes RNBO's OSC to the Teensy (sousaVFX). Milestone 14
+  (`PLAN_VFX.md`) replaces it: `tubarig-player` will send to the Teensy itself (14f, after 13c).
 
 ## 5. Open questions for the human
 
