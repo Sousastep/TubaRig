@@ -94,6 +94,7 @@ void EffectNode::prepareNode (double newSampleRate, int maxBlockSize)
 
     dryBuffer.allocate (maxPortChannels, maxBlockSize);
     bypassGains.assign (static_cast<std::size_t> (std::max (1, maxBlockSize)), 0.0f);
+    dryMod.assign (cachedInfo.modLane ? bypassGains.size() : 0u, 0.0f);
     idle = false;
     bypassSilent = 0;
     silenceHold = std::max (1, static_cast<int> (0.1 * sampleRate));
@@ -180,6 +181,18 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
                 x[i] *= 1.0f - bg[i];
         }
 
+    // ... and records less and less of its modulation (BlockInfo::modLane)
+    const bool laneBypass = bypassActive && cachedInfo.modLane && audio.numInputs > 1 && audio.numOutputs > 3;
+    if (laneBypass)
+    {
+        float* m = const_cast<ChannelBuffer*> (audio.inputs[1])->channel (0);
+        for (int i = 0; i < n; ++i)
+        {
+            dryMod[static_cast<std::size_t> (i)] = m[i];
+            m[i] *= 1.0f - bg[i];
+        }
+    }
+
     if (! fullyBypassed)
         bypassSilent = 0;
     const bool run = ringOut ? ! (fullyBypassed && bypassSilent >= silenceHold + quietFade) : ! fullyBypassed;
@@ -205,6 +218,18 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
     const int outChannels = out->getNumChannels();
     const int wetChannels = wetOut->getNumChannels();
     const auto dryAt = [&] (int ch, int i) { return in != nullptr ? dryBuffer.channel (std::min (ch, inChannels - 1))[i] : 0.0f; };
+
+    if (laneBypass)  // the lane's outlets, as the audio ones below: the dry comes back, the wet rings out
+    {
+        float* modDry = audio.outputs[2]->channel (0);
+        float* modWet = audio.outputs[3]->channel (0);
+        for (int i = 0; i < n; ++i)
+        {
+            modDry[i] = std::clamp (modDry[i] + dryMod[static_cast<std::size_t> (i)] * bg[i], 0.0f, 1.0f);
+            if (fullyBypassed && bypassSilent >= silenceHold)
+                modWet[i] *= std::max (0.0f, 1.0f - static_cast<float> (bypassSilent - silenceHold + i) / static_cast<float> (quietFade));
+        }
+    }
 
     double tailEnergy = 0.0;
     for (int i = 0; i < n; ++i)

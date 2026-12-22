@@ -27,9 +27,10 @@ BlockInfo OverdubLooperBlock::info() const
     BlockInfo b;
     b.type = "Looper";
     b.variant = "Overdub";
-    b.inputs = { { "in", PortSpec::autoChannels } };
-    b.outputs = { { "dry", 2 }, { "loop", 2 } };
+    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("mod") };
+    b.outputs = { { "dry", 2 }, { "loop", 2 }, PortSpec::modulation ("mod dry"), PortSpec::modulation ("mod wet") };
     b.dryWetOutputs = true;
+    b.modLane = true;
     b.params = {
         { "button", "Button", 0.0f, 1.0f, 0.0f, Taper::toggle, "", SmoothMode::none, 0.0f, "button" },
         { "quantize", "Quantize", 0.0f, 2.0f, 2.0f, Taper::integer, "", SmoothMode::none, 0.0f, "quantize" },
@@ -53,12 +54,20 @@ void OverdubLooperBlock::prepare (double sampleRate, int maxBlockSize)
     for (auto& b : buf)  // 3 x 2 x 60 s: ~69 MB at 48 kHz
         for (auto& ch : b)
             ch.assign (static_cast<std::size_t> (capacity), 0.0f);
+    lane.prepare (static_cast<std::size_t> (3 * capacity));
+    mod = lane.get();
     stamp.assign (static_cast<std::size_t> (capacity), 0);
     gStep = static_cast<float> (1.0 / (seamSeconds * sr));
     doubleTapSamples = std::llround (doubleTapSeconds * sr);
     holdSamples = std::llround (holdSeconds * sr);
     level.prepare (sr, 20.0f);
     reset();
+}
+
+void OverdubLooperBlock::prepareInput (int port)
+{
+    if (port == 1)
+        lane.allocate();  // process() picks it up
 }
 
 void OverdubLooperBlock::reset() noexcept
@@ -126,8 +135,18 @@ float OverdubLooperBlock::sampleAt (Source s, int ch, std::int64_t j) const noex
         j += loopInt;
     const auto k = static_cast<std::size_t> (j);
     if (s == layerMix)
-        return stamp[k] == layerId ? buf[lay][ch][k] : buf[cur][ch][k];
-    return buf[s][ch][k];
+        return channelOf (stamp[k] == layerId ? lay : cur, ch)[k];
+    return channelOf (s, ch)[k];
+}
+
+/** The seam: sample w, recorded past the loop's end, crossfaded into sample j of its start. */
+void OverdubLooperBlock::seamSample (std::size_t j, std::size_t w) noexcept
+{
+    const float out = 0.5f + 0.5f * static_cast<float> (std::cos (pi * (static_cast<double> (j) + 0.5) / static_cast<double> (seamLength)));
+    for (int ch = 0; ch < 2; ++ch)
+        buf[cur][ch][j] = buf[cur][ch][j] * (1.0f - out) + buf[cur][ch][w] * out;
+    if (mod != nullptr)
+        modBuf (cur)[j] = modBuf (cur)[j] * (1.0f - out) + modBuf (cur)[w] * out;
 }
 
 float OverdubLooperBlock::readAt (Source s, int ch, double pos) const noexcept
@@ -287,6 +306,9 @@ void OverdubLooperBlock::closeLoop (double beat, int i) noexcept
     for (std::int64_t j = recWrite; j < loopInt && j < capacity; ++j)
         for (int ch = 0; ch < 2; ++ch)
             buf[cur][ch][static_cast<std::size_t> (j)] = 0.0f;
+    if (mod != nullptr)
+        for (std::int64_t j = recWrite; j < loopInt && j < capacity; ++j)
+            modBuf (cur)[j] = 0.0f;
 
     hasLoop = true;
     closed = true;
@@ -298,9 +320,7 @@ void OverdubLooperBlock::closeLoop (double beat, int i) noexcept
     {
         const auto j = static_cast<std::size_t> (seamDone);
         const auto w = static_cast<std::size_t> (loopInt + seamDone);
-        const float out = 0.5f + 0.5f * static_cast<float> (std::cos (pi * (static_cast<double> (seamDone) + 0.5) / static_cast<double> (seamLength)));
-        for (int ch = 0; ch < 2; ++ch)
-            buf[cur][ch][j] = buf[cur][ch][j] * (1.0f - out) + buf[cur][ch][w] * out;
+        seamSample (j, w);
         ++seamDone;
     }
 
@@ -562,6 +582,17 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
         }
     }
 
+    // The modulation lane (null until `mod` is wired: its outlets are then 0)
+    mod = lane.get();
+    const float* modIn = audio.numInputs > 1 ? audio.inputs[1]->channel (0) : nullptr;
+    float* modDry = mod != nullptr && audio.numOutputs > 3 ? audio.outputs[2]->channel (0) : nullptr;
+    float* modWet = mod != nullptr && audio.numOutputs > 3 ? audio.outputs[3]->channel (0) : nullptr;
+    if (mod == nullptr && audio.numOutputs > 3)
+    {
+        audio.outputs[2]->clear (n);
+        audio.outputs[3]->clear (n);
+    }
+
     const float xStep = gStep;
     for (int i = 0; i < n; ++i)
     {
@@ -570,6 +601,7 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
         const double beat = beats.beatAt (static_cast<double> (i));
         const float xl = inL != nullptr ? inL[i] : 0.0f;
         const float xr = inR != nullptr ? inR[i] : 0.0f;
+        const float xm = mod != nullptr && modIn != nullptr ? clampMod (modIn[i]) : 0.0f;
 
         // The button: a press, a double tap, a hold
         if (down && ! prevPressed)
@@ -617,15 +649,15 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
             const auto w = static_cast<std::size_t> (recWrite);
             buf[cur][0][w] = xl;
             buf[cur][1][w] = xr;
+            if (mod != nullptr)
+                modBuf (cur)[w] = xm;
             stamp[w] = baseId;
             if (closed && recWrite >= loopInt)
             {
                 const auto j = static_cast<std::size_t> (recWrite - loopInt);
                 if (static_cast<std::int64_t> (j) == seamDone)
                 {
-                    const float out = 0.5f + 0.5f * static_cast<float> (std::cos (pi * (static_cast<double> (j) + 0.5) / static_cast<double> (seamLength)));
-                    for (int ch = 0; ch < 2; ++ch)
-                        buf[cur][ch][j] = buf[cur][ch][j] * (1.0f - out) + buf[cur][ch][w] * out;
+                    seamSample (j, w);
                     ++seamDone;
                 }
             }
@@ -635,7 +667,7 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
             closed = false;
 
         // Play
-        float yl = 0.0f, yr = 0.0f;
+        float yl = 0.0f, yr = 0.0f, ym = 0.0f;
         const bool sounding = hasLoop && (state == LooperState::playing || state == LooperState::overdubbing || stopPending);
         if (sounding && loopLength > 0.0)
         {
@@ -670,6 +702,8 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
             const Source src = currentSource();
             yl = readAt (src, 0, position);
             yr = readAt (src, 1, position);
+            if (mod != nullptr)
+                ym = readAt (src, modChannel, position);
             if (xfading)
             {
                 if (xPosition >= loopLength)
@@ -677,6 +711,8 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
                 const float w = 0.5f - 0.5f * std::cos (static_cast<float> (pi) * xFade);
                 yl = yl * (1.0f - w) + readAt (xSource, 0, xPosition) * w;
                 yr = yr * (1.0f - w) + readAt (xSource, 1, xPosition) * w;
+                if (mod != nullptr)
+                    ym = ym * (1.0f - w) + readAt (xSource, modChannel, xPosition) * w;
                 xPosition += prevStep;
                 xFade -= xStep;
                 if (xFade <= 0.0f)
@@ -694,7 +730,7 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
                 if (k != lastWriteIndex)
                 {
                     const int o = lay;
-                    const auto write = [&] (std::int64_t idx, float inl, float inr)
+                    const auto write = [&] (std::int64_t idx, float inl, float inr, float inm)
                     {
                         const auto u = static_cast<std::size_t> (idx);
                         const bool mine = stamp[u] == layerId;
@@ -702,6 +738,8 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
                         const float ar = mine ? buf[o][1][u] : buf[cur][1][u];
                         buf[o][0][u] = al * gOld + inl * gIn;
                         buf[o][1][u] = ar * gOld + inr * gIn;
+                        if (mod != nullptr)
+                            modBuf (o)[u] = clampMod (modBuf (mine ? o : cur)[u] * gOld + inm * gIn);
                         if (! mine)
                         {
                             stamp[u] = layerId;
@@ -713,9 +751,9 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
                         const auto d = (k - lastWriteIndex + loopInt) % loopInt;
                         if (d > 1 && d < loopInt / 2)
                             for (std::int64_t m = 1; m < d; ++m)
-                                write ((lastWriteIndex + m) % loopInt, 0.0f, 0.0f);
+                                write ((lastWriteIndex + m) % loopInt, 0.0f, 0.0f, 0.0f);
                     }
-                    write (k, xl, xr);
+                    write (k, xl, xr, xm);
                     lastWriteIndex = k;
                 }
                 if (! overdubbing && gIn <= 0.0f && gOld >= 1.0f && layerCovered >= loopInt && ! xfading)
@@ -747,6 +785,11 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
             }
         }
 
+        if (modDry != nullptr)
+        {
+            modDry[i] = xm;
+            modWet[i] = clampMod (ym * outFade);
+        }
         const float g = level.next() * outFade;
         if (outL != nullptr)
             outL[i] = yl * g;

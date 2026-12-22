@@ -299,7 +299,7 @@ TEST (Stutter, PortsParamsAndIdle)
 {
     NodeRunner probe ("Stutter", "", {}, sr, 64, 2);
     const auto& info = probe.get().getInfo();
-    ASSERT_EQ (info.outputs.size(), 2u);
+    ASSERT_EQ (info.outputs.size(), 4u);  // dry, stutter, mod dry, mod wet
     EXPECT_STREQ (info.outputs[0].name, "dry");      // left
     EXPECT_STREQ (info.outputs[1].name, "stutter");  // right
     EXPECT_TRUE (info.dryWetOutputs);

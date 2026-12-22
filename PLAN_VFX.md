@@ -1,7 +1,7 @@
 # TubaRig: visuals for an LED bell (milestone 14)
 
 **Date:** 2026-12-21. From the human's request and answers, and a reading of SousaVFX and SousaFX.
-**Status:** planned, not started. Start it when the human asks.
+**Status:** 14a done (2026-12-22); 14b is next, when the human asks.
 
 **Goal.** TubaRig drives the human's LED sousaphone bell, doing what `SousaVFX.rnbopat` does today, but
 built from a few blocks that are easy to read and change. It runs on the Mac and on the Raspberry
@@ -177,13 +177,13 @@ The light should follow the wobble that was *recorded*, not the one being played
 - Overdub: a new layer adds to the lane, limited to 0..1. Undo and redo restore it with the audio.
 - The lane skips the Delay between them: wire the Stutter's `mod wet` straight to the Looper's `mod`.
 - Memory: a Dual-head looper's lane is 96 s, about 18 MB at 48 kHz; Overdub keeps several layers, so
-  more. Allocate it only when `mod` is wired
-  if the compiler can tell the block in time; the Pi benefits.
+  more. Allocated by the compiler the first time `mod` is wired (`ModLane`), never on the audio thread.
 - Unwired, the blocks sound and cost exactly as before.
 
-**VFX Send** (Rig, I/O): a name, an inlet, and Detect: *Direct* (a modulation signal, 0..1) or
-*Envelope* (audio, with floor, top, attack and release; the defaults are the drum envelope of 2.1). Several cords add
-up and are limited to 0..1. It has no audio output and adds no latency.
+**VFX Send** (Rig, I/O): named like any block, with two inlets instead of a Detect setting, because an inlet takes
+either audio or modulation cords: `mod` (0..1, used as it is) and `audio` (its envelope, with floor, top, attack and
+release; the defaults are the drum envelope of 2.1). Everything wired adds up and is limited to 0..1. It has no
+audio output and adds no latency.
 
 ### 4.1 The bass signal: a second Env Window
 
@@ -202,7 +202,9 @@ SousaFX then blends the tuba envelope and the LFO by this position, with a steep
 distinctly display the wobble even when it's just barely audible". **Mod Crossfade gets a `Curve`** (1-8,
 default 1 = today's behaviour) for that: A's share is (1 - position)^Curve and B gets the rest. With A = the
 envelope, B = the LFO and Curve 6, it is SousaFX's formula. SousaFX also mutes the result while the main noise
-gate is closed; 14a decides where that goes.
+gate is closed. **Decided in 14a:** Mod Crossfade has a `mute` inlet for it, wired from the Noise Gate's
+`isGating`. It has to come before the Stutter and the Looper, as in SousaFX: at the VFX Send it would also darken a
+loop that plays on after you stop.
 
 ## 5. The Visuals blocks
 

@@ -663,6 +663,9 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
                 port.connected = port.connected || e.kind != Kind::removed;
             }
 
+            if (! isGhost && std::any_of (edges.begin(), edges.end(), [&] (const Edge& e)
+                                          { return e.kind == Kind::graph && e.to == v && e.toPort == static_cast<int> (p); }))
+                nodes[uv]->prepareInput (static_cast<int> (p));
             plan->inputPorts.push_back (std::move (port));
         }
 

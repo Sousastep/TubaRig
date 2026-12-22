@@ -80,6 +80,13 @@ struct BlockInfo
         passes the latency-aligned input and the wet one fades out (crossfade policies) or keeps
         ringing on what it already holds (ring-out). */
     bool dryWetOutputs = false;
+    /** A dry/wet, ring-out block that records a modulation signal beside its audio (Stutter,
+        Looper; ModLane.h): input port 1 is `mod`, output ports 2 and 3 are `mod dry` and `mod wet`,
+        which mirror the two audio outlets. Bypass treats them the same way, trims don't. */
+    bool modLane = false;
+    /** The output meter shows a 0..1 control value, as a modulator's does (VFX Send, which has no
+        outlet; a block whose output 0 is modulation needs no flag). */
+    bool modMeter = false;
     /** False for a block whose own on/off param does the job (Metronome's Active): the node
         keeps the common bypass param (saved rigs and indices unchanged) but ignores it, and the
         catalog, so the inspector and Target menus, leave it out. A GraphAction bypass sets
@@ -157,6 +164,9 @@ public:
     virtual void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept = 0;
     virtual void reset() noexcept = 0;
     virtual float tailEstimateSeconds() const { return 0.0f; }
+    /** Non-audio thread, after prepareNode(), at every compile in which a cord of the rig feeds
+        input `port`; the block may be playing. For memory only a wired inlet needs (ModLane). */
+    virtual void prepareInput (int port) { (void) port; }
     /** The block's current latency. It may change with a parameter (a lookahead choice):
         then it must read the parameter's value, so the compiler (which compensates parallel
         paths with it at each compile) and the bypass dry path agree with the audio path; and
@@ -248,6 +258,7 @@ private:
     int bypassSilent = 0, silenceHold = 1;  // ring-out bypass: samples of silent tail so far
     int quietFade = 1;                      // ...then the last of the tail fades over this
     ChannelBuffer dryBuffer;  // input copy, for bypass (delayed by latencySamples())
+    std::vector<float> dryMod;  // modLane: the mod input's copy, for bypass
     std::vector<float> dryDelay[maxPortChannels];
     int dryDelayPos = 0;
     MeterSlot inMeter, outMeter;

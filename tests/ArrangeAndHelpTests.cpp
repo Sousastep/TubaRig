@@ -199,6 +199,6 @@ TEST (Catalog, EveryPortHasATooltip)
         if (e.dryWet)
         {
             EXPECT_NE (e.outputHelp[0].find ("Dry (left)"), std::string::npos) << e.type << " " << e.variant;
-            EXPECT_NE (e.outputHelp[1].find ("Wet (right)"), std::string::npos) << e.type << " " << e.variant;
+            EXPECT_NE (e.outputHelp[1].find (e.numOutputs > 2 ? "Wet (second)" : "Wet (right)"), std::string::npos) << e.type << " " << e.variant;
         }
 }

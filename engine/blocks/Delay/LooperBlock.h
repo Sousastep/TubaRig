@@ -6,6 +6,7 @@
 #include "engine/blocks/Delay/StutterBlock.h"  // stutter::RampSmooth (RNBO rampsmooth~)
 #include "engine/core/EffectNode.h"
 #include "engine/core/Looper.h"
+#include "engine/core/ModLane.h"
 #include "engine/dsp/TempoSync.h"
 
 #include <atomic>
@@ -67,6 +68,10 @@ private:
     (the heads, 100 % wet). The loop clock is the engine's tempo per sample
     (tempo::BeatTracker), so the loop never drifts from the beat grid's tempo.
 
+    Modulation lane (PLAN_VFX §4): what `mod` carries is recorded, faded and played with the
+    audio, by the same heads: `mod dry` is the inlet, `mod wet` the loop's (overlapping passes
+    add up, limited to 0..1). Its 96 s are allocated only once `mod` is wired.
+
     Fixes over the RNBO patch (spec §6): the recorded length is a per-sample scalar (no
     block-size-dependent clear); a head re-launches from the top at once (no Pass 3 dropout
     when the recording is exactly twice the loop) and a hard-capped recording gets an end
@@ -93,6 +98,7 @@ public:
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;
     float tailEstimateSeconds() const override;
+    void prepareInput (int port) override;
 
     /** Lock-free (relaxed atomics), any thread. */
     LooperStatus getLooperStatus() const noexcept override;
@@ -114,6 +120,7 @@ private:
 
     double sr = 48000.0;
     std::vector<float> bufL, bufR;  // 96 s, preallocated; index 0 is never written
+    ModLane lane;                   // the same positions
     std::int64_t allocLen = 2;
     std::int64_t fadeSamples = 1, armDelay = 1;
 
@@ -144,7 +151,8 @@ private:
     std::atomic<bool> stActiveA { false }, stActiveB { false };
     std::atomic<float> stPosition { 0.0f };
     std::atomic<std::uint32_t> stLoopStarts { 0 };
-    std::uint32_t loopStarts = 0;  // audio thread
+    std::atomic<std::uint32_t> stFinishes { 0 };
+    std::uint32_t loopStarts = 0, finishes = 0;  // audio thread
 };
 
 } // namespace tubarig

@@ -20,6 +20,7 @@ struct ReplayOptions
     std::string rigJson, bindingsJson;  // "" = the take's own
     std::string presetDirectory;        // where a preset graph action's file is ("" = none)
     bool keepOutput = true;             // fill ReplayResult::heard
+    bool keepSends = false;             // fill ReplayResult::sends
     bool verbose = false;               // print what it replays and where it diverges (stderr)
 };
 
@@ -30,6 +31,15 @@ struct ReplayResult
     double sampleRate = 0.0;
     std::uint64_t callbacks = 0, samples = 0;
     std::vector<std::vector<float>> heard;  // [heard channel][frame], the take's heard channels
+
+    /** The VFX Sends' values after each callback (PLAN_VFX §4), with keepSends. */
+    struct Send
+    {
+        double seconds = 0.0;
+        std::string node;  // its id
+        float value = 0.0f;
+    };
+    std::vector<Send> sends;
 
     /** The take's checksums (and heard.wav, if recorded) against the replay. */
     bool compared = false;                // a checksum per callback was there to compare

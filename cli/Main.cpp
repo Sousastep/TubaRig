@@ -65,7 +65,7 @@ int usage()
                           "       tubarig-render --swap-test [--block 64]\n"
                           "       tubarig-render --edit-test [--block 64]\n"
                           "       tubarig-render --drift-test\n"
-                          "       tubarig-render --take DIR [--rig R.tubarig.json] [--bindings B.tubabind.json] [--from s] [--to s] [--out OUT.wav] [--presets DIR]\n"
+                          "       tubarig-render --take DIR [--rig R.tubarig.json] [--bindings B.tubabind.json] [--from s] [--to s] [--out OUT.wav] [--sends OUT.csv] [--presets DIR]\n"
                           "       tubarig-render --export-player FOLDER --rig R.tubarig.json [--bindings B.tubabind.json] [--name NAME] [--bpm BPM]\n"
                           "       tubarig-render --replay-test\n"
                           "       tubarig-render --analyse A.json (--in REF.wav|.aiff | --take DIR [--render] [--rig R] [--bindings B]) [--from s] [--to s] [--tempo BPM] [--pair N] [--overlay OTHER.json] [--label NAME]\n"
@@ -83,7 +83,7 @@ double toDb (float v)
 
 /** --take: offline replay (PLAN_CAPTURE §3). A region is still rendered from the take's start
     (state is never approximated); only the region is written. */
-int renderTake (const char* take, const char* performancePath, const char* rigPath, const char* bindingsPath, const char* outPath, const char* presets, double from, double to)
+int renderTake (const char* take, const char* performancePath, const char* rigPath, const char* bindingsPath, const char* outPath, const char* sendsPath, const char* presets, double from, double to)
 {
     const auto cwd = yup::File::getCurrentWorkingDirectory();
     tubarig::capture::ReplayOptions options;
@@ -106,12 +106,30 @@ int renderTake (const char* take, const char* performancePath, const char* rigPa
                                                  : yup::File::getSpecialLocation (yup::File::userApplicationDataDirectory)
                                                        .getChildFile ("Application Support/TubaRig/presets").getFullPathName().toStdString();
     options.keepOutput = true;
+    options.keepSends = sendsPath != nullptr;
     options.verbose = std::getenv ("TUBARIG_REPLAY_VERBOSE") != nullptr;
     const auto folder = cwd.getChildFile (take).getFullPathName().toStdString();
     const auto result = tubarig::capture::replayTake (folder, options);
     std::printf ("%s: %s\n", take, tubarig::capture::describeReplay (result).c_str());
     if (! result.error.empty())
         return 1;
+
+    if (sendsPath != nullptr)
+    {
+        // What the VFX Sends sent, once per callback
+        std::string csv = "seconds,node,value\n";
+        for (const auto& s : result.sends)
+        {
+            char line[160];
+            std::snprintf (line, sizeof (line), "%.6f,%s,%.6f\n", s.seconds, s.node.c_str(), static_cast<double> (s.value));
+            csv += line;
+        }
+        if (! cwd.getChildFile (sendsPath).replaceWithText (yup::String (csv)))
+        {
+            std::fprintf (stderr, "tubarig-render: can't write %s\n", sendsPath);
+            return 1;
+        }
+    }
 
     if (outPath != nullptr)
     {
@@ -233,7 +251,7 @@ int main (int argc, char* argv[])
     }
 
     if (const char* take = argValue (argc, argv, "--take"))
-        return renderTake (take, argValue (argc, argv, "--performance"), argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--out"),
+        return renderTake (take, argValue (argc, argv, "--performance"), argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--out"), argValue (argc, argv, "--sends"),
                            argValue (argc, argv, "--presets"), std::atof (argValue (argc, argv, "--from", "0")),
                            std::atof (argValue (argc, argv, "--to", "-1")));
 

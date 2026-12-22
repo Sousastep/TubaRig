@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/core/EffectNode.h"
+#include "engine/core/ModLane.h"
 #include "engine/dsp/Relock.h"
 #include "engine/dsp/RnboHelpers.h"
 #include "engine/dsp/Svf.h"
@@ -60,6 +61,10 @@ using Slide = rnbo::Slide;
     come from the engine's tempo per sample (tempo::BeatTracker), never accumulated, so the
     grains stay on the grid indefinitely.
 
+    Modulation lane (PLAN_VFX §4): what `mod` carries is written and read at the audio's own
+    positions, so it repeats, reverses and accelerates with it. `mod dry` is gated as the dry is;
+    `mod wet` has the grain window and the on/off fade, not the band-pass, autopan, level or accel dip.
+
     Not ported: SousaFX's wireless capture-only stereo send into the buffer (an auxiliary
     capture inlet could be added on request). */
 class StutterBlock final : public EffectNode
@@ -83,6 +88,7 @@ public:
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;
     float tailEstimateSeconds() const override;
+    void prepareInput (int port) override;
 
     /** True while the grains are away from the grid (accelerating, holding or re-locking). */
     bool isUnlocked() const noexcept { return unlocked; }
@@ -91,10 +97,11 @@ public:
     double getPhaseError() const noexcept { return lastError; }
 
 private:
-    double readBuffer (const std::vector<float>& buf, double idx, std::int64_t len) const noexcept;
+    double readBuffer (const float* buf, double idx, std::int64_t len) const noexcept;
 
     double sr = 48000.0;
     std::vector<float> bufL, bufR;  // the half-note buffer (preallocated for minBpm)
+    ModLane lane;                   // the same positions
     std::int64_t allocLen = 2;
 
     // Half-note write clock, with scatter's delayed restart (a delay line of the phase delta)

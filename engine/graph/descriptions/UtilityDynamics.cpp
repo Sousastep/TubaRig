@@ -97,6 +97,18 @@ void addUtility (std::vector<Block>& b)
                                  "Env Window): A Linear, B Equal power." },
                      { "fade_b", "How B fades in. Equal power: rises quickly, then levels off (-3 dB in the middle). Linear: "
                                  "a straight fade (-6 dB in the middle)." } } });
+    b.push_back ({ "VFX Send", "",
+                   "Sends a signal to the visuals (the LED bell), for a light to follow: a modulation signal as it is, or "
+                   "how loud a sound is. It doesn't change what you hear. Name it (Cmd+R) for what it carries: bass, "
+                   "drum, solo. Everything wired into it adds up.",
+                   "Written for TubaRig; the level detector is SousaVFX's drum envelope.",
+                   { { "active", "Off: it sends 0, so the light that follows it rests." },
+                     { "floor_db", "The level of the audio inlet, in dB, at which the light starts to move." },
+                     { "top_db", "The level of the audio inlet, in dB, that gives full light. Kept above Floor." },
+                     { "attack_ms", "How fast the light follows a rising sound, in milliseconds (audio inlet only)." },
+                     { "release_ms", "How slowly the light falls after a sound, in milliseconds (audio inlet only)." },
+                     { "trim_in", "Turns the audio inlet down or up before its level is measured, in dB. Not the mod inlet." },
+                     { "trim_out", "Does nothing: a VFX Send has no outlet." } } });
 }
 
 void addModulators (std::vector<Block>& b)
@@ -181,6 +193,8 @@ void addModulators (std::vector<Block>& b)
                    { { "position", "0 %: only a. 100 %: only b. In between, a straight blend of the two." },
                      { "glide_ms", "How long a move of Position takes to arrive (within 1 %), in milliseconds. It starts "
                                    "and ends gently, so a switch never jumps." },
+                     { "curve", "1: a straight blend. Higher: b takes over early in the move, so a little Position already "
+                                "shows b clearly. 6 is SousaFX's, for lights that show a wobble you barely hear." },
                      modTrimOut, modBypass } });
 }
 

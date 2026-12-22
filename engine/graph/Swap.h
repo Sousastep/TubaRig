@@ -132,6 +132,7 @@ struct Ghost
         const std::int64_t t0 = clock.now();
         double sum = 0.0;
         int count = 0;
+        const int numHeard = node->getInfo().modLane ? 2 : numOuts;  // a modulation lane isn't sound
         for (int p = 0; p < numOuts; ++p)
         {
             auto& b = *outs[p];
@@ -145,9 +146,10 @@ struct Ghost
                         const double u = std::min (1.0, static_cast<double> (t0 + i - retireFadeStart) / static_cast<double> (fadeLength));
                         x[i] *= static_cast<float> (0.5 + 0.5 * std::cos (2.0 * SwapEnvelope::halfPi * u));
                     }
-                    sum += static_cast<double> (x[i]) * static_cast<double> (x[i]);
+                    if (p < numHeard)
+                        sum += static_cast<double> (x[i]) * static_cast<double> (x[i]);
                 }
-                count += n;
+                count += p < numHeard ? n : 0;
             }
         }
 

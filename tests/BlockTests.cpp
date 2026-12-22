@@ -123,7 +123,8 @@ TEST (Levels, MinimumMeansSilenceAndIsMarked)
         for (const auto& p : e.params)
         {
             const std::string id (p.id);
-            const bool level = std::string (p.unit) == "dB" && p.min <= -60.0f && id != "threshold_db" && id != "mod_db";
+            const bool level = std::string (p.unit) == "dB" && p.min <= -60.0f && id != "threshold_db" && id != "mod_db"
+                               && id != "floor_db" && id != "top_db";  // (VFX Send: a range, like a threshold)
             EXPECT_EQ (p.offAtMin, level) << e.type << " " << e.variant << " " << id;
             marked += p.offAtMin ? 1 : 0;
         }

@@ -4,6 +4,7 @@
 
 #include "engine/core/EffectNode.h"
 #include "engine/core/Looper.h"
+#include "engine/core/ModLane.h"
 #include "engine/dsp/TempoSync.h"
 
 #include <atomic>
@@ -50,6 +51,11 @@ namespace tubarig
     the last layer (undo; redo after an undo) and the layer being written, so a layer never
     touches what undo needs. Undo/redo swap the first two, crossfaded over 10 ms.
 
+    Modulation lane (PLAN_VFX §4): what `mod` carries is recorded, layered (added, limited to
+    0..1), undone and played with the audio, from three buffers of its own that share the audio's
+    positions and layer stamps, allocated only once `mod` is wired. `mod dry` is the inlet, `mod wet`
+    the loop's, with the start and stop fades but not `loop_level_db`.
+
     Two stereo outputs, not summed (as Dual-head): port 0 `dry` (the input) and port 1 `loop`
     (the loop, `loop_level_db`). Bypass (ring-out) stops the loop (kept). */
 class OverdubLooperBlock final : public EffectNode, public LooperSource
@@ -70,6 +76,7 @@ public:
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;
     float tailEstimateSeconds() const override { return 0.1f; }
+    void prepareInput (int port) override;
 
     LooperStatus getLooperStatus() const noexcept override;
 
@@ -101,8 +108,11 @@ private:
     void clearAll() noexcept;
     void discardLayer() noexcept;
     void startCrossfade() noexcept;
+    void seamSample (std::size_t j, std::size_t w) noexcept;
     float sampleAt (Source s, int ch, std::int64_t j) const noexcept;
     float readAt (Source s, int ch, double pos) const noexcept;
+    const float* channelOf (int buffer, int ch) const noexcept { return ch < modChannel ? buf[buffer][ch].data() : modBuf (buffer); }
+    float* modBuf (int buffer) const noexcept { return mod + buffer * capacity; }
     Source currentSource() const noexcept;
     double lineAfter (double beat, int q) const noexcept;
     void publish() noexcept;
@@ -110,6 +120,9 @@ private:
     double sr = 48000.0;
     std::int64_t capacity = 1;  // samples per buffer channel
     std::vector<float> buf[3][2];  // [buffer][channel]
+    static constexpr int modChannel = 2;  // sampleAt / readAt: the modulation lane
+    ModLane lane;                         // [buffer * capacity + sample]
+    float* mod = nullptr;                 // its memory, this process() (null: not wired)
     std::vector<std::uint8_t> stamp;
     std::uint8_t layerId = 1, baseId = 1;
 

@@ -22,6 +22,7 @@
 #include "engine/blocks/Modulation/RotaryBlocks.h"
 #include "engine/blocks/Modulation/TremoloBlocks.h"
 #include "engine/blocks/IO/IOBlocks.h"
+#include "engine/blocks/IO/VfxSendBlock.h"
 #include "engine/blocks/Modulators/EnvWindowBlock.h"
 #include "engine/blocks/Modulators/ModCrossfadeBlock.h"
 #include "engine/blocks/Modulators/JbLfoBlock.h"
@@ -80,6 +81,7 @@ BlockRegistry::BlockRegistry()
         { "Crossover", "3-band", &make<Crossover3Band>, io },
         { "Mixer", "", &make<MixerBlock>, io },
         { "Crossfade", "A/B", &make<CrossfadeBlock>, io },
+        { "VFX Send", "", &make<VfxSendBlock>, io },
         { "LFO", "Classic", &make<LfoBlock>, mods },
         { "LFO", "JB", &make<JbLfoBlock>, mods },
         { "Env Follower", "", &make<EnvelopeFollowerBlock>, mods },

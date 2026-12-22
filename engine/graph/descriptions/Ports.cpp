@@ -12,6 +12,8 @@ const Param grOut { "out:gr", "Gain reduction (orange, 0 to 1 over 0 to 24 dB): 
                               "Wire it into a Gain's mod inlet to duck something else." };
 const Param sidechainIn { "in:sidechain", "Sidechain (optional): what it listens to instead of its input. Unwired, it listens "
                                           "to its input. Right-click this cord to turn latency compensation off: lookahead." };
+const Param laneIn { "in:mod", "Modulation to record with the sound (orange, 0 to 1), e.g. the wobble, so a light can follow "
+                               "it when it comes back. It doesn't change the sound. Unwired: nothing." };
 const Param modOut { "out:out", "The wave (orange, 0 to 1). Wire it into an orange inlet: a filter's cutoff, a Gain's mod, a "
                                 "Crossfade's mix..." };
 } // namespace
@@ -39,6 +41,9 @@ const std::vector<Block>& portEntries()
             { "in:b", "Sound B: what you hear at position 100 %." },
             { "in:mix", "Modulation in (orange, 0 to 1): moves the fade toward B by Mod depth." },
             { "out:out", "The blend of A and B, in stereo." } } },
+        { "VFX Send", "", "", "",
+          { { "in:audio", "A sound whose level the light follows (Floor, Top, Attack, Release)." },
+            { "in:mod", "A modulation signal (orange, 0 to 1) the light follows as it is." } } },
         { "LFO", "", "", "", { modOut } },
         { "Env Follower", "", "", "",
           { { "in:side", "Sidechain: the sound to follow when Source is Sidechain (ignored when Source is Tuba)." },
@@ -54,6 +59,8 @@ const std::vector<Block>& portEntries()
           { { "in:a", "Modulator A (orange, 0 to 1): what comes out at Position 0 %." },
             { "in:b", "Modulator B (orange, 0 to 1): what comes out at Position 100 %." },
             { "in:pos", "Moves Position (orange, 0 to 1 added to it): e.g. an Env Follower or an LFO." },
+            { "in:mute", "Turns the result down (orange, 1 = silent): wire a Noise Gate's isGating here to stop the "
+                         "modulation when you stop playing." },
             { "out:out", "The blend of a and b (orange, 0 to 1): wire it into an orange inlet." } } },
         { "Compressor", "", "", "", { sidechainIn, grOut } },
         { "Limiter", "", "", "", { sidechainIn, grOut } },
@@ -76,11 +83,19 @@ const std::vector<Block>& portEntries()
         { "Stutter", "", "", "",
           { { "out:dry", "Dry (left): your sound, turned off while the repeats play (Dry mode Gated), or always on (Thru). "
                          "Wire it AND the stutter outlet onward." },
-            { "out:stutter", "Wet (right): only the repeats (silent while not stuttering). Wire it AND the dry outlet onward, "
-                             "or you lose them." } } },
+            { "out:stutter", "Wet (second): only the repeats (silent while not stuttering). Wire it AND the dry outlet onward, "
+                             "or you lose them." },
+            laneIn,
+            { "out:mod dry", "The mod inlet (orange), off while the repeats play if Dry mode is Gated. Wire it AND mod wet onward." },
+            { "out:mod wet", "The modulation of the repeats (orange), fading with each one. Wire it AND mod dry onward, to a "
+                             "Looper's mod or a VFX Send." } } },
         { "Looper", "", "", "",
           { { "out:dry", "Dry (left): your live sound, untouched. Wire it AND the loop outlet onward." },
-            { "out:loop", "Wet (right): only the loop playing back. Wire it AND the dry outlet onward." } } },
+            { "out:loop", "Wet (second): only the loop playing back. Wire it AND the dry outlet onward." },
+            laneIn,
+            { "out:mod dry", "The mod inlet, untouched (orange). Wire it AND mod wet onward." },
+            { "out:mod wet", "The modulation recorded with the loop (orange), playing back with it. Wire it AND mod dry onward, "
+                             "to a Stutter's mod or a VFX Send." } } },
         { "RissetDrop", "", "", "",
           { { "out:dry", "Dry (left): your sound, untouched (Dry mode Thru), or faded out while the drop plays (Gated). "
                          "Wire it AND the wet outlet onward." },

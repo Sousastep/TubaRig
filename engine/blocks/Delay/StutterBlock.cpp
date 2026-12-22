@@ -54,9 +54,10 @@ BlockInfo StutterBlock::info() const
     BlockInfo b;
     b.type = "Stutter";
     b.variant = "";
-    b.inputs = { { "in", PortSpec::autoChannels } };
-    b.outputs = { { "dry", 2 }, { "stutter", 2 } };
+    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("mod") };
+    b.outputs = { { "dry", 2 }, { "stutter", 2 }, PortSpec::modulation ("mod dry"), PortSpec::modulation ("mod wet") };
     b.dryWetOutputs = true;
+    b.modLane = true;
     ParamSpec dry { "dry_mode", "Dry mode", 0.0f, 1.0f, 0.0f, Taper::integer, "", SmoothMode::none, 20.0f, "dry_mode" };
     dry.choices = "Gated|Thru";
     b.params = {
@@ -87,6 +88,7 @@ void StutterBlock::prepare (double sampleRate, int)
     allocLen = static_cast<std::int64_t> (std::ceil (bufferSeconds * sr)) + 16;
     bufL.assign (static_cast<std::size_t> (allocLen), 0.0f);
     bufR.assign (static_cast<std::size_t> (allocLen), 0.0f);
+    lane.prepare (static_cast<std::size_t> (allocLen));
 
     const auto ringSize = pow2AtLeast (std::ceil (0.020 * sr) + 2.0);
     deltaRing.assign (static_cast<std::size_t> (ringSize), 0.0f);
@@ -111,10 +113,18 @@ void StutterBlock::prepare (double sampleRate, int)
     reset();
 }
 
+void StutterBlock::prepareInput (int port)
+{
+    if (port == 1)
+        lane.allocate();
+}
+
 void StutterBlock::reset() noexcept
 {
     std::fill (bufL.begin(), bufL.end(), 0.0f);
     std::fill (bufR.begin(), bufR.end(), 0.0f);
+    if (float* mod = lane.get())
+        std::fill_n (mod, allocLen, 0.0f);
     std::fill (deltaRing.begin(), deltaRing.end(), 0.0f);
     deltaPos = 0;
     delayFrom = delayTo = getParam (scatter) >= 0.5f ? std::lround (scatterSeconds * sr) : 0;
@@ -166,7 +176,7 @@ float StutterBlock::tailEstimateSeconds() const
     return static_cast<float> (std::min (12.0, 2.0 * len + 0.1));
 }
 
-double StutterBlock::readBuffer (const std::vector<float>& buf, double idx, std::int64_t len) const noexcept
+double StutterBlock::readBuffer (const float* buf, double idx, std::int64_t len) const noexcept
 {
     // RNBO's fastcubicinterp (peek~ @interp 6), neighbours wrapped over the half note
     const double whole = std::floor (idx);
@@ -177,7 +187,7 @@ double StutterBlock::readBuffer (const std::vector<float>& buf, double idx, std:
         j %= len;
         if (j < 0)
             j += len;
-        return static_cast<double> (buf[static_cast<std::size_t> (j)]);
+        return static_cast<double> (buf[j]);
     };
     const double w = at (k - 1), x = at (k), y = at (k + 1), z = at (k + 2);
     const double f0 = z - y - w + x;
@@ -205,6 +215,17 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
     float* wetR = wetPort->channel (1);
     float* dryL = audio.numOutputs > 1 ? audio.outputs[0]->channel (0) : nullptr;
     float* dryR = audio.numOutputs > 1 ? audio.outputs[0]->channel (1) : nullptr;
+
+    // The modulation lane (null until `mod` is wired: its outlets are then 0)
+    float* const mod = lane.get();
+    const float* modIn = audio.numInputs > 1 ? audio.inputs[1]->channel (0) : nullptr;
+    float* modDry = mod != nullptr && audio.numOutputs > 3 ? audio.outputs[2]->channel (0) : nullptr;
+    float* modWet = mod != nullptr && audio.numOutputs > 3 ? audio.outputs[3]->channel (0) : nullptr;
+    if (mod == nullptr && audio.numOutputs > 3)
+    {
+        audio.outputs[2]->clear (n);
+        audio.outputs[3]->clear (n);
+    }
 
     // Block-rate controls. Bypass releases it (a ring-out bypass then hears the grain finish)
     const bool on = getParam (active) >= 0.5f && getParam (numBlockParams() + bypass) < 0.5f;
@@ -264,6 +285,7 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
         }
         const double xl = inL != nullptr ? static_cast<double> (inL[i]) : 0.0;
         const double xr = inR != nullptr ? static_cast<double> (inR[i]) : 0.0;
+        const float xm = mod != nullptr && modIn != nullptr ? clampMod (modIn[i]) : 0.0f;
 
         // The half-note write clock: restarts one sample after each half-note line (scatter:
         // 10.67 ms later), where it also latches the freeze
@@ -284,6 +306,8 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
         {
             bufL[static_cast<std::size_t> (writeIdx)] = static_cast<float> (xl);
             bufR[static_cast<std::size_t> (writeIdx)] = static_cast<float> (xr);
+            if (mod != nullptr)
+                mod[writeIdx] = xm;
         }
 
         // The grain rate: accel's quadratic map (35 ms ceiling, an octave down at -100 %)
@@ -408,11 +432,15 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
             dryL[i] = static_cast<float> (xl * dryGain);
             dryR[i] = static_cast<float> (xr * dryGain);
         }
+        if (modDry != nullptr)
+            modDry[i] = xm * static_cast<float> (dryGain);
 
         if (eWet <= 0.0 && latchedEnable <= 0.0)
         {
             // Silent: no read, the band-pass starts clean next time
             wetL[i] = wetR[i] = 0.0f;
+            if (modWet != nullptr)
+                modWet[i] = 0.0f;
             for (auto& f : hp)
                 f.reset();
             for (auto& f : lp)
@@ -426,8 +454,8 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
         const double phiDir = reversed ? 1.0 - phiStutter : phiStutter;
         const double posRaw = phiDir * activeBeats * 0.5 + pStair;
         const double idx = std::clamp (posRaw, 0.0, 1.0) * halfLen;
-        const double sL = readBuffer (bufL, idx, halfLenInt);
-        const double sR = readBuffer (bufR, idx, halfLenInt);
+        const double sL = readBuffer (bufL.data(), idx, halfLenInt);
+        const double sR = readBuffer (bufR.data(), idx, halfLenInt);
 
         // The grain window: a trapezoid of the window's share of the subdivision (with a ceiling
         // on short grains), the subdivision-change mute, and (a TubaRig addition) a fade where the
@@ -444,6 +472,8 @@ void StutterBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
         const double m = std::clamp (std::max ({ 1.0 - ceiling * trap, muteNow, 1.0 - edge }), 0.0, 1.0);
         const double win = std::cos (0.5 * pi * smoothstep3 (m));
         const double gl = sL * win, gr = sR * win;
+        if (modWet != nullptr)
+            modWet[i] = clampMod (static_cast<float> (readBuffer (mod, idx, halfLenInt) * win * eWet));
 
         // The band-pass (kept running while on, so a toggle crossfades)
         const double bl = lp[0].tick (hp[0].tick (gl, hpCoeffs).hp, lpCoeffs).lp;

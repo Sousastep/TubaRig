@@ -29,7 +29,7 @@ void MeterBank::update (double elapsedSeconds)
         const auto in = v.node->getInputMeter().take();
         const auto out = v.node->getOutputMeter().take();
         const auto& outs = v.node->getInfo().outputs;
-        m.modulator = ! outs.empty() && outs[0].kind == PortKind::mod;
+        m.modulator = v.node->getInfo().modMeter || (! outs.empty() && outs[0].kind == PortKind::mod);
         // A modulator's meter shows exactly what it outputs: no decay, no smoothing, no latch
         const float decay = m.modulator ? 0.0f : frameDecay;
         m.inPeak = std::max (in.peak, m.inPeak * decay);
@@ -48,7 +48,7 @@ void MeterBank::update (double elapsedSeconds)
             m.grShare = std::clamp (gr / v.node->gainReductionMeterRangeDb(), 0.0f, 1.0f);
         else if (m.grShare < 0.0f)
             m.grShare = 0.0f;
-        const auto& level = v.node->getInfo().outputs.empty() ? in : out;
+        const auto& level = outs.empty() && ! m.modulator ? in : out;
         m.levelRms = level.rms > m.levelRms || m.modulator ? level.rms : m.levelRms + (level.rms - m.levelRms) * (1.0f - frameDecay);
         if (m.modulator)
             m.levelHold = 0.0f;

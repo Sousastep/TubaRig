@@ -161,7 +161,7 @@ TEST (Looper, PortsParamsAndRegistry)
     const auto& info = node->getInfo();
     EXPECT_EQ (info.tailPolicy, TailPolicy::ringOut);
     EXPECT_FALSE (info.latencyMeasurable);
-    ASSERT_EQ (info.outputs.size(), 2u);
+    ASSERT_EQ (info.outputs.size(), 4u);  // dry, loop, mod dry, mod wet
     EXPECT_STREQ (info.outputs[0].name, "dry");   // left
     EXPECT_STREQ (info.outputs[1].name, "loop");  // right
     EXPECT_TRUE (info.dryWetOutputs);

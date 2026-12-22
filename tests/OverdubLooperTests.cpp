@@ -138,7 +138,7 @@ TEST (LooperVariants, DualHeadIsTheDefaultAndBothAreInPerformance)
     {
         const auto* e = findCatalogEntry ("Looper", v);
         EXPECT_EQ (e->category, "Performance") << v;
-        EXPECT_EQ (e->numOutputs, 2) << v;  // loop + dry: a variant swap keeps the cords
+        EXPECT_EQ (e->numOutputs, 4) << v;  // loop + dry: a variant swap keeps the cords
         EXPECT_EQ (e->tailPolicy, TailPolicy::ringOut) << v;
     }
 }
@@ -359,7 +359,7 @@ TEST (LooperStateBinding, ReadsEitherVariant)
 {
     const auto block = BindingRegistry::create ("LooperState");
     ASSERT_NE (block, nullptr);
-    ASSERT_EQ (block->info().outputs.size(), 4u);
+    ASSERT_EQ (block->info().outputs.size(), 5u);
     EXPECT_EQ (block->info().outputs[0].type, PortType::index);
     EXPECT_EQ (block->info().outputs[3].type, PortType::trigger);
 
@@ -368,7 +368,7 @@ TEST (LooperStateBinding, ReadsEitherVariant)
     config.looper = &r.looper();
     ControllerState pad;
     const TickContext ctx { pad, 0.001f, nullptr, nullptr, noTempo, noAnalysis, nullptr, 0.0, 64, nullptr };
-    Signal out[4];
+    Signal out[5];
     int starts = 0;
     const auto tick = [&]
     {

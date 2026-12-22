@@ -4,6 +4,7 @@
 #include "engine/bindings/BindingModel.h"
 #include "engine/capture/TakeFeed.h"
 #include "engine/capture/TakeRecorder.h"
+#include "engine/core/VisualSource.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/GraphActionEdit.h"
 #include "engine/graph/RigModel.h"
@@ -187,6 +188,11 @@ ReplayResult replayTake (const std::string& folder, const ReplayOptions& options
                 if (hw >= 0 && hw < numOuts)
                     std::copy (outs[static_cast<std::size_t> (hw)], outs[static_cast<std::size_t> (hw)] + n, result.heard[h].begin() + static_cast<std::ptrdiff_t> (c.at));
             }
+
+        if (options.keepSends)
+            for (const auto& v : engine->getNodes())
+                if (const auto* source = dynamic_cast<const VisualSource*> (v.node.get()))
+                    result.sends.push_back ({ static_cast<double> (c.at + static_cast<std::uint64_t> (n)) / rate, v.id, source->getVisualValue() });
 
         // The graph actions the bindings fired: the main thread's work, done at once (their rig
         // changes wait for the callback the take says they landed on)

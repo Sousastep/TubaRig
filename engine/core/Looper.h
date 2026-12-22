@@ -32,6 +32,7 @@ struct LooperStatus
     bool headBActive = false;
     float position = 0.0f;        // where the loop is, 0..1 (0 while stopped)
     std::uint32_t loopStarts = 0; // counts every loop start (a record start or a new pass)
+    std::uint32_t finishes = 0;   // counts every stop that finished by itself: stopping -> stopped (never a clear)
     bool hasLoop = false;         // Overdub: a loop is recorded (playing or stopped)
     bool canUndo = false, canRedo = false;
 };

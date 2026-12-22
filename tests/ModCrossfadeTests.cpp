@@ -110,7 +110,7 @@ TEST (ModCrossfade, RegisteredAfterEnvWindow)
     auto node = BlockRegistry::getInstance().create ("Mod Crossfade", "");
     ASSERT_NE (node, nullptr);
     const auto info = node->info();
-    ASSERT_EQ (info.inputs.size(), 3u);
+    ASSERT_EQ (info.inputs.size(), 4u);
     ASSERT_EQ (info.outputs.size(), 1u);
     for (const auto& p : info.inputs)
         EXPECT_EQ (p.kind, PortKind::mod);

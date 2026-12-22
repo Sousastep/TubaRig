@@ -85,9 +85,10 @@ BlockInfo LooperBlock::info() const
     BlockInfo b;
     b.type = "Looper";
     b.variant = "Dual-head";
-    b.inputs = { { "in", PortSpec::autoChannels } };
-    b.outputs = { { "dry", 2 }, { "loop", 2 } };
+    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("mod") };
+    b.outputs = { { "dry", 2 }, { "loop", 2 }, PortSpec::modulation ("mod dry"), PortSpec::modulation ("mod wet") };
     b.dryWetOutputs = true;
+    b.modLane = true;
     b.params = {
         { "button", "Button", 0.0f, 1.0f, 0.0f, Taper::toggle, "", SmoothMode::none, 20.0f, "button" },
         { "looper_length", "Length", static_cast<float> (minBars), static_cast<float> (maxBars), 8.0f, Taper::integer, "bars",
@@ -104,12 +105,19 @@ void LooperBlock::prepare (double sampleRate, int)
     allocLen = static_cast<std::int64_t> (std::ceil (bufferSeconds * sr)) + 16;
     bufL.assign (static_cast<std::size_t> (allocLen), 0.0f);
     bufR.assign (static_cast<std::size_t> (allocLen), 0.0f);
+    lane.prepare (static_cast<std::size_t> (allocLen));
     fadeSamples = std::max<std::int64_t> (1, std::llround (fadeSeconds * sr));
     armDelay = std::max<std::int64_t> (1, std::llround (armSeconds * sr));
     gateEnv.setTimes (1.0, gateRelease * sr);
     masterFade.setTimes (fadeSeconds * sr, fadeSeconds * sr);
     taps.prepare (sr);
     reset();
+}
+
+void LooperBlock::prepareInput (int port)
+{
+    if (port == 1)
+        lane.allocate();
 }
 
 void LooperBlock::reset() noexcept
@@ -159,6 +167,7 @@ LooperStatus LooperBlock::getLooperStatus() const noexcept
     s.headBActive = stActiveB.load (std::memory_order_relaxed);
     s.position = stPosition.load (std::memory_order_relaxed);
     s.loopStarts = stLoopStarts.load (std::memory_order_relaxed);
+    s.finishes = stFinishes.load (std::memory_order_relaxed);
     s.hasLoop = s.state != LooperState::stopped;
     return s;
 }
@@ -175,6 +184,7 @@ void LooperBlock::publish (double loopSamples) noexcept
     stActiveB.store (headB.active, std::memory_order_relaxed);
     stPosition.store (state == LooperState::stopped ? 0.0f : static_cast<float> (phiLoop), std::memory_order_relaxed);
     stLoopStarts.store (loopStarts, std::memory_order_relaxed);
+    stFinishes.store (finishes, std::memory_order_relaxed);
 }
 
 void LooperBlock::startRecord() noexcept
@@ -207,11 +217,14 @@ void LooperBlock::fadeRecordingEnd() noexcept
     // A retroactive linear fade over the last 20 ms written, to 0 at the last sample
     const std::int64_t last = std::min (writeIdx, allocLen - 1);
     const std::int64_t m = std::min (fadeSamples, last);
+    float* mod = lane.get();
     for (std::int64_t k = 0; k < m; ++k)
     {
         const auto g = static_cast<float> (static_cast<double> (k) / static_cast<double> (m));
         bufL[static_cast<std::size_t> (last - k)] *= g;
         bufR[static_cast<std::size_t> (last - k)] *= g;
+        if (mod != nullptr)
+            mod[last - k] *= g;
     }
 }
 
@@ -251,6 +264,17 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
     float* loopR = loopPort->channel (1);
     float* dryL = audio.numOutputs > 1 ? audio.outputs[0]->channel (0) : nullptr;
     float* dryR = audio.numOutputs > 1 ? audio.outputs[0]->channel (1) : nullptr;
+
+    // The modulation lane (null until `mod` is wired: its outlets are then 0)
+    float* const mod = lane.get();
+    const float* modIn = audio.numInputs > 1 ? audio.inputs[1]->channel (0) : nullptr;
+    float* modDry = audio.numOutputs > 3 ? audio.outputs[2]->channel (0) : nullptr;
+    float* modWet = audio.numOutputs > 3 ? audio.outputs[3]->channel (0) : nullptr;
+    if (mod == nullptr && modDry != nullptr)
+    {
+        audio.outputs[2]->clear (n);
+        audio.outputs[3]->clear (n);
+    }
 
     if (state == LooperState::stopped)
         activeBars = pendingBars();
@@ -353,6 +377,7 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
         // Input, and its peak envelope for the gate
         const float xl = inL != nullptr ? inL[i] : 0.0f;
         const float xr = inR != nullptr ? inR[i] : 0.0f;
+        const float xm = mod != nullptr && modIn != nullptr ? clampMod (modIn[i]) : 0.0f;
         const double env = gateEnv.process (static_cast<double> (std::max (std::abs (xl), std::abs (xr))));
 
         // Auto-stop, only while recording
@@ -375,6 +400,8 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
                 const float gIn = static_cast<float> (static_cast<double> (std::min (writeIdx, fadeSamples)) / static_cast<double> (fadeSamples));
                 bufL[static_cast<std::size_t> (writeIdx)] = xl * gIn;
                 bufR[static_cast<std::size_t> (writeIdx)] = xr * gIn;
+                if (mod != nullptr)
+                    mod[writeIdx] = xm * gIn;
             }
             else if (! bufferFull)
             {
@@ -385,7 +412,7 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
         }
 
         // The heads
-        float yl = 0.0f, yr = 0.0f;
+        float yl = 0.0f, yr = 0.0f, ym = 0.0f;
         for (Head* h : { &headA, &headB })
         {
             if (! h->active)
@@ -398,11 +425,18 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
             }
             yl += bufL[static_cast<std::size_t> (h->idx)];
             yr += bufR[static_cast<std::size_t> (h->idx)];
+            if (mod != nullptr)
+                ym += mod[h->idx];
         }
 
         const auto gMute = static_cast<float> (masterFade.process (clearing ? 0.0 : 1.0));
         loopL[i] = yl * gMute;
         loopR[i] = yr * gMute;
+        if (mod != nullptr && modDry != nullptr)
+        {
+            modDry[i] = xm;
+            modWet[i] = clampMod (ym) * gMute;
+        }
         if (dryL != nullptr)
         {
             dryL[i] = xl;
@@ -416,7 +450,10 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
             masterFade.reset (1.0);
         }
         else if (state == LooperState::stopping && ! headA.active && ! headB.active && ! triggersEnabled)
+        {
             toStopped();
+            ++finishes;
+        }
     }
 
     const double bps = beats.beatsPerSample();

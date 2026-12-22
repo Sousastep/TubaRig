@@ -509,14 +509,16 @@ public:
 /** A Looper's state (either variant), chosen by `node` (a Rig block id; `node_type` is the
     fallback, as for Target): `state` (Index: 0 stopped, 1 armed, 2 recording, 3 playing,
     4 overdubbing, 5 stopping), `position` (0..1 in the loop), `recording` (Gate: recording or
-    overdubbing) and `loop_start` (Trigger: each record start and each new pass). Read once per
-    device block (the Looper's state as of the last block). */
+    overdubbing), `loop_start` (Trigger: each record start and each new pass) and `finished`
+    (Trigger: a loop told to stop has played out, stopping -> stopped; a clear doesn't fire it,
+    and the Overdub looper, which has no stopping state, never does). Read once per device block
+    (the Looper's state as of the last block). */
 class LooperStateBlock final : public BindingBlock
 {
 public:
-    TUBARIG_BINDING_INFO ("LooperState", {}, { { "state", P::index }, { "position", P::value }, { "recording", P::gate }, { "loop_start", P::trigger } },
+    TUBARIG_BINDING_INFO ("LooperState", {}, { { "state", P::index }, { "position", P::value }, { "recording", P::gate }, { "loop_start", P::trigger }, { "finished", P::trigger } },
                           { { "node", K::node, "Looper", 0, "", true }, { "node_type", K::text } },
-                          "a Looper's state, its position in the loop, recording, and a trigger on each loop start", "Tempo")
+                          "a Looper's state, its position in the loop, recording, and triggers on each loop start and when it has finished", "Tempo")
 
     std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
 
@@ -527,14 +529,16 @@ public:
         out[1].x = s.position;
         out[2].x = s.state == LooperState::recording || s.state == LooperState::overdubbing ? 1.0f : 0.0f;
         out[3].x = primed && c.looper == looper && s.loopStarts != lastStarts ? 1.0f : 0.0f;
+        out[4].x = primed && c.looper == looper && s.finishes != lastFinishes ? 1.0f : 0.0f;
         lastStarts = s.loopStarts;
+        lastFinishes = s.finishes;
         looper = c.looper;
         primed = true;
     }
 
 private:
     const LooperSource* looper = nullptr;  // what lastStarts was read from (a new program may point elsewhere)
-    std::uint32_t lastStarts = 0;
+    std::uint32_t lastStarts = 0, lastFinishes = 0;
     bool primed = false;
 };
 

@@ -275,13 +275,15 @@ const std::vector<Block>& all()
         { "Transport", "On a trigger, works the engine clock: tap tempo, play, stop, or put beat 1 here.",
           { { "action", "tap, play, stop, toggle_play, or align_beat_1 (the next bar line starts now)." },
             { "in:trigger", "Does the action each time this fires." } } },
-        { "LooperState", "Reads a Looper: what it is doing, where it is in the loop, and when each loop starts.",
+        { "LooperState", "Reads a Looper: what it is doing, where it is in the loop, when each loop starts and when it has finished.",
           { { "node", "Which Looper block in the rig." },
             { "node_type", "If that block is gone, the first block of this type is used." },
             { "out:state", "0 stopped, 1 armed, 2 recording, 3 playing, 4 overdubbing, 5 stopping." },
             { "out:position", "Where it is in the loop, 0 to 1." },
             { "out:recording", "On while recording or overdubbing." },
-            { "out:loop_start", "Fires when recording starts and at the top of each loop." } } },
+            { "out:loop_start", "Fires when recording starts and at the top of each loop." },
+            { "out:finished", "Fires when a loop you told to stop has played to its end. Clearing it doesn't fire this. A "
+                              "Dual-head looper only: an Overdub looper stops at once." } } },
 
         // Utility
         { "Interval", "Fires every few seconds, whatever the tempo. Into a Rumble, it keeps a wireless controller awake.",

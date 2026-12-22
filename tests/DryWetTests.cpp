@@ -151,7 +151,7 @@ TEST (DryWet, PortsAndParams)
     {
         NodeRunner r (f.type, f.variant, {}, sr, 64, 2);
         const auto& info = r.get().getInfo();
-        ASSERT_EQ (info.outputs.size(), 2u);
+        ASSERT_EQ (info.outputs.size(), 4u);  // audio dry and wet, then the modulation's
         EXPECT_TRUE (info.dryWetOutputs) << f.type;
         EXPECT_STREQ (info.outputs[0].name, "dry") << f.type;
     }
