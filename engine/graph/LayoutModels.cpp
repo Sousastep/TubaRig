@@ -35,6 +35,8 @@ float readoutWidth (const BindingBlockInfo& info)
     float w = 5.0f;
     for (const auto& p : ports)
     {
+        if (p.type == PortType::look)
+            continue;
         const int chars = p.type == PortType::index ? 2 : (p.type == PortType::vec2 ? 11 : 5);
         w += (p.type == PortType::gate || p.type == PortType::trigger ? 14.0f : static_cast<float> (chars) * 6.0f + 8.0f) + 3.0f;
     }

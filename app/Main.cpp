@@ -4,7 +4,7 @@
 //   TubaRig [--rig FILE] [--bindings FILE] [--visuals FILE] [--no-audio]
 //                                   the app (a .tubarig.json / .tubabind.json / .tubavfx.json; default: the last ones)
 //   TubaRig --no-audio              open the UI without starting CoreAudio (never triggers macOS Mic prompt)
-//   TubaRig --view bindings         start in the Binding editor (or --view perform)
+//   TubaRig --view bindings         start in the Binding editor (or --view visuals, --view perform)
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
 //   TubaRig --canvas-fps [secs]     Rig editor frame rate with 20 boxes and meters (just canvas-fps)
 //   TubaRig --latency [--device NAME] [--buffer N] [--rate HZ]
@@ -21,6 +21,7 @@
 #include "app/editor/BindingEditor.h"
 #include "app/editor/RigEditor.h"
 #include "engine/graph/RigEdits.h"
+#include "app/ui/BellPreview.h"
 #include "app/ui/GainStrip.h"
 #include "app/ui/ActiveBindings.h"
 #include "app/ui/GamepadView.h"
@@ -100,9 +101,9 @@ struct GamepadRateStats
 
 //==============================================================================
 /** The toolbar's View button: its left third goes to the previous view, its right third to the
-    next (rig, bindings, perform), its middle toggles Split view (rig and bindings side by side).
-    A blue bar under the button sits under the third of the view shown (under the first two in
-    Split view); dim < and > mark the sides. */
+    next (rig, bindings, visuals, perform), its middle toggles Split view (rig and bindings side by
+    side). A blue bar under the button sits under the quarter of the view shown (under the first two
+    in Split view); dim < and > mark the sides. */
 class ViewButton final : public yup::TextButton
 {
 public:
@@ -111,7 +112,7 @@ public:
     /** Where the last press landed. */
     Region lastRegion() const noexcept { return region; }
 
-    /** Thirds lit: rig 0, bindings 1, perform 2; split lights 0 and 1. */
+    /** Quarters lit: rig 0, bindings 1, visuals 2, perform 3; split lights 0 and 1. */
     void setIndicator (int first, int count)
     {
         litFirst = first;
@@ -131,9 +132,9 @@ protected:
     {
         yup::TextButton::paintButton (g);
         const auto& colors = tubarig::theme::colors;
-        const float third = getWidth() / 3.0f;
+        const float quarter = getWidth() / 4.0f;
         g.setFillColor (colors.blue);
-        g.fillRect (third * static_cast<float> (litFirst) + 4.0f, getHeight() - 4.0f, third * static_cast<float> (litCount) - 8.0f, 3.0f);
+        g.fillRect (quarter * static_cast<float> (litFirst) + 4.0f, getHeight() - 4.0f, quarter * static_cast<float> (litCount) - 8.0f, 3.0f);
         g.setFillColor (colors.dim);
         const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (11.0f);
         g.fillFittedText ("<", font, { 3.0f, 0.0f, 10.0f, getHeight() }, yup::Justification::centerLeft);
@@ -191,7 +192,11 @@ public:
         , rig (rigSession)
         , meterBank (audioEngine.getEngine())
         , rigEditor (rigSession, audioEngine.getEngine(), meterBank)
-        , bindingEditor (rigSession, audioEngine.getEngine())
+        , bindingsDocument (rigSession, audioEngine.getEngine())
+        , bindingEditor (rigSession, bindingsDocument)
+        , visualsDocument (rigSession)
+        , visualsEditor (rigSession, visualsDocument)
+        , bellPreview (rigSession)
         , gainStrip (rigSession, meterBank)
         , activeBindings (rigSession, audioEngine.getEngine())
         , gamepadView (gamepadInput.getState())
@@ -207,8 +212,8 @@ public:
         {
             switch (viewButton.lastRegion())
             {
-                case ViewButton::Region::previous: showView (view == View::rig ? View::perform : view == View::bindings ? View::rig : View::bindings); break;
-                case ViewButton::Region::next: showView (view == View::rig ? View::bindings : view == View::bindings ? View::perform : View::rig); break;
+                case ViewButton::Region::previous: showView (static_cast<View> ((static_cast<int> (view) + 3) % 4)); break;
+                case ViewButton::Region::next: showView (static_cast<View> ((static_cast<int> (view) + 1) % 4)); break;
                 case ViewButton::Region::split: setSplit (! split); break;
             }
         };
@@ -224,9 +229,11 @@ public:
         updateRecButton();
         addAndMakeVisible (recButton);
         addChildComponent (bindingEditor);
+        addChildComponent (visualsEditor);
         addChildComponent (activeBindings);
+        addChildComponent (bellPreview);
         bindingEditor.onLearned = [this] (const yup::String& what) { flash (what); };
-        bindingEditor.onShowRigBlock = [this] (const std::string& node)
+        const auto showRigBlock = [this] (const std::string& node)
         {
             // Select the Target's block on the Rig canvas: in Split view (the Rig side becomes
             // active, so the Inspector shows it) if the Rig canvas isn't on screen. After the
@@ -240,13 +247,17 @@ public:
                     safe->flash (yup::String ("no block ") + node + " in the rig");
                     return;
                 }
-                if (! safe->rigEditor.isShowing())
+                if (safe->view == View::visuals)
+                    safe->showView (View::rig);  // the Visuals canvas isn't part of Split view
+                else if (! safe->rigEditor.isShowing())
                     safe->setSplit (true);
                 if (safe->split && safe->view != View::rig)
                     safe->setActiveSplitView (View::rig);
                 safe->rigEditor.select (node);
             });
         };
+        bindingEditor.onShowRigBlock = showRigBlock;
+        visualsEditor.onShowRigBlock = showRigBlock;
         rigEditor.onPaletteHelp = [this] (bool showing) { showPaletteHelpFor (View::rig, showing); };
         bindingEditor.onPaletteHelp = [this] (bool showing) { showPaletteHelpFor (View::bindings, showing); };
         rigEditor.getInspector().outputPairNames = [this] { return audio.getOutputPairNames(); };
@@ -338,11 +349,15 @@ public:
         startTimerHz (60);
     }
 
-    RigEditor& getRigEditor() noexcept { return rigEditor; }
+    /** The canvas on screen (just canvas-fps; with --view visuals, that one). */
+    Canvas& getShownCanvas() noexcept { return view == View::visuals ? visualsEditor.getCanvas() : view == View::bindings ? bindingEditor.getCanvas() : rigEditor.getCanvas(); }
+    bool isShowingRig() const noexcept { return view == View::rig; }
     void showView (const yup::String& name)
     {
         if (name == "bindings")
             showView (View::bindings);
+        else if (name == "visuals")
+            showView (View::visuals);
         else if (name == "perform")
             showView (View::perform);
     }
@@ -361,8 +376,9 @@ public:
         const float strip = 230.0f;
         rigEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
         bindingEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
+        visualsEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
         candidateBanner = {};
-        if (! shownCandidate.empty() && view != View::perform)
+        if (! shownCandidate.empty() && (view == View::rig || view == View::bindings))
         {
             candidateBanner = area.removeFromTop (bannerHeight);
             auto b = candidateBanner.reduced (6.0f, 3.0f);
@@ -378,6 +394,8 @@ public:
             const float z = zooms[performPane];
             zoom::setBounds (gainStrip, area.removeFromBottom (std::max (strip, area.getHeight() * 0.5f)), z);
             zoom::setBounds (activeBindings, area, z);
+            if (bellPreview.isVisible())
+                bellPreview.setBounds (right.removeFromBottom (std::min (240.0f, std::round (right.getHeight() * 0.4f))));
             layoutController (right);
         }
         else
@@ -391,7 +409,11 @@ public:
                 zoom::setBounds (bindingEditor.getSettingsPanel(), right, zooms[inspectorPane]);
             }
             else
+            {
+                if (view == View::visuals)
+                    bellPreview.setBounds (right.removeFromTop (std::min (rightColumn + BellPreview::captionHeight, std::round (right.getHeight() * 0.65f))));
                 layoutController (right);
+            }
         }
         if (split)
         {
@@ -404,6 +426,7 @@ public:
         {
             rigEditor.setBounds (area);
             bindingEditor.setBounds (area);
+            visualsEditor.setBounds (area);
         }
     }
 
@@ -422,9 +445,9 @@ public:
         const int pane = paneAt (p);
         if (pane < 0)
             return false;
-        if (pane == rigCanvasPane || pane == bindingCanvasPane)
+        if (pane == rigCanvasPane || pane == bindingCanvasPane || pane == visualsCanvasPane)
         {
-            auto& canvas = pane == rigCanvasPane ? rigEditor.getCanvas() : bindingEditor.getCanvas();
+            auto& canvas = pane == rigCanvasPane ? rigEditor.getCanvas() : pane == bindingCanvasPane ? bindingEditor.getCanvas() : visualsEditor.getCanvas();
             if (direction == 0)
                 canvas.setZoom (1.0f);
             else
@@ -550,26 +573,31 @@ public:
         tubarig::theme::stopSystemObserver();
         zooms[rigCanvasPane] = rigEditor.getCanvas().getZoom();
         zooms[bindingCanvasPane] = bindingEditor.getCanvas().getZoom();
+        zooms[visualsCanvasPane] = visualsEditor.getCanvas().getZoom();
         saveZooms();
         if (viewStateRestored)
             saveViewState();
     }
 
-    /** At launch: the view (rig, bindings, perform; split) and both canvases' scroll from
-        view-state.txt; a canvas whose file came from the command line (--rig, --bindings)
+    /** At launch: the view (rig, bindings, visuals, perform; split) and the canvases' scroll from
+        view-state.txt; a canvas whose file came from the command line (--rig, --bindings, --visuals)
         centres instead. The benchmark modes don't call it, so they neither read nor write it. */
-    void restoreViewState (bool keepRigCentred, bool keepBindingsCentred)
+    void restoreViewState (bool keepRigCentred, bool keepBindingsCentred, bool keepVisualsCentred)
     {
         viewStateRestored = true;
         const auto t = yup::StringArray::fromTokens (viewStateFile().loadFileAsString(), true);
+        if (keepVisualsCentred || t.size() < 8)
+            visualsEditor.centreNextRebuild();  // no saved scroll yet: once its canvas has its size
         if (t.size() < 6)
             return;
         if (! keepRigCentred)
             rigEditor.restoreCanvasOffset ({ t[2].getFloatValue(), t[3].getFloatValue() });
         if (! keepBindingsCentred)
             bindingEditor.restoreCanvasOffset ({ t[4].getFloatValue(), t[5].getFloatValue() });
-        const auto v = t[0] == "bindings" ? View::bindings : t[0] == "perform" ? View::perform : View::rig;
-        if (t[1] == "split" && v != View::perform)
+        if (! keepVisualsCentred && t.size() >= 8)
+            visualsEditor.restoreCanvasOffset ({ t[6].getFloatValue(), t[7].getFloatValue() });
+        const auto v = t[0] == "bindings" ? View::bindings : t[0] == "visuals" ? View::visuals : t[0] == "perform" ? View::perform : View::rig;
+        if (t[1] == "split" && (v == View::rig || v == View::bindings))
         {
             view = v;
             setSplit (true);
@@ -583,24 +611,24 @@ public:
 private:
     static constexpr float toolbarHeight = 40.0f, rightColumn = 340.0f;
 
-    enum class View { rig, bindings, perform };
+    enum class View { rig, bindings, visuals, perform };
 
     // Per-pane zoom (Cmd+= / Cmd+- / Cmd+0 over a pane), saved in ui-zoom.txt
-    enum Pane { palettePane, rigCanvasPane, bindingCanvasPane, performPane, inspectorPane, numPanes };
-    float zooms[numPanes] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+    enum Pane { palettePane, rigCanvasPane, bindingCanvasPane, performPane, inspectorPane, visualsCanvasPane, numPanes };
+    float zooms[numPanes] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
 
     static yup::File zoomFile() { return AudioEngine::getSettingsDirectory().getChildFile ("ui-zoom.txt"); }
     static yup::File viewStateFile() { return AudioEngine::getSettingsDirectory().getChildFile ("view-state.txt"); }
     bool viewStateRestored = false;
 
-    /** "<view> <split|single> <rig x> <rig y> <bindings x> <bindings y>" (canvas scroll offsets). */
+    /** "<view> <split|single> <rig x> <rig y> <bindings x> <bindings y> <visuals x> <visuals y>" (canvas scroll offsets). */
     void saveViewState()
     {
-        const auto r = rigEditor.getCanvas().getOffset(), b = bindingEditor.getCanvas().getOffset();
+        const auto r = rigEditor.getCanvas().getOffset(), b = bindingEditor.getCanvas().getOffset(), x = visualsEditor.getCanvas().getOffset();
         yup::String text;
-        text << (view == View::bindings ? "bindings" : view == View::perform ? "perform" : "rig") << " " << (split ? "split" : "single") << " "
+        text << (view == View::bindings ? "bindings" : view == View::visuals ? "visuals" : view == View::perform ? "perform" : "rig") << " " << (split ? "split" : "single") << " "
              << yup::String (r.getX(), 1) << " " << yup::String (r.getY(), 1) << " " << yup::String (b.getX(), 1) << " "
-             << yup::String (b.getY(), 1);
+             << yup::String (b.getY(), 1) << " " << yup::String (x.getX(), 1) << " " << yup::String (x.getY(), 1);
         const auto file = viewStateFile();
         file.getParentDirectory().createDirectory();
         file.replaceWithText (text);
@@ -612,12 +640,13 @@ private:
         for (int i = 0; i < numPanes && i < tokens.size(); ++i)
         {
             const float z = tokens[i].getFloatValue();
-            const bool canvas = i == rigCanvasPane || i == bindingCanvasPane;
+            const bool canvas = i == rigCanvasPane || i == bindingCanvasPane || i == visualsCanvasPane;
             if (z > 0.0f)
                 zooms[i] = std::clamp (z, canvas ? 0.25f : zoom::minZoom, canvas ? 4.0f : zoom::maxZoom);
         }
         rigEditor.getCanvas().setZoom (zooms[rigCanvasPane]);
         bindingEditor.getCanvas().setZoom (zooms[bindingCanvasPane]);
+        visualsEditor.getCanvas().setZoom (zooms[visualsCanvasPane]);
     }
 
     void saveZooms() const
@@ -636,13 +665,15 @@ private:
         auto* c = findComponentAtForMouseEvent (p);
         for (; c != nullptr && c != this; c = c->getParentComponent())
         {
-            if (c == &rigEditor.getPalette() || c == &bindingEditor.getPalette())
+            if (c == &rigEditor.getPalette() || c == &bindingEditor.getPalette() || c == &visualsEditor.getPalette())
                 return palettePane;
             if (c == &rigEditor.getCanvas())
                 return rigCanvasPane;
             if (c == &bindingEditor.getCanvas())
                 return bindingCanvasPane;
-            if (c == &rigEditor.getInspector() || c == &bindingEditor.getSettingsPanel())
+            if (c == &visualsEditor.getCanvas())
+                return visualsCanvasPane;
+            if (c == &rigEditor.getInspector() || c == &bindingEditor.getSettingsPanel() || c == &visualsEditor.getSettingsPanel())
                 return inspectorPane;
             if (c == &activeBindings || (c == &gainStrip && view == View::perform))
                 return performPane;
@@ -652,19 +683,25 @@ private:
 
     void showView (View v)
     {
-        if (v == View::perform && split)
+        const bool alone = v == View::perform || v == View::visuals;  // not part of Split view
+        if (alone && split)
             leaveSplit();
         view = v;
-        rigEditor.setVisible (v == View::rig || (split && v != View::perform));
-        bindingEditor.setVisible (v == View::bindings || (split && v != View::perform));
+        rigEditor.setVisible (v == View::rig || split);
+        bindingEditor.setVisible (v == View::bindings || split);
+        visualsEditor.setVisible (v == View::visuals);
+        updateBellPreview();
         activeBindings.setVisible (v == View::perform);
-        gamepadView.setVisible (! split || v == View::perform);
-        midiMonitor.setVisible (! split || v == View::perform);
+        gamepadView.setVisible (! split);
+        midiMonitor.setVisible (! split);
         updateSidePanel();
         updateViewButtons();
         resized();
         repaint();
     }
+
+    /** The bell's preview: beside the Visuals canvas, and in Perform once there are visuals. */
+    void updateBellPreview() { bellPreview.setVisible (view == View::visuals || (view == View::perform && ! rig.getVisuals().isEmpty())); }
 
     /** Split view: shows the active editor's side panel, or the one whose palette (or, with
         nothing selected, canvas block) is pointed at. */
@@ -709,7 +746,7 @@ private:
             return;
         }
         split = true;
-        if (view == View::perform)
+        if (view == View::perform || view == View::visuals)
             view = View::rig;
         rigEditor.setPanelExternal (true);
         bindingEditor.setPanelExternal (true);
@@ -1117,12 +1154,12 @@ private:
 
     void updateViewButtons()
     {
-        const char* what = view == View::rig ? "rig" : view == View::bindings ? "bind" : "perf";
-        viewButton.setButtonText (split ? "View: split" : view == View::rig ? "View: rig" : view == View::bindings ? "View: bindings" : "View: perform");
+        const char* what = view == View::rig ? "rig" : view == View::bindings ? "bind" : view == View::visuals ? "vfx" : "perf";
+        viewButton.setButtonText (split ? "View: split" : view == View::rig ? "View: rig" : view == View::bindings ? "View: bindings" : view == View::visuals ? "View: visuals" : "View: perform");
         if (split)
             viewButton.setIndicator (0, 2);
         else
-            viewButton.setIndicator (view == View::rig ? 0 : view == View::bindings ? 1 : 2, 1);
+            viewButton.setIndicator (static_cast<int> (view), 1);
         learnButton.setButtonText (bindingEditor.isLearning() ? "Learn: ON" : "Learn: off");
         aiButton.setButtonText (! aiControl.isEnabled() ? "AI: off" : aiClients.empty() ? "AI: ON" : "AI: live");
         loadButton.setButtonText (yup::String ("Load ") + what + "...");
@@ -1175,8 +1212,9 @@ private:
         const auto v = view;
         const auto documents = yup::File::getSpecialLocation (yup::File::userDocumentsDirectory);
         if (v == View::perform)
-            // ... or only the visuals, until the Visuals canvas has a Load button of its own (PLAN_VFX 14c)
-            chooser = yup::FileChooser::create ("Load a performance or visuals", RigSession::getFactoryDirectory(), "*.tubaperf.json;*.tubavfx.json");
+            chooser = yup::FileChooser::create ("Load a performance", RigSession::getFactoryDirectory(), "*.tubaperf.json");
+        else if (v == View::visuals)
+            chooser = yup::FileChooser::create ("Load visuals", documents, "*.tubavfx.json");
         else if (v == View::bindings)
             chooser = yup::FileChooser::create ("Load bindings", documents, "*.tubabind.json");
         else
@@ -1185,22 +1223,21 @@ private:
         {
             if (alive == nullptr || ! success || results.isEmpty())
                 return;  // window closed (e.g. quit) while the dialog was open
-            const bool visualsOnly = v == View::perform && results[0].getFileName().endsWithIgnoreCase (".tubavfx.json");
-            const auto r = visualsOnly ? rig.loadVisualsFile (results[0])
+            const auto r = v == View::visuals ? rig.loadVisualsFile (results[0])
                          : v == View::perform ? rig.loadPerformanceFile (results[0])
                          : v == View::bindings ? rig.loadBindingsFile (results[0])
                                                : rig.loadFile (results[0]);
             if (r.failed())
                 flash (r.getErrorMessage());
-            else if (visualsOnly)
-                flash ("Loaded the visuals " + results[0].getFileName().upToFirstOccurrenceOf (".", false, false));
             else
             {
                 // A newly loaded file is centred on screen (the saved scroll is for launch only)
-                if (v != View::bindings)
+                if (v == View::rig || v == View::perform)
                     rigEditor.centreNextRebuild();
-                if (v != View::rig)
+                if (v == View::bindings || v == View::perform)
                     bindingEditor.centreNextRebuild();
+                if (v == View::visuals || v == View::perform)
+                    visualsEditor.centreNextRebuild();
             }
             repaint();
         });
@@ -1240,11 +1277,12 @@ private:
     void saveRig()
     {
         const auto v = view;
-        const yup::String ext = v == View::perform ? ".tubaperf.json" : v == View::bindings ? ".tubabind.json" : ".tubarig.json";
+        const yup::String ext = v == View::perform ? ".tubaperf.json" : v == View::bindings ? ".tubabind.json" : v == View::visuals ? ".tubavfx.json" : ".tubarig.json";
         const auto name = v == View::perform ? (rig.getPerformanceName().isNotEmpty() ? rig.getPerformanceName() : rig.getName())
                         : v == View::bindings ? rig.getBindings().getTree().getProperty (bids::name, "Bindings").toString()
+                        : v == View::visuals ? rig.getVisuals().getTree().getProperty (bids::name, "Visuals").toString()
                                               : rig.getName();
-        chooser = yup::FileChooser::create (v == View::perform ? "Save the performance" : v == View::bindings ? "Save the bindings" : "Save the rig",
+        chooser = yup::FileChooser::create (v == View::perform ? "Save the performance" : v == View::bindings ? "Save the bindings" : v == View::visuals ? "Save the visuals" : "Save the rig",
                                             yup::File::getSpecialLocation (yup::File::userDocumentsDirectory).getChildFile (name + ext), "*.json");
         chooser->browseForFileToSave ([this, alive = SafePointer<yup::Component> (this), v, ext] (bool success, const yup::Array<yup::File>& results)
         {
@@ -1253,7 +1291,8 @@ private:
             auto file = results[0];
             if (! file.getFileName().endsWithIgnoreCase (ext))
                 file = file.getSiblingFile (file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false) + ext);
-            const auto r = v == View::perform ? rig.savePerformanceAs (file) : v == View::bindings ? rig.saveBindingsAs (file) : rig.saveAs (file);
+            const auto r = v == View::perform ? rig.savePerformanceAs (file) : v == View::bindings ? rig.saveBindingsAs (file)
+                         : v == View::visuals ? rig.saveVisualsAs (file) : rig.saveAs (file);
             if (r.failed())
                 flash (r.getErrorMessage());
             repaint();
@@ -1336,6 +1375,7 @@ private:
         const bool bindingsFree = ! bindingEditor.isVisible() || bindingEditor.getCanvas().getSelection().empty();
         rigEditor.updateHover (rigEditor.isVisible() && rigFree && bindingsFree);
         bindingEditor.updateHover (bindingEditor.isVisible() && rigFree && bindingsFree);
+        visualsEditor.updateHover (visualsEditor.isVisible() && visualsEditor.getCanvas().getSelection().empty());
 
         GraphAction action;
         while (audio.getEngine().popGraphAction (action))
@@ -1365,6 +1405,15 @@ private:
             rigEditor.update (live);
         if (bindingEditor.isVisible())
             bindingEditor.update (forceRedraw);
+        if (visualsEditor.isVisible())
+            visualsEditor.update (forceRedraw);
+        if (view == View::perform && bellPreview.isVisible() == rig.getVisuals().isEmpty())
+        {
+            updateBellPreview();  // a performance with (or without) visuals was loaded
+            resized();
+        }
+        if (bellPreview.isVisible())
+            bellPreview.update (elapsedSeconds);
         if (activeBindings.isVisible())
             activeBindings.update();
         if (live || rig.getRevision() != gainStripRevision)
@@ -1418,7 +1467,11 @@ private:
     MeterBank meterBank;
     AutoGainPoll autoGains;
     RigEditor rigEditor;
+    BindingsDocument bindingsDocument;
     BindingEditor bindingEditor;
+    VisualsDocument visualsDocument;
+    BindingEditor visualsEditor;  // the Visuals canvas (PLAN_VFX 14c)
+    BellPreview bellPreview;
     GainStrip gainStrip;
     ActiveBindings activeBindings;
     GamepadView gamepadView;
@@ -1498,7 +1551,7 @@ private:
             auto r = control::engineStatus (owner.audio.getEngine(), owner.audio.isStarted(), owner.deviceStatus());
             if (! owner.bellText.empty())
                 control::set (r, "led_bell", yup::String (owner.bellText));
-            const char* views[] = { "rig", "bindings", "perform" };
+            const char* views[] = { "rig", "bindings", "visuals", "perform" };
             control::set (r, "view", owner.split ? "split" : views[static_cast<int> (owner.view)]);
             return r;
         }
@@ -1579,7 +1632,7 @@ private:
                 bindingsMarked.insert (id);
             rigEditor.setPreview (&c->rig, rigMarked);
             bindingEditor.setPreview (&c->bindings, bindingsMarked, &c->rig);
-            if (view == View::perform)
+            if (view == View::perform || view == View::visuals)
                 showView (View::rig);
         }
         candidateApplyButton.setVisible (c != nullptr);
@@ -1920,7 +1973,7 @@ public:
 private:
     void timerCallback() override
     {
-        auto& canvas = content.getRigEditor().getCanvas();
+        auto& canvas = content.getShownCanvas();
         if (! measuring)
         {
             canvas.resetPaintStats();
@@ -1937,7 +1990,7 @@ private:
         const double meanMs = s.frames > 0 ? s.totalMs / s.frames : 0.0;
         std::printf ("canvas-fps: %d boxes on screen, %.1f frames/s over %.1f s (every display frame requested); paint %.2f ms mean, %.2f ms max; longest gap %.1f ms\n",
                      static_cast<int> (canvas.getBoxes().size()), fps, elapsed, meanMs, s.maxMs, s.maxGapMs);
-        const bool pass = canvas.getBoxes().size() >= 20 && fps >= 59.0 && meanMs < 8.0;
+        const bool pass = (canvas.getBoxes().size() >= 20 || ! content.isShowingRig()) && fps >= 59.0 && meanMs < 8.0;
         std::printf ("canvas-fps: %s\n", pass ? "PASS (>= 59 fps: every display frame painted, paint under half a 60 Hz frame)" : "FAIL");
         std::fflush (stdout);
         auto* app = yup::YUPApplication::getInstance();
@@ -2157,7 +2210,7 @@ public:
         if (! args.contains ("--canvas-fps") && ! args.contains ("--gamepad-rate"))
         {
             window->restoreBounds();
-            window->getContent().restoreViewState (args.contains ("--rig"), args.contains ("--bindings"));
+            window->getContent().restoreViewState (args.contains ("--rig"), args.contains ("--bindings"), args.contains ("--visuals"));
         }
 
         window->getContent().showView (argValue ("--view"));

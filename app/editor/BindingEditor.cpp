@@ -21,14 +21,6 @@ constexpr float statusHeight = 20.0f;
 
 std::string prop (const yup::DataTree& t, const yup::Identifier& p) { return t.getProperty (p).toString().toStdString(); }
 
-std::vector<std::string> blockTypes()
-{
-    std::vector<std::string> types;
-    for (const auto& e : BindingRegistry::entries())
-        types.push_back (e.type);
-    return types;
-}
-
 CordStyle styleFor (PortType t)
 {
     switch (t)
@@ -75,14 +67,14 @@ bool atRest (const ControllerState& pad)
 }
 } // namespace
 
-BindingEditor::BindingEditor (RigSession& s, Engine& e)
+BindingEditor::BindingEditor (RigSession& s, BlockDocument& d)
     : session (s)
-    , engine (e)
-    , settings (s, e)
-    , palette (canvas, "bindings", [] {
+    , document (d)
+    , settings (s, d)
+    , palette (canvas, d.isVisuals() ? "visuals" : "bindings", [&d] {
         // One section per block group, in the order each first appears in the registry
         std::vector<Palette::Section> sections;
-        for (const auto& e : BindingRegistry::entries())
+        for (const auto& e : d.getTypes())
         {
             const std::string group = bedits::infoForType (e.type)->group;
             auto it = std::find_if (sections.begin(), sections.end(), [&] (const Palette::Section& s) { return s.name == group; });
@@ -98,19 +90,19 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     addAndMakeVisible (settings);
 
     canvas.canConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
-    { return bedits::canWire (session.getBindings(), from, fp, to, tp); };
+    { return bedits::canWire (document.get(), from, fp, to, tp); };
     canvas.canDropOnCords = [this] (const std::string& id, const std::vector<int>& touched)
-    { return bedits::insertableCords (session.getBindings(), id, touched); };
+    { return bedits::insertableCords (document.get(), id, touched); };
     palette.canDropOnCords = [this] (const Palette::Item& item, const std::vector<int>& touched)
-    { return bedits::insertableCordsForType (session.getBindings(), item.type, touched); };
+    { return bedits::insertableCordsForType (document.get(), item.type, touched); };
     canvas.onDroppedOnCords = [this] (const std::string& id, const std::vector<int>& wires)
     {
-        if (bedits::insertOnCords (session.getBindingsForEdit(), id, wires))
+        if (bedits::insertOnCords (document.getForEdit(), id, wires))
             commit();
     };
     canvas.onExtract = [this] (const std::string& id)
     {
-        if (! bedits::canExtract (session.getBindings(), id) || ! bedits::extractBlock (session.getBindingsForEdit(), id))
+        if (! bedits::canExtract (document.get(), id) || ! bedits::extractBlock (document.getForEdit(), id))
             return false;
         commit();
         return true;
@@ -132,19 +124,19 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
         const auto size = canvas.boxBounds (probe);
         const auto at = canvas.screenToCanvas (p);
         const auto id = add (type, { std::round (at.getX() - size.getWidth() * 0.5f), std::round (at.getY() - size.getHeight() * 0.5f) }, {});
-        if (! drop.empty() && ! id.empty() && bedits::insertOnCords (session.getBindingsForEdit(), id, drop))
+        if (! drop.empty() && ! id.empty() && bedits::insertOnCords (document.getForEdit(), id, drop))
             commit();
     };
     settings.onCommitted = [this] { rebuild(); canvas.takeKeyboardFocus(); };
 
     canvas.onConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
     {
-        if (bedits::connect (session.getBindingsForEdit(), from, fp, to, tp))
+        if (bedits::connect (document.getForEdit(), from, fp, to, tp))
             commit();
     };
     canvas.onDisconnect = [this] (int wire)
     {
-        bedits::disconnect (session.getBindingsForEdit(), wire);
+        bedits::disconnect (document.getForEdit(), wire);
         commit();
     };
     canvas.onMoved = [this] (const std::vector<std::pair<std::string, yup::Point<float>>>& moved)
@@ -152,13 +144,13 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
         std::vector<std::pair<std::string, std::pair<float, float>>> moves;
         for (const auto& [id, pos] : moved)
             moves.push_back ({ id, { pos.getX(), pos.getY() } });
-        bedits::moveBlocks (session.getBindingsForEdit(), moves);  // one undo step for the whole selection
-        session.commitBindings (false);
-        shownRevision = session.getBindingRevision();
+        bedits::moveBlocks (document.getForEdit(), moves);  // one undo step for the whole selection
+        document.commit (false);
+        shownRevision = document.getRevision();
     };
     canvas.onDelete = [this] (const std::vector<std::string>& ids)
     {
-        bedits::deleteBlocks (session.getBindingsForEdit(), ids);
+        bedits::deleteBlocks (document.getForEdit(), ids);
         commit();
     };
     canvas.onKey = [this] (const yup::KeyPress& key) { return handleKey (key); };
@@ -166,7 +158,7 @@ BindingEditor::BindingEditor (RigSession& s, Engine& e)
     canvas.onBoxMenu = [this] (const std::string& id, yup::Point<float>)
     {
         const auto block = shown().findBlock (yup::String (id));
-        if (! block.isValid() || prop (block, bids::type) != "Target" || ! onShowRigBlock)
+        if (! block.isValid() || (prop (block, bids::type) != "Target" && ! document.isVisuals()) || ! onShowRigBlock)
             return;
         if (const auto node = block.getProperty ("node").toString().toStdString(); ! node.empty())
             onShowRigBlock (node);
@@ -217,8 +209,8 @@ void BindingEditor::arrange (int how)
             moves.push_back ({ selected[i].first, { to[i].x, to[i].y } });
     if (moves.empty())
         return;
-    bedits::moveBlocks (session.getBindingsForEdit(), moves);
-    session.commitBindings (false);
+    bedits::moveBlocks (document.getForEdit(), moves);
+    document.commit (false);
     rebuild();
 }
 
@@ -226,9 +218,9 @@ void BindingEditor::tidy()
 {
     const auto& sel = canvas.getSelection();
     const std::set<std::string> only = sel.size() >= 2 ? std::set<std::string> (sel.begin(), sel.end()) : std::set<std::string> {};
-    if (layout::tidyBindings (session.getBindingsForEdit(), only, &session.getModel()).empty())
+    if (layout::tidyBindings (document.getForEdit(), only, &session.getModel()).empty())
         return;
-    session.commitBindings (false);
+    document.commit (false);
     rebuild();
 }
 
@@ -254,7 +246,7 @@ void BindingEditor::paint (yup::Graphics& g)
     g.strokeLine (0.0f, status.getY() + 0.5f, getWidth(), status.getY() + 0.5f);
 
     const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f);
-    const auto error = engine.getBindingError();
+    const auto error = document.getError();
     yup::String message;
     yup::Color colour = dim;
     if (! error.empty())
@@ -262,7 +254,7 @@ void BindingEditor::paint (yup::Graphics& g)
     else if (learning)
         message = "LEARN: move a gamepad control to add its source, or click a parameter in the Rig view to add a target", colour = blue;
     else if (! unresolved.empty())
-        message = yup::String (static_cast<int> (unresolved.size())) + " block(s) red: target not in the rig, or MIDI device not on; they do nothing", colour = red;
+        message = yup::String (static_cast<int> (unresolved.size())) + (document.isVisuals() ? " block(s) red: what they read isn't there" : " block(s) red: target not in the rig, or MIDI device not on; they do nothing"), colour = red;
     else
         message = "drag blocks from the palette; outlet -> inlet to wire; right-click for Add";
     g.setFillColor (colour);
@@ -271,14 +263,14 @@ void BindingEditor::paint (yup::Graphics& g)
 
 void BindingEditor::commit()
 {
-    session.commitBindings();
+    document.commit();
     rebuild();
 }
 
 void BindingEditor::rebuild()
 {
     const bool first = shownRevision < 0;
-    shownRevision = session.getBindingRevision();
+    shownRevision = document.getRevision();
     shownRigRevision = session.getRevision();
     shownTargetNames = targetNames();
 
@@ -362,8 +354,8 @@ void BindingEditor::showHelp()
 
 void BindingEditor::update (bool live)
 {
-    auto nowUnresolved = engine.getUnresolvedTargets();
-    if (session.getBindingRevision() != shownRevision || nowUnresolved != unresolved)
+    auto nowUnresolved = document.getUnresolved();
+    if (document.getRevision() != shownRevision || nowUnresolved != unresolved || (centrePending && canvas.getWidth() > 0.0f))
     {
         unresolved = std::move (nowUnresolved);
         rebuild();
@@ -380,7 +372,7 @@ void BindingEditor::update (bool live)
         }
     }
     // The number boxes repaint when a value moves (or a square's blink starts or ends)
-    auto nowValues = engine.getBindingValues();
+    auto nowValues = document.getValues();
     const auto sameSignals = [] (const std::vector<Signal>& a, const std::vector<Signal>& b)
     {
         return std::equal (a.begin(), a.end(), b.begin(), b.end(), [] (const Signal& x, const Signal& y) { return x.x == y.x && x.y == y.y; });
@@ -392,7 +384,7 @@ void BindingEditor::update (bool live)
     // A changed edge count means the value went on since the last frame: hold its square lit.
     // A count back at 0 is a recompile (counts restart), not a pulse.
     const double now = yup::Time::getMillisecondCounterHiRes();
-    const auto edges = engine.getBindingEdges();
+    const auto edges = document.getEdges();
     for (const auto& [id, counts] : edges)
     {
         auto& b = blinks[id];
@@ -422,7 +414,7 @@ void BindingEditor::update (bool live)
 void BindingEditor::paintValues (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r)
 {
     const auto it = values.find (box.id);
-    const auto* info = bedits::infoFor (session.getBindings(), box.id);
+    const auto* info = bedits::infoFor (document.get(), box.id);
     if (preview != nullptr || it == values.end() || info == nullptr)
         return;
     const float z = canvas.getZoom();
@@ -436,6 +428,8 @@ void BindingEditor::paintValues (yup::Graphics& g, const CanvasBox& box, yup::Re
     {
         const auto v = it->second[k];
         const auto type = ports[k].type;
+        if (type == PortType::look)
+            continue;  // the bell's preview shows it
         if (type == PortType::gate || type == PortType::trigger)
         {
             const yup::Rectangle<float> t (x, y, h, h);
@@ -476,7 +470,7 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
         return false;
     if (preview != nullptr && key.getKey() != yup::KeyPress::textAKey)
         return true;  // read-only: nothing that edits
-    auto& model = session.getBindingsForEdit();
+    auto& model = document.getForEdit();
     const int k = key.getKey();
     if (mods.isShiftDown() && mods.isAltDown() && (k == yup::KeyPress::textHKey || k == yup::KeyPress::textVKey))
         arrange (k == yup::KeyPress::textHKey ? 1 : 2);
@@ -531,7 +525,9 @@ constexpr int tidyItem = 1000000;  // above every Add item
 void BindingEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen)
 {
     // One submenu per group, as the palette (a block with no group would go in the menu itself)
-    const auto types = blockTypes();
+    std::vector<std::string> types;
+    for (const auto& e : document.getTypes())
+        types.push_back (e.type);
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
     menu->addItem ("Tidy layout", tidyItem);
     menu->addSeparator();
@@ -562,7 +558,7 @@ void BindingEditor::showAddMenu (yup::Point<float> canvasPos, yup::Point<float> 
 
 std::string BindingEditor::add (const std::string& type, yup::Point<float> at, const std::vector<std::pair<std::string, yup::var>>& blockSettings, bool learnt)
 {
-    auto& model = session.getBindingsForEdit();
+    auto& model = document.getForEdit();
     if (bedits::infoForType (type) == nullptr)
         return {};
     const auto id = bedits::uniqueId (model, type);
@@ -580,7 +576,7 @@ std::string BindingEditor::add (const std::string& type, yup::Point<float> at, c
 
 void BindingEditor::highlight (const std::set<std::string>& ids)
 {
-    if (session.getBindingRevision() != shownRevision)
+    if (document.getRevision() != shownRevision)
         rebuild();  // hidden editors don't update: the boxes may be stale
     if (canvas.isShowing())
         canvas.reveal (ids);

@@ -99,7 +99,7 @@ class FromBindingsBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("FromBindings", {}, { { "value", P::value }, { "gate", P::gate }, { "trigger", P::trigger } },
-                          { { "name", K::text, "", 0, "", true } },
+                          { { "name", K::toVisuals, "", 0, "", true } },
                           "what a To Visuals block in the Bindings sends", "Sources")
 
     std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
@@ -204,7 +204,8 @@ class LedBellBlock final : public BindingBlock
 public:
     TUBARIG_BINDING_INFO ("LedBell", { { "look", P::look } }, {},
                           { { "on", K::choice, "on|off", 0, "", true }, { "max_brightness", K::number, "", 66.0f }, { "mask", K::choice, "angle|index" },
-                            { "delay_ms", K::number, "", 0.0f }, { "usb_serial", K::text } },
+                            { "delay_ms", K::number, "", 0.0f }, { "usb_serial", K::text }, { "layout", K::choice, "spiral|spokes" },
+                            { "strips", K::number, "", 8.0f }, { "strip_leds", K::number, "", 26.0f } },
                           "the LED bell on a USB port", "Output")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
@@ -214,8 +215,13 @@ public:
         c.num[1] = std::clamp (s.num ("max_brightness", 66.0f), 0.0f, 100.0f) * 0.01f;
         c.num[2] = static_cast<float> (std::max (0, mask));
         c.num[3] = std::clamp (s.num ("delay_ms", 0.0f), 0.0f, maxDelayMs);
+        const int layout = choiceIndex ("spiral|spokes", s.str ("layout", "spiral"));
+        if (layout == 1)
+            c.num[2] = 0.0f;  // counting from the center means nothing on straight strips (PLAN_VFX §7)
         if (on < 0)
             return "on: on or off";
+        if (layout < 0)
+            return "layout: spiral or spokes";
         return mask < 0 ? "mask: angle or index" : "";
     }
 

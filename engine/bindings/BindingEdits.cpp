@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingEdits.h"
+#include "engine/visuals/VisualBlocks.h"
 
 #include "engine/graph/RigEdits.h"
 
@@ -69,6 +70,8 @@ const BindingBlockInfo* infoForType (const std::string& type)
     auto& p = probes[type];
     if (p == nullptr)
         p = BindingRegistry::create (type);
+    if (p == nullptr)
+        p = VisualRegistry::create (type);  // the Visuals canvas's own
     return p != nullptr ? &p->info() : nullptr;
 }
 

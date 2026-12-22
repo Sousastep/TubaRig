@@ -16,7 +16,7 @@ namespace tubarig
 namespace
 {
 const yup::Color &ink = theme::colors.ink, &paper = theme::colors.surface, &dim = theme::colors.dim, &red = theme::colors.red;
-constexpr float rowHeight = 20.0f, keyWidth = 80.0f, descriptionTop = 40.0f;
+constexpr float rowHeight = 20.0f, descriptionTop = 40.0f;
 
 yup::Font panelFont() { return yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f); }
 yup::Font descriptionFont() { return panelFont().withHeight (10.0f); }
@@ -44,24 +44,29 @@ std::string prop (const yup::DataTree& t, const char* key) { return t.getPropert
 yup::String unresolvedText (const yup::DataTree& block)
 {
     const auto node = prop (block, "node"), type = block.getProperty (bids::type).toString().toStdString();
-    if (type == "GateState" || type == "LooperState")
+    if (type == "FromBindings")
     {
-        const char* what = type == "GateState" ? "Noise Gate" : "Looper";
+        const auto name = prop (block, "name");
+        return name.empty() ? yup::String ("choose a To Visuals block (name)") : yup::String ("no To Visuals named ") + name + " in the bindings";
+    }
+    if (type == "GateState" || type == "LooperState" || type == "FromRig")
+    {
+        const char* what = type == "GateState" ? "Noise Gate" : type == "FromRig" ? "VFX Send" : "Looper";
         return node.empty() ? yup::String ("choose a ") + what + " (node)" : yup::String ("no ") + what + " " + node + " in the rig";
     }
     return yup::String ("no ") + node + "." + prop (block, "param") + " in the rig: does nothing";
 }
 } // namespace
 
-BindingSettingsPanel::BindingSettingsPanel (RigSession& s, Engine& e)
+BindingSettingsPanel::BindingSettingsPanel (RigSession& s, BlockDocument& d)
     : session (s)
-    , engine (e)
+    , document (d)
 {
     addChildComponent (editAnchor);
     editAnchor.setWantsMouseEvents (false, false);  // only places the editor: clicks reach the rows
     textEditor.onCommit = [this] (const yup::String& text)
     {
-        const auto* info = bedits::infoFor (session.getBindings(), id);
+        const auto* info = bedits::infoFor (document.get(), id);
         const int row = editRow;
         if (info == nullptr || row < 0 || row >= static_cast<int> (info->settings.size()))
             return;
@@ -76,16 +81,17 @@ BindingSettingsPanel::BindingSettingsPanel (RigSession& s, Engine& e)
 
 void BindingSettingsPanel::show (const std::string& blockId)
 {
-    if (blockId != id || session.getBindingRevision() != shownRevision || session.getRevision() != shownRigRevision)
+    if (blockId != id || document.getRevision() != shownRevision || session.getRevision() != shownRigRevision)
     {
         if (blockId != id)
         {
             textEditor.close();
             hoverSetting = hoverPort = -1;
             hoverHeader = false;
+            scroll = 0.0f;
         }
         id = blockId;
-        shownRevision = session.getBindingRevision();
+        shownRevision = document.getRevision();
         shownRigRevision = session.getRevision();  // a Target's block may have a new name
         repaint();
     }
@@ -101,19 +107,25 @@ float BindingSettingsPanel::headerHeight() const
 {
     // The id, the type, then the description wrapped on as many lines as it needs (at most 6):
     // the settings start below it, so nothing overlaps whatever the panel's width
-    const auto* info = bedits::infoFor (session.getBindings(), id);
+    const auto* info = bedits::infoFor (document.get(), id);
     const float lines = info != nullptr ? descriptionLines (*info) : 0.0f;
     return descriptionTop + lines * text::lineHeight (descriptionFont()) + 8.0f;
 }
 
 yup::Rectangle<float> BindingSettingsPanel::valueBounds (int row) const
 {
-    return { keyWidth, headerHeight() + static_cast<float> (row) * rowHeight + 2.0f, getWidth() - keyWidth - 10.0f, rowHeight - 4.0f };
+    // The names take what the longest needs (JetBrains Mono: 0.6 em a character), at most half
+    std::size_t longest = 0;
+    if (const auto* info = bedits::infoFor (document.get(), id))
+        for (const auto& spec : info->settings)
+            longest = std::max (longest, std::string (spec.key).size());
+    const float keyWidth = std::clamp (static_cast<float> (longest) * 11.0f * 0.6f + 18.0f, 80.0f, std::max (80.0f, getWidth() * 0.5f));
+    return { keyWidth, headerHeight() + static_cast<float> (row) * rowHeight + 2.0f - scroll, getWidth() - keyWidth - 10.0f, rowHeight - 4.0f };
 }
 
 yup::String BindingSettingsPanel::valueOf (const SettingSpec& spec) const
 {
-    const auto v = prop (session.getBindings().findBlock (yup::String (id)), spec.key);
+    const auto v = prop (document.get().findBlock (yup::String (id)), spec.key);
     return yup::String (v);
 }
 
@@ -132,8 +144,8 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
         paintPaletteHelp (g, font, *hovered);
         return;
     }
-    const auto block = session.getBindings().findBlock (yup::String (id));
-    const auto* info = bedits::infoFor (session.getBindings(), id);
+    const auto block = document.get().findBlock (yup::String (id));
+    const auto* info = bedits::infoFor (document.get(), id);
     g.setFillColor (ink);
     if (info == nullptr)
     {
@@ -143,22 +155,16 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
     }
 
     const float top = headerHeight();
-    text::fillLine (g, yup::String (id), font.withHeight (12.0f), { 10.0f, 4.0f, getWidth() - 20.0f, 18.0f }, yup::Justification::centerLeft);
-    g.setFillColor (dim);
-    text::fillLine (g, yup::String (info->type), font, { 10.0f, 22.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
-    if (const int lines = static_cast<int> (descriptionLines (*info)); lines > 0)
-        text::fillLines (g, yup::String (info->description), descriptionFont(),
-                         { 10.0f, descriptionTop, getWidth() - 20.0f, static_cast<float> (lines) * text::lineHeight (descriptionFont()) },
-                         yup::Justification::topLeft, lines);
-
     for (std::size_t i = 0; i < info->settings.size(); ++i)
     {
         const auto& spec = info->settings[i];
         const auto r = valueBounds (static_cast<int> (i));
         if (r.getY() >= listBottom())
             break;  // under the help panel
+        if (r.getBottom() <= top)
+            continue;  // scrolled under the header
         g.setFillColor (ink);
-        text::fillLine (g, yup::String (spec.key), font, { 10.0f, r.getY(), keyWidth - 12.0f, r.getHeight() }, yup::Justification::centerLeft);
+        text::fillLine (g, yup::String (spec.key), font, { 10.0f, r.getY(), r.getX() - 12.0f, r.getHeight() }, yup::Justification::centerLeft);
         auto v = valueOf (spec);
         bool isDefault = v.isEmpty();
         if (isDefault)
@@ -181,9 +187,9 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
     }
 
     // Ports, so wiring is easy to read
-    const float y = paintPorts (g, font, *info, top + static_cast<float> (info->settings.size()) * rowHeight + 12.0f);
+    const float y = paintPorts (g, font, *info, top + static_cast<float> (info->settings.size()) * rowHeight + 12.0f - scroll);
 
-    const auto unresolved = engine.getUnresolvedTargets();
+    const auto unresolved = document.getUnresolved();
     if (std::find (unresolved.begin(), unresolved.end(), id) != unresolved.end())
     {
         g.setFillColor (red);
@@ -193,7 +199,35 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
                                 : unresolvedText (block), font,
                           { 10.0f, y + 4.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
     }
+
+    // The header and the help panel cover what is scrolled under them
+    g.setFillColor (paper);
+    g.fillRect (yup::Rectangle<float> (1.0f, 0.0f, getWidth() - 1.0f, top - 2.0f));
+    g.setFillColor (ink);
+    text::fillLine (g, yup::String (id), font.withHeight (12.0f), { 10.0f, 4.0f, getWidth() - 20.0f, 18.0f }, yup::Justification::centerLeft);
+    g.setFillColor (dim);
+    text::fillLine (g, yup::String (info->type), font, { 10.0f, 22.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
+    if (const int lines = static_cast<int> (descriptionLines (*info)); lines > 0)
+        text::fillLines (g, yup::String (info->description), descriptionFont(),
+                         { 10.0f, descriptionTop, getWidth() - 20.0f, static_cast<float> (lines) * text::lineHeight (descriptionFont()) },
+                         yup::Justification::topLeft, lines);
+    contentHeight = y + scroll - top + 24.0f;
     paintHelp (g, font, info);
+}
+
+bool BindingSettingsPanel::mouseWheel (const yup::MouseEvent&, const yup::MouseWheelData& wheel)
+{
+    if (! paletteType.empty())
+        return false;
+    const float to = std::clamp (scroll - wheel.getDeltaY() * 20.0f, 0.0f, std::max (0.0f, contentHeight - (listBottom() - headerHeight())));
+    if (to != scroll)
+    {
+        textEditor.close();  // its row scrolls away
+        scroll = to;
+        setHover (-1, -1, false);
+        repaint();
+    }
+    return true;
 }
 
 void BindingSettingsPanel::resized()
@@ -201,6 +235,7 @@ void BindingSettingsPanel::resized()
     // The rows move when the description wraps differently
     if (std::abs (getWidth() - laidOutWidth) > 0.5f)
         textEditor.close();
+    scroll = 0.0f;
     laidOutWidth = getWidth();
 }
 
@@ -224,20 +259,23 @@ void BindingSettingsPanel::setHover (int setting, int port, bool header)
 void BindingSettingsPanel::mouseMove (const yup::MouseEvent& e)
 {
     const auto p = e.getPosition();
-    const auto* info = paletteType.empty() ? bedits::infoFor (session.getBindings(), id) : nullptr;
+    const auto* info = paletteType.empty() ? bedits::infoFor (document.get(), id) : nullptr;
     if (info == nullptr || p.getY() >= listBottom())
     {
         setHover (-1, -1, false);
         return;
     }
     int setting = -1, port = -1;
+    const bool inHeader = p.getY() < headerHeight() - 4.0f;
     for (std::size_t i = 0; i < info->settings.size(); ++i)
         if (const auto r = valueBounds (static_cast<int> (i)); p.getY() >= r.getY() - 2.0f && p.getY() < r.getBottom() + 2.0f)
             setting = static_cast<int> (i);
     for (std::size_t i = 0; i < portRows.size(); ++i)
         if (portRows[i].bounds.contains (p))
             port = static_cast<int> (i);
-    setHover (setting, port, p.getY() < headerHeight() - 4.0f);
+    if (inHeader)
+        setting = port = -1;  // the rows scroll under it
+    setHover (setting, port, inHeader);
 }
 
 void BindingSettingsPanel::mouseExit (const yup::MouseEvent&)
@@ -363,8 +401,8 @@ void BindingSettingsPanel::paintPaletteHelp (yup::Graphics& g, const yup::Font& 
 
 void BindingSettingsPanel::mouseDown (const yup::MouseEvent& e)
 {
-    const auto* info = bedits::infoFor (session.getBindings(), id);
-    if (info == nullptr || e.getPosition().getY() >= listBottom())
+    const auto* info = bedits::infoFor (document.get(), id);
+    if (info == nullptr || e.getPosition().getY() >= listBottom() || e.getPosition().getY() < headerHeight() - 4.0f)
         return;
     for (std::size_t i = 0; i < info->settings.size(); ++i)
     {
@@ -393,7 +431,7 @@ void BindingSettingsPanel::mouseDown (const yup::MouseEvent& e)
 void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float> area)
 {
     std::vector<std::pair<std::string, std::string>> items;  // value, label
-    const auto block = session.getBindings().findBlock (yup::String (id));
+    const auto block = document.get().findBlock (yup::String (id));
     const auto& rig = session.getModel().getTree();
     const auto rigNode = session.getModel().findNode (yup::String (prop (block, "node")));
     switch (spec.kind)
@@ -411,6 +449,12 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
                     const auto spoken = edits::spokenName (session.getModel(), nid);
                     items.push_back ({ nid, spoken + "  (" + (spoken != nid ? nid : rig.getChild (i).getProperty (ids::type).toString().toStdString()) + ")" });
                 }
+            break;
+        case SettingSpec::Kind::toVisuals:
+            for (const auto& name : visuals::toVisualsNames (session.getBindings()))
+                items.push_back ({ name, name });
+            if (items.empty())
+                items.push_back ({ "", "(name a ToVisuals block in Bindings)" });
             break;
         case SettingSpec::Kind::param:
             if (const auto* entry = rigNode.isValid() ? findCatalogEntry (rigNode.getProperty (ids::type).toString().toStdString(),
@@ -470,7 +514,7 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
         menu->addItem (yup::String (items[i].second), static_cast<int> (i) + 1, true, items[i].first == current || (! current.empty() && items[i].second == current));
     menu->show ([this, spec, items] (int chosen)
     {
-        if (chosen > 0)
+        if (chosen > 0 && ! items[static_cast<std::size_t> (chosen - 1)].first.empty())
             set (spec, yup::String (items[static_cast<std::size_t> (chosen - 1)].first));
     });
 }
@@ -487,20 +531,20 @@ void BindingSettingsPanel::set (const SettingSpec& spec, const yup::var& value)
         const bool chosen = v.startsWithChar (1);
         const auto identifier = chosen ? v.fromFirstOccurrenceOf ("\x01", false, false).upToFirstOccurrenceOf ("\x01", false, false) : yup::String();
         const auto name = chosen ? v.fromLastOccurrenceOf ("\x01", false, false) : v;
-        bedits::set (session.getBindingsForEdit(), id, { { spec.key, name }, { "device_id", identifier } });
+        bedits::set (document.getForEdit(), id, { { spec.key, name }, { "device_id", identifier } });
     }
     else if (spec.kind == SettingSpec::Kind::node)
     {
         // Record the node's type too, so the Target can fall back to it (§A7)
         const auto node = session.getModel().findNode (value.toString());
-        bedits::set (session.getBindingsForEdit(), id,
+        bedits::set (document.getForEdit(), id,
                      { { spec.key, value }, { "node_type", node.isValid() ? node.getProperty (ids::type) : yup::var ("") } });
     }
     else
     {
-        bedits::set (session.getBindingsForEdit(), id, spec.key, value);
+        bedits::set (document.getForEdit(), id, spec.key, value);
     }
-    session.commitBindings();
+    document.commit();
     if (onCommitted)
         onCommitted();
     repaint();

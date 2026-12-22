@@ -4,6 +4,7 @@
 #include "engine/bindings/BindingProgram.h"
 #include "engine/core/Gate.h"
 #include "engine/core/Looper.h"
+#include "engine/graph/RigModel.h"
 #include "engine/visuals/VisualBlocks.h"
 
 #include <deque>
@@ -51,6 +52,13 @@ struct Compiled
 };
 /** state: block instances kept from compile to compile, so an edit doesn't restart the show. */
 Compiled compile (const BindingDescription& description, std::uint64_t seed, BindingCompiler::State& state);
+
+/** The names of the To Visuals blocks, for From Bindings' menu. */
+std::vector<std::string> toVisualsNames (const BindingModel& bindings);
+
+/** The blocks (ids) that read a Rig block or a To Visuals block that isn't there. As the engine
+    finds them: a Rig block by its id, else the first of its type. */
+std::vector<std::string> unresolved (const VisualModel& visuals, const RigModel& rig, const BindingModel& bindings);
 } // namespace visuals
 
 } // namespace tubarig

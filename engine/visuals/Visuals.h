@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -35,6 +36,10 @@ public:
     /** The last frame made, and how many there were (any thread). */
     BellFrame getLastFrame (std::uint64_t* count = nullptr) const;
 
+    /** The blocks' live values and how often each went on, by block id (main thread, for the canvas). */
+    std::map<std::string, std::vector<Signal>> getValues() const;
+    std::map<std::string, std::vector<std::uint32_t>> getEdges() const;
+
 private:
     void run();
     double secondsNow() const;
@@ -47,6 +52,10 @@ private:
     std::unique_ptr<VisualProgram> next;
     bool hasNext = false, quit = false;
     BindingCompiler::State state;
+
+    // Held while the running program is swapped, and while its values are read. Taken before `lock`, never after
+    mutable std::mutex programLock;
+    const VisualProgram* running = nullptr;
 
     mutable std::mutex shownLock;
     BellFrame shown;

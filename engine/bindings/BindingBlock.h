@@ -54,7 +54,7 @@ struct BindingPort
 /** One setting a block reads in configure(), for the Binding editor's settings panel. */
 struct SettingSpec
 {
-    enum class Kind { choice, number, node, param, arg, text, midiIn, midiOut };  // midiIn/Out: a device menu (stores `device` and `device_id`)
+    enum class Kind { choice, number, node, param, arg, text, midiIn, midiOut, toVisuals };  // midiIn/Out: a device menu (stores `device` and `device_id`); toVisuals: the name of a To Visuals block
     const char* key;
     Kind kind;
     const char* choices = "";  // choice: "a|b|c" (first = default, unless defText names one); node: the block type its menu lists ("" = all)

@@ -7,6 +7,7 @@
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/LayoutModels.h"
 #include "engine/graph/RigEdits.h"
+#include "engine/visuals/VisualBlocks.h"
 
 #include <algorithm>
 #include <cctype>
@@ -484,6 +485,7 @@ const char* settingKind (SettingSpec::Kind k)
         case SettingSpec::Kind::node: return "rig block id";
         case SettingSpec::Kind::param: return "rig param id";
         case SettingSpec::Kind::arg: return "argument";
+        case SettingSpec::Kind::toVisuals:
         case SettingSpec::Kind::text: return "text";
         case SettingSpec::Kind::midiIn: return "MIDI input device";
         case SettingSpec::Kind::midiOut: return "MIDI output device";
@@ -511,7 +513,7 @@ var bindingPorts (const BindingBlockInfo& info, bool inputs)
 Reply describeBindingBlock (const var& args)
 {
     const auto type = argText (args, "type");
-    const auto* info = bedits::infoForType (type);
+    const auto* info = canvasOf (type) == BlockCanvas::visuals ? nullptr : bedits::infoForType (type);
     if (info == nullptr)
         return unknownType ("binding", type, bindingTypes());
 
@@ -1340,6 +1342,7 @@ std::optional<var> settingValue (const SettingSpec& spec, const var& value, std:
         case SettingSpec::Kind::node:
         case SettingSpec::Kind::param:
         case SettingSpec::Kind::arg:
+        case SettingSpec::Kind::toVisuals:
         case SettingSpec::Kind::text:
         case SettingSpec::Kind::midiIn:
         case SettingSpec::Kind::midiOut:
@@ -1448,7 +1451,7 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
     if (tool == "add_binding_block")
     {
         const auto type = argText (args, "type");
-        const auto* info = bedits::infoForType (type);
+        const auto* info = canvasOf (type) == BlockCanvas::visuals ? nullptr : bedits::infoForType (type);
         if (info == nullptr)
             return describeBindingBlock (args);  // names the right type
         std::string problem;

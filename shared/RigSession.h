@@ -10,6 +10,9 @@
 #include "engine/presets/TempoMemory.h"
 #include "engine/visuals/Visuals.h"
 
+#include <array>
+#include <map>
+
 namespace tubarig
 {
 
@@ -66,7 +69,18 @@ public:
     yup::Result loadVisualsFile (const yup::File& file);
     void loadStartupVisuals();
     const VisualModel& getVisuals() const noexcept { return visuals; }
-    void commitVisuals();
+    /** For the Visuals editor: change the visuals, then commitVisuals(). */
+    VisualModel& getVisualsForEdit() noexcept { return visuals; }
+    /** Saves current.tubavfx.json and (if recompile) runs the visuals as they are now. */
+    void commitVisuals (bool recompile = true);
+    yup::Result saveVisualsAs (const yup::File& file);
+    int getVisualsRevision() const noexcept { return visualsRevision; }
+    /** The Visuals blocks that read something that isn't in the rig or the bindings. */
+    const std::vector<std::string>& getUnresolvedVisuals() const;
+    std::map<std::string, std::vector<Signal>> getVisualValues() const;
+    std::map<std::string, std::vector<std::uint32_t>> getVisualEdges() const;
+    /** The last frame made for the bell, for the preview (on = false: no LED Bell, or it is off). */
+    BellFrame getBellFrame() const { return visualsRunner != nullptr ? visualsRunner->getLastFrame() : BellFrame {}; }
     /** Why the visuals don't run ("" = they do). */
     const std::string& getVisualsError() const noexcept { return visualsError; }
     BellPort::Status getBellStatus() const { return visualsRunner != nullptr ? visualsRunner->getBellStatus() : BellPort::Status {}; }
@@ -128,6 +142,9 @@ private:
     VisualModel visuals;
     Visuals* visualsRunner = nullptr;
     std::string visualsError;
+    int visualsRevision = 0;
+    mutable std::vector<std::string> unresolvedVisuals;  // for these revisions of the rig, bindings and visuals
+    mutable std::array<int, 3> unresolvedFor { -1, -1, -1 };
     int revision = 0;
     bool autoSave = true;
     presets::BackupRing backups, bindingBackups, visualBackups;

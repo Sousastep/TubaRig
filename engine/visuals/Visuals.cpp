@@ -79,6 +79,22 @@ BellFrame Visuals::getLastFrame (std::uint64_t* count) const
     return shown;
 }
 
+std::map<std::string, std::vector<Signal>> Visuals::getValues() const
+{
+    const std::lock_guard<std::mutex> guard (programLock);
+    if (running == nullptr)
+        return {};
+    return running->blocks->getValues();
+}
+
+std::map<std::string, std::vector<std::uint32_t>> Visuals::getEdges() const
+{
+    const std::lock_guard<std::mutex> guard (programLock);
+    if (running == nullptr)
+        return {};
+    return running->blocks->getEdges();
+}
+
 double Visuals::secondsNow() const
 {
     return std::chrono::duration<double> (std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -113,22 +129,37 @@ void Visuals::run()
         return std::move (made.program);
     };
 
+    const auto isReady = [&]
+    {
+        const std::lock_guard<std::mutex> guard (programLock);  // it may rebuild the program
+        const bool ready = player.isReady();
+        running = player.getProgram();
+        return ready;
+    };
+
     for (;;)
     {
+        std::unique_ptr<VisualProgram> fresh;
+        bool swap = false;
         {
             std::unique_lock<std::mutex> guard (lock);
             if (player.getProgram() == nullptr && ! hasNext && ! quit)
                 wake.wait (guard, [this] { return hasNext || quit; });
             if (quit)
                 break;
-            if (std::exchange (hasNext, false))
-            {
-                if (player.getProgram() == nullptr)
-                    for (VisualSnapshot old; engine.getVisualQueue().pop (old);)
-                    {
-                    }
-                player.setProgram (std::move (next));
-            }
+            swap = std::exchange (hasNext, false);
+            if (swap)
+                fresh = std::move (next);
+        }
+        if (swap)
+        {
+            if (player.getProgram() == nullptr)
+                for (VisualSnapshot old; engine.getVisualQueue().pop (old);)
+                {
+                }
+            const std::lock_guard<std::mutex> guard (programLock);
+            player.setProgram (std::move (fresh));
+            running = player.getProgram();
         }
         if (player.getProgram() == nullptr)
         {
@@ -160,7 +191,7 @@ void Visuals::run()
         double wait = frameSeconds;
         if (now - lastArrival <= stalled)
         {
-            while (player.isReady())
+            while (isReady())
             {
                 const double early = (player.getNextSample() - pace.position (now)) / player.getSampleRate();
                 if (early > 0.0)
@@ -199,6 +230,10 @@ void Visuals::run()
         }
         std::unique_lock<std::mutex> guard (lock);
         wake.wait_for (guard, std::chrono::duration<double> (std::max (0.0005, wait)), [this] { return hasNext || quit; });
+    }
+    {
+        const std::lock_guard<std::mutex> guard (programLock);
+        running = nullptr;
     }
     if (port != nullptr)
         port->release();

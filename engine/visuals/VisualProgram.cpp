@@ -85,4 +85,53 @@ Compiled compile (const BindingDescription& description, std::uint64_t seed, Bin
     return { std::move (result), {} };
 }
 
+namespace
+{
+std::string text (const yup::DataTree& t, const char* key) { return t.getProperty (yup::Identifier (key)).toString().toStdString(); }
+} // namespace
+
+std::vector<std::string> toVisualsNames (const BindingModel& bindings)
+{
+    std::vector<std::string> names;
+    const auto& tree = bindings.getTree();
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+        if (const auto block = tree.getChild (i); block.getType() == bids::Block && text (block, "type") == "ToVisuals")
+            if (const auto name = text (block, "name"); ! name.empty() && std::find (names.begin(), names.end(), name) == names.end())
+                names.push_back (name);
+    return names;
+}
+
+std::vector<std::string> unresolved (const VisualModel& visualModel, const RigModel& rig, const BindingModel& bindings)
+{
+    std::vector<std::string> missing;
+    const auto names = toVisualsNames (bindings);
+    const auto& nodes = rig.getTree();
+    const auto& tree = visualModel.getTree();
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+    {
+        const auto block = tree.getChild (i);
+        if (block.getType() != bids::Block)
+            continue;
+        const auto type = text (block, "type");
+        bool found = true;
+        if (type == "FromBindings")
+            found = std::find (names.begin(), names.end(), text (block, "name")) != names.end();
+        else if (type == "FromRig" || type == "LooperState" || type == "GateState")
+        {
+            const std::string wanted = type == "FromRig" ? "VFX Send" : type == "LooperState" ? "Looper" : "Noise Gate";
+            const auto id = text (block, "node"), nodeType = text (block, "node_type");
+            found = false;
+            const auto byId = rig.findNode (yup::String (id));
+            if (byId.isValid())
+                found = text (byId, "type") == wanted;  // of another type: nothing to read
+            else if (nodeType == wanted)
+                for (int n = 0; n < nodes.getNumChildren() && ! found; ++n)
+                    found = nodes.getChild (n).getType() == ids::Node && text (nodes.getChild (n), "type") == wanted;
+        }
+        if (! found)
+            missing.push_back (text (block, "id"));
+    }
+    return missing;
+}
+
 } // namespace tubarig::visuals

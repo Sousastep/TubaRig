@@ -45,6 +45,33 @@ void BindingProgram::tick (const ControllerState& pad, float dt, GraphActionQueu
     }
 }
 
+std::map<std::string, std::vector<Signal>> BindingProgram::getValues() const
+{
+    std::map<std::string, std::vector<Signal>> values;
+    for (std::size_t i = 0; i < steps.size(); ++i)
+    {
+        auto& v = values[ids[i]];
+        for (int k = 0; k < monitorCount[i]; ++k)
+        {
+            const auto at = static_cast<std::size_t> ((monitorFirst[i] + k) * 2);
+            v.push_back ({ monitor[at].load (std::memory_order_relaxed), monitor[at + 1].load (std::memory_order_relaxed) });
+        }
+    }
+    return values;
+}
+
+std::map<std::string, std::vector<std::uint32_t>> BindingProgram::getEdges() const
+{
+    std::map<std::string, std::vector<std::uint32_t>> edges;
+    for (std::size_t i = 0; i < steps.size(); ++i)
+    {
+        auto& e = edges[ids[i]];
+        for (int k = 0; k < monitorCount[i]; ++k)
+            e.push_back (monitorEdges[static_cast<std::size_t> (monitorFirst[i] + k)].load (std::memory_order_relaxed));
+    }
+    return edges;
+}
+
 Signal BindingProgram::getOutput (const std::string& id, int port) const
 {
     for (std::size_t i = 0; i < steps.size(); ++i)

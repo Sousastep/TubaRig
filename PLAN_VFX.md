@@ -1,7 +1,7 @@
 # TubaRig: visuals for an LED bell (milestone 14)
 
 **Date:** 2026-12-21. From the human's request and answers, and a reading of SousaVFX and SousaFX.
-**Status:** 14a and 14b done (2026-12-22); 14c is next, when the human asks.
+**Status:** 14a, 14b and 14c done (2026-12-22); 14d is next, when the human asks.
 
 **Goal.** TubaRig drives the human's LED sousaphone bell, doing what `SousaVFX.rnbopat` does today, but
 built from a few blocks that are easy to read and change. It runs on the Mac and on the Raspberry
@@ -237,7 +237,8 @@ The canvas needs one new cord type, `look`, from Look to Scenes.
 draws from a list of six), and Scenes draws from the allowed Looks directly instead of retrying (same odds).
 "Playback playing" (CC 81) is dropped: the patch receives it but nothing uses it.
 
-**Preview.** A drawing of the bell on the canvas and, smaller, in Perform. It needs TubaRig to calculate the pixels
+**Preview** (built in 14c: right column of the Visuals view, and at its bottom in Perform; the layout is a setting of
+the LED Bell block). A drawing of the bell on the canvas and, smaller, in Perform. It needs TubaRig to calculate the pixels
 too: port the firmware's palette, 13 palette patterns and pinwheel mask to
 `engine/visuals/BellRenderer`. It is a guide; the bell is the truth for color and brightness.
 

@@ -521,3 +521,30 @@ red, and it comes back by itself within about 2 s. Quit: dark. With Max's serial
 - From Rig names a VFX Send by its block id (`vfx send3`), not its name; the canvas will offer a menu.
 - An edit of the visuals' sources recompiles the rig (it sounds the same). A fresh start (Rec, a replay) restarts the show, so a take's show repeats.
 - Test the port only through `BellPort`'s finder argument: `Visuals` with a default `BellPort` lights the real bell.
+
+## 14c: the Visuals canvas and the bell preview — 2026-12-22
+
+**Built** (`PLAN_VFX.md` §5, §8).
+- **View: visuals**, between bindings and perform: a third canvas with its own palette, edited like the Bindings (drag, wire, insert, undo, Tidy,
+  live values, help). **Load vfx... / Save vfx...** there (`*.tubavfx.json`); Perform's Load takes only performances again.
+- One editor for both canvases: `BindingEditor` and its settings panel work on a `BlockDocument` (`app/editor/BlockDocument.h`).
+- From Rig's `node` is a menu of the VFX Sends, From Bindings' `name` a menu of the To Visuals blocks. A block whose source is missing is red. Right-click a
+  From Rig: its VFX Send is shown in the Rig.
+- **Preview** (`app/ui/BellPreview`): beside the canvas, and smaller in Perform once there are visuals. It draws the frames the bell gets, plugged in or not.
+  `engine/visuals/BellRenderer` calculates the LEDs as the firmware does; `tests/fixtures/bell` holds 52 frames made by the firmware's own headers
+  (`scripts/bell-reference.cpp`), and all match bit for bit on the Mac. Not drawn: the firmware's 40 W limit (a very bright bell is dimmer than the preview).
+- LED Bell has `layout` (spiral, spokes), `strips`, `strip_leds`: where the preview puts the LEDs. Spokes always use the angle mask.
+- The settings panel (Bindings too) scrolls, and its names get the room they need: Manual Look has more settings than fit.
+
+**Checked.** 979 tests (981 with RTSan), the 26 RTSan renders, `swap-test`. `replay-test` failed once in 4 runs: *full-chain*'s in-app replay had 1289 dropouts (its
+offline replay was exact); the next 3 runs passed; not explained further. `just canvas-fps`: 60 fps, also with `--view visuals`. By hand in a scratch copy: add, wire,
+undo, menu, typing a value, scrolling. The preview hasn't been compared with the real bell.
+
+**Try.** `just run`, view Visuals, Load vfx..., `build-visuals/Bell follows the tuba.tubavfx.json`. Play: the preview should move as the bell does. Click ManualLook, set `divisions` to
+5: both change at once; Cmd+Z takes it back. Set LED Bell's `layout` to spokes: only the preview changes places.
+
+**Gotchas.**
+- `view-state.txt` and `ui-zoom.txt` have more numbers now (visuals canvas last); older files still load.
+- Split view stays Rig + Bindings; the AI tools don't see or edit the Visuals.
+- `ControlRenderPool.CapAndCancel` fails under `nice` (also `nice just test-linux` on the Pi): run it alone, un-niced.
+- `Visuals::programLock` is taken before `lock`, never after.

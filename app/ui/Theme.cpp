@@ -28,6 +28,8 @@ Colors fromHex (const PaletteHex& p) noexcept
         yup::Color (p.mod),
         yup::Color (p.meterYellow),
         yup::Color (p.meterOrange),
+        yup::Color (p.bell),
+        yup::Color (p.bellUnlit),
     };
 }
 

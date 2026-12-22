@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // QA pass B: align / distribute maths, grouped moves (one undo step), and the hover texts for
 // binding blocks (settings panel) and every port of every block (canvas tooltips).
+#include "engine/visuals/VisualBlocks.h"
 #include "engine/bindings/BindingDescriptions.h"
 #include "engine/bindings/BindingEdits.h"
 #include "engine/graph/Arrange.h"
@@ -101,7 +102,11 @@ TEST (BindingDescriptions, EveryBlockSettingAndPortIsDescribed)
 {
     // The settings panel's hover help and the canvas tooltips: every block, setting, inlet and
     // outlet has a text that fits the panel, in ASCII
-    for (const auto& e : BindingRegistry::entries())
+    auto all = BindingRegistry::entries();
+    for (const auto& e : VisualRegistry::entries())  // the Visuals canvas's
+        if (canvasOf (e.type) == BlockCanvas::visuals)
+            all.push_back (e);
+    for (const auto& e : all)
     {
         const auto* info = bedits::infoForType (e.type);
         ASSERT_NE (info, nullptr);

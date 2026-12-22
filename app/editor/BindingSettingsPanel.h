@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "shared/RigSession.h"
+#include "app/editor/BlockDocument.h"
 
 #include <yup_gui_widgets/yup_gui_widgets.h>
 
@@ -20,7 +20,7 @@ namespace tubarig
 class BindingSettingsPanel final : public yup::Component
 {
 public:
-    BindingSettingsPanel (RigSession& session, Engine& engine);
+    BindingSettingsPanel (RigSession& session, BlockDocument& document);
 
     void show (const std::string& blockId);
 
@@ -38,6 +38,7 @@ public:
     void mouseDown (const yup::MouseEvent& e) override;
     void mouseMove (const yup::MouseEvent& e) override;
     void mouseExit (const yup::MouseEvent& e) override;
+    bool mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel) override;
 
 private:
     yup::Rectangle<float> valueBounds (int row) const;
@@ -65,7 +66,7 @@ private:
     bool hoverHeader = false;
 
     RigSession& session;
-    Engine& engine;
+    BlockDocument& document;
     std::string id;
     std::string paletteType;  // hovered in the palette
     int shownRevision = -1, shownRigRevision = -1;
@@ -73,6 +74,7 @@ private:
     yup::InPlaceTextEditor textEditor;
     yup::Component editAnchor;
     int editRow = -1;
+    float scroll = 0.0f, contentHeight = 0.0f;  // the settings and ports scroll between the header and the help
     float laidOutWidth = 0.0f;  // the setting the text editor is open on
 };
 

@@ -24,6 +24,7 @@ struct Colors
     yup::Color blue, red, green;                 // selection/active, error/clip, play/low meter
     yup::Color mod;                              // modulation ports and cords (Rig view)
     yup::Color meterYellow, meterOrange;         // GainStrip RMS zones
+    yup::Color bell, bellUnlit;                  // the LED bell preview
 };
 
 extern Colors colors;

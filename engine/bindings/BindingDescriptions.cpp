@@ -353,6 +353,63 @@ const std::vector<Block>& all()
             { "in:gate", "On or off, passed on as a gate." },
             { "in:trigger", "Each firing is passed on once." } } },
 
+        // The Visuals canvas's own (engine/visuals/VisualBlocks)
+        { "FromRig", "What a VFX Send in the Rig sends, 0 to 1: how loud something is, or how open a filter is. Put a VFX Send "
+                     "in the Rig first, then choose it here.",
+          { { "node", "Which VFX Send. Right-click this block to find it in the Rig." },
+            { "node_type", "Filled in by itself: if that VFX Send is gone, the first one in the rig is used." },
+            { "out:value", "The VFX Send's value, 0 to 1. It rests at 0 while the audio is off." } } },
+        { "FromBindings", "What a ToVisuals block on the Bindings canvas passes on, e.g. a button or a stick. The buttons "
+                          "themselves are wired there.",
+          { { "name", "Which ToVisuals block, by its name." },
+            { "out:value", "Its value." },
+            { "out:gate", "On while its gate is on (at least one frame, however short the press)." },
+            { "out:trigger", "Fires once for each of its triggers." } } },
+        { "ManualLook", "Every setting of the picture in one block. A setting stays as you type it until a wire goes into the "
+                        "inlet of the same name: then the wire moves it. Wire look into the LED Bell.",
+          { { "brightness", "How bright it is, 0 to 1. The LED Bell's max_brightness still limits it." },
+            { "radius", "How far out from the middle it is lit: 0 is only the middle, 1 all the way to the rim." },
+            { "width", "How much of each arm is lit: 0 nothing, 1 the arms touch." },
+            { "curve", "Bends the arms into a swirl: 0 straight, -1 and 1 bent the most, each to its own side." },
+            { "divisions", "How many arms. Whole numbers are clean; in between there is a seam. Around 4 it sends 3 or 5 "
+                           "instead, as four bent arms look like a swastika." },
+            { "rotation", "Turns the arms, in arms: 1 moves each arm to where the next one was, so it looks like 0." },
+            { "gradient", "Moves the colors along: 1 is once through all of them, so it looks like 0." },
+            { "hue", "The first color: 0 red, 0.25 yellow, 0.38 green, 0.63 blue, 0.75 purple, 1 red again." },
+            { "rotation_speed", "Turns the arms by itself, in arms per bar at the tempo. Below 0: the other way." },
+            { "gradient_speed", "Moves the colors by itself, in times through per bar. Below 0: the other way." },
+            { "fade_in", "How bright each arm is at its first edge: 1 a hard edge, 0 it fades in from dark." },
+            { "fade_out", "How bright each arm is at its other edge: 1 a hard edge, 0 it fades out to dark." },
+            { "peak", "Where an arm is brightest, from its first edge (0) to its last (1). You only see it with a fade." },
+            { "pattern", "Which way the colors run: along the arms, outward, around, or straight across. The preview only "
+                         "hints at the last six, from rainbow on." },
+            { "hue_span", "How many colors: 0 one color, 1 the whole rainbow, starting at hue." },
+            { "volume", "How bright the colors themselves are, 0 to 1." },
+            { "volume_swing", "Makes some of the colors brighter and others darker, 0 to 1." },
+            { "saturation", "0 white, 1 full color." },
+            { "in:brightness", "Moves the brightness, 0 to 1." },
+            { "in:radius", "Moves the radius, 0 to 1." },
+            { "in:width", "Moves the width, 0 to 1." },
+            { "in:curve", "Moves the curve, -1 to 1 (0 straight)." },
+            { "in:divisions", "Sets the number of arms." },
+            { "in:rotation", "Turns the arms, on top of rotation_speed." },
+            { "in:gradient", "Moves the colors, on top of gradient_speed." },
+            { "in:hue", "Moves the first color, 0 to 1." },
+            { "out:look", "The whole picture. Wire it into the LED Bell." } } },
+        { "LedBell", "The bell on the USB port. What comes into look is what it shows; with nothing wired it is dark. It finds "
+                     "the bell by itself, also after the cable was out.",
+          { { "on", "off: the bell goes dark, and other programs (Max) can use its port." },
+            { "max_brightness", "The brightest it may get, in %. Everything is scaled down to it." },
+            { "mask", "How the arms are cut. angle: like a pie, with a seam unless divisions is whole. index: along the spiral, "
+                      "never a seam, in moire patterns." },
+            { "delay_ms", "Shows everything this much later, up to 500 ms, to line it up with the sound." },
+            { "usb_serial", "Only with two bells plugged in: the USB serial number of the one to use. Empty: the first found." },
+            { "layout", "Where the LEDs are. For now only the preview here follows it: spiral is the sousaphone bell, spokes "
+                        "are straight strips from the middle to the rim." },
+            { "strips", "spokes: how many strips." },
+            { "strip_leds", "spokes: how many LEDs each strip has." },
+            { "in:look", "What to show, from a Look." } } },
+
         // OSC
         { "OscSend", "Sends a value to another program as an OSC message over the network (UDP): e.g. to a program "
                      "driving LEDs.",

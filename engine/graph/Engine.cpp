@@ -337,37 +337,20 @@ std::vector<std::string> Engine::getUnresolvedTargets() const
 std::map<std::string, std::vector<Signal>> Engine::getBindingValues() const
 {
     // The current snapshot can't be retired while compileLock is held (publish takes it)
-    std::map<std::string, std::vector<Signal>> values;
     const std::lock_guard<std::mutex> guard (compileLock);
     const auto* snapshot = current.load (std::memory_order_acquire);
     if (snapshot == nullptr || snapshot->bindings == nullptr)
-        return values;
-    const auto& p = *snapshot->bindings;
-    for (std::size_t i = 0; i < p.steps.size(); ++i)
-    {
-        auto& v = values[p.ids[i]];
-        for (int k = 0; k < p.monitorCount[i]; ++k)
-            v.push_back ({ p.monitor[static_cast<std::size_t> ((p.monitorFirst[i] + k) * 2)].load (std::memory_order_relaxed),
-                           p.monitor[static_cast<std::size_t> ((p.monitorFirst[i] + k) * 2 + 1)].load (std::memory_order_relaxed) });
-    }
-    return values;
+        return {};
+    return snapshot->bindings->getValues();
 }
 
 std::map<std::string, std::vector<std::uint32_t>> Engine::getBindingEdges() const
 {
-    std::map<std::string, std::vector<std::uint32_t>> edges;
     const std::lock_guard<std::mutex> guard (compileLock);
     const auto* snapshot = current.load (std::memory_order_acquire);
     if (snapshot == nullptr || snapshot->bindings == nullptr)
-        return edges;
-    const auto& p = *snapshot->bindings;
-    for (std::size_t i = 0; i < p.steps.size(); ++i)
-    {
-        auto& e = edges[p.ids[i]];
-        for (int k = 0; k < p.monitorCount[i]; ++k)
-            e.push_back (p.monitorEdges[static_cast<std::size_t> (p.monitorFirst[i] + k)].load (std::memory_order_relaxed));
-    }
-    return edges;
+        return {};
+    return snapshot->bindings->getEdges();
 }
 
 std::vector<Engine::BoundParam> Engine::getBoundParams() const

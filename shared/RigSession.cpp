@@ -59,12 +59,52 @@ void RigSession::loadStartupVisuals()
 {
     if (getCurrentVisualsFile().existsAsFile())
         VisualModel::loadFromFile (getCurrentVisualsFile(), visuals);
+    ++visualsRevision;
     setVisuals (visualsRunner);
 }
 
-void RigSession::commitVisuals()
+const std::vector<std::string>& RigSession::getUnresolvedVisuals() const
 {
-    setVisuals (visualsRunner);
+    if (const std::array now { revision, bindingRevision, visualsRevision }; now != unresolvedFor)
+    {
+        unresolvedFor = now;
+        unresolvedVisuals = visuals::unresolved (visuals, model, bindings);
+    }
+    return unresolvedVisuals;
+}
+
+std::map<std::string, std::vector<Signal>> RigSession::getVisualValues() const
+{
+    if (visualsRunner == nullptr)
+        return {};
+    return visualsRunner->getValues();
+}
+
+std::map<std::string, std::vector<std::uint32_t>> RigSession::getVisualEdges() const
+{
+    if (visualsRunner == nullptr)
+        return {};
+    return visualsRunner->getEdges();
+}
+
+yup::Result RigSession::saveVisualsAs (const yup::File& file)
+{
+    {
+        auto tree = visuals.getTree();
+        auto tx = tree.beginTransaction();
+        tx.setProperty (bids::name, file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false));
+    }
+    if (auto r = visuals.saveToFile (file); r.failed())
+        return r;
+    commitVisuals (false);
+    return yup::Result::ok();
+}
+
+void RigSession::commitVisuals (bool recompile)
+{
+    ++visualsRevision;
+    if (recompile)
+        setVisuals (visualsRunner);
     // No file until there have been visuals
     if (autoSave && (! visuals.isEmpty() || getCurrentVisualsFile().existsAsFile()))
     {

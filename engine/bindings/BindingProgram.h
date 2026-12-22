@@ -44,6 +44,10 @@ public:
     std::unique_ptr<std::atomic<std::uint32_t>[]> monitorEdges;
     std::vector<std::uint8_t> monitorWasOn;  // audio thread only
 
+    /** Copies of the two above, by block id. Any thread, while the program lives. */
+    std::map<std::string, std::vector<Signal>> getValues() const;
+    std::map<std::string, std::vector<std::uint32_t>> getEdges() const;
+
     /** Last tick's value of a block's output (tests, the Perform view later). Main thread
         reads are racy but harmless for display. */
     Signal getOutput (const std::string& id, int port) const;

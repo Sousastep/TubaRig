@@ -4,6 +4,7 @@
 #include "app/canvas/Canvas.h"
 #include "app/canvas/Palette.h"
 #include "app/editor/BindingSettingsPanel.h"
+#include "app/editor/BlockDocument.h"
 #include "engine/bindings/BindingEdits.h"
 
 #include <map>
@@ -19,11 +20,14 @@ namespace tubarig
     and clicking a parameter in the Rig editor's inspector drops a Target for it. Same keys as
     the Rig editor (Delete, cmd+Z / shift+cmd+Z, cmd+C/X/V, cmd+A, cmd+Y align, shift+opt+cmd+H / V
     distribute). Hovering a port shows what it is for. Right-clicking a Target selects the Rig block it
-    drives. */
+    drives.
+
+    The Visuals canvas (PLAN_VFX 14c) is a second one of these, on a VisualsDocument: its own palette, no
+    Learn, and right-clicking a block that reads the Rig selects what it reads. */
 class BindingEditor final : public yup::Component
 {
 public:
-    BindingEditor (RigSession& session, Engine& engine);
+    BindingEditor (RigSession& session, BlockDocument& document);
 
     /** Main thread, 60 Hz. */
     void update (bool live = true);
@@ -50,8 +54,8 @@ public:
     void highlight (const std::set<std::string>& ids);
     /** Called after a Learn drop (e.g. to show a status line). */
     std::function<void (const yup::String& what)> onLearned;
-    /** Right-click on a Target: the Rig block it drives (its `node` setting, which may name a
-        block that is gone). */
+    /** Right-click on a Target, or on what reads the Rig on the Visuals canvas: that Rig block (its
+        `node` setting, which may name a block that is gone). */
     std::function<void (const std::string& node)> onShowRigBlock;
 
     /** Shows a candidate's bindings read-only (PLAN_CAPTURE 12e), `marked` ringed, no live
@@ -99,8 +103,8 @@ private:
 
     RigSession& session;
     const BindingModel* preview = nullptr;
-    const BindingModel& shown() const { return preview != nullptr ? *preview : session.getBindings(); }
-    Engine& engine;
+    const BindingModel& shown() const { return preview != nullptr ? *preview : document.get(); }
+    BlockDocument& document;
     bool panelExternal = false;
     float paletteZoom = 1.0f, panelZoom = 1.0f;
     Canvas canvas;
