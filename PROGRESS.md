@@ -473,9 +473,10 @@ at most -138 dBFS away from the Mac. On the Pi: a dropped-in export starts by it
 and the human's take on their rig render bit for bit the same; so does the take with the new rig: the sends don't touch the sound.
 In that take, bass follows the wobble while playing and goes on with the loop after it, and drum follows each hit.
 
-**Pi.** The 956 tests pass there. The human's take, flat out at 128 samples (4 to 5 runs each, in turns): the current rig 32.0 % of the deadline
-on average before this change and 32.3 % after it, with nothing wired; the new rig 33.2 %, worst 40 %, and 39 MB more memory. (Two of the
-runs of each new build came out 3 points higher across all blocks, before and after wiring alike; not explained, left out here: with them the worst is 45 %.)
+**Pi.** The 956 tests pass there. The human's take, flat out at 128 samples (8 runs each, in turns): the current rig 32.0 % of the deadline
+on average before this change and 32.3 % after it, with nothing wired; the new rig 33.2 %, worst 40 %, and 39 MB more memory. Left out
+of those averages: twice, two runs in a row (the new build with the current rig, then with the new one) were about 3 points higher across all blocks,
+worst 45 %. The old build's 8 runs never were; six more runs of the new build weren't either. Not explained.
 
 **Try.** Quit TubaRig, `just run`, view Perform, Load perf..., the file above. In the Rig, watch the meters of the three VFX Sends: *bass* moves with the
 wobble; loop it and stop playing: it goes on with the loop; Stutter on: it chops with the sound. *drum* jumps on each hit. *solo* follows how loud you
