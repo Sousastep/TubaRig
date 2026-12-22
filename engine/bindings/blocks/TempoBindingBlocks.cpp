@@ -522,14 +522,21 @@ public:
 
     std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
 
-    void tick (const BlockConfig& c, const Signal* const*, Signal* out, const TickContext&) noexcept override
+    void tick (const BlockConfig& c, const Signal* const*, Signal* out, const TickContext& ctx) noexcept override
     {
+        if (! ctx.live)
+        {
+            for (int i = 0; i < 5; ++i)
+                out[i] = {};
+            primed = false;
+            return;
+        }
         const LooperStatus s = c.looper != nullptr ? c.looper->getLooperStatus() : LooperStatus {};
         out[0].x = static_cast<float> (static_cast<int> (s.state));
         out[1].x = s.position;
         out[2].x = s.state == LooperState::recording || s.state == LooperState::overdubbing ? 1.0f : 0.0f;
-        out[3].x = primed && c.looper == looper && s.loopStarts != lastStarts ? 1.0f : 0.0f;
-        out[4].x = primed && c.looper == looper && s.finishes != lastFinishes ? 1.0f : 0.0f;
+        out[3].x = primed && c.looper == looper && cameSince (s.loopStarts, lastStarts) ? 1.0f : 0.0f;
+        out[4].x = primed && c.looper == looper && cameSince (s.finishes, lastFinishes) ? 1.0f : 0.0f;
         lastStarts = s.loopStarts;
         lastFinishes = s.finishes;
         looper = c.looper;
@@ -537,6 +544,9 @@ public:
     }
 
 private:
+    /** More than last time (fewer: the counter started again, with a fresh Looper). */
+    static bool cameSince (std::uint32_t now, std::uint32_t before) noexcept { return static_cast<std::int32_t> (now - before) > 0; }
+
     const LooperSource* looper = nullptr;  // what lastStarts was read from (a new program may point elsewhere)
     std::uint32_t lastStarts = 0, lastFinishes = 0;
     bool primed = false;

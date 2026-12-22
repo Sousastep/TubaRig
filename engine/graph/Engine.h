@@ -11,6 +11,7 @@
 #include "engine/graph/RigDescription.h"
 #include "engine/tempo/LinkBridge.h"
 #include "engine/tempo/TempoClock.h"
+#include "engine/visuals/VisualTap.h"
 
 #include <algorithm>
 #include <atomic>
@@ -43,6 +44,7 @@ struct EngineSnapshot
     /** Which fresh start (Engine::restartFresh) this snapshot belongs to: the first callback
         that runs a new epoch starts from silence, a reset analyser and (a take) recording. */
     std::uint32_t freshEpoch = 0;
+    std::unique_ptr<VisualTap> visuals;  // null: no visuals run
 };
 
 /** Frees retired snapshots once the audio thread can no longer be using them.
@@ -136,6 +138,14 @@ public:
     void setMidiOutQueue (MidiOutQueue* queue) noexcept { midiOutQueue.store (queue, std::memory_order_release); }
     /** Where OSC Send blocks' messages go (the app's OSC sender thread). Same rules. */
     void setOscOutQueue (OscOutQueue* queue) noexcept { oscOutQueue.store (queue, std::memory_order_release); }
+
+    /** What the visuals read of the engine (PLAN_VFX §3), main thread: from the next compile on, the
+        audio thread puts it into getVisualQueue(). Returns the number its snapshots carry
+        (VisualSnapshot::layout). stopVisuals(): no more snapshots. */
+    std::uint32_t setVisualSources (std::vector<VisualSourceRef> sources);
+    void stopVisuals();
+    /** One reader (the visuals thread). */
+    VisualQueue& getVisualQueue() noexcept { return *visualQueue; }
 
     /** false: every change swaps hard, without fades or ring-out (swap-test reference). */
     void setSwapFades (bool enabled);
@@ -321,6 +331,7 @@ private:
     void waitForCpu (RigDescription& rig, Origin& origin);
     void publish (std::unique_ptr<RenderPlan> plan, std::unique_ptr<BindingProgram> bindings);
     void waitForTransition();
+    void recompileForVisuals();
     void workerLoop();
     void dropWhileOffLocked();
     bool computePowerGains (int n) noexcept;
@@ -341,6 +352,8 @@ private:
     BindingCompiler::State bindingState;
     std::string bindingError;
     std::vector<std::string> unresolvedTargets;
+    std::optional<std::vector<VisualSourceRef>> visualSources;
+    std::uint32_t visualLayout = 0;
     double sampleRate = 0.0;
     int maxBlock = 0;
     Origin included;  // everything compiled (or stored while off) so far
@@ -371,6 +384,7 @@ private:
     std::atomic<RumbleQueue*> rumbleQueue { nullptr };  // audio -> gamepad poll thread
     std::atomic<MidiOutQueue*> midiOutQueue { nullptr };  // audio -> MIDI sender thread
     std::atomic<OscOutQueue*> oscOutQueue { nullptr };    // audio -> OSC sender thread
+    const std::unique_ptr<VisualQueue> visualQueue = std::make_unique<VisualQueue>();  // audio -> visuals thread
     const ControllerState idlePad {};
 
     // Power (PLAN.md §5)

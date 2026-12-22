@@ -346,6 +346,13 @@ const std::vector<Block>& all()
             { "program", "The program when the program inlet isn't wired, 1 to 128." },
             { "in:trigger", "Sends when this goes on." },
             { "in:program", "Which program, as an index: 0 is program 1." } } },
+        { "ToVisuals", "Hands a value, a gate or a trigger to the visuals (the LED bell): there it comes out of the From Bindings "
+                       "block with the same name. Nothing in the sound changes.",
+          { { "name", "What the visuals call it, e.g. solo. Give each To Visuals block its own name." },
+            { "in:value", "A value to pass on, usually 0 to 1." },
+            { "in:gate", "On or off, passed on as a gate." },
+            { "in:trigger", "Each firing is passed on once." } } },
+
         // OSC
         { "OscSend", "Sends a value to another program as an OSC message over the network (UDP): e.g. to a program "
                      "driving LEDs.",

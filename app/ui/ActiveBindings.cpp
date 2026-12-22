@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ActiveBindings.h"
+
+#include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
 #include "engine/graph/RigEdits.h"
@@ -83,6 +85,13 @@ void ActiveBindings::paint (yup::Graphics& g)
     g.setFillColor (ink);
     g.fillFittedText (name.isNotEmpty() ? name : yup::String ("rig: ") + session.getName(), mono.withHeight (18.0f), area.removeFromTop (26.0f),
                       yup::Justification::centerLeft);
+    // The LED bell: always here, since the toolbar has no room for it in a small window
+    const auto bell = session.getBellStatus();
+    if (const auto& error = session.getVisualsError(); ! error.empty() || ! bell.text.empty())
+    {
+        g.setFillColor (error.empty() && bell.state == BellPort::State::connected ? dim : theme::colors.red);
+        text::fillLine (g, yup::String (error.empty() ? bell.text : error), mono, area.removeFromTop (18.0f), yup::Justification::centerLeft);
+    }
     if (const auto notes = session.getPerformanceNotes(); notes.isNotEmpty())
     {
         g.setFillColor (dim);

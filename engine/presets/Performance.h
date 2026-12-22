@@ -20,23 +20,27 @@ namespace tubarig
     each runs its own migrations when loaded. Scenes come later.
 
     Schema 2 adds "tempo": { "bpm", "beatsPerBar", "swing", "linkEnabled" } inside
-    "performance" (PLAN_TEMPO §1.8); the v1 → v2 migration gives older files the defaults. */
+    "performance" (PLAN_TEMPO §1.8); the v1 → v2 migration gives older files the defaults.
+
+    Schema 3 adds "visuals": <a whole visuals preset document> (PLAN_VFX 14b), left out while the
+    Visuals canvas is empty. Older files have none. */
 
 struct Performance
 {
-    static constexpr int schemaVersion = 2;
+    static constexpr int schemaVersion = 3;
     static const presets::Kind& presetKind();
 
     yup::String name, notes;
     RigModel rig;
     BindingModel bindings;
+    VisualModel visuals;
     TempoDefaults tempo;
 
     static yup::Result fromJsonString (const yup::String& json, Performance& result);
     static yup::Result loadFromFile (const yup::File& file, Performance& result);
     static yup::String toJsonString (const RigModel& rig, const BindingModel& bindings, const yup::String& name, const yup::String& notes,
-                                   const TempoDefaults& tempo = {});
-    yup::String toJsonString() const { return toJsonString (rig, bindings, name, notes, tempo); }
+                                   const TempoDefaults& tempo = {}, const VisualModel* visuals = nullptr);
+    yup::String toJsonString() const { return toJsonString (rig, bindings, name, notes, tempo, &visuals); }
 };
 
 } // namespace tubarig

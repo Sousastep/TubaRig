@@ -70,6 +70,18 @@ public:
     /** io: the MIDI devices open now (null = none: MIDI blocks naming a device are unresolved;
         "any" input still resolves). */
     static Result compile (const BindingDescription& bindings, State& state, const RenderPlan& plan, const IoDirectory* io = nullptr);
+
+    /** What differs between the canvases that hold binding blocks (Bindings, Visuals). */
+    struct Hooks
+    {
+        const char* what = "bindings";  // starts every error
+        std::function<BindingBlockPtr (const std::string& type)> create;
+        /** After a block is configured: fills what its config refers to (a parameter, a Looper, a
+            snapshot slot), and notes in the result what it can't find. bipolarIn: its input 0 is -1..1. */
+        std::function<void (BindingProgram::Step& step, const BindingDescription::Block& block, bool bipolarIn, Result& result, BindingProgram& program)> resolve;
+    };
+    /** The part they share: instances, wires, port types, order. */
+    static Result compileWith (const BindingDescription& description, State& state, const Hooks& hooks);
 };
 
 } // namespace tubarig

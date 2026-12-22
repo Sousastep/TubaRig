@@ -218,3 +218,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: in `native/yup_ALSA_linux.cpp` (read, not all of it reproduced; Raspberry Pi 5, class-compliant USB interface): (1) `ALSAThread::open` calls `startThread (Priority::high)`, which is `SCHED_OTHER` on Linux, so any busy process delays the callback; `startRealtimeThread` isn't used. (2) The stop threshold is the ring's boundary and silence is filled in, so an underrun never returns `-EPIPE` and `getXRunCount()` stays 0. (3) Always 4 periods, so the output is buffered three blocks deep, with no way to ask for 2. (4) When the interface is unplugged, `run()` breaks on "Read failure" without `audioDeviceError` / `audioDeviceStopped`, and nothing tells the device manager. (5) The period size granted isn't checked against the one asked for.
 - Our workaround: `player/AlsaDuplex` opens ALSA itself (`SCHED_FIFO`, linked streams, exact period and buffer sizes, xruns counted, a lost interface reported). The headless player doesn't use `AudioDeviceManager`.
 - Suggested message: On Linux the ALSA thread runs at SCHED_OTHER; could it use `startRealtimeThread` (falling back when not permitted)? Also, with stop_threshold = boundary the xrun counter can't move, the 4 periods are fixed, and unplugging a USB interface ends the thread without telling the callback or the device manager. We wrote our own small duplex loop and are happy to share it.
+
+## No serial port class
+- Kind: missing feature
+- Status: open
+- Upstream? unsure
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: TubaRig sends frames to a Teensy (an LED bell) over USB serial, about 260 a second, from a thread that must never block. YUP (like JUCE) has no serial port: no listing of ports with their USB vendor, product and serial numbers, no non-blocking write, no notice of an unplug.
+- Our workaround: `engine/visuals/BellPort.cpp`: POSIX `open`/`write` with `O_NONBLOCK`, `termios`, and IOKit (macOS) or `/sys/class/tty` (Linux) to find the Teensy.
+- Suggested message: Would a small SerialPort class fit in yup_core or a module of its own (list ports with their USB identity, open, non-blocking read and write, an error when unplugged)? Lighting and controller projects often need one.

@@ -12,6 +12,8 @@ public:
     virtual ~VisualSource() = default;
     /** Its value at the last sample processed, 0..1. Lock-free (relaxed atomic), any thread. */
     virtual float getVisualValue() const noexcept = 0;
+    /** Its values over the last chunk processed, one per sample. Audio thread, after that chunk. */
+    virtual const float* getVisualBlock() const noexcept = 0;
 };
 
 } // namespace tubarig

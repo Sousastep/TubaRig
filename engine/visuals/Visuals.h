@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "engine/visuals/BellPort.h"
+#include "engine/visuals/VisualPlayer.h"
+
+#include <atomic>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace tubarig
+{
+
+class Engine;
+class VisualModel;
+
+/** Runs the Visuals canvas beside the engine (PLAN_VFX §3), on a thread of its own: it plays the
+    engine's snapshots at the pace of the sound, and sends the frames to the bell. While the audio
+    stands still the show goes on by its own clock. An empty canvas costs nothing: the thread sleeps
+    and the engine makes no snapshots. */
+class Visuals
+{
+public:
+    /** port: null = no bell (tests, tools). The engine must outlive this. */
+    Visuals (Engine& engine, std::unique_ptr<BellPort> port);
+    ~Visuals();  // the bell goes dark
+
+    /** Main thread. Returns the error ("" = ok); with one, what ran runs on. */
+    std::string setModel (const VisualModel& model);
+
+    BellPort::Status getBellStatus() const { return port != nullptr ? port->getStatus() : BellPort::Status {}; }
+    /** The last frame made, and how many there were (any thread). */
+    BellFrame getLastFrame (std::uint64_t* count = nullptr) const;
+
+private:
+    void run();
+    double secondsNow() const;
+
+    Engine& engine;
+    std::unique_ptr<BellPort> port;
+
+    std::mutex lock;  // the hand-over, and the blocks' state
+    std::condition_variable wake;
+    std::unique_ptr<VisualProgram> next;
+    bool hasNext = false, quit = false;
+    BindingCompiler::State state;
+
+    mutable std::mutex shownLock;
+    BellFrame shown;
+    std::uint64_t frames = 0;
+
+    std::thread thread;  // last: it uses all of the above
+};
+
+/** When to show what the engine sent: snapshots come in bursts, one per device callback, and are
+    spread out again over the callback. Seconds in, engine samples out. */
+class VisualPace
+{
+public:
+    void arrived (const VisualSnapshot& newest, double now);
+    /** The engine sample to show now. */
+    double position (double now) const noexcept { return now * rate + offset; }
+    void restart() noexcept { anchored = false; }
+
+private:
+    double rate = 48000.0, offset = 0.0;
+    bool anchored = false;
+};
+
+} // namespace tubarig

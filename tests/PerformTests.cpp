@@ -400,7 +400,7 @@ TEST (Presets, PerformanceV1MigratesToV2WithDefaultTempo)
     const auto saved = p.toJsonString();
     yup::var out;
     ASSERT_TRUE (yup::JSON::parse (saved, out).wasOk());
-    EXPECT_EQ (static_cast<int> (out.getProperty ("schemaVersion", 0)), 2);
+    EXPECT_EQ (static_cast<int> (out.getProperty ("schemaVersion", 0)), Performance::schemaVersion);
     EXPECT_FALSE (out.getProperty ("performance", {}).getProperty ("tempo", {}).isVoid());
     Performance again;
     ASSERT_TRUE (Performance::fromJsonString (saved, again).wasOk());

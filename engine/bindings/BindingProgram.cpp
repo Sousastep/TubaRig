@@ -15,7 +15,7 @@ void BindingProgram::tick (const ControllerState& pad, float dt, GraphActionQueu
     for (auto& s : slots)
         s.written = false;
 
-    const TickContext ctx { pad, dt, slots.data(), actions, *env.tempo, *env.analysis, env.tempoSink, env.time, env.samples, env.rumble, env.midi, env.midiOut, env.osc };
+    const TickContext ctx { pad, dt, slots.data(), actions, *env.tempo, *env.analysis, env.tempoSink, env.time, env.samples, env.rumble, env.midi, env.midiOut, env.osc, env.visuals, env.live };
     for (auto& step : steps)
         step.block->tick (step.config, inputs.data() + step.firstInput, outputs.data() + step.firstOutput, ctx);
 
@@ -107,12 +107,12 @@ bool bipolarOutput (const std::string& type, int port, const BindingSettings& s,
 }
 } // namespace
 
-BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, State& state, const RenderPlan& plan, const IoDirectory* io)
+BindingCompiler::Result BindingCompiler::compileWith (const BindingDescription& d, State& state, const Hooks& hooks)
 {
     Result result;
-    const auto fail = [&result] (std::string message)
+    const auto fail = [&result, &hooks] (std::string message)
     {
-        result.error = "bindings: " + std::move (message);
+        result.error = std::string (hooks.what) + ": " + std::move (message);
         return std::move (result);
     };
 
@@ -125,7 +125,7 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
         if (! index.emplace (b.id, i).second)
             return fail ("duplicate block id '" + b.id + "'");
         const auto old = state.blocks.find (b.id);
-        auto instance = old != state.blocks.end() && old->second.first == b.type ? old->second.second : BindingRegistry::create (b.type);
+        auto instance = old != state.blocks.end() && old->second.first == b.type ? old->second.second : hooks.create (b.type);
         if (instance == nullptr)
             return fail ("unknown block type '" + b.type + "' (" + b.id + ")");
         next.blocks[b.id] = { b.type, instance };
@@ -173,12 +173,6 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
     if (order.size() != d.blocks.size())
         return fail ("the wires form a loop");
 
-    // Live Rig nodes by id (not ghosts)
-    std::vector<std::pair<std::string, EffectNode*>> nodes;
-    for (std::size_t i = 0; i < plan.steps.size(); ++i)
-        if (plan.steps[i].ghost == nullptr)
-            nodes.emplace_back (plan.nodeIds[i], plan.nodes[i].get());
-
     auto program = std::make_unique<BindingProgram>();
     std::map<std::size_t, int> firstOutput;
     int outputCount = 0;
@@ -218,7 +212,44 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
             bipolar[static_cast<std::size_t> (step.firstOutput + k)] = bipolarOutput (b.type, k, b.settings, inputBipolar);
 
         step.config.owner = midiOwner (b.id);
-        for (const auto& spec : block->info().settings)
+        hooks.resolve (step, b, inputBipolar (0), result, *program);
+        program->steps.push_back (std::move (step));
+        program->ids.push_back (b.id);
+    }
+
+    // Monitor slots: outputs, or input 0 for a sink
+    int total = 0;
+    for (const auto& step : program->steps)
+    {
+        const auto& info = step.block->info();
+        const int count = ! info.outputs.empty() ? static_cast<int> (info.outputs.size()) : (info.inputs.empty() ? 0 : 1);
+        program->monitorFirst.push_back (total);
+        program->monitorCount.push_back (count);
+        total += count;
+    }
+    program->monitor = std::make_unique<std::atomic<float>[]> (static_cast<std::size_t> (std::max (1, total * 2)));
+    program->monitorEdges = std::make_unique<std::atomic<std::uint32_t>[]> (static_cast<std::size_t> (std::max (1, total)));
+    program->monitorWasOn.assign (static_cast<std::size_t> (std::max (1, total)), 0);
+
+    state = std::move (next);
+    result.program = std::move (program);
+    return result;
+}
+
+BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, State& state, const RenderPlan& plan, const IoDirectory* io)
+{
+    // Live Rig nodes by id (not ghosts)
+    std::vector<std::pair<std::string, EffectNode*>> nodes;
+    for (std::size_t i = 0; i < plan.steps.size(); ++i)
+        if (plan.steps[i].ghost == nullptr)
+            nodes.emplace_back (plan.nodeIds[i], plan.nodes[i].get());
+
+    Hooks hooks;
+    hooks.what = "bindings";
+    hooks.create = BindingRegistry::create;
+    hooks.resolve = [&] (BindingProgram::Step& step, const BindingDescription::Block& b, bool bipolarIn, Result& result, BindingProgram& program)
+    {
+        for (const auto& spec : step.block->info().settings)
         {
             if (spec.kind != SettingSpec::Kind::midiIn && spec.kind != SettingSpec::Kind::midiOut)
                 continue;
@@ -251,12 +282,12 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
             }
             else
             {
-                auto& slots = program->slots;
+                auto& slots = program.slots;
                 const auto it = std::find_if (slots.begin(), slots.end(), [&] (const ParamSlot& s) { return s.node == node && s.param == param; });
                 step.config.slot = static_cast<int> (it - slots.begin());
                 if (it == slots.end())
                     slots.push_back ({ node, param });
-                step.config.bipolar = inputBipolar (0) && isBipolar (node->getParamSpecs()[static_cast<std::size_t> (param)]);
+                step.config.bipolar = bipolarIn && isBipolar (node->getParamSpecs()[static_cast<std::size_t> (param)]);
             }
         }
         else if (b.type == "LooperState")
@@ -297,27 +328,8 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
                 result.warnings += "bindings: gate state " + b.id + " (" + nodeId + ") not found; it reads closed\n";
             }
         }
-        program->steps.push_back (std::move (step));
-        program->ids.push_back (b.id);
-    }
-
-    // Monitor slots: outputs, or input 0 for a sink
-    int total = 0;
-    for (const auto& step : program->steps)
-    {
-        const auto& info = step.block->info();
-        const int count = ! info.outputs.empty() ? static_cast<int> (info.outputs.size()) : (info.inputs.empty() ? 0 : 1);
-        program->monitorFirst.push_back (total);
-        program->monitorCount.push_back (count);
-        total += count;
-    }
-    program->monitor = std::make_unique<std::atomic<float>[]> (static_cast<std::size_t> (std::max (1, total * 2)));
-    program->monitorEdges = std::make_unique<std::atomic<std::uint32_t>[]> (static_cast<std::size_t> (std::max (1, total)));
-    program->monitorWasOn.assign (static_cast<std::size_t> (std::max (1, total)), 0);
-
-    state = std::move (next);
-    result.program = std::move (program);
-    return result;
+    };
+    return compileWith (d, state, hooks);
 }
 
 } // namespace tubarig

@@ -9,7 +9,7 @@
 /** "Export for player..." (PLAN_PI 13d): a folder the headless player can play on another computer.
 
         2026-12-22 17.05.09 SousaFX/
-            performance.tubaperf.json   the rig, bindings, notes and tempo
+            performance.tubaperf.json   the rig, bindings, visuals, notes and tempo
             samples/kick1.wav ...       every sample the rig loads, the factory's too
             presets/Name.tubarig.json   the rigs its Graph Actions load, if any
             export.json                 { "name", "exported" (ms since 1970) }; written last

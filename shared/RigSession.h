@@ -8,6 +8,7 @@
 #include "engine/presets/Performance.h"
 #include "engine/presets/PlayerExport.h"
 #include "engine/presets/TempoMemory.h"
+#include "engine/visuals/Visuals.h"
 
 namespace tubarig
 {
@@ -59,14 +60,26 @@ public:
     BindingModel& getBindingsForEdit() noexcept { return bindings; }
     /** Saves current.tubabind.json and (if recompile) hands the bindings to the engine. */
     void commitBindings (bool recompile = true);
+    /** The Visuals canvas (PLAN_VFX 14b), as the bindings: current.tubavfx.json. Without setVisuals() it
+        is only kept, loaded and saved. */
+    void setVisuals (Visuals* runner);
+    yup::Result loadVisualsFile (const yup::File& file);
+    void loadStartupVisuals();
+    const VisualModel& getVisuals() const noexcept { return visuals; }
+    void commitVisuals();
+    /** Why the visuals don't run ("" = they do). */
+    const std::string& getVisualsError() const noexcept { return visualsError; }
+    BellPort::Status getBellStatus() const { return visualsRunner != nullptr ? visualsRunner->getBellStatus() : BellPort::Status {}; }
+    static yup::File getCurrentVisualsFile();
+
     int getBindingRevision() const noexcept { return bindingRevision; }
     /** Every parameter a Target drives: the engine's live values while it runs, else (power off,
         no audio) the same parameters from the models, with their saved values. */
     std::vector<Engine::BoundParam> getBoundParams() const;
     yup::Result saveBindingsAs (const yup::File& file);
 
-    /** Performance presets (PLAN.md §4.3): a rig + bindings + notes. Loading one replaces
-        both (backed up first) through the hot-swap path; saving names it after the file. */
+    /** Performance presets (PLAN.md §4.3): a rig + bindings + visuals + notes. Loading one replaces
+        them (backed up first) through the hot-swap path; saving names it after the file. */
     yup::Result loadPerformanceFile (const yup::File& file);
     yup::Result savePerformanceAs (const yup::File& file);
     /** The last loaded or saved performance ("" if the rig or bindings came from elsewhere). */
@@ -112,9 +125,12 @@ private:
     Engine& engine;
     RigModel model;
     BindingModel bindings;
+    VisualModel visuals;
+    Visuals* visualsRunner = nullptr;
+    std::string visualsError;
     int revision = 0;
     bool autoSave = true;
-    presets::BackupRing backups, bindingBackups;
+    presets::BackupRing backups, bindingBackups, visualBackups;
     TempoMemory tempoMemory;
     int bindingRevision = 0;
     mutable std::vector<Engine::BoundParam> offBound;  // getBoundParams() while off, for these revisions

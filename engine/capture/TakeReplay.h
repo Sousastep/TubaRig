@@ -2,6 +2,7 @@
 #pragma once
 
 #include "engine/capture/TakeFormat.h"
+#include "engine/visuals/VisualPlayer.h"
 
 #include <cstdint>
 #include <string>
@@ -21,6 +22,7 @@ struct ReplayOptions
     std::string presetDirectory;        // where a preset graph action's file is ("" = none)
     bool keepOutput = true;             // fill ReplayResult::heard
     bool keepSends = false;             // fill ReplayResult::sends
+    std::string visualsJson;            // a Visuals canvas: fill ReplayResult::frames ("" = none)
     bool verbose = false;               // print what it replays and where it diverges (stderr)
 };
 
@@ -40,6 +42,14 @@ struct ReplayResult
         float value = 0.0f;
     };
     std::vector<Send> sends;
+
+    /** What the visuals would have sent the LED bell (PLAN_VFX §3), with visualsJson. */
+    struct Frame
+    {
+        double seconds = 0.0;
+        BellFrame bell;
+    };
+    std::vector<Frame> frames;
 
     /** The take's checksums (and heard.wav, if recorded) against the replay. */
     bool compared = false;                // a checksum per callback was there to compare

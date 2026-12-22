@@ -35,8 +35,7 @@ public:
 
     float getVisualValue() const noexcept override { return value.load (std::memory_order_relaxed); }
 
-    /** The values of the last block, one per sample (audio thread, tests). */
-    const float* getBlockValues() const noexcept { return out.channel (0); }
+    const float* getVisualBlock() const noexcept override { return out.channel (0); }
 
 private:
     double sr = 48000.0;

@@ -5,6 +5,7 @@
 #include "engine/bindings/blocks/OscBindingBlocks.h"
 #include "engine/bindings/blocks/TempoBindingBlocks.h"
 #include "engine/bindings/blocks/UtilityBindingBlocks.h"
+#include "engine/visuals/VisualBlocks.h"
 
 #include <algorithm>
 #include <array>
@@ -1120,7 +1121,7 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             entry<ToggleBlock>(), entry<LatchBlock>(), entry<LongPressBlock>(), entry<MultiTapBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(),
             entry<LogicBlock>(), entry<CompareBlock>(),
             entry<SelectBlock>(), entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
-            entry<TargetBlock>(), entry<GraphActionBlock>(), entry<GateStateBlock>(), // Rig
+            entry<TargetBlock>(), entry<GraphActionBlock>(), entry<GateStateBlock>(), toVisualsEntry(), // Rig
          })
             v.push_back (std::move (e));
         for (auto& e : tempoBindingEntries())
@@ -1149,6 +1150,7 @@ const char* toString (PortType t) noexcept
         case PortType::trigger: return "Trigger";
         case PortType::index: return "Index";
         case PortType::vec2: return "Vec2";
+        case PortType::look: return "Look";
     }
     return "?";
 }

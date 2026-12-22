@@ -26,11 +26,17 @@ public:
     static constexpr int schemaVersion = 1;
     static const presets::Kind& presetKind();
 
-    BindingModel();
+    /** The canvas it belongs to. The Visuals canvas (PLAN_VFX §5; *.tubavfx.json, root "Visuals"
+        { name, seed }) has the same blocks-and-wires shape, with its own block types. */
+    enum class Canvas { bindings, visuals };
+
+    BindingModel() : BindingModel (Canvas::bindings) {}
+    Canvas getCanvas() const noexcept { return canvas; }
 
     const yup::DataTree& getTree() const noexcept { return tree; }
     yup::UndoManager& getUndoManager() noexcept { return undoManager; }
 
+    /** Reads a document of result's canvas; another kind is refused. */
     static yup::Result fromJsonString (const yup::String& json, BindingModel& result);
     static yup::Result loadFromFile (const yup::File& file, BindingModel& result);
     yup::String toJsonString() const;
@@ -46,9 +52,28 @@ public:
     void connect (const yup::String& from, int fromPort, const yup::String& to, int toPort);
     yup::DataTree findBlock (const yup::String& id) const;
 
+protected:
+    explicit BindingModel (Canvas c);
+
 private:
+    const presets::Kind& kind() const;
+
+    Canvas canvas;
     yup::DataTree tree;
     yup::UndoManager undoManager;
+};
+
+/** The Visuals canvas (PLAN_VFX §5). seed: where its random draws start, so a take replays with the same show. */
+class VisualModel final : public BindingModel
+{
+public:
+    static constexpr int schemaVersion = 1;
+    static const presets::Kind& presetKind();
+
+    VisualModel() : BindingModel (Canvas::visuals) {}
+
+    bool isEmpty() const { return getTree().getNumChildren() == 0; }
+    std::uint64_t getSeed() const;
 };
 
 /** A plain copy for the compiling thread. */
@@ -73,7 +98,7 @@ struct BindingDescription
 
 namespace bids
 {
-inline const yup::Identifier Bindings ("Bindings"), Block ("Block"), Wire ("Wire");
+inline const yup::Identifier Bindings ("Bindings"), Visuals ("Visuals"), Block ("Block"), Wire ("Wire");
 inline const yup::Identifier name ("name"), id ("id"), type ("type"), x ("x"), y ("y"),
     from ("from"), fromPort ("fromPort"), to ("to"), toPort ("toPort");
 } // namespace bids

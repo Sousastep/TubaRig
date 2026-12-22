@@ -1,7 +1,7 @@
 # TubaRig: visuals for an LED bell (milestone 14)
 
 **Date:** 2026-12-21. From the human's request and answers, and a reading of SousaVFX and SousaFX.
-**Status:** 14a done (2026-12-22); 14b is next, when the human asks.
+**Status:** 14a and 14b done (2026-12-22); 14c is next, when the human asks.
 
 **Goal.** TubaRig drives the human's LED sousaphone bell, doing what `SousaVFX.rnbopat` does today, but
 built from a few blocks that are easy to read and change. It runs on the Mac and on the Raspberry

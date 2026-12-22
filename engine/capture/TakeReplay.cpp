@@ -63,6 +63,17 @@ ReplayResult replayTake (const std::string& folder, const ReplayOptions& options
             return result;
         }
 
+    VisualModel visualModel;
+    VisualPlayer player;
+    if (! options.visualsJson.empty())
+    {
+        if (auto r = VisualModel::fromJsonString (yup::String (options.visualsJson), visualModel); r.failed())
+        {
+            result.error = "the visuals don't load: " + r.getErrorMessage().toStdString();
+            return result;
+        }
+    }
+
     // A fresh Engine, prepared as the take's was, from the take's fresh start
     const double rate = take->control.sampleRate;
     const int maxBlock = info->maxBlock > 0 ? info->maxBlock : 512;
@@ -77,6 +88,18 @@ ReplayResult replayTake (const std::string& folder, const ReplayOptions& options
     {
         result.error = "the rig doesn't compile: " + e;
         return result;
+    }
+    if (! visualModel.isEmpty())
+    {
+        BindingCompiler::State state;
+        auto compiled = visuals::compile (BindingDescription::fromModel (visualModel), visualModel.getSeed(), state);
+        if (compiled.program == nullptr)
+        {
+            result.error = compiled.error;
+            return result;
+        }
+        compiled.program->layout = engine->setVisualSources (compiled.program->sources);
+        player.setProgram (std::move (compiled.program));
     }
     if (auto e = engine->restartFresh (false); ! e.empty())
     {
@@ -193,6 +216,16 @@ ReplayResult replayTake (const std::string& folder, const ReplayOptions& options
             for (const auto& v : engine->getNodes())
                 if (const auto* source = dynamic_cast<const VisualSource*> (v.node.get()))
                     result.sends.push_back ({ static_cast<double> (c.at + static_cast<std::uint64_t> (n)) / rate, v.id, source->getVisualValue() });
+
+        for (VisualSnapshot s; engine->getVisualQueue().pop (s);)
+        {
+            player.push (s);
+            while (player.isReady())
+            {
+                const double at = (player.getNextSample() - static_cast<double> (start.clock.sampleCount)) / rate;
+                result.frames.push_back ({ at, player.step() });
+            }
+        }
 
         // The graph actions the bindings fired: the main thread's work, done at once (their rig
         // changes wait for the callback the take says they landed on)

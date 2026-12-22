@@ -16,6 +16,7 @@ RigSession::RigSession (Engine& e)
     : engine (e)
     , backups (getBackupDirectory(), "current", ".tubarig.json")
     , bindingBackups (getBackupDirectory(), "current", ".tubabind.json")
+    , visualBackups (getBackupDirectory(), "current", ".tubavfx.json")
     , tempoMemory (getTempoFile())
 {
 }
@@ -28,6 +29,48 @@ yup::File RigSession::getBackupDirectory()
 yup::File RigSession::getCurrentBindingsFile()
 {
     return control::appDataDirectory().getChildFile ("current.tubabind.json");
+}
+
+yup::File RigSession::getCurrentVisualsFile()
+{
+    return control::appDataDirectory().getChildFile ("current.tubavfx.json");
+}
+
+void RigSession::setVisuals (Visuals* runner)
+{
+    visualsRunner = runner;
+    if (visualsRunner != nullptr)
+        visualsError = visualsRunner->setModel (visuals);
+}
+
+yup::Result RigSession::loadVisualsFile (const yup::File& file)
+{
+    VisualModel loaded;
+    if (auto r = VisualModel::loadFromFile (file, loaded); r.failed())
+        return r;
+    backUp();
+    VisualModel::fromJsonString (loaded.toJsonString(), visuals);
+    performanceName = {};
+    commitVisuals();
+    return yup::Result::ok();
+}
+
+void RigSession::loadStartupVisuals()
+{
+    if (getCurrentVisualsFile().existsAsFile())
+        VisualModel::loadFromFile (getCurrentVisualsFile(), visuals);
+    setVisuals (visualsRunner);
+}
+
+void RigSession::commitVisuals()
+{
+    setVisuals (visualsRunner);
+    // No file until there have been visuals
+    if (autoSave && (! visuals.isEmpty() || getCurrentVisualsFile().existsAsFile()))
+    {
+        getCurrentVisualsFile().getParentDirectory().createDirectory();
+        visuals.saveToFile (getCurrentVisualsFile());
+    }
 }
 
 yup::File RigSession::getTempoFile()
@@ -96,14 +139,16 @@ yup::Result RigSession::loadPerformanceFile (const yup::File& file)
     Performance loaded;
     if (auto r = Performance::loadFromFile (file, loaded); r.failed())
         return r;
-    backUp();  // preset change: keep the rig and bindings it replaces
+    backUp();  // preset change: keep what it replaces
     RigModel::fromJsonString (loaded.rig.toJsonString(), model);
     BindingModel::fromJsonString (loaded.bindings.toJsonString(), bindings);
+    VisualModel::fromJsonString (loaded.visuals.toJsonString(), visuals);
     performanceName = loaded.name.isNotEmpty() ? loaded.name : file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false);
     performanceNotes = loaded.notes;
     engine.applyTempoDefaults (loaded.tempo);
     commit();
     commitBindings();
+    commitVisuals();
     return yup::Result::ok();
 }
 
@@ -119,6 +164,8 @@ yup::Result RigSession::exportForPlayer (playerexport::Report& report) const
         return r;
     if (auto r = BindingModel::fromJsonString (bindings.toJsonString(), p.bindings); r.failed())
         return r;
+    if (auto r = VisualModel::fromJsonString (visuals.toJsonString(), p.visuals); r.failed())
+        return r;
     p.name = performanceName.isNotEmpty() ? performanceName : getName();
     p.notes = performanceNotes;
     p.tempo = engine.captureTempoDefaults();
@@ -128,7 +175,7 @@ yup::Result RigSession::exportForPlayer (playerexport::Report& report) const
 yup::Result RigSession::savePerformanceAs (const yup::File& file)
 {
     const auto name = file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false);
-    if (! file.replaceWithText (Performance::toJsonString (model, bindings, name, performanceNotes, engine.captureTempoDefaults())))
+    if (! file.replaceWithText (Performance::toJsonString (model, bindings, name, performanceNotes, engine.captureTempoDefaults(), &visuals)))
         return yup::Result::fail ("could not write " + file.getFullPathName());
     performanceName = name;
     return yup::Result::ok();
@@ -168,6 +215,7 @@ void RigSession::backUp()
         return;
     backups.push (getCurrentRigFile());
     bindingBackups.push (getCurrentBindingsFile());
+    visualBackups.push (getCurrentVisualsFile());
 }
 
 void RigSession::commitBindings (bool recompile)

@@ -32,6 +32,9 @@ yup::Result Performance::fromJsonString (const yup::String& json, Performance& r
     if (const auto b = payload.getProperty ("bindings", {}); ! b.isVoid())
         if (auto r = BindingModel::fromJsonString (yup::JSON::toString (b), loaded.bindings); r.failed())
             return yup::Result::fail ("performance bindings: " + r.getErrorMessage());
+    if (const auto v = payload.getProperty ("visuals", {}); ! v.isVoid())
+        if (auto r = VisualModel::fromJsonString (yup::JSON::toString (v), loaded.visuals); r.failed())
+            return yup::Result::fail ("performance visuals: " + r.getErrorMessage());
 
     const auto t = payload.getProperty ("tempo", {});
     loaded.tempo.bpm = std::clamp (static_cast<double> (t.getProperty ("bpm", loaded.tempo.bpm)), minBpm, maxBpm);
@@ -45,6 +48,7 @@ yup::Result Performance::fromJsonString (const yup::String& json, Performance& r
     // Models own undo managers, so move content by JSON
     RigModel::fromJsonString (loaded.rig.toJsonString(), result.rig);
     BindingModel::fromJsonString (loaded.bindings.toJsonString(), result.bindings);
+    VisualModel::fromJsonString (loaded.visuals.toJsonString(), result.visuals);
     return yup::Result::ok();
 }
 
@@ -59,7 +63,7 @@ yup::Result Performance::loadFromFile (const yup::File& file, Performance& resul
 }
 
 yup::String Performance::toJsonString (const RigModel& rig, const BindingModel& bindings, const yup::String& name, const yup::String& notes,
-                                    const TempoDefaults& tempo)
+                                    const TempoDefaults& tempo, const VisualModel* visuals)
 {
     yup::var rigDoc, bindDoc;
     yup::JSON::parse (rig.toJsonString(), rigDoc);
@@ -69,6 +73,12 @@ yup::String Performance::toJsonString (const RigModel& rig, const BindingModel& 
     p->setProperty ("notes", notes);
     p->setProperty ("rig", rigDoc);
     p->setProperty ("bindings", bindDoc);
+    if (visuals != nullptr && ! visuals->isEmpty())
+    {
+        yup::var visualDoc;
+        yup::JSON::parse (visuals->toJsonString(), visualDoc);
+        p->setProperty ("visuals", visualDoc);
+    }
     auto t = std::make_unique<yup::DynamicObject>();
     t->setProperty ("bpm", tempo.bpm);
     t->setProperty ("beatsPerBar", tempo.beatsPerBar);

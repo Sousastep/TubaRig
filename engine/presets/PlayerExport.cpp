@@ -145,7 +145,7 @@ yup::Result fill (const Performance& performance, const yup::File& presetDirecto
     }
 
     if (auto r = writeText (report.folder.getChildFile (performanceFile),
-                            Performance::toJsonString (rig, performance.bindings, performance.name, performance.notes, performance.tempo));
+                            Performance::toJsonString (rig, performance.bindings, performance.name, performance.notes, performance.tempo, &performance.visuals));
         r.failed())
         return r;
 

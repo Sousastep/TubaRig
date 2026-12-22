@@ -2,6 +2,7 @@
 #include "BindingModel.h"
 
 #include "engine/presets/PresetFile.h"
+#include "engine/visuals/VisualBlocks.h"
 
 #include <set>
 
@@ -15,17 +16,35 @@ const presets::Kind& BindingModel::presetKind()
     return kind;
 }
 
-BindingModel::BindingModel()
-    : tree (bids::Bindings)
+const presets::Kind& VisualModel::presetKind()
 {
+    static const std::vector<presets::Migration> none;
+    static const presets::Kind kind { "visuals", schemaVersion, none };
+    return kind;
+}
+
+std::uint64_t VisualModel::getSeed() const
+{
+    return static_cast<std::uint64_t> (getTree().getProperty ("seed", 1).toString().getLargeIntValue());
+}
+
+BindingModel::BindingModel (Canvas c)
+    : canvas (c)
+    , tree (c == Canvas::visuals ? bids::Visuals : bids::Bindings)
+{
+}
+
+const presets::Kind& BindingModel::kind() const
+{
+    return canvas == Canvas::visuals ? VisualModel::presetKind() : presetKind();
 }
 
 yup::Result BindingModel::fromJsonString (const yup::String& json, BindingModel& result)
 {
     yup::var payload;
-    if (auto r = presets::read (json, presetKind(), payload); r.failed())
+    if (auto r = presets::read (json, result.kind(), payload); r.failed())
         return r;
-    BindingModel model;
+    BindingModel model (result.canvas);
     model.tree = yup::DataTree::fromJson (payload);
     if (auto r = model.validate(); r.failed())
         return r;
@@ -43,7 +62,7 @@ yup::Result BindingModel::loadFromFile (const yup::File& file, BindingModel& res
 
 yup::String BindingModel::toJsonString() const
 {
-    return presets::write (presetKind(), tree.createJson());
+    return presets::write (kind(), tree.createJson());
 }
 
 yup::Result BindingModel::saveToFile (const yup::File& file) const
@@ -53,8 +72,9 @@ yup::Result BindingModel::saveToFile (const yup::File& file) const
 
 yup::Result BindingModel::validate() const
 {
-    if (! tree.isValid() || tree.getType() != bids::Bindings)
-        return yup::Result::fail ("root is not Bindings");
+    const auto& root = canvas == Canvas::visuals ? bids::Visuals : bids::Bindings;
+    if (! tree.isValid() || tree.getType() != root)
+        return yup::Result::fail ("root is not " + root.toString());
 
     std::set<yup::String> blockIds;
     for (int i = 0; i < tree.getNumChildren(); ++i)
@@ -65,8 +85,9 @@ yup::Result BindingModel::validate() const
             const auto id = c.getProperty (bids::id).toString();
             if (id.isEmpty() || ! blockIds.insert (id).second)
                 return yup::Result::fail ("missing or duplicate block id '" + id + "'");
-            if (BindingRegistry::create (c.getProperty (bids::type).toString().toStdString()) == nullptr)
-                return yup::Result::fail ("unknown binding block type '" + c.getProperty (bids::type).toString() + "'");
+            const auto type = c.getProperty (bids::type).toString().toStdString();
+            if ((canvas == Canvas::visuals ? VisualRegistry::create (type) : BindingRegistry::create (type)) == nullptr)
+                return yup::Result::fail (yup::String (canvas == Canvas::visuals ? "unknown visuals block type '" : "unknown binding block type '") + c.getProperty (bids::type).toString() + "'");
         }
         else if (c.getType() != bids::Wire)
         {

@@ -489,3 +489,35 @@ play. The sound should be the same as before.
 - A mute on the bass signal belongs before the Stutter and Looper; at the send it would darken a loop that plays on.
 - A lane wired in the middle of a loop is silent (0) for what was recorded before.
 - `ReplayOptions` / `ReplayResult` edited while a build runs gives a test binary with mixed layouts (nonsense replay failures): touch the header, build again.
+
+## 14b: the visuals engine and the bell — 2026-12-22
+
+**Built** (`PLAN_VFX.md` §3, §6). The app drives the LED bell over USB. There is no canvas yet (14c): visuals are files, `*.tubavfx.json`.
+- `engine/visuals/`: the audio thread puts a snapshot every 128 samples into a queue (`VisualTap`); `VisualPlayer` turns them into 260 frames
+  a second in stream time (no threads or clocks in it: tests and take replay use it directly); `Visuals` is the thread around it. While the
+  audio stands still the show goes on by its own clock: the Rig's signals rest at 0, the Bindings' stay.
+- Blocks: **From Rig** (a VFX Send), **From Bindings** (what the new **To Visuals** block in Bindings sends, by name), **LED Bell** (on, max
+  brightness 66 %, mask, delay up to 500 ms, USB serial number), and the binding blocks that only shape, decide or read the engine (`canvasOf`).
+- **Manual Look** is an addition to the plan: every bell parameter in one block, fixed or driven by a wire. Without it nothing could light up before 14d.
+- `BellPort` finds the Teensy by its USB identity, looks again every second after an unplug, skips a frame when the port is full, names the program
+  that has the port, and makes the bell dark at quit or when switched off. Perform shows its state under the rig's name (red when something is wrong).
+- Never 4 with the angle mask is enforced where the bytes are made (`encodeBell`): 3.5-4.5 divisions become 3 or 5.
+- Performances have schema 3, with the visuals if there are any; loading an older one clears the visuals. Exports carry them. The last ones are
+  in `current.tubavfx.json`, with backups.
+- `Load perf...` also takes a `.tubavfx.json` (only the visuals change); `--visuals FILE` too. `tubarig-render --take DIR --visuals V --bell OUT.csv` writes the frames of a take.
+
+**Checked.** 974 tests pass (976 with RTSan), and `rtsan`, `swap-test` and `replay-test`. The 30 fixture rigs and the human's take render bit for bit as
+before, the take also with visuals running; two replays of it give the same 29 958 frames. On the real Teensy: 1560 frames in 6 s, none skipped, at most
+0.06 ms per frame. Nobody has looked at the LEDs yet, and the replug was tried with a simulated cable only.
+
+**Try.** `just run`, your rig with the three VFX Sends, view Perform, Load perf..., `build-visuals/Bell follows the tuba.tubavfx.json`. The louder you play, the
+further out the bell lights; the wobble makes the three arms wider and narrower; drums make it brighter. Unplug the bell's USB for a few seconds: Perform says so in
+red, and it comes back by itself within about 2 s. Quit: dark. With Max's serial port open first, Perform says that Max has it.
+
+**Gotchas.**
+- The headless player keeps and loads visuals but doesn't run them until 14f.
+- A TubaRig from before today refuses a schema 3 Performance or export: the Pi needs the new build.
+- Killed or crashed (not quit), the app leaves the bell lit until something sends a frame.
+- From Rig names a VFX Send by its block id (`vfx send3`), not its name; the canvas will offer a menu.
+- An edit of the visuals' sources recompiles the rig (it sounds the same). A fresh start (Rec, a replay) restarts the show, so a take's show repeats.
+- Test the port only through `BellPort`'s finder argument: `Visuals` with a default `BellPort` lights the real bell.

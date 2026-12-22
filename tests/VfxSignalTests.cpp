@@ -345,7 +345,7 @@ std::vector<float> runSend (VfxSendBlock& send, const std::vector<float>& audioI
         audio.numInputs = 2;
         ControlPorts control;
         send.processNode (audio, control, n);
-        out.insert (out.end(), send.getBlockValues(), send.getBlockValues() + n);
+        out.insert (out.end(), send.getVisualBlock(), send.getVisualBlock() + n);
         EXPECT_EQ (send.getVisualValue(), out.back());
     }
     return out;

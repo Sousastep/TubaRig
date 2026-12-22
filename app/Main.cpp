@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // TubaRig app. Modes:
-//   TubaRig [--rig FILE] [--bindings FILE] [--no-audio]
-//                                   the app (a .tubarig.json / .tubabind.json; default: the last ones)
+//   TubaRig [--rig FILE] [--bindings FILE] [--visuals FILE] [--no-audio]
+//                                   the app (a .tubarig.json / .tubabind.json / .tubavfx.json; default: the last ones)
 //   TubaRig --no-audio              open the UI without starting CoreAudio (never triggers macOS Mic prompt)
 //   TubaRig --view bindings         start in the Binding editor (or --view perform)
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
@@ -1129,6 +1129,19 @@ private:
         saveButton.setButtonText (yup::String ("Save ") + what + "...");
     }
 
+    /** Says what became of the LED bell (found, unplugged, taken by Max), and why the visuals don't run. */
+    void updateBell()
+    {
+        const auto bell = rig.getBellStatus();
+        const auto text = rig.getVisualsError().empty() ? bell.text : rig.getVisualsError();
+        if (text == bellText)
+            return;
+        bellText = text;
+        if (! text.empty())
+            flash (yup::String (text));
+        activeBindings.repaint();
+    }
+
     void flash (const yup::String& text)
     {
         flashText = text;
@@ -1162,7 +1175,8 @@ private:
         const auto v = view;
         const auto documents = yup::File::getSpecialLocation (yup::File::userDocumentsDirectory);
         if (v == View::perform)
-            chooser = yup::FileChooser::create ("Load a performance", RigSession::getFactoryDirectory(), "*.tubaperf.json");
+            // ... or only the visuals, until the Visuals canvas has a Load button of its own (PLAN_VFX 14c)
+            chooser = yup::FileChooser::create ("Load a performance or visuals", RigSession::getFactoryDirectory(), "*.tubaperf.json;*.tubavfx.json");
         else if (v == View::bindings)
             chooser = yup::FileChooser::create ("Load bindings", documents, "*.tubabind.json");
         else
@@ -1171,11 +1185,15 @@ private:
         {
             if (alive == nullptr || ! success || results.isEmpty())
                 return;  // window closed (e.g. quit) while the dialog was open
-            const auto r = v == View::perform ? rig.loadPerformanceFile (results[0])
+            const bool visualsOnly = v == View::perform && results[0].getFileName().endsWithIgnoreCase (".tubavfx.json");
+            const auto r = visualsOnly ? rig.loadVisualsFile (results[0])
+                         : v == View::perform ? rig.loadPerformanceFile (results[0])
                          : v == View::bindings ? rig.loadBindingsFile (results[0])
                                                : rig.loadFile (results[0]);
             if (r.failed())
                 flash (r.getErrorMessage());
+            else if (visualsOnly)
+                flash ("Loaded the visuals " + results[0].getFileName().upToFirstOccurrenceOf (".", false, false));
             else
             {
                 // A newly loaded file is centred on screen (the saved scroll is for launch only)
@@ -1324,6 +1342,7 @@ private:
             rig.applyGraphAction (action);
         pollAutoGains();
         audio.getEngine().collectGarbage();
+        updateBell();
 
         // Drawing follows the window's frames while the engine runs (or a benchmark forces it);
         // otherwise the window idles and this timer checks for changes 60 times a second
@@ -1395,6 +1414,7 @@ private:
     MidiDevices& midi;
     OscOutput& osc;
     RigSession& rig;
+    std::string bellText;
     MeterBank meterBank;
     AutoGainPoll autoGains;
     RigEditor rigEditor;
@@ -1476,6 +1496,8 @@ private:
         yup::var status() const override
         {
             auto r = control::engineStatus (owner.audio.getEngine(), owner.audio.isStarted(), owner.deviceStatus());
+            if (! owner.bellText.empty())
+                control::set (r, "led_bell", yup::String (owner.bellText));
             const char* views[] = { "rig", "bindings", "perform" };
             control::set (r, "view", owner.split ? "split" : views[static_cast<int> (owner.view)]);
             return r;
@@ -2108,6 +2130,19 @@ public:
         }
         rig->loadStartupTempo();
 
+        // The LED bell (PLAN_VFX): it runs without audio too
+        visuals = std::make_unique<tubarig::Visuals> (audio->getEngine(), std::make_unique<tubarig::BellPort>());
+        rig->setVisuals (visuals.get());
+        if (const auto visualsPath = argValue ("--visuals"); visualsPath.isNotEmpty())
+        {
+            if (auto r = rig->loadVisualsFile (yup::File::getCurrentWorkingDirectory().getChildFile (visualsPath)); r.failed())
+                std::printf ("TubaRig: %s\n", r.getErrorMessage().toRawUTF8());
+        }
+        else
+        {
+            rig->loadStartupVisuals();
+        }
+
         if (! args.contains ("--no-audio"))
         {
             const auto error = audio->start();
@@ -2157,6 +2192,9 @@ public:
         if (window != nullptr)
             window->saveBounds();
         window.reset();
+        if (rig != nullptr)
+            rig->setVisuals (nullptr);
+        visuals.reset();  // the bell goes dark; it reads the engine
         audio.reset();  // the audio callback stops reading the MIDI queues
         osc.reset();
         midi.reset();
@@ -2172,6 +2210,7 @@ private:
     std::unique_ptr<tubarig::MidiDevices> midi;
     std::unique_ptr<tubarig::OscOutput> osc;
     std::unique_ptr<tubarig::RigSession> rig;
+    std::unique_ptr<tubarig::Visuals> visuals;
     std::unique_ptr<tubarig::MainWindow> window;
     std::unique_ptr<tubarig::GamepadRateRun> rateRun;
     std::unique_ptr<tubarig::CanvasFpsRun> fpsRun;

@@ -11,5 +11,6 @@ namespace tubarig::presets
 const std::vector<Migration>& performanceMigrations();
 
 yup::Result perfV1ToV2 (yup::DynamicObject& root);
+yup::Result perfV2ToV3 (yup::DynamicObject& root);
 
 } // namespace tubarig::presets

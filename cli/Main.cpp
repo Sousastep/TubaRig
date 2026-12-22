@@ -65,7 +65,7 @@ int usage()
                           "       tubarig-render --swap-test [--block 64]\n"
                           "       tubarig-render --edit-test [--block 64]\n"
                           "       tubarig-render --drift-test\n"
-                          "       tubarig-render --take DIR [--rig R.tubarig.json] [--bindings B.tubabind.json] [--from s] [--to s] [--out OUT.wav] [--sends OUT.csv] [--presets DIR]\n"
+                          "       tubarig-render --take DIR [--rig R.tubarig.json] [--bindings B.tubabind.json] [--from s] [--to s] [--out OUT.wav] [--sends OUT.csv] [--visuals V.tubavfx.json] [--bell OUT.csv] [--presets DIR]\n"
                           "       tubarig-render --export-player FOLDER --rig R.tubarig.json [--bindings B.tubabind.json] [--name NAME] [--bpm BPM]\n"
                           "       tubarig-render --replay-test\n"
                           "       tubarig-render --analyse A.json (--in REF.wav|.aiff | --take DIR [--render] [--rig R] [--bindings B]) [--from s] [--to s] [--tempo BPM] [--pair N] [--overlay OTHER.json] [--label NAME]\n"
@@ -83,7 +83,7 @@ double toDb (float v)
 
 /** --take: offline replay (PLAN_CAPTURE §3). A region is still rendered from the take's start
     (state is never approximated); only the region is written. */
-int renderTake (const char* take, const char* performancePath, const char* rigPath, const char* bindingsPath, const char* outPath, const char* sendsPath, const char* presets, double from, double to)
+int renderTake (const char* take, const char* performancePath, const char* rigPath, const char* bindingsPath, const char* outPath, const char* sendsPath, const char* visualsPath, const char* bellPath, const char* presets, double from, double to)
 {
     const auto cwd = yup::File::getCurrentWorkingDirectory();
     tubarig::capture::ReplayOptions options;
@@ -97,7 +97,11 @@ int renderTake (const char* take, const char* performancePath, const char* rigPa
         }
         options.rigJson = p.rig.toJsonString().toStdString();
         options.bindingsJson = p.bindings.toJsonString().toStdString();
+        if (bellPath != nullptr)
+            options.visualsJson = p.visuals.toJsonString().toStdString();
     }
+    if (visualsPath != nullptr)
+        options.visualsJson = cwd.getChildFile (visualsPath).loadFileAsString().toStdString();
     if (rigPath != nullptr)
         options.rigJson = cwd.getChildFile (rigPath).loadFileAsString().toStdString();
     if (bindingsPath != nullptr)
@@ -127,6 +131,26 @@ int renderTake (const char* take, const char* performancePath, const char* rigPa
         if (! cwd.getChildFile (sendsPath).replaceWithText (yup::String (csv)))
         {
             std::fprintf (stderr, "tubarig-render: can't write %s\n", sendsPath);
+            return 1;
+        }
+    }
+
+    if (bellPath != nullptr)
+    {
+        // The LED bell's frames, one per line, in the order of VFXParams
+        std::string csv = "seconds,on,brightness,radius,division_hi,division_lo,width,curve,rotation,fade_in,fade_out,peak,pattern,gradient,mask,hue,hue_span,volume,volume_swing,saturation\n";
+        for (const auto& f : result.frames)
+        {
+            char start[48];
+            std::snprintf (start, sizeof (start), "%.6f,%d", f.seconds, f.bell.on ? 1 : 0);
+            csv += start;
+            for (const auto b : f.bell.bytes)
+                csv += "," + std::to_string (b);
+            csv += "\n";
+        }
+        if (! cwd.getChildFile (bellPath).replaceWithText (yup::String (csv)))
+        {
+            std::fprintf (stderr, "tubarig-render: can't write %s\n", bellPath);
             return 1;
         }
     }
@@ -251,7 +275,7 @@ int main (int argc, char* argv[])
     }
 
     if (const char* take = argValue (argc, argv, "--take"))
-        return renderTake (take, argValue (argc, argv, "--performance"), argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--out"), argValue (argc, argv, "--sends"),
+        return renderTake (take, argValue (argc, argv, "--performance"), argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--out"), argValue (argc, argv, "--sends"), argValue (argc, argv, "--visuals"), argValue (argc, argv, "--bell"),
                            argValue (argc, argv, "--presets"), std::atof (argValue (argc, argv, "--from", "0")),
                            std::atof (argValue (argc, argv, "--to", "-1")));
 

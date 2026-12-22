@@ -23,8 +23,11 @@
 namespace tubarig
 {
 
-/** Binding port types (PLAN_APPENDIX §A3). */
-enum class PortType { value, gate, trigger, index, vec2 };
+struct VisualTick;
+
+/** Binding port types (PLAN_APPENDIX §A3). `look`: every parameter of the LED bell at once, on the
+    Visuals canvas only (PLAN_VFX §5); the signal's x says which BellState (VisualTick::looks). */
+enum class PortType { value, gate, trigger, index, vec2, look };
 
 const char* toString (PortType t) noexcept;
 
@@ -116,7 +119,7 @@ enum class Combine { last, add, multiply, max, min, priority };
 /** What a block needs, resolved on the compiling thread and fixed for one program. */
 struct BlockConfig
 {
-    std::array<float, 16> num {};
+    std::array<float, 32> num {};
     int slot = -1;              // Parameter Target: index into the program's parameter slots (-1 = unresolved: no-op)
     bool bipolar = false;       // Parameter Target: a -1..1 input into a parameter centred on 0 (normalized reads -1..1)
     unsigned connected = 0;     // bit per input that has a wire
@@ -125,6 +128,10 @@ struct BlockConfig
     const GateSource* gate = nullptr;      // GateState: the Noise Gate it reads (null = unresolved)
     int device = -1;            // MIDI blocks: the device slot (MidiInputState::anyDevice = any; -1 = not open: idle)
     std::uint32_t owner = 0;    // midiOwner (block id): tags what a sink sends
+    int source = -1;            // Visuals: the snapshot slot a From Rig / From Bindings block reads (-1 = unresolved)
+    int look = -1;              // Visuals: the BellState this block writes (blocks with a `look` outlet)
+    std::uint32_t sourceKey = 0;  // Visuals: which source `source` is, so a block knows when it changed
+    std::uint64_t seed = 0;     // Visuals: the file's seed mixed with the block's id, for blocks that draw at random
     std::array<char, 64> text {};   // OSC Send: the address
     std::array<char, 48> text2 {};  // OSC Send: the host
 };
@@ -161,6 +168,8 @@ struct BindingEnvironment
     const MidiInputState* midi = nullptr;         // MIDI input devices (null = none: MIDI blocks read idle)
     MidiOutQueue* midiOut = nullptr;              // MIDI output requests for the sender thread (null = dropped)
     OscOutQueue* osc = nullptr;                   // OSC messages for the sender thread (null = dropped)
+    const VisualTick* visuals = nullptr;          // the Visuals canvas (PLAN_VFX §3); null = the Bindings canvas
+    bool live = true;                             // false: the engine isn't running, so what blocks read of it means nothing (Visuals)
 };
 
 /** What a tick sees. Audio thread. */
@@ -179,6 +188,8 @@ struct TickContext
     const MidiInputState* midi = nullptr;  // MIDI input devices (null = none)
     MidiOutQueue* midiOut = nullptr;       // MIDI output requests (null = dropped)
     OscOutQueue* osc = nullptr;            // OSC messages (null = dropped)
+    const VisualTick* visuals = nullptr;   // the Visuals canvas's own inputs and outputs (null on the Bindings canvas)
+    bool live = true;                      // false: no engine to read (Visuals with the audio stopped)
 
     void write (int slot, float value, Combine mode, float priority) const noexcept;
 

@@ -231,6 +231,42 @@ void Engine::setIoDirectory (IoDirectory directory)
     queueSignal.notify_one();
 }
 
+std::uint32_t Engine::setVisualSources (std::vector<VisualSourceRef> sources)
+{
+    std::uint32_t layout = 0;
+    {
+        const std::lock_guard<std::mutex> guard (compileLock);
+        if (visualSources == sources)
+            return visualLayout;
+        visualSources = std::move (sources);
+        layout = ++visualLayout;
+    }
+    recompileForVisuals();
+    return layout;
+}
+
+void Engine::stopVisuals()
+{
+    {
+        const std::lock_guard<std::mutex> guard (compileLock);
+        if (! visualSources.has_value())
+            return;
+        visualSources.reset();
+    }
+    recompileForVisuals();
+}
+
+void Engine::recompileForVisuals()
+{
+    if (! powered.load (std::memory_order_acquire))
+        return;  // compiled at power on
+    {
+        const std::lock_guard<std::mutex> guard (queueLock);
+        recompilePending = true;  // nothing a take would have to replay: no origin
+    }
+    queueSignal.notify_one();
+}
+
 std::string Engine::restartFresh (bool fadeOut, const std::function<void (const GraphAction&)>& applyPending)
 {
     if (! powered.load (std::memory_order_acquire))
@@ -606,7 +642,9 @@ std::string Engine::compileAndPublish (const RigDescription* newRig, Origin orig
 void Engine::publish (std::unique_ptr<RenderPlan> plan, std::unique_ptr<BindingProgram> bindings)
 {
     livePlan = plan.get();
-    auto* snapshot = new EngineSnapshot { std::move (plan), std::move (bindings), included.graphSeq, included.manual, ++snapshotCounter, freshEpoch };
+    auto* snapshot = new EngineSnapshot { std::move (plan), std::move (bindings), included.graphSeq, included.manual, ++snapshotCounter, freshEpoch, nullptr };
+    if (visualSources.has_value())
+        snapshot->visuals = std::make_unique<VisualTap> (*visualSources, visualLayout, *snapshot->plan, snapshot->bindings.get());
     releasePool.retire (current.exchange (snapshot, std::memory_order_seq_cst));
     publishedSnapshot.store (snapshot->id, std::memory_order_release);
     latestGraphSeq.store (included.graphSeq, std::memory_order_release);  // in-app replay waits for it
@@ -902,10 +940,16 @@ void Engine::processCore (const float* const* inputs, int numInputs, float* cons
                 onsetInBlock = true;
             }
 
+            const auto chunkStart = static_cast<std::uint64_t> (tempoClock.getSampleCount());
             const TempoContext tempo = tempoClock.advance (chunk);
             DeviceIO device { inChunk, numInputs, outChunk, numOutputs };
             blockTempoCommands.clear();
             plan.process (device, chunk, analyzer.getContext(), tempo, &blockTempoCommands);
+            if (snapshot->visuals != nullptr)
+                snapshot->visuals->capture (*visualQueue,
+                                            { chunkStart, chunk, n, replaying != nullptr ? replaying->lead : 0, snapshot->freshEpoch, plan.sampleRate,
+                                              onsetCount.load (std::memory_order_relaxed) },
+                                            tempo, analyzer.getContext());
             if (blockTempoCommands.count > 0)
             {
                 // From blocks (the Overdub looper's Auto length): from the next chunk on

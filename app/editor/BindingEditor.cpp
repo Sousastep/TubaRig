@@ -36,6 +36,7 @@ CordStyle styleFor (PortType t)
         case PortType::trigger: return CordStyle::dotted;
         case PortType::index: return CordStyle::dashed;
         case PortType::vec2: return CordStyle::doubled;
+        case PortType::look:  // (Visuals canvas)
         case PortType::value:
         case PortType::gate: break;
     }
