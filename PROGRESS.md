@@ -274,6 +274,13 @@ The human's notes after practising; one commit each.
 - (12-21) **Compare** (Bindings, Logic): on while `a` is `>=`, `>`, `==`, `!=`, `<=` or `<` `b`, or the
   `value` setting while `b` is unwired. `hysteresis` (default 0) keeps a greater / less gate on
   until `a` is that far back past the limit; `tolerance` (0.0001) is how close `==` / `!=` count as equal.
+- (12-21) **Latch** (Logic): `set` turning on turns it on, `reset` turning on turns it off (together:
+  reset); `reset_when`, if wired, makes a reset wait for it (a new set cancels the wait).
+- (12-21) **MultiTap** (Logic): `tap1`..`tap4` and `hold` Triggers, `count` (kept; `offset`,
+  `default_value` after a hold) and `live`. Each press restarts `window_ms` (300); reaching
+  `max_taps` (3) answers at once; only the first press can be a hold (`hold_ms` 500, 0 = off).
+- (12-21) **Polar** (Gamepad): `magnitude` 0..1 and `angle` 0..1 clockwise from up (0.25 right), kept
+  while the stick is pushed less than `hold_below` (0.05).
 
 **Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
 while it loads); right-click its waveform. Put Auto Gain after the Input, click Calibrate, play
@@ -281,6 +288,9 @@ loud for 8 s: a flash says your loudest and the new Gain; nudge the interface kn
 again: the level after Auto Gain comes back the same. Stick → Deadzone → SplitAxes `up` → Compare
 (value 0.7, hysteresis 0.1) → a Target: on past 0.7, off again only below 0.6. Stutter at Re-lock 0–50 % glides in
 without passing the beat; 70 % swings past once.
+Bindings: Button `held` → MultiTap, `tap1` / `tap2` / `hold` → three Toggles: a single tap answers
+0.3 s late; with `max_taps` 2 a double tap answers at once. LB `held` → Latch `set`, its release →
+`reset`, Deadzone `inDeadzone` → `reset_when`: on from the press until LB is up and the stick at rest.
 
 **Gotchas.**
 - The Input menu and Auto Gain's flashes were checked by reasoning and tests, not clicked: the
@@ -300,6 +310,7 @@ without passing the beat; 70 % swings past once.
 - A new dB level reaching -60 must be silent there (`dbToGainOrOff`) and marked: the
   `Levels.MinimumMeansSilenceAndIsMarked` test fails otherwise. Takes recorded before 12-21 with a
   gate shut or a Gain at -60 dB no longer null on replay (they had a -80 / -60 dB residue).
+- Polar's `angle` jumps between 1 and 0 at up: a Smooth after it sweeps the long way round.
 - Test shards run at once also disturb each other's Link sessions: rerun `Link.*` alone.
 - `Layout.HundredBoxesAreQuick` (< 5 ms) can fail when test shards share the CPU: rerun it alone.
 - Saved Re-lock values keep their numbers but not their feel (40 % no longer overshoots).

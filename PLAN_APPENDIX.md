@@ -93,7 +93,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | --- | --- |
 | ◆ Deadzone | scaled radial (default), radial, axial, sloped axial, hybrid. Inner and outer size. Out: Vec2 + `inDeadzone` Gate. |
 | ◆ Split Axes | Vec2 → X, Y, Up, Down, Left, Right half-axes (each 0–1) |
-| ★ Polar | Vec2 → magnitude, angle |
+| ★ Polar | Vec2 → magnitude (0–1), angle (0–1 of a turn, clockwise from up; kept below `hold_below`). Built 2026-12-21 |
 | Sector | angle + magnitude threshold → Index of N zones (8-way stick menus) |
 
 **C. Button gestures**
@@ -102,7 +102,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | --- | --- |
 | ◆ Toggle | Trigger → Gate flip, optional reset input |
 | ★ Momentary/Latch | momentary while held; latches if the modifier is released first |
-| ★ Multi-Tap | counts taps in a window. Out: Index(count) on window close, live count, long-press Trigger. Params: window ms, min/max count, offset, hold-for-default ms and value. |
+| ★ Multi-Tap | counts taps in a window. Out: Index(count) on window close, live count, long-press Trigger. Params: window ms, min/max count, offset, hold-for-default ms and value. Built 2026-12-21 as **MultiTap**, plus `tap1`–`tap4` Triggers; reaching the max answers at once |
 | ◆ Long Press | Trigger after N ms held, plus "released before N ms" Trigger |
 | Double Press | same input twice in a row |
 | ★ Chord | N inputs within a window → Trigger/Gate; suppresses the individual presses |
@@ -116,7 +116,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | Edge | Gate → `rise` / `fall` Triggers. Built 2026-12-15 (first tick only looks) |
 | QuickRelease | Value let go quickly (falls ≥ `drop` within `window_ms`, ends below `rearm`) → `snap` Trigger, `released` Gate (until the value rises above `rearm`). Built 2026-12-16 for Delay JB's Kill (SousaFX `R_magnitude` delta < −0.22) |
 | ★ Compare | Value vs threshold with hysteresis → Gate. Built 2026-12-21: `a` against `b` (unwired: `value`) by `op` >= > == != <= <, `hysteresis` (0), `tolerance` for == / != |
-| ★ Allow/Deny Latch | set/reset flip-flop with optional "reset only when X". The SousaFX idiom: "allowed after LB pressed, denied after LB released and stick in deadzone." |
+| ★ Allow/Deny Latch | set/reset flip-flop with optional "reset only when X". The SousaFX idiom: "allowed after LB pressed, denied after LB released and stick in deadzone." Built 2026-12-21 as **Latch**: `set`, `reset` (both at their rise), `reset_when` (a reset waits for it) |
 | ★ Gate | passes Value while open; when closed: hold, return to default, or ramp to default. Built 2026-12-10 as **ValueGate**, plus `ignore` (default: changes made while closed never land) |
 | ◆ Select (Mux) | Index chooses one of N inputs |
 | Route (Demux) | Index sends input to one of N outputs |

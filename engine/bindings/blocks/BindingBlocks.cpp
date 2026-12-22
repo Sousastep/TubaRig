@@ -332,6 +332,43 @@ public:
     }
 };
 
+/** Vec2 -> magnitude (0..1, clamped: a square stick's corners exceed 1) and angle (0..1 of a turn,
+    clockwise from up, as the D-pad counts: 0.25 right, 0.5 down, 0.75 left). Below `hold_below`
+    the angle keeps its last value: a centred stick has no direction. */
+class PolarBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("Polar", { { "xy", P::vec2 } }, { { "magnitude", P::value }, { "angle", P::value } },
+                          { { "hold_below", SettingSpec::Kind::number, "", 0.05f } },
+                          "stick -> how far it is pushed (0..1) and which way (0..1, clockwise from up)", "Gamepad")
+
+    std::string configure (const BindingSettings& s, BlockConfig& c) const override
+    {
+        c.num[0] = std::clamp (s.num ("hold_below", 0.05f), 0.0f, 1.0f);
+        return {};
+    }
+
+    void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext&) noexcept override
+    {
+        const auto v = *in[0];
+        const float m = std::sqrt (v.x * v.x + v.y * v.y);
+        if (m > 0.0f && m >= c.num[0])
+        {
+            constexpr float turn = 6.28318530718f;
+            angle = std::atan2 (v.x, v.y) / turn;
+            if (angle < 0.0f)
+                angle += 1.0f;
+            if (angle >= 1.0f)
+                angle = 0.0f;  // a hair left of up rounds to a whole turn
+        }
+        out[0].x = std::min (m, 1.0f);
+        out[1].x = angle;
+    }
+
+private:
+    float angle = 0.0f;
+};
+
 //==============================================================================
 // C. Button gestures
 
@@ -397,6 +434,107 @@ public:
 private:
     float held = 0.0f;
     bool fired = false;
+};
+
+/** Counts quick presses of one Gate. Each press restarts the `window_ms` wait; when it runs out (or
+    at once on reaching `max_taps`) the taps are decided: tap1..tap4 fire, `count` becomes taps +
+    `offset` and keeps it. Fewer than `min_taps`: nothing. A first press held for `hold_ms` (0 = off)
+    is a hold instead: `hold` fires and `count` goes back to `default_value`; until it is released
+    or becomes a hold, it isn't decided. The first tick only looks. */
+class MultiTapBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("MultiTap", { { "gate", P::gate } },
+                          { { "tap1", P::trigger }, { "tap2", P::trigger }, { "tap3", P::trigger }, { "tap4", P::trigger },
+                            { "hold", P::trigger }, { "count", P::index }, { "live", P::index } },
+                          { { "window_ms", SettingSpec::Kind::number, "", 300.0f }, { "max_taps", SettingSpec::Kind::number, "", 3.0f },
+                            { "min_taps", SettingSpec::Kind::number, "", 1.0f }, { "offset", SettingSpec::Kind::number, "", 0.0f },
+                            { "hold_ms", SettingSpec::Kind::number, "", 500.0f }, { "default_value", SettingSpec::Kind::number, "", 0.0f } },
+                          "counts quick taps: one, two, three or four, or a hold", "Logic")
+
+    std::string configure (const BindingSettings& s, BlockConfig& c) const override
+    {
+        c.num[0] = std::clamp (s.num ("window_ms", 300.0f), 1.0f, 5000.0f) * 0.001f;
+        c.num[1] = std::clamp (std::round (s.num ("max_taps", 3.0f)), 1.0f, 8.0f);
+        c.num[2] = std::clamp (std::round (s.num ("min_taps", 1.0f)), 1.0f, c.num[1]);
+        c.num[3] = std::round (s.num ("offset", 0.0f));
+        c.num[4] = std::clamp (s.num ("hold_ms", 500.0f), 0.0f, 60000.0f) * 0.001f;
+        c.num[5] = std::round (s.num ("default_value", 0.0f));
+        return {};
+    }
+
+    void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext& ctx) noexcept override
+    {
+        const bool down = in[0]->on();
+        if (! started)
+            value = c.num[5], was = down, started = true;
+        for (int i = 0; i < 5; ++i)
+            out[i].x = 0.0f;
+
+        since += ctx.dt;
+        if (down && ! was)
+            ++taps, since = 0.0f;
+        was = down;
+        out[6].x = static_cast<float> (taps);
+
+        if (taps == 1 && down && c.num[4] > 0.0f)
+        {
+            if (since >= c.num[4])
+                out[4].x = 1.0f, value = c.num[5], taps = 0;
+        }
+        else if (taps > 0 && (taps >= static_cast<int> (c.num[1]) || since >= c.num[0]))
+        {
+            if (taps >= static_cast<int> (c.num[2]))
+            {
+                value = static_cast<float> (taps) + c.num[3];
+                if (taps <= 4)
+                    out[taps - 1].x = 1.0f;
+            }
+            taps = 0;
+        }
+        out[5].x = value;
+    }
+
+private:
+    int taps = 0;
+    float since = 0.0f, value = 0.0f;
+    bool was = false, started = false;
+};
+
+/** Set / reset memory: `set` turning on turns it on, `reset` turning on turns it off, the later one
+    wins (together: reset). Both are Gates read at their rise, so a Compare, a held button or a
+    trigger all work. `reset_when`, if wired: a reset waits until it is on (a new set cancels the
+    wait), e.g. denied once LB is released and the stick is back in its deadzone. */
+class LatchBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("Latch", { { "set", P::gate }, { "reset", P::gate }, { "reset_when", P::gate } }, { { "on", P::gate } },
+                          { { "initial", SettingSpec::Kind::number, "", 0.0f } }, "set turns it on, reset turns it off; it remembers in between", "Logic")
+
+    std::string configure (const BindingSettings& s, BlockConfig& c) const override
+    {
+        c.num[0] = s.num ("initial", 0.0f) > 0.5f ? 1.0f : 0.0f;
+        return {};
+    }
+
+    void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext&) noexcept override
+    {
+        if (! started)
+            on = c.num[0] > 0.5f, started = true;
+        const bool set = in[0]->on(), reset = in[1]->on();
+        if (set && ! wasSet)
+            on = true, waiting = false;
+        if (reset && ! wasReset)
+            waiting = true;
+        if (waiting && ((c.connected & 4u) == 0 || in[2]->on()))
+            on = false, waiting = false;
+        wasSet = set;
+        wasReset = reset;
+        out[0].x = on ? 1.0f : 0.0f;
+    }
+
+private:
+    bool on = false, started = false, wasSet = false, wasReset = false, waiting = false;
 };
 
 /** Gate -> rise (a Trigger on the tick it turns on) and fall (on the tick it turns off).
@@ -951,7 +1089,7 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
         std::vector<Entry> v {
             // Palette sections in this order (Rumble, listed with the utilities, joins Gamepad)
             entry<ButtonBlock>(), entry<AnalogTriggerBlock>(), entry<StickBlock>(), entry<DPadBlock>(),
-            entry<DeadzoneBlock>(), entry<SplitAxesBlock>(),                     // Gamepad
+            entry<DeadzoneBlock>(), entry<SplitAxesBlock>(), entry<PolarBlock>(), // Gamepad
         };
         for (auto& e : midiBindingEntries())                                     // MIDI
             v.push_back (std::move (e));
@@ -959,7 +1097,8 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             v.push_back (std::move (e));
         for (auto& e : std::vector<Entry> {
             entry<ScaleBlock>(), entry<CurveBlock>(), entry<SmoothBlock>(),      // Shape
-            entry<ToggleBlock>(), entry<LongPressBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(), entry<LogicBlock>(), entry<CompareBlock>(),
+            entry<ToggleBlock>(), entry<LatchBlock>(), entry<LongPressBlock>(), entry<MultiTapBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(),
+            entry<LogicBlock>(), entry<CompareBlock>(),
             entry<SelectBlock>(), entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
             entry<TargetBlock>(), entry<GraphActionBlock>(),                    // Rig
          })
