@@ -659,7 +659,9 @@ xruns should stay 0 and the bell near 260. Unplugged, it says so after 1.5 s; pl
 - **Env Follower** follows its inlet when it is wired, else the tuba; no Source. Rig schema v11: one set to Tuba loses the cords it ignored.
 
 **Checked.** All tests pass on the Mac, also with RTSan, and the 26 RTSan renders, `swap-test` and `replay-test`. In a scratch copy: the Compare boxes, Power off and on, and
-hovering over, beside and under a TextEdit window, and through Lunar's overlay. The real bell wasn't plugged in: its going dark was tried with a simulated cable.
+hovering over, beside and under a TextEdit window, and through Lunar's overlay. The real bell wasn't plugged in to the Mac: its going dark was tried with a simulated cable.
+On the Pi all tests pass but `Link.StartStopSync` (as in 14f: passes and fails in turns), and the player runs the new build with last night's export, converted as it loads:
+31.9 % average, no xruns, bell 260 frames/s. Found there: on Linux a port closed by us stayed locked (`TIOCEXCL`) while anything else had it open; fixed.
 
 **Try.** `just run`: your pads should lock while you play as before; very soft notes (below the gate's -36 dB) no longer count as playing. Power: off darkens the bell.
 
