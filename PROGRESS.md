@@ -601,3 +601,23 @@ picture has. The firmware compiles for the Teensy 3.2 (`arduino-cli`), and the o
 **Gotchas.**
 - Width, radius, curve and the fades are still a byte each: a slow signal on them can still step.
 - A `BellBytes` test frame needs 20 values; `tubarig-render --bell` has two more columns.
+
+## 14e: SousaVFX as a factory file — 2026-12-22
+
+**Built.** `presets/factory/SousaVFX.tubavfx.json` (Load vfx... opens that folder now): the human's patch from Look, Scenes, Divisions and Palette blocks. What the
+blocks lacked is in `PLAN_VFX.md` §5, "Added in 14e". The original patch, run as C++ outside Max (`scripts/sousavfx-reference`), was the reference; what it corrected is in §2.6.
+- Not in git: `build-visuals/SousaVFX.tubaperf.json` (the human's rig as of 21:17, plus a To Visuals block `bass loop stutter` on `scale10`, and these
+  visuals) and `build-visuals/Seam, new and old.tubavfx.json` (5 and 4.98 divisions in turns, 5 s each: with and without the ×256 fix).
+
+**Checked.** Both given 50 made-up songs: same looks per slot, patterns, speeds, ranges, fades and colors. The human's 115 s take: once the drum level isn't smoothed twice
+(README there), all 6 of our look changes come within 0.02 s of the original's; the original has 4 more (2.47 and 3.97 s, where tuba and drums start
+together; 13.59 and 14.71 s, a short drum gap). 995 Debug tests and 997 with RTSan, 7 of each skipped (six `Link.*`: another Link app was on the network);
+26 RTSan renders and `replay-test` pass (`swap-test` not run: no DSP changed). In a scratch copy: the panels and new menus. Not on the Pi. The human hasn't played it yet.
+
+**Try.** `just run`, view Perform, Load perf..., `build-visuals/SousaVFX.tubaperf.json`, and play a set. First the seam: view Visuals, Load vfx..., the seam file.
+
+**Gotchas.**
+- The factory file names the human's blocks (`vfx send`, `looper2` ...). In a rig without them the sources are red, and From Bindings needs a To Visuals named `bass loop stutter`.
+- For no seam at all: LED Bell `mask` index, and delete the wire into `index_mask`.
+- The 14d demo's gradient and rotation numbers are bars per turn used as turns per bar: its colors run up to 16 times too fast.
+- Block settings can't have two wires into one inlet, also triggers: join them with Logic `or` and Edge.

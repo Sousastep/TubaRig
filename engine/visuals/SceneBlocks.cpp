@@ -111,12 +111,17 @@ public:
                                  "a picture: each part fixed, drawn at random, or moved by a signal", "Looks" };
             for (int r = 0; r < numLookRows; ++r)
                 b.settings.push_back (rowSetting (lookRow (r)));
+            b.settings.push_back ({ "direction", K::choice, "as_set|with_divisions" });
             return b;
         }();
         return i;
     }
 
-    std::string configure (const BindingSettings& s, BlockConfig& c) const override { return configureRows (s, c, numLookRows, lookRow); }
+    std::string configure (const BindingSettings& s, BlockConfig& c) const override
+    {
+        c.num[0] = s.str ("direction", "as_set") == "with_divisions" ? 1.0f : 0.0f;
+        return configureRows (s, c, numLookRows, lookRow);
+    }
 
     void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext& ctx) noexcept override
     {
@@ -152,8 +157,12 @@ public:
             const float by = mode == DrawRow::Mode::driven ? driven : mode == DrawRow::Mode::mod1 ? in[mod1]->x : in[mod2]->x;
             return rows.from[i] + (rows.to[i] - rows.from[i]) * std::clamp (by, 0.0f, 1.0f);
         };
-        const double bars = barsIn (ctx);
-        turned = wrapped (turned + bars * static_cast<double> (value (rowRotationSpeed)));
+        const float arms = wired (divisions) ? in[divisions]->x : value (rowDivisions);
+        if (arms != lastArms)
+            forward = lastArms == 0.0f || arms > lastArms;
+        lastArms = arms;
+        const double bars = barsIn (ctx), way = c.num[0] > 0.5f && ! forward ? -1.0 : 1.0;
+        turned = wrapped (turned + bars * way * static_cast<double> (value (rowRotationSpeed)));
         shifted = wrapped (shifted + bars * static_cast<double> (value (rowGradientSpeed)));
         auto& s = look.state;
         s = {};
@@ -161,18 +170,20 @@ public:
         s.radius = value (rowRadius);
         s.width = value (rowWidth);
         s.curve = value (rowCurve);
-        s.divisions = wired (divisions) ? in[divisions]->x : value (rowDivisions);
+        s.divisions = arms;
         s.rotation = static_cast<float> (turned);
         s.gradient = static_cast<float> (shifted);
-        s.fadeIn = value (rowFadeIn);
-        s.fadeOut = value (rowFadeOut);
+        const float fade = value (rowFadeIn);
+        s.fadeIn = std::max (0.0f, fade);
+        s.fadeOut = std::max (0.0f, data.rows[rowFadeOut].mode == DrawRow::Mode::opposite ? -fade : value (rowFadeOut));
         s.peak = value (rowPeak);
         s.pattern = static_cast<int> (value (rowPattern));
     }
 
 private:
     DrawnRows<numLookRows> rows;
-    float lastDrive = 1.0f;
+    float lastDrive = 1.0f, lastArms = 0.0f;
+    bool forward = true;
     int given = 0;
     std::uint32_t lastSong = 0;
     double turned = 0.0, shifted = 0.0;
@@ -237,7 +248,7 @@ struct DivisionsData final : BlockData
     std::bitset<maxDivisions + 1> range, never, skip;
     std::uint64_t text = 0;  // of the three
     int drift = 0;  // 0 off, 1 on, 2 every other pick
-    double barsPerStep = 2.0;
+    double barsPerStep = 2.0;  // 0: any, drawn with each pick
 
     bool allowed (int n, bool angle) const { return n >= 1 && n <= maxDivisions && range[static_cast<std::size_t> (n)] && ! (angle && (never[static_cast<std::size_t> (n)] || skip[static_cast<std::size_t> (n)])); }
     bool isNever (int n) const { return n >= 1 && n <= maxDivisions && never[static_cast<std::size_t> (n)]; }
@@ -253,7 +264,7 @@ public:
     {
         static const BindingBlockInfo i { "Divisions", { { "pick", P::trigger } }, { { "divisions", P::value } },
                                           { { "range", K::text, "", 0, "auto", true }, { "never", K::text, "", 0, "4" }, { "skip", K::text, "", 0, "auto" },
-                                            { "drift", K::choice, "off|on|every_other" }, { "bars_per_step", K::choice, "1|2|4|8", 0, "2" } },
+                                            { "drift", K::choice, "off|on|every_other" }, { "bars_per_step", K::choice, "1|2|4|8|any", 0, "2" } },
                                           "how many arms: picked at random, never a swastika", "Looks" };
         return i;
     }
@@ -283,8 +294,8 @@ public:
         if (d->drift == 0 && drift != "off")
             return "drift: off, on or every_other";
         d->barsPerStep = bars == "1" ? 1.0 : bars == "2" ? 2.0 : bars == "4" ? 4.0 : bars == "8" ? 8.0 : 0.0;
-        if (d->barsPerStep == 0.0)
-            return "bars_per_step: 1, 2, 4 or 8";
+        if (d->barsPerStep == 0.0 && bars != "any")
+            return "bars_per_step: 1, 2, 4, 8 or any";
         d->text = draw::textHash (d->range.to_string() + d->never.to_string() + d->skip.to_string());
         c.data = std::move (d);
         return {};
@@ -311,9 +322,18 @@ public:
         {
             from = to = choose (d, angle);
             other = ! other;
+            if (d.barsPerStep == 0.0)
+                anyBars = static_cast<double> (1 << random.below (4));
         }
         const bool drifting = d.drift == 1 || (d.drift == 2 && ! other);
-        if (passedLine (ctx, d.barsPerStep))
+        const double bars = d.barsPerStep > 0.0 ? d.barsPerStep : anyBars;
+        if (bars != lastBars)
+        {
+            wasPlaying = false;  // its lines are counted in other steps: the next one begins a drift
+            phase = 0.0;
+        }
+        lastBars = bars;
+        if (passedLine (ctx, bars))
         {
             from = to;
             to = drifting ? next (d, angle) : from;
@@ -409,7 +429,7 @@ private:
     std::uint64_t lists = 0;
     int from = 3, to = 3, direction = 1;
     bool other = false, wasAngle = true, wasPlaying = false;
-    double phase = 0.0, lastLine = 0.0;
+    double phase = 0.0, lastLine = 0.0, anyBars = 2.0, lastBars = 0.0;
 };
 
 //==============================================================================
@@ -421,7 +441,7 @@ constexpr const char *slotKeys[] = { "slot_1", "slot_2", "slot_3", "slot_4" }, *
 class ScenesBlock final : public BindingBlock
 {
 public:
-    enum Num { fadeOutS, fadeInS, glideS, shapeGlideS, differ, ticks, locks = ticks + scenes::numSlots };
+    enum Num { fadeOutS, fadeInS, idleFadeS, idleDarkS, glideS, shapeGlideS, differ, ticks, locks = ticks + scenes::numSlots };
     static constexpr int numSlots = scenes::numSlots, numLooks = scenes::numLooks, idleInput = scenes::idleLook - scenes::firstLook;
 
     const BindingBlockInfo& info() const override
@@ -440,8 +460,12 @@ public:
             b.settings.push_back ({ "draw_again", K::button });
             b.settings.push_back ({ "fade_out_ms", K::number, "", 100.0f });
             b.settings.push_back ({ "fade_in_ms", K::number, "", 100.0f });
+            b.settings.push_back ({ "idle_fade_ms", K::number, "", 100.0f });
+            b.settings.push_back ({ "idle_dark_ms", K::number, "", 0.0f });
             b.settings.push_back ({ "glide_ms", K::number, "", 700.0f });
             b.settings.push_back ({ "shape_glide_s", K::number, "", 3.0f });
+            for (int s = 0; s < numSlots; ++s)
+                b.settings.push_back (rowSetting (patternRow (s)));
             for (int s = 0; s < numSlots; ++s)
             {
                 b.settings.push_back ({ looksKeys[s], K::hidden, "", 0, "all" });
@@ -457,6 +481,8 @@ public:
         const auto seconds = [&] (const char* key, float def, float scale) { return std::clamp (s.num (key, def) * scale, 0.0f, 60.0f); };
         c.num[fadeOutS] = seconds ("fade_out_ms", 100.0f, 0.001f);
         c.num[fadeInS] = seconds ("fade_in_ms", 100.0f, 0.001f);
+        c.num[idleFadeS] = seconds ("idle_fade_ms", 100.0f, 0.001f);
+        c.num[idleDarkS] = seconds ("idle_dark_ms", 0.0f, 0.001f);
         c.num[glideS] = seconds ("glide_ms", 700.0f, 0.001f);
         c.num[shapeGlideS] = seconds ("shape_glide_s", 3.0f, 1.0f);
         c.num[differ] = s.str ("neighbors_differ", "yes") == "no" ? 0.0f : 1.0f;
@@ -465,7 +491,7 @@ public:
             c.num[static_cast<std::size_t> (ticks + i)] = static_cast<float> (scenes::ticksFrom (s.str (looksKeys[i], "all")));
             c.num[static_cast<std::size_t> (locks + i)] = std::clamp (std::round (s.num (lockKeys[i], 0.0f)), 0.0f, static_cast<float> (numLooks));
         }
-        return {};
+        return configureRows (s, c, numSlots, patternRow);
     }
 
     void press() noexcept override { pressed = true; }
@@ -474,7 +500,7 @@ public:
     {
         out[0].x = static_cast<float> (c.look);
         out[1].x = out[2].x = 0.0f;
-        if (ctx.visuals == nullptr || c.look < 0)
+        if (ctx.visuals == nullptr || c.look < 0 || c.data == nullptr)
             return;
         if (! started)
             random.seed (c.seed);
@@ -537,19 +563,22 @@ public:
             changed = true;
             started = true;
         }
-        else if (black > 0)
+        else if (black > 0 || (dark > 0.0f && ! mustChange))
         {
             level = 0.0f;
-            --black;
+            black = std::max (0, black - 1);
+            dark -= ctx.dt;
         }
         else if (mustChange)
         {
-            level -= c.num[fadeOutS] > 0.0f ? ctx.dt / c.num[fadeOutS] : 1.0f;
+            const float s = c.num[target.slot == 0 ? idleFadeS : fadeOutS];
+            level -= s > 0.0f ? ctx.dt / s : 1.0f;
             changed = level <= 0.0f;
         }
         else
         {
-            level += c.num[fadeInS] > 0.0f ? ctx.dt / c.num[fadeInS] : 1.0f;
+            const float s = c.num[shown.slot == 0 ? idleFadeS : fadeInS];
+            level += s > 0.0f ? ctx.dt / s : 1.0f;
         }
         level = std::clamp (level, 0.0f, 1.0f);
         if (changed)
@@ -557,6 +586,7 @@ public:
             shown = target;
             redraw = false;
             black = blackFrames;
+            dark = shown.slot == 0 ? c.num[idleDarkS] : 0.0f;
             songNow = songNow || songPending;
             songPending = false;
             level = 0.0f;
@@ -574,6 +604,13 @@ public:
             auto& look = looks[in[scenes::firstLook + shown.look]->index()];
             look.cue.change = changed;
             s = look.state;
+            // The slot may have its own way for the colors to run
+            const auto& data = static_cast<const RowsData&> (*c.data);
+            const bool newSong = songs != patternSongs;
+            patternSongs = songs;
+            patterns.update (data, c.seed + 1, [&] (DrawRow::Mode m) { return m == DrawRow::Mode::perSong ? newSong : m == DrawRow::Mode::everyChange && changed; });
+            if (const auto i = static_cast<std::size_t> (shown.slot - 1); shown.slot > 0 && data.rows[i].mode != DrawRow::Mode::look)
+                s.pattern = static_cast<int> (patterns.from[i]);
             s.brightness = std::clamp (s.brightness, 0.0f, 1.0f) * level;
             glideShape (s, changed, ctx.dt, c.num[shapeGlideS]);
         }
@@ -720,11 +757,14 @@ private:
     }
 
     DrawRandom random;
+    DrawnRows<numPatternRows> patterns;
+    static_assert (numPatternRows == numSlots);
+    std::uint32_t patternSongs = 0;
     std::array<int, static_cast<std::size_t> (numSlots)> drawn { -1, -1, -1, -1 };
     int last = -1;
     Shown shown;
     int wanted = -1, black = 0, glideFrom = -1;
-    float level = 0.0f, glide = 1.0f, drive = 0.0f, heldDrive = 0.0f, shapeAt = 1.0f;
+    float level = 0.0f, dark = 0.0f, glide = 1.0f, drive = 0.0f, heldDrive = 0.0f, shapeAt = 1.0f;
     std::array<float, 3> shape {}, shapeFrom {};
     std::uint32_t songs = 1;
     bool started = false, wasIdle = false, redraw = false, songPending = false, pressed = false, hasShape = false;

@@ -1,0 +1,1153 @@
+{
+ "schemaVersion": 1,
+ "kind": "visuals",
+ "visuals": {
+  "type": "Visuals",
+  "properties": {
+   "name": "SousaVFX",
+   "seed": 1
+  },
+  "children": [
+   {
+    "type": "Block",
+    "properties": {
+     "id": "drum loop",
+     "type": "LooperState",
+     "x": -480.0,
+     "y": 0.0,
+     "node": "looper",
+     "node_type": "Looper"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "drum",
+     "type": "FromRig",
+     "x": -220.0,
+     "y": 0.0,
+     "node": "vfx send2",
+     "node_type": "VFX Send"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "bass",
+     "type": "FromRig",
+     "x": 20.0,
+     "y": 0.0,
+     "node": "vfx send",
+     "node_type": "VFX Send"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "solo",
+     "type": "FromRig",
+     "x": 260.0,
+     "y": 0.0,
+     "node": "vfx send3",
+     "node_type": "VFX Send"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "bass loop",
+     "type": "LooperState",
+     "x": 500.0,
+     "y": 0.0,
+     "node": "looper2",
+     "node_type": "Looper"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "tuba",
+     "type": "EngineInput",
+     "x": 860.0,
+     "y": 0.0,
+     "signal": "is_playing"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "stutter",
+     "type": "FromBindings",
+     "x": 1140.0,
+     "y": 0.0,
+     "name": "bass loop stutter"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "drums ring",
+     "type": "Smooth",
+     "x": -220.0,
+     "y": 60.0,
+     "up_ms": 0,
+     "down_ms": 200
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "drums",
+     "type": "Compare",
+     "x": -220.0,
+     "y": 120.0,
+     "op": ">",
+     "value": 0.1
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "drum free",
+     "type": "Compare",
+     "x": -480.0,
+     "y": 120.0,
+     "op": "<=",
+     "value": 2
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "drum and",
+     "type": "Logic",
+     "x": -340.0,
+     "y": 180.0,
+     "op": "and"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "drum in",
+     "type": "Edge",
+     "x": -340.0,
+     "y": 240.0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "bass free",
+     "type": "Compare",
+     "x": 500.0,
+     "y": 120.0,
+     "op": "<=",
+     "value": 2
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "bass runs",
+     "type": "Compare",
+     "x": 640.0,
+     "y": 120.0,
+     "op": ">",
+     "value": 2
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "bass and",
+     "type": "Logic",
+     "x": 500.0,
+     "y": 180.0,
+     "op": "and"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "solo and",
+     "type": "Logic",
+     "x": 640.0,
+     "y": 180.0,
+     "op": "and"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "bass on",
+     "type": "Logic",
+     "x": 500.0,
+     "y": 240.0,
+     "op": "or"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "bass in",
+     "type": "Edge",
+     "x": 500.0,
+     "y": 300.0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "solo in",
+     "type": "Edge",
+     "x": 640.0,
+     "y": 300.0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "tuba rests",
+     "type": "Logic",
+     "x": 800.0,
+     "y": 120.0,
+     "op": "not"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "back",
+     "type": "Logic",
+     "x": 920.0,
+     "y": 180.0,
+     "op": "and"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "busy",
+     "type": "Logic",
+     "x": 1200.0,
+     "y": 120.0,
+     "op": "or"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "quiet",
+     "type": "Logic",
+     "x": 1200.0,
+     "y": 180.0,
+     "op": "not"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "12 s",
+     "type": "LongPress",
+     "x": 1200.0,
+     "y": 240.0,
+     "ms": 12000
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "bass loops",
+     "type": "Compare",
+     "x": 1200.0,
+     "y": 60.0,
+     "op": ">",
+     "value": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "many",
+     "type": "Divisions",
+     "x": -220.0,
+     "y": 320.0,
+     "range": "auto"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "drifting",
+     "type": "Divisions",
+     "x": 0.0,
+     "y": 320.0,
+     "range": "auto",
+     "drift": "every_other",
+     "bars_per_step": "any"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "few",
+     "type": "Divisions",
+     "x": 220.0,
+     "y": 320.0,
+     "range": "1..6"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "slow",
+     "type": "Divisions",
+     "x": 900.0,
+     "y": 320.0,
+     "range": "auto",
+     "drift": "on",
+     "bars_per_step": "4"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "breathe",
+     "type": "ControlLFO",
+     "x": 680.0,
+     "y": 320.0,
+     "rate_hz": 0.016
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "radius",
+     "type": "Look",
+     "x": -220.0,
+     "y": 390.0,
+     "name": "Radius",
+     "brightness": "fixed 1",
+     "radius": "driven 0 > 1",
+     "width": "change 0.5..1",
+     "curve": "change -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6",
+     "pattern": "change divisions*3, outward*3, inward, clockwise, counterclockwise",
+     "rotation_speed": "change 0.77, 0.83, 0.91, 1.11, 1.25, 1.43",
+     "direction": "with_divisions",
+     "gradient_speed": "change -0.67, -0.5, -0.33, -0.25, 0.25, 0.33, 0.5, 0.67",
+     "fade_in": "change -0.75..0.75",
+     "fade_out": "opposite",
+     "peak": "change 0.02..0.97"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "width",
+     "type": "Look",
+     "x": 0.0,
+     "y": 390.0,
+     "name": "Width",
+     "brightness": "fixed 1",
+     "radius": "fixed 1",
+     "width": "driven 0.001..0.06 > 1",
+     "curve": "change -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6",
+     "pattern": "change divisions*3, outward*3, inward, clockwise, counterclockwise",
+     "rotation_speed": "change 0.77, 0.83, 0.91, 1.11, 1.25, 1.43",
+     "direction": "with_divisions",
+     "gradient_speed": "change -0.67, -0.5, -0.33, -0.25, 0.25, 0.33, 0.5, 0.67",
+     "fade_in": "change -0.75..0.75",
+     "fade_out": "opposite",
+     "peak": "change 0.02..0.97"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "curve",
+     "type": "Look",
+     "x": 220.0,
+     "y": 390.0,
+     "name": "Curve",
+     "brightness": "fixed 1",
+     "radius": "fixed 1",
+     "width": "change 0.5..1",
+     "curve": "driven 0 > -0.4, 0.4",
+     "pattern": "change divisions*3, outward*3, inward, clockwise, counterclockwise",
+     "rotation_speed": "change 0.77, 0.83, 0.91, 1.11, 1.25, 1.43",
+     "direction": "with_divisions",
+     "gradient_speed": "change -0.67, -0.5, -0.33, -0.25, 0.25, 0.33, 0.5, 0.67",
+     "fade_in": "change -0.75..0.75",
+     "fade_out": "opposite",
+     "peak": "change 0.02..0.97"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "brightness",
+     "type": "Look",
+     "x": 440.0,
+     "y": 390.0,
+     "name": "Brightness",
+     "brightness": "driven 0.08 > 1",
+     "radius": "fixed 1",
+     "width": "change 0.5..1",
+     "curve": "change -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6",
+     "pattern": "change divisions*3, outward*3, inward, clockwise, counterclockwise",
+     "rotation_speed": "change 0.77, 0.83, 0.91, 1.11, 1.25, 1.43",
+     "direction": "with_divisions",
+     "gradient_speed": "change -0.67, -0.5, -0.33, -0.25, 0.25, 0.33, 0.5, 0.67",
+     "fade_in": "change -0.75..0.75",
+     "fade_out": "opposite",
+     "peak": "change 0.02..0.97"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "idle",
+     "type": "Look",
+     "x": 680.0,
+     "y": 390.0,
+     "name": "Idle",
+     "brightness": "fixed 1",
+     "radius": "fixed 1",
+     "width": "mod_1 0.25 > 0.86",
+     "curve": "fixed 0",
+     "pattern": "fixed divisions",
+     "rotation_speed": "change 0.77, 0.83, 0.91, 1.11, 1.25, 1.43",
+     "direction": "with_divisions",
+     "gradient_speed": "change -0.67, -0.5, -0.33, -0.25, 0.25, 0.33, 0.5, 0.67",
+     "fade_in": "change -0.75..0.75",
+     "fade_out": "opposite",
+     "peak": "change 0.02..0.97"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "scenes",
+     "type": "Scenes",
+     "x": 0.0,
+     "y": 480.0,
+     "slot_1": "Drum",
+     "slot_2": "Bass",
+     "slot_3": "Solo",
+     "slot_1_looks": "1,2",
+     "slot_2_looks": "1,2,3",
+     "slot_3_looks": "1,2,4",
+     "idle_fade_ms": 1000,
+     "idle_dark_ms": 3000,
+     "slot_3_pattern": "change divisions, outward, inward, clockwise, counterclockwise, north, north_east, east, south_east, south, south_west, west, north_west"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "resting",
+     "type": "Compare",
+     "x": 400.0,
+     "y": 550.0,
+     "op": "==",
+     "value": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "90 s",
+     "type": "Interval",
+     "x": 400.0,
+     "y": 610.0,
+     "period_s": 90
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "new colors",
+     "type": "Logic",
+     "x": 400.0,
+     "y": 680.0,
+     "op": "or"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "recolor",
+     "type": "Edge",
+     "x": 400.0,
+     "y": 740.0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "mask",
+     "type": "Toggle",
+     "x": 180.0,
+     "y": 550.0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "seamless",
+     "type": "Logic",
+     "x": 180.0,
+     "y": 680.0,
+     "op": "or"
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "palette",
+     "type": "Palette",
+     "x": 0.0,
+     "y": 680.0
+    },
+    "children": []
+   },
+   {
+    "type": "Block",
+    "properties": {
+     "id": "bell",
+     "type": "LedBell",
+     "x": 0.0,
+     "y": 750.0,
+     "on": "on",
+     "max_brightness": 66,
+     "mask": "angle",
+     "delay_ms": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "drum",
+     "fromPort": 0,
+     "to": "drums ring",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "drums ring",
+     "fromPort": 0,
+     "to": "drums",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "drum loop",
+     "fromPort": 0,
+     "to": "drum free",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "drums",
+     "fromPort": 0,
+     "to": "drum and",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "drum free",
+     "fromPort": 0,
+     "to": "drum and",
+     "toPort": 1
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "drum and",
+     "fromPort": 0,
+     "to": "drum in",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bass loop",
+     "fromPort": 0,
+     "to": "bass free",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bass loop",
+     "fromPort": 0,
+     "to": "bass runs",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "tuba",
+     "fromPort": 0,
+     "to": "bass and",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bass free",
+     "fromPort": 0,
+     "to": "bass and",
+     "toPort": 1
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "tuba",
+     "fromPort": 0,
+     "to": "solo and",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bass runs",
+     "fromPort": 0,
+     "to": "solo and",
+     "toPort": 1
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bass and",
+     "fromPort": 0,
+     "to": "bass on",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bass on",
+     "fromPort": 0,
+     "to": "bass in",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "solo and",
+     "fromPort": 0,
+     "to": "solo in",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "tuba",
+     "fromPort": 0,
+     "to": "tuba rests",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "tuba rests",
+     "fromPort": 0,
+     "to": "back",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "stutter",
+     "fromPort": 1,
+     "to": "back",
+     "toPort": 1
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bass runs",
+     "fromPort": 0,
+     "to": "back",
+     "toPort": 2
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "back",
+     "fromPort": 0,
+     "to": "bass on",
+     "toPort": 1
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bass loop",
+     "fromPort": 0,
+     "to": "bass loops",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "tuba",
+     "fromPort": 0,
+     "to": "busy",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "drums",
+     "fromPort": 0,
+     "to": "busy",
+     "toPort": 1
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bass loops",
+     "fromPort": 0,
+     "to": "busy",
+     "toPort": 2
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "stutter",
+     "fromPort": 1,
+     "to": "busy",
+     "toPort": 3
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "busy",
+     "fromPort": 0,
+     "to": "quiet",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "quiet",
+     "fromPort": 0,
+     "to": "12 s",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "many",
+     "fromPort": 0,
+     "to": "radius",
+     "toPort": 3
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "drifting",
+     "fromPort": 0,
+     "to": "width",
+     "toPort": 3
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "few",
+     "fromPort": 0,
+     "to": "curve",
+     "toPort": 3
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "many",
+     "fromPort": 0,
+     "to": "brightness",
+     "toPort": 3
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "slow",
+     "fromPort": 0,
+     "to": "idle",
+     "toPort": 3
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "breathe",
+     "fromPort": 0,
+     "to": "idle",
+     "toPort": 1
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "drum loop",
+     "fromPort": 4,
+     "to": "scenes",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "12 s",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 1
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "drum in",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 2
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "drum",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 3
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bass in",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 4
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "bass",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 5
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "solo in",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 6
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "solo",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 7
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "radius",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 10
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "width",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 11
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "curve",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 12
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "brightness",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 13
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "idle",
+     "fromPort": 0,
+     "to": "scenes",
+     "toPort": 16
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "scenes",
+     "fromPort": 3,
+     "to": "resting",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "resting",
+     "fromPort": 0,
+     "to": "90 s",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "scenes",
+     "fromPort": 0,
+     "to": "palette",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "scenes",
+     "fromPort": 2,
+     "to": "new colors",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "90 s",
+     "fromPort": 0,
+     "to": "new colors",
+     "toPort": 1
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "new colors",
+     "fromPort": 0,
+     "to": "recolor",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "recolor",
+     "fromPort": 0,
+     "to": "palette",
+     "toPort": 1
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "scenes",
+     "fromPort": 2,
+     "to": "mask",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "mask",
+     "fromPort": 0,
+     "to": "seamless",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "resting",
+     "fromPort": 0,
+     "to": "seamless",
+     "toPort": 1
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "palette",
+     "fromPort": 0,
+     "to": "bell",
+     "toPort": 0
+    },
+    "children": []
+   },
+   {
+    "type": "Wire",
+    "properties": {
+     "from": "seamless",
+     "fromPort": 0,
+     "to": "bell",
+     "toPort": 1
+    },
+    "children": []
+   }
+  ]
+ }
+}

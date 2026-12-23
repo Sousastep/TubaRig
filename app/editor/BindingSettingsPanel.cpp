@@ -54,6 +54,9 @@ const DrawRowSpec* rowSpecOf (const SettingSpec& spec)
     for (int i = 0; i < numPaletteRows; ++i)
         if (std::string (spec.key) == paletteRow (i).key)
             return &paletteRow (i);
+    for (int i = 0; i < numPatternRows; ++i)
+        if (std::string (spec.key) == patternRow (i).key)
+            return &patternRow (i);
     return nullptr;
 }
 
@@ -62,6 +65,8 @@ const char* modeText (const std::string& mode)
     if (mode == "fixed") return "fixed: this value";
     if (mode == "song") return "song: drawn once a song";
     if (mode == "change") return "change: drawn when it comes up";
+    if (mode == "opposite") return "opposite: minus what fade_in is";
+    if (mode == "look") return "look: as the look says";
     if (mode == "driven") return "driven: by the slot's signal";
     if (mode == "mod_1") return "mod_1: by that inlet";
     if (mode == "mod_2") return "mod_2: by that inlet";

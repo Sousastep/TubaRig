@@ -13,6 +13,8 @@ namespace tubarig
 namespace
 {
 constexpr const char* allModes = "fixed|song|change|driven|mod_1|mod_2";
+constexpr const char* fadeOutModes = "fixed|song|change|opposite|driven|mod_1|mod_2";
+constexpr const char* patternModes = "look|fixed|song|change";
 constexpr const char* drawModes = "fixed|song|change";
 constexpr const char* paletteModes = "fixed|random";
 
@@ -22,13 +24,18 @@ constexpr DrawRowSpec lookRows[numLookRows] = {
     { "width", allModes, "fixed 0.5", "0.5", "0.5..1", "0 > 1" },
     { "curve", allModes, "fixed 0", "0", "-0.6..0.6", "0 > -0.4, 0.4" },
     { "divisions", allModes, "fixed 3", "3", "1..6", "1 > 6", true },
-    { "rotation_speed", allModes, "fixed 0.5", "0.5", "0.7, 0.8, 0.9, 1.1, 1.2, 1.3", "0 > 1" },
-    { "gradient_speed", allModes, "fixed 1", "1", "-4, -3, -2, -1.5, 1.5, 2, 3, 4", "0 > 2" },
+    { "rotation_speed", allModes, "fixed 0.5", "0.5", "0.77, 0.83, 0.91, 1.11, 1.25, 1.43", "0 > 1" },
+    { "gradient_speed", allModes, "fixed 1", "1", "-0.67, -0.5, -0.33, -0.25, 0.25, 0.33, 0.5, 0.67", "0 > 2" },
     { "fade_in", allModes, "fixed 1", "1", "0, 1", "0 > 1" },
-    { "fade_out", allModes, "fixed 1", "1", "0, 1", "0 > 1" },
+    { "fade_out", fadeOutModes, "fixed 1", "1", "0, 1", "0 > 1" },
     { "peak", allModes, "fixed 0.5", "0.5", "0.02..0.97", "0 > 1" },
     { "pattern", drawModes, "fixed divisions", "divisions", "divisions*3, outward*3, inward, clockwise, counterclockwise", "", true, bellPatterns },
 };
+
+#define TUBARIG_PATTERN_ROW(key) { key, patternModes, "look", "divisions", "divisions, outward, inward, clockwise, counterclockwise, north, north_east, east, south_east, south, south_west, west, north_west", "", true, bellPatterns }
+constexpr DrawRowSpec patternRows[numPatternRows] = { TUBARIG_PATTERN_ROW ("slot_1_pattern"), TUBARIG_PATTERN_ROW ("slot_2_pattern"),
+                                                      TUBARIG_PATTERN_ROW ("slot_3_pattern"), TUBARIG_PATTERN_ROW ("slot_4_pattern") };
+#undef TUBARIG_PATTERN_ROW
 
 constexpr DrawRowSpec paletteRows[numPaletteRows] = {
     { "hue", paletteModes, "random 0..1", "0", "0..1", "" },
@@ -76,6 +83,8 @@ bool readNumber (const std::string& text, const DrawRowSpec& spec, float& value)
 
 const DrawRowSpec& lookRow (int row) { return lookRows[std::clamp (row, 0, numLookRows - 1)]; }
 const DrawRowSpec& paletteRow (int row) { return paletteRows[std::clamp (row, 0, numPaletteRows - 1)]; }
+
+const DrawRowSpec& patternRow (int slot) { return patternRows[std::clamp (slot, 0, numPatternRows - 1)]; }
 
 float DrawTerm::draw (DrawRandom& random, int& last) const noexcept
 {
@@ -164,7 +173,9 @@ std::string parseRow (const std::string& text, const DrawRowSpec& spec, DrawRow&
     if (std::find (modes.begin(), modes.end(), mode) == modes.end())
         return fail ("'" + mode + "' isn't one of its modes");
     row.mode = mode == "fixed" ? DrawRow::Mode::fixed : mode == "song" ? DrawRow::Mode::perSong : mode == "driven" ? DrawRow::Mode::driven
-             : mode == "mod_1" ? DrawRow::Mode::mod1 : mode == "mod_2" ? DrawRow::Mode::mod2 : DrawRow::Mode::everyChange;
+             : mode == "opposite" ? DrawRow::Mode::opposite : mode == "look" ? DrawRow::Mode::look : mode == "mod_1" ? DrawRow::Mode::mod1 : mode == "mod_2" ? DrawRow::Mode::mod2 : DrawRow::Mode::everyChange;
+    if (row.mode == DrawRow::Mode::opposite || row.mode == DrawRow::Mode::look)
+        return {};
     const auto arrow = value.find ('>');
     if (row.isMoved() != (arrow != std::string::npos))
         return fail (row.isMoved() ? mode + " needs two values, like 0 > 1" : mode + " doesn't take 'from > to'");
@@ -180,6 +191,8 @@ std::string parseRow (const std::string& text, const DrawRowSpec& spec, DrawRow&
 
 std::string withMode (const std::string& row, const std::string& mode, const DrawRowSpec& spec)
 {
+    if (mode == "opposite" || mode == "look")
+        return mode;
     DrawRow parsed;
     const auto kept = mode + " " + valueOf (row);
     if (parseRow (kept, spec, parsed).empty() && (parsed.isMoved() || (parsed.mode == DrawRow::Mode::fixed) == parsed.from.isFixed()))

@@ -46,7 +46,8 @@ struct DrawTerm
 /** One row, written "<mode> <value>": "fixed 0.5", "change 0.2..0.8", "driven 0 > 1". */
 struct DrawRow
 {
-    enum class Mode { fixed, perSong, everyChange, driven, mod1, mod2 };
+    /** opposite (fade_out): minus what fade_in was drawn; look (a slot's pattern): whatever the Look has. Both take no value. */
+    enum class Mode { fixed, look, opposite, perSong, everyChange, driven, mod1, mod2 };
     Mode mode = Mode::fixed;
     DrawTerm from, to;   // to: only for the modes a signal moves
     std::uint64_t text = 0;  // draw::textHash of it as written, to see when it was edited
@@ -71,6 +72,9 @@ enum LookRow { rowBrightness, rowRadius, rowWidth, rowCurve, rowDivisions, rowRo
 enum PaletteRow { rowHue, rowHueSpan, rowVolume, rowVolumeSwing, rowSaturation, numPaletteRows };
 const DrawRowSpec& lookRow (int row);
 const DrawRowSpec& paletteRow (int row);
+/** The Scenes block's slot_1_pattern ..., slot from 0. */
+inline constexpr int numPatternRows = 4;
+const DrawRowSpec& patternRow (int slot);
 
 namespace draw
 {

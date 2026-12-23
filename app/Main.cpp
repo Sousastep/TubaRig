@@ -1214,7 +1214,7 @@ private:
         if (v == View::perform)
             chooser = yup::FileChooser::create ("Load a performance", RigSession::getFactoryDirectory(), "*.tubaperf.json");
         else if (v == View::visuals)
-            chooser = yup::FileChooser::create ("Load visuals", documents, "*.tubavfx.json");
+            chooser = yup::FileChooser::create ("Load visuals", RigSession::getFactoryDirectory(), "*.tubavfx.json");
         else if (v == View::bindings)
             chooser = yup::FileChooser::create ("Load bindings", documents, "*.tubabind.json");
         else

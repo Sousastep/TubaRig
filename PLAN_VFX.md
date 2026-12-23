@@ -1,7 +1,7 @@
 # TubaRig: visuals for an LED bell (milestone 14)
 
 **Date:** 2026-12-21. From the human's request and answers, and a reading of SousaVFX and SousaFX.
-**Status:** 14a, 14b, 14c and 14d done (2026-12-22); 14e is next, when the human asks.
+**Status:** 14a-14d done; 14e built, and waiting for the human to play a set with it (2026-12-22). 14f is next, when the human asks.
 
 **Goal.** TubaRig drives the human's LED sousaphone bell, doing what `SousaVFX.rnbopat` does today, but
 built from a few blocks that are easy to read and change. It runs on the Mac and on the Raspberry
@@ -30,8 +30,8 @@ Pi 5 (milestone 13), so a gig needs less gear to carry: the Pi, the interface, t
 
 ## 2. What SousaVFX does today
 
-Worked out from the patch, so nobody has to read it again. Facts here come from reading, not from
-running it.
+Worked out from the patch, so nobody has to read it again. In 14e the patch itself was run (`scripts/sousavfx-reference`), and what
+reading had got wrong is corrected in 2.6.
 
 ### 2.1 Three slots, four looks
 
@@ -125,6 +125,16 @@ that waits for the bar line:
    with the angle mask. The fix is to multiply by 256.
 2. **The forbidden list only checks the picked number.** Drifting up from 1, 2 or 3 goes through 4
    and, because of the easing, lingers there.
+
+### 2.6 What running it showed (14e)
+
+- **Rotation and gradient numbers are bars per turn**, not turns per bar: 0.77-1.43 and 0.25-0.67 turns per bar. (`rate~` divides by them.)
+- **The arms turn forward when their number went up** from the last look to this one, backward when it went down.
+- **Fades:** one of fade in / fade out is always 0, the other anything up to 0.75.
+- **Drift:** 1, 2, 4 or 8 bars per step, drawn at each pick; always upward. A drift can run on into the next look.
+- **Idle:** out over 300 ms, 3 s of dark, back over 1 s. The mask is **index** (no seam), a step takes **4** bars, the width swings 25-86 % over 31 bars.
+- **The mask doesn't flip per song.** The message that should toggle it arrives as a 0 and sets it: angle for good, from the first new song on.
+- The drums count as playing until about 0.2 s after their envelope has fallen below 0.1.
 
 ## 3. The signal path
 
@@ -246,6 +256,11 @@ The canvas needs one new cord type, `look`, from Look to Scenes.
 **Deliberate changes from SousaVFX:** the two faults of 2.5, rotation speed 1.3 becomes reachable (`urn 5`
 draws from a list of six), and Scenes draws from the allowed Looks directly instead of retrying (same odds).
 "Playback playing" (CC 81) is dropped: the patch receives it but nothing uses it.
+
+**Added in 14e** for the rebuild: `opposite` for a Look's `fade_out`, a Look's `direction` (`with_divisions`), `bars_per_step: any`, Scenes'
+`slot_N_pattern` (Solo's 13 patterns) and `idle_fade_ms` / `idle_dark_ms`. More deliberate changes in the factory file: the mask does flip each
+song, as the patch meant to; a drift may turn around, belongs to the Width look only, and never enters Curve's 1-6; each look compares its number with
+its own last one for the direction; playing ends the idle dark at once; idle's width swings by seconds, not bars.
 
 **Preview** (built in 14c: right column of the Visuals view, and at its bottom in Perform; the layout is a setting of
 the LED Bell block). A drawing of the bell on the canvas and, smaller, in Perform. It needs TubaRig to calculate the pixels
