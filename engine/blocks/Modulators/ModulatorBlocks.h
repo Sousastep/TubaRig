@@ -67,16 +67,15 @@ private:
     LfoOutputStage output;
 };
 
-/** Envelope Follower, variant Follower. Follows the tuba (the 7b analysis envelope, a
-    5 ms / 250 ms peak follower of the Input block's raw channel; slower attack/release here
-    smooth it further, faster ones can't speed it up) or the audio on its `side` inlet
-    (full-wave, either channel), with its own attack/release, then gain, then a curve from
+/** Env Follower. Follows the audio on its `side` inlet (full-wave, either channel) if a cord
+    feeds it, else the tuba (the 7b analysis envelope, a 5 ms / 250 ms peak follower of the
+    Input block's raw channel; slower attack/release here smooth it further, faster ones can't
+    speed it up), with its own attack/release, then gain, then a curve from
     linear amplitude (0 %) to dB over 60 dB (100 %), then optional invert. Out to `mod`. */
 class EnvelopeFollowerBlock final : public EffectNode
 {
 public:
-    enum Param { source, attackMs, releaseMs, gainDb, curve, invert };
-    enum Source { sourceTuba, sourceSidechain };
+    enum Param { attackMs, releaseMs, gainDb, curve, invert };
 
     BlockInfo info() const override;
     void prepare (double sampleRate, int maxBlockSize) override;
@@ -85,7 +84,8 @@ public:
 
 private:
     double sr = 48000.0, env = 0.0, lastTuba = 0.0;
-    LinearSmoother gainSmooth, curveSmooth, invertSmooth, sourceSmooth;
+    bool started = false;
+    LinearSmoother gainSmooth, curveSmooth, invertSmooth, sourceSmooth;  // source: 0 the tuba, 1 the side inlet
 };
 
 } // namespace tubarig

@@ -349,6 +349,33 @@ TEST (Presets, DoubledVariantNamesMigrate)
 
 }
 
+// v11: Env Follower's Source goes; one that followed the tuba loses the cords it ignored.
+TEST (Presets, EnvFollowerSourceMigrates)
+{
+    const auto follower = [] (const char* id, const char* params)
+    {
+        return yup::String (R"({ "type": "Node", "properties": { "id": ")") + id + R"(", "type": "Env Follower" }, "children": [ )" + params + " ] }, ";
+    };
+    const auto cord = [] (const char* to)
+    { return yup::String (R"({ "type": "Cord", "properties": { "from": "in", "fromPort": 0, "to": ")") + to + R"(", "toPort": 0 }, "children": [] })"; };
+    const yup::String v10 = yup::String (R"({ "schemaVersion": 10, "kind": "rig", "rig": { "type": "Rig", "properties": {}, "children": [
+        { "type": "Node", "properties": { "id": "in", "type": "Input" }, "children": [] }, )")
+                          + follower ("default", "")
+                          + follower ("tuba", R"({ "type": "Param", "properties": { "id": "source", "value": 0 } })")
+                          + follower ("side", R"({ "type": "Param", "properties": { "id": "source", "value": 1 } }, { "type": "Param", "properties": { "id": "gain_db", "value": 6 } })")
+                          + cord ("default") + ", " + cord ("tuba") + ", " + cord ("side") + " ] } }";
+    RigModel m;
+    const auto r = RigModel::fromJsonString (v10, m);
+    ASSERT_TRUE (r.wasOk()) << r.getErrorMessage().toRawUTF8();
+    const auto d = RigDescription::fromModel (m);
+    ASSERT_EQ (d.nodes.size(), 4u);
+    for (const auto& n : d.nodes)
+        for (const auto& p : n.params)
+            EXPECT_NE (p.first, "source");
+    ASSERT_EQ (d.cords.size(), 1u);
+    EXPECT_EQ (d.cords[0].to, "side");
+}
+
 // v7: LFO Classic's Retrigger Off|Onset|Play start|Bar|Beat became Off|Every|Once|Onset|Play
 // start with a Retrig grid; Metronome lost bypass (Active does it).
 TEST (Presets, LfoRetriggerAndMetronomeBypassMigrate)

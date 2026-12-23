@@ -158,10 +158,9 @@ void addModulators (std::vector<Block>& b)
                      modTrimOut, modBypass } });
     b.push_back ({ "Env Follower", "",
                    "Turns how loud you play into a control signal (orange outlet): play loud and it rises. Use it to open a "
-                   "filter, duck a sound or swell an effect.",
+                   "filter, duck a sound or swell an effect. Wire a sound into its inlet and it follows that instead.",
                    "Written for TubaRig.",
-                   { { "source", "Tuba: follows the tuba analysis. Sidechain: follows whatever is wired into its audio inlet." },
-                     { "attack_ms", "How fast it rises when you play louder, in milliseconds." },
+                   { { "attack_ms", "How fast it rises when you play louder, in milliseconds." },
                      { "release_ms", "How fast it falls when you play softer or stop, in milliseconds." },
                      { "gain_db", "Boosts the signal before it is used, in dB, so soft playing can still reach the top." },
                      { "curve", "0 %: follows the level directly. 100 %: follows it in dB, so soft playing moves it more." },

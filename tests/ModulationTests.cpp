@@ -52,6 +52,7 @@ struct ModRunner
             audio.numInputs = static_cast<int> (node->getInfo().inputs.size());
             if (audio.numInputs > 0)
                 audio.inputs[0] = &side;
+            audio.connected[0] = ! sideIn.empty();
             audio.outputs[0] = &out;
             audio.numOutputs = 1;
             node->processNode (audio, control, n);
@@ -224,11 +225,12 @@ TEST (Modulators, EnvelopeFollowerTubaAndSidechain)
     const auto rise = step.run (4800, [] (int) { AnalysisContext a; a.envelope = 1.0f; return a; });
     EXPECT_NEAR (rise[480], 0.632f, 0.03f);
 
-    // Sidechain: a 200 Hz sine at 0.5 peak reads ~0.5 (ripple below the peak), the tuba ignored
-    ModRunner sc ("Env Follower", { { "source", 1.0f } });
+    // Sidechain: a 200 Hz sine at 0.5 peak reads ~0.5 (ripple below the peak), the tuba ignored: wired is enough
+    ModRunner sc ("Env Follower", {});
     const auto out = sc.run (24000, [] (int) { AnalysisContext a; a.envelope = 0.0f; return a; }, sine (200.0, 24000));
     EXPECT_GT (minOf (out, 12000), 0.4f);
     EXPECT_LE (maxOf (out, 12000), 0.501f);
+    EXPECT_NEAR (sc.run (24000, steady).back(), 0.5f, 1e-3f);  // unplugged: the tuba again
 }
 
 TEST (Modulation, CordsRouteSumAndFade)

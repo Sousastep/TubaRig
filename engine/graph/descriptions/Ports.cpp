@@ -46,8 +46,8 @@ const std::vector<Block>& portEntries()
             { "in:mod", "A modulation signal (orange, 0 to 1) the light follows as it is." } } },
         { "LFO", "", "", "", { modOut } },
         { "Env Follower", "", "", "",
-          { { "in:side", "Sidechain: the sound to follow when Source is Sidechain (ignored when Source is Tuba)." },
-            { "out:out", "How loud it is (orange, 0 to 1): wire it into an orange inlet to follow your playing." } } },
+          { { "in:side", "Sidechain: a sound to follow instead of your playing. Unwired, it follows the tuba." },
+            { "out:out", "How loud it is (orange, 0 to 1): wire it into an orange inlet to follow the level." } } },
         { "Env Window", "", "", "",
           { { "in:env", "An envelope (orange, 0 to 1), e.g. an Env Follower: used instead of the tuba's playing level. "
                         "Unwired, it follows the tuba." },

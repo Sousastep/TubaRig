@@ -16,6 +16,7 @@ const std::vector<Migration>& rigMigrations()
         { 7, "Delay JB is the default Delay: a Delay with no variant gets Digital", rigV7ToV8 },
         { 8, "every Delay takes JB's Feedback curve and Bar boost (old rigs: same gain, Bar boost 0; Dub's level into Out trim)", rigV8ToV9 },
         { 9, "Crossfade A/B: Fade mode becomes Fade A and Fade B (JB: A Linear, B Equal power)", rigV9ToV10 },
+        { 10, "Env Follower: Source goes (a wired inlet is followed, else the tuba); cords one set to Tuba ignored go", rigV10ToV11 },
     };
     return all;
 }

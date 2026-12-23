@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace tubarig
 {
@@ -201,18 +202,16 @@ BlockInfo EnvelopeFollowerBlock::info() const
 {
     BlockInfo b;
     b.type = "Env Follower";
-        b.inputs = { { "side", PortSpec::autoChannels } };
+    b.inputs = { { "side", PortSpec::autoChannels } };
     b.outputs = { PortSpec::modulation ("out") };
     const auto lin = SmoothMode::linear, mul = SmoothMode::multiplicative;
     b.params = {
-        { "source", "Source", 0.0f, 1.0f, 0.0f, Taper::integer, "", lin, 20.0f, "source" },
         { "attack_ms", "Attack", 0.1f, 500.0f, 10.0f, Taper::logarithmic, "ms", mul, 20.0f, "attack" },
         { "release_ms", "Release", 1.0f, 5000.0f, 150.0f, Taper::logarithmic, "ms", mul, 20.0f, "release" },
         { "gain_db", "Gain", -24.0f, 36.0f, 0.0f, Taper::decibels, "dB", lin, 20.0f, "gain" },
         { "curve", "Curve", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "curve" },
         { "invert", "Invert", 0.0f, 1.0f, 0.0f, Taper::toggle, "", lin, 20.0f, "invert" },
     };
-    b.params[source].choices = "Tuba|Sidechain";
     b.tailPolicy = TailPolicy::crossfade;
     return b;
 }
@@ -231,7 +230,7 @@ void EnvelopeFollowerBlock::reset() noexcept
     gainSmooth.reset (dbToGain (getParam (gainDb)));
     curveSmooth.reset (getParam (curve) * 0.01f);
     invertSmooth.reset (getParam (invert) >= 0.5f ? 1.0f : 0.0f);
-    sourceSmooth.reset (getParam (source) >= 0.5f ? 1.0f : 0.0f);
+    started = false;
 }
 
 void EnvelopeFollowerBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcept
@@ -243,7 +242,10 @@ void EnvelopeFollowerBlock::process (AudioPorts& audio, ControlPorts& control, i
     gainSmooth.setTarget (dbToGain (getParam (gainDb)));
     curveSmooth.setTarget (getParam (curve) * 0.01f);
     invertSmooth.setTarget (getParam (invert) >= 0.5f ? 1.0f : 0.0f);
-    sourceSmooth.setTarget (getParam (source) >= 0.5f ? 1.0f : 0.0f);
+    const float followsSide = audio.numInputs > 0 && audio.connected[0] ? 1.0f : 0.0f;
+    if (! std::exchange (started, true))
+        sourceSmooth.reset (followsSide);
+    sourceSmooth.setTarget (followsSide);  // a cord added or removed while playing: a short fade
 
     // The analysis envelope is per block: glide across it from the last block's value
     const double tuba = static_cast<double> (control.analysis->envelope);
