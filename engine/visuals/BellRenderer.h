@@ -64,12 +64,15 @@ private:
     };
     void blendPalette (const Knobs& target, float dt);
     void buildPalette();
-    Rgb fromPalette (std::uint8_t index) const;
-    void mask (const BellBytes& bytes);
+    /** scale: 0..65535 */
+    Rgb fromPalette (std::uint16_t index, std::uint32_t scale) const;
+    void findPlaces (const BellBytes& bytes);
+    void draw (const BellBytes& bytes);
 
     BellLayout layout;
     std::vector<Rgb> pixels;
-    std::vector<std::uint8_t> places;  // within each LED's division: the divisions pattern of the next frame
+    std::vector<std::uint16_t> colors;  // ... along the palette
+    std::vector<std::uint16_t> places;  // of each LED within its division
     Rgb palette[16];
     Knobs knobs, velocity;
     bool settled = false, first = true;

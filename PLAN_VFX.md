@@ -16,7 +16,8 @@ Pi 5 (milestone 13), so a gig needs less gear to carry: the Pi, the interface, t
 
 1. **A Visuals canvas**, beside Rig, Bindings and Perform. It uses the shared canvas framework.
 2. **The Teensy calculates the pixels.** TubaRig sends the 18 parameter bytes (`VFXParams`) the
-   firmware already expects. No firmware change is needed. The hardware is a **Teensy 3.2** (no
+   firmware already expects. (Since 2026-12-22 the firmware also takes two more, the low bytes of rotation and gradient, against
+   flicker; TubaRig asks it, and sends older firmware the 18.) The hardware is a **Teensy 3.2** (no
    floating-point unit), so don't give it more to calculate.
 3. **The visuals run on their own thread**, about 260 times a second, never on the audio thread.
    A fault or a slow frame there can't glitch the sound.

@@ -138,7 +138,7 @@ int renderTake (const char* take, const char* performancePath, const char* rigPa
     if (bellPath != nullptr)
     {
         // The LED bell's frames, one per line, in the order of VFXParams
-        std::string csv = "seconds,on,brightness,radius,division_hi,division_lo,width,curve,rotation,fade_in,fade_out,peak,pattern,gradient,mask,hue,hue_span,volume,volume_swing,saturation\n";
+        std::string csv = "seconds,on,brightness,radius,division_hi,division_lo,width,curve,rotation,fade_in,fade_out,peak,pattern,gradient,mask,hue,hue_span,volume,volume_swing,saturation,rotation_lo,gradient_lo\n";
         for (const auto& f : result.frames)
         {
             char start[48];

@@ -15,12 +15,15 @@ float limited (float v, float low, float high) noexcept { return v > low ? std::
 /** 0..1 -> 0..255 */
 std::uint8_t unit (float v) noexcept { return static_cast<std::uint8_t> (limited (v, 0.0f, 1.0f) * 255.0f + 0.5f); }
 
-/** Turns -> 0..255, where 256 would be 0 again. */
-std::uint8_t phase (float turns) noexcept
+/** Turns -> 0..65535, where 65536 would be 0 again. */
+int phase16 (float turns) noexcept
 {
     const float f = std::isfinite (turns) ? turns - std::floor (turns) : 0.0f;
-    return static_cast<std::uint8_t> (static_cast<int> (f * 256.0f) & 255);
+    return static_cast<int> (f * 65536.0f) & 65535;
 }
+
+std::uint8_t phase (float turns) noexcept { return static_cast<std::uint8_t> (phase16 (turns) >> 8); }
+std::uint8_t phaseLow (float turns) noexcept { return static_cast<std::uint8_t> (phase16 (turns) & 255); }
 } // namespace
 
 BellBytes encodeBell (const BellState& s, float maximum, BellMask mask) noexcept
@@ -49,7 +52,9 @@ BellBytes encodeBell (const BellState& s, float maximum, BellMask mask) noexcept
              unit (s.hueSpan),
              unit (s.volume),
              unit (s.volumeSwing),
-             unit (s.saturation) };
+             unit (s.saturation),
+             phaseLow (s.rotation),
+             phaseLow (s.gradient) };
 }
 
 BellBytes blackBell() noexcept
@@ -59,13 +64,14 @@ BellBytes blackBell() noexcept
     return encodeBell (dark, 0.0f, BellMask::angle);
 }
 
-std::size_t frameBell (const BellBytes& bytes, std::array<std::uint8_t, maxBellFrame>& frame) noexcept
+std::size_t frameBell (const BellBytes& bytes, std::array<std::uint8_t, maxBellFrame>& frame, std::size_t count) noexcept
 {
     // COBS (Consistent Overhead Byte Stuffing) for fewer than 254 bytes: each 0 becomes the
     // distance to the next one, so a 0 only ever ends a frame
     std::size_t code = 0, out = 1;
-    for (const auto b : bytes)
+    for (std::size_t i = 0; i < std::min (count, bytes.size()); ++i)
     {
+        const auto b = bytes[i];
         if (b == 0)
         {
             frame[code] = static_cast<std::uint8_t> (out - code);

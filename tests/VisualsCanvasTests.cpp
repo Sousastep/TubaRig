@@ -35,12 +35,12 @@ constexpr int swapindex[208] = {
 
 TEST (BellRenderer, DrawsWhatTheFirmwareDraws)
 {
-    // Made by scripts/bell-reference.cpp from the firmware's own headers: a line "frames byte0 .. byte17"
+    // Made by scripts/bell-reference.cpp from the firmware's own headers: a line "frames byte0 .. byte19"
     // and the 208 LEDs after that many frames, in wiring order; each goes on from the one before
     std::ifstream file (TUBARIG_FIXTURES_DIR "/bell/firmware-frames.txt");
     ASSERT_TRUE (file.is_open());
     BellRenderer renderer;
-    renderer.advance ({ 80, 255, 3, 0, 127, 127, 0, 255, 255, 127, 0, 0, 0, 0, 255, 230, 50, 240 }, 0.0f);  // as it boots
+    renderer.advance ({ 80, 255, 3, 0, 127, 127, 0, 255, 255, 127, 0, 0, 0, 0, 255, 230, 50, 240, 0, 0 }, 0.0f);  // as it boots
     std::string settings, pixels;
     int cases = 0, lit = 0;
     while (std::getline (file, settings) && std::getline (file, pixels))
@@ -73,6 +73,43 @@ TEST (BellRenderer, DrawsWhatTheFirmwareDraws)
     }
     EXPECT_EQ (cases, 52);
     EXPECT_GT (lit, 2000);
+}
+
+TEST (BellRenderer, RotationAndGradientDontFight)
+{
+    // Both turning at the same speed: with the divisions pattern the colors stand still on the arms. Whole steps
+    // alone (as before the low bytes) made LEDs go up and down
+    const auto unrest = [] (bool low, float gradientSpeed)
+    {
+        BellRenderer renderer;
+        BellState s;
+        s.divisions = 5.0f;
+        s.fadeIn = s.fadeOut = 0.0f;
+        s.width = 0.8f;
+        s.hueSpan = 0.6f;
+        std::vector<int> before (200, -1), trend (200, 0);
+        int turns = 0;
+        for (int i = 0; i < 520; ++i)
+        {
+            s.rotation = static_cast<float> (i) * 0.25f / 260.0f;
+            s.gradient = gradientSpeed * s.rotation;
+            auto bytes = encodeBell (s, 0.66f, BellMask::angle);
+            if (! low)
+                bytes[18] = bytes[19] = 0;
+            renderer.advance (bytes, 1.0f / 260.0f);
+            for (std::size_t k = 0; k < before.size(); ++k)
+            {
+                const int now = renderer.getPixels()[k].r, way = before[k] < 0 || now == before[k] ? 0 : now > before[k] ? 1 : -1;
+                turns += way != 0 && trend[k] == -way ? 1 : 0;
+                trend[k] = way != 0 ? way : trend[k];
+                before[k] = now;
+            }
+        }
+        return turns;
+    };
+    // Over half a turn of an arm each LED turns up and down once or twice, as it should
+    EXPECT_LT (unrest (true, 1.0f), 500);
+    EXPECT_LT (unrest (true, 1.7f), unrest (false, 1.7f) / 2);
 }
 
 TEST (BellRenderer, SpokesAreStripsFromTheCenterOut)

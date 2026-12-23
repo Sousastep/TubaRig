@@ -28,7 +28,7 @@ using namespace tubarig;
 
 namespace
 {
-/** The firmware's own decoder (SousaVFX/serial_params.h), unchanged. */
+/** The firmware's own decoder (SousaVFX/serial_params.h). */
 size_t cobsDecode (const uint8_t* src, size_t srcLen, uint8_t* dst, size_t dstMax)
 {
     size_t readIdx = 0;
@@ -54,12 +54,20 @@ size_t cobsDecode (const uint8_t* src, size_t srcLen, uint8_t* dst, size_t dstMa
     return writeIdx;
 }
 
+/** What is left of a frame without the low bytes. */
+BellBytes coarse (BellBytes b)
+{
+    b[18] = b[19] = 0;
+    return b;
+}
+
 /** What the firmware's recvCOBSFrames() makes of a stream of bytes. */
 struct Firmware
 {
     std::vector<uint8_t> encoded;
     std::vector<BellBytes> frames;
-    int bad = 0;
+    int bad = 0, questions = 0;
+    bool old = false;  // from before the low bytes: only 18 bytes are a frame, and it never answers
 
     void receive (const uint8_t* data, size_t n)
     {
@@ -71,8 +79,11 @@ struct Firmware
                 continue;
             }
             BellBytes b {};
-            if (encoded.size() <= 19 && cobsDecode (encoded.data(), encoded.size(), b.data(), b.size()) == b.size())
+            const auto length = encoded.size() <= 21 ? cobsDecode (encoded.data(), encoded.size(), b.data(), b.size()) : 0;
+            if (length == oldBellBytes || (length == b.size() && ! old))
                 frames.push_back (b);
+            else if (length == 1 && b[0] == '?')
+                ++questions;
             else
                 ++bad;
             encoded.clear();
@@ -80,7 +91,7 @@ struct Firmware
     }
 };
 
-enum Byte { brightness, radius, divisionHi, divisionLo, width, curve, rotation, fadeIn, fadeOut, peak, pattern, gradient, mask, hue, hueSpan, volume, volumeSwing, saturation };
+enum Byte { brightness, radius, divisionHi, divisionLo, width, curve, rotation, fadeIn, fadeOut, peak, pattern, gradient, mask, hue, hueSpan, volume, volumeSwing, saturation, rotationLow, gradientLow };
 
 double divisionsOf (const BellBytes& b) { return b[divisionHi] + b[divisionLo] / 256.0; }
 
@@ -601,8 +612,47 @@ TEST (BellPort, SendsDecodableFramesAndABlackOneAtTheEnd)
     pty.read (firmware);
     EXPECT_EQ (firmware.bad, 0);
     ASSERT_EQ (firmware.frames.size(), 300u);
-    EXPECT_EQ (firmware.frames[10], someBytes (11));
+    EXPECT_EQ (firmware.frames[10], coarse (someBytes (11)));
     EXPECT_EQ (firmware.frames.back(), blackBell());
+}
+
+TEST (BellPort, AsksWhatTheFirmwareTakes)
+{
+    // New firmware answers: from then on it gets the low bytes too
+    Pty pty;
+    Firmware firmware;
+    BellPort port ([&pty] { return std::vector<BellPort::Device> { { pty.path, "" } }; });
+    int answered = 0;
+    for (int i = 0; i < 260 * 12; ++i)
+    {
+        port.send (someBytes (i), "", i / 260.0);
+        pty.read (firmware);
+        if (firmware.questions > answered)
+        {
+            ++answered;
+            ASSERT_EQ (::write (pty.far, "SousaVFX 20 1900\n", 17), 17);
+        }
+    }
+    EXPECT_EQ (firmware.bad, 0);
+    EXPECT_EQ (firmware.questions, 3) << "at once, after 1 s, then every 10 s";
+    EXPECT_EQ (firmware.frames.back(), someBytes (260 * 12 - 1));
+    EXPECT_EQ (firmware.frames.size(), 260u * 12u);
+    EXPECT_NE (port.getStatus().text.find ("1.9 ms"), std::string::npos) << port.getStatus().text;
+
+    // Old firmware doesn't: it gets the frames it knows
+    Pty oldPty;
+    Firmware oldFirmware;
+    oldFirmware.old = true;
+    BellPort oldPort ([&oldPty] { return std::vector<BellPort::Device> { { oldPty.path, "" } }; });
+    for (int i = 0; i < 260 * 12; ++i)
+    {
+        oldPort.send (someBytes (i), "", i / 260.0);
+        oldPty.read (oldFirmware);
+    }
+    EXPECT_EQ (oldFirmware.bad, 0);
+    EXPECT_EQ (oldFirmware.questions, 5);
+    EXPECT_EQ (oldFirmware.frames.size(), 260u * 12u);
+    EXPECT_NE (oldPort.getStatus().text.find ("old"), std::string::npos);
 }
 
 TEST (BellPort, AStalledPortNeverBlocks)
@@ -627,7 +677,7 @@ TEST (BellPort, AStalledPortNeverBlocks)
     }
     pty.read (firmware);
     EXPECT_EQ (firmware.bad, 0);
-    EXPECT_EQ (firmware.frames.back(), someBytes (49));
+    EXPECT_EQ (firmware.frames.back(), coarse (someBytes (49)));
 
     // Stalled for good: it says so, and leaving doesn't hang either
     for (int i = 0; i < 2000; ++i)

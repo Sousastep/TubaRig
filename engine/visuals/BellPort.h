@@ -52,6 +52,9 @@ public:
 private:
     void connect (const std::string& serial, double now);
     void lost (const std::string& why, double now);
+    /** Asks which bytes the firmware takes, and reads its answer; old firmware never gives one. */
+    void talk (double now);
+    void sayConnected();
     bool push();  // writes what is left of `frame`, as far as the port takes it; false: the port is gone
     void close();
     void say (State state, std::string text);
@@ -62,6 +65,11 @@ private:
     std::array<std::uint8_t, maxBellFrame> frame {};
     std::size_t length = 0, written = 0;  // a frame the port took only a part of
     double nextTry = 0.0, lastMoved = 0.0;
+    std::string path, answer;             // the open port; what was read of an answer
+    std::size_t count = oldBellBytes;     // how many bytes the firmware takes
+    double nextQuestion = 0.0;
+    int questions = 0;
+    long frameMicros = 0;                 // the longest the firmware took for a frame lately
     std::uint64_t sent = 0, skipped = 0;
 
     mutable std::mutex lock;  // status

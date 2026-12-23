@@ -579,3 +579,25 @@ from the palette, name it, wire it to `look_5` of Scenes, click Scenes and tick 
 - Settings of kind `hidden` have no line and must be last in the block's list. New block memory: `BlockConfig::data` (visuals only).
 - `ScenesTests` tick a compiled canvas by hand (`Canvas`): the quickest way to test a visuals block.
 - Don't run `Link.*` on the Mac and the Pi at once: they hear each other.
+
+## Flicker: finer rotation and gradient, in the firmware too — 2026-12-22
+
+**Why.** The human saw LEDs flicker at slow speeds. Rotation and gradient were a byte each and stepped at different moments, so one brightened an LED and the
+other dimmed it again; worst with the divisions pattern and both going the same way at like speeds (about 7 % of an LED's brightness, simulated).
+
+**Built.**
+- **Firmware** (`~/Documents/Max 8/Projects/sousaVFX-teensy/SousaVFX`, edited at the human's request, not committed there): `rotationLo` and `gradientOffsetLo` at the end of
+  `VFXParams` (20 bytes; 18 still work, so Max and the Pi's old sender do too). Palette color, fades and brightness are now multiplied at 16 bits and rounded
+  once: finer steps through FastLED's 8-bit `ColorFromPaletteExtended` still flickered. The divisions pattern no longer uses the frame before's angles.
+- It answers a frame of the single byte `?` with `SousaVFX 20 <longest frame in us>`. `BellPort` asks when it connects and every 10 s; without an answer (old
+  firmware) it sends 18 bytes and says so under the preview.
+- `BellRenderer` does the same math, so the preview shows the new firmware. The fixture was made again from the new headers; all 52 frames match.
+
+**Checked.** 993 tests (995 with RTSan). In the simulation (44 speed pairs, 4 patterns, 2 brightnesses) what is left of the up and down is what a perfect
+picture has. The firmware compiles for the Teensy 3.2 (`arduino-cli`), and the old one on the real bell was recognised as old. Not yet uploaded, so not seen on the bell.
+
+**Try.** Upload the firmware (quit TubaRig first), `just run`: under the preview it says "LED bell connected, x ms a frame". It must stay under 3.8 ms, or frames are dropped.
+
+**Gotchas.**
+- Width, radius, curve and the fades are still a byte each: a slow signal on them can still step.
+- A `BellBytes` test frame needs 20 values; `tubarig-render --bell` has two more columns.

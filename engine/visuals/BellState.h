@@ -37,8 +37,11 @@ inline constexpr const char* bellPatterns = "divisions|outward|inward|clockwise|
                                             "south_west|west|north_west|rainbow|rainbow_glitter|confetti|sinelon|juggle|bpm";
 inline constexpr int numBellPatterns = 19;
 
-/** VFXParams (SousaVFX/serial_params.h), byte by byte. */
-using BellBytes = std::array<std::uint8_t, 18>;
+/** VFXParams (SousaVFX/serial_params.h), byte by byte. The last two are rotation's and gradient's low bytes, 1/256 of
+    a step: without them the two step at different moments, and LEDs flicker. */
+using BellBytes = std::array<std::uint8_t, 20>;
+/** What firmware from before 2026-12-22 takes: the same without the low bytes. It ignores any other length. */
+inline constexpr std::size_t oldBellBytes = 18;
 
 /** angle: divisions by angle, with a seam unless they are whole. index: by each LED's place from the center. */
 enum class BellMask { angle, index };
@@ -50,8 +53,8 @@ BellBytes encodeBell (const BellState& state, float maximum, BellMask mask) noex
 /** All dark: the firmware shows its last frame until another comes. */
 BellBytes blackBell() noexcept;
 
-/** A frame as sent: COBS-encoded, then a 0. Returns its length. */
+/** A frame as sent: COBS-encoded, then a 0, of the first `count` bytes. Returns its length. */
 inline constexpr std::size_t maxBellFrame = std::tuple_size_v<BellBytes> + 2;
-std::size_t frameBell (const BellBytes& bytes, std::array<std::uint8_t, maxBellFrame>& frame) noexcept;
+std::size_t frameBell (const BellBytes& bytes, std::array<std::uint8_t, maxBellFrame>& frame, std::size_t count = std::tuple_size_v<BellBytes>) noexcept;
 
 } // namespace tubarig

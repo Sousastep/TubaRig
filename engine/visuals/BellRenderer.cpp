@@ -13,6 +13,7 @@ namespace
 {
 using u8 = std::uint8_t;
 using u16 = std::uint16_t;
+using u32 = std::uint32_t;
 using Rgb = BellRenderer::Rgb;
 
 //==============================================================================
@@ -84,21 +85,25 @@ u8 lerp8 (u8 a, u8 b, u8 frac) noexcept
     return static_cast<u8> (b > a ? a + scale8 (b - a, frac) : a - scale8 (a - b, frac));
 }
 
-const std::array<u8, 256>& easing()
+/** smootherstep of 0..65535, as 0..65535 */
+u32 ease (u32 x)
 {
     static const auto table = []
     {
-        std::array<u8, 256> t {};
-        for (int i = 0; i < 256; ++i)
+        std::array<u16, 257> t {};
+        for (int i = 0; i <= 256; ++i)
         {
-            const float x = static_cast<float> (i) / 255.0f, x2 = x * x, x4 = x2 * x2;
-            const float inner = 35.0f - x * (84.0f - x * (70.0f - 20.0f * x));
-            t[static_cast<std::size_t> (i)] = static_cast<u8> (255.0f * (x4 * inner) + 0.5f);
+            const float at = static_cast<float> (i) / 256.0f, x2 = at * at, x4 = x2 * x2;
+            const float inner = 35.0f - at * (84.0f - at * (70.0f - 20.0f * at));
+            t[static_cast<std::size_t> (i)] = static_cast<u16> (65535.0f * std::clamp (x4 * inner, 0.0f, 1.0f) + 0.5f);
         }
         return t;
     }();
-    return table;
+    const auto a = static_cast<u32> (table[x >> 8]), b = static_cast<u32> (table[(x >> 8) + 1]);
+    return a + (((b - a) * (x & 255)) >> 8);
 }
+
+u32 times (u32 a, u32 b) noexcept { return (a * b + a) >> 16; }  // by 65535: unchanged
 
 float unit (float v) noexcept { return std::clamp (v, 0.0f, 1.0f); }
 float wrapTurns (float h) noexcept { return h - std::floor (h); }
@@ -128,7 +133,7 @@ constexpr float norm = 1.0f / 255.0f;
 
 /** The bytes, in VFXParams order. */
 enum Param { brightness, radiusCutoff, divisionHi, divisionLo, divisionWidth, divisionCurve, rotation, fadeIn, fadeOut,
-             peakPos, pattern, gradientOffset, maskType, hueBase, hueSpan, volume, volumeSwing, saturation };
+             peakPos, pattern, gradientOffset, maskType, hueBase, hueSpan, volume, volumeSwing, saturation, rotationLow, gradientLow };
 
 float degreesToRadians (float d) noexcept { return d * (std::numbers::pi_v<float> / 180.0f); }
 
@@ -191,6 +196,7 @@ BellLayout BellLayout::spokes (int strips, int ledsPerStrip)
 BellRenderer::BellRenderer (BellLayout bellLayout)
     : layout (std::move (bellLayout))
     , pixels (layout.leds.size())
+    , colors (layout.leds.size(), 0)
     , places (layout.leds.size(), 0)
 {
 }
@@ -201,19 +207,20 @@ void BellRenderer::advance (const BellBytes& bytes, float seconds)
                     static_cast<float> (bytes[volumeSwing]) * norm, static_cast<float> (bytes[saturation]) * norm },
                   std::clamp (seconds, 0.0f, 0.1f));
 
-    const int offset = bytes[gradientOffset];
+    findPlaces (bytes);
+    const int offset = bytes[gradientOffset] * 256 + bytes[gradientLow];
     for (std::size_t i = 0; i < pixels.size(); ++i)
     {
         const auto& led = layout.leds[i];
-        const int x = led.x8, y = led.y8;
+        const int x = led.x8 * 256, y = led.y8 * 256;
         int at = 0;
         switch (bytes[pattern])
         {
             case 0: at = offset - places[i]; break;
-            case 1: at = offset - led.radius8; break;
-            case 2: at = offset + led.radius8; break;
-            case 3: at = offset + led.angle8; break;
-            case 4: at = offset - led.angle8; break;
+            case 1: at = offset - led.radius8 * 256; break;
+            case 2: at = offset + led.radius8 * 256; break;
+            case 3: at = offset + led.angle8 * 256; break;
+            case 4: at = offset - led.angle8 * 256; break;
             case 5: at = offset - y; break;
             case 6: at = offset - (x + y); break;
             case 7: at = offset - x; break;
@@ -222,11 +229,11 @@ void BellRenderer::advance (const BellBytes& bytes, float seconds)
             case 10: at = offset + x + y; break;
             case 11: at = offset + x; break;
             case 12: at = offset + x - y; break;
-            default: at = offset + led.index; break;
+            default: at = offset + led.index * 256; break;
         }
-        pixels[i] = fromPalette (static_cast<u8> (at & 255));
+        colors[i] = static_cast<u16> (at & 65535);
     }
-    mask (bytes);
+    draw (bytes);
 }
 
 void BellRenderer::blendPalette (const Knobs& target, float dt)
@@ -278,62 +285,53 @@ void BellRenderer::buildPalette()
     }
 }
 
-/** FastLED's ColorFromPalette: 16 steps between each entry and the next, round and round. */
-BellRenderer::Rgb BellRenderer::fromPalette (std::uint8_t index) const
+/** 4096 steps between each entry and the next, round and round. Color and brightness are rounded once, together:
+    rounded one after the other they'd step at different moments, which flickers. */
+BellRenderer::Rgb BellRenderer::fromPalette (std::uint16_t index, std::uint32_t scale) const
 {
-    const int entry = index >> 4, between = index & 15;
-    const Rgb a = palette[entry];
-    if (between == 0)
-        return a;
-    const Rgb b = palette[(entry + 1) & 15];
-    const int toB = between << 4, toA = 255 - toB;
-    const auto blend = [&] (u8 from, u8 to) { return static_cast<u8> (scale8 (from, toA) + scale8 (to, toB)); };
-    return { blend (a.r, b.r), blend (a.g, b.g), blend (a.b, b.b) };
+    const u32 toB = index & 4095, toA = 4096 - toB;
+    const Rgb a = palette[index >> 12], b = palette[((index >> 12) + 1) & 15];
+    const auto channel = [&] (u8 from, u8 to) { return static_cast<u8> ((((from * toA + to * toB) >> 4) * scale + (1u << 23)) >> 24); };
+    return { channel (a.r, b.r), channel (a.g, b.g), channel (a.b, b.b) };
 }
 
-void BellRenderer::mask (const BellBytes& bytes)
+void BellRenderer::findPlaces (const BellBytes& bytes)
 {
     const auto value = [&] (Param p) { return static_cast<float> (bytes[p]); };
     const float divisions = std::max (value (divisionHi) + value (divisionLo) / 256.0f, 1.0f / 256.0f);
-    const float divisionsInv = 1.0f / divisions;
-    const float turn = 360.0f * divisionsInv * (value (rotation) / 256.0f);
-    const float width = value (divisionWidth) * norm;
-    const float peak = value (peakPos) * norm * width;
-    const float bright = value (brightness) * norm;
-    const int bright8 = bright >= 1.0f ? 255 : static_cast<int> (bright * 256.0f);
-    const float curve = (value (divisionCurve) * norm * 6.0f - 3.0f) * divisionsInv;
+    const float curve = (value (divisionCurve) * norm * 6.0f - 3.0f) * (1.0f / 360.0f);
+    const float turned = (value (rotation) * 256.0f + value (rotationLow)) * (1.0f / 65536.0f);
     const float perDegree = (1.0f / 360.0f) * divisions, perIndex = (1.0f / 200.0f) * divisions;
-    const auto width16 = static_cast<u16> (width * 65535.0f), peak16 = static_cast<u16> (peak * 65535.0f);
-    const float turned = turn * perDegree, curved = curve * perDegree;
-    const float cutoff = value (radiusCutoff), cutoffEnd = cutoff + 0.08f * 255.0f;
-    const float radiusScale = 255.0f / (cutoffEnd - cutoff);
-    const auto in8 = static_cast<u8> (value (fadeIn) * norm * 255.0f + 0.5f), out8 = static_cast<u8> (value (fadeOut) * norm * 255.0f + 0.5f);
-    const float inScale = peak16 > 0 ? 255.0f / static_cast<float> (peak16) : 0.0f;
-    const float outScale = width16 > peak16 ? 255.0f / (static_cast<float> (width16) - static_cast<float> (peak16)) : 0.0f;
-    const auto& ease = easing();
-
-    for (std::size_t i = 0; i < pixels.size(); ++i)
+    for (std::size_t i = 0; i < places.size(); ++i)
     {
         const auto& led = layout.leds[i];
         float phase = bytes[maskType] == 0 ? led.angle * perDegree : bytes[maskType] == 1 ? static_cast<float> (led.index) * perIndex : 0.0f;
-        phase += turned + led.radius * curved;
-        const auto place = static_cast<u16> (static_cast<std::int32_t> (phase * 65536.0f));
-        if (bytes[pattern] == 0)
-            places[i] = static_cast<u8> (place >> 8);
+        phase += turned + led.radius * curve;
+        places[i] = static_cast<u16> (static_cast<std::int32_t> (phase * 65536.0f));
+    }
+}
 
-        int lit = 0;
+void BellRenderer::draw (const BellBytes& bytes)
+{
+    const auto value = [&] (Param p) { return static_cast<float> (bytes[p]); };
+    const float width = value (divisionWidth) * norm;
+    const float peak = value (peakPos) * norm * width;
+    const auto width16 = static_cast<u16> (width * 65535.0f), peak16 = static_cast<u16> (peak * 65535.0f);
+    const float inScale = peak16 > 0 ? 65535.0f / static_cast<float> (peak16) : 0.0f;
+    const float outScale = width16 > peak16 ? 65535.0f / (static_cast<float> (width16) - static_cast<float> (peak16)) : 0.0f;
+    constexpr float radiusScale = 65535.0f / (0.08f * 255.0f);
+    const u32 bright = bytes[brightness] * 257u, in = bytes[fadeIn] * 257u, out = bytes[fadeOut] * 257u;
+    const auto along = [] (float x) { return x >= 65535.0f ? 65535u : x <= 0.0f ? 0u : static_cast<u32> (x); };
+
+    for (std::size_t i = 0; i < pixels.size(); ++i)
+    {
+        const auto place = places[i];
+        u32 lit = 0;
         if (place < width16)
-        {
-            const bool rising = place < peak16;
-            const float at = rising ? static_cast<float> (place) * inScale : static_cast<float> (place - peak16) * outScale;
-            const auto eased = ease[at >= 255.0f ? 255 : static_cast<std::size_t> (at)];
-            lit = rising ? lerp8 (in8, 255, eased) : lerp8 (255, out8, eased);
-        }
-        const float beyond = (led.radius - cutoff) * radiusScale;
-        const int inside = 255 - ease[beyond >= 255.0f ? 255 : beyond <= 0.0f ? 0 : static_cast<std::size_t> (beyond)];
-        const int scale = scale8 (scale8 (lit, bright8), inside);
-        auto& p = pixels[i];
-        p = { scale8 (p.r, scale), scale8 (p.g, scale), scale8 (p.b, scale) };
+            lit = place < peak16 ? in + times (65535u - in, ease (along (static_cast<float> (place) * inScale)))
+                                 : 65535u - times (65535u - out, ease (along (static_cast<float> (place - peak16) * outScale)));
+        const u32 inside = 65535u - ease (along ((layout.leds[i].radius - value (radiusCutoff)) * radiusScale));
+        pixels[i] = fromPalette (colors[i], times (times (lit, bright), inside));
     }
 }
 

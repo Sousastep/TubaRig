@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -33,6 +34,8 @@ namespace
 bool isTeensy (long vendor, long product) noexcept { return vendor == 0x16C0 && product >= 0x0476 && product <= 0x04DF; }
 
 constexpr double retrySeconds = 1.0;
+constexpr double questionSeconds = 1.0, laterQuestionSeconds = 10.0;
+constexpr int maxQuestions = 5;         // without an answer: old firmware
 constexpr double stalledSeconds = 2.0;  // the port takes nothing for this long: open it again
 
 #if defined(__APPLE__)
@@ -212,7 +215,65 @@ void BellPort::connect (const std::string& serial, double now)
     }
     length = written = 0;
     lastMoved = now;
-    say (State::connected, "LED bell connected (" + device->path + ")");
+    path = device->path;
+    answer.clear();
+    count = oldBellBytes;
+    questions = 0;
+    nextQuestion = now;
+    frameMicros = 0;
+    sayConnected();
+}
+
+void BellPort::sayConnected()
+{
+    auto text = "LED bell connected (" + path + ")";  // it has to fit under the preview
+    if (count > oldBellBytes && frameMicros > 0)
+    {
+        char time[48] {};
+        std::snprintf (time, sizeof (time), "LED bell connected, %.1f ms a frame", static_cast<double> (frameMicros) * 0.001);
+        text = time;
+    }
+    else if (count == oldBellBytes && questions >= maxQuestions)
+    {
+        text = "LED bell connected, but its firmware is old";
+    }
+    say (State::connected, std::move (text));
+}
+
+void BellPort::talk (double now)
+{
+    char in[64];
+    for (ssize_t n = 0; (n = ::read (fd, in, sizeof (in))) > 0;)
+        answer.append (in, static_cast<std::size_t> (n));
+    for (auto end = answer.find ('\n'); end != std::string::npos; end = answer.find ('\n'))
+    {
+        unsigned takes = 0;
+        long micros = 0;
+        if (std::sscanf (answer.c_str(), "SousaVFX %u %ld", &takes, &micros) == 2)
+        {
+            count = takes >= std::tuple_size_v<BellBytes> ? std::tuple_size_v<BellBytes> : oldBellBytes;
+            frameMicros = micros;
+            sayConnected();
+        }
+        answer.erase (0, end + 1);
+    }
+    if (answer.size() > 256)
+        answer.clear();  // not ours
+
+    const bool answered = count > oldBellBytes;
+    if (now < nextQuestion || written != length || (! answered && questions >= maxQuestions))
+        return;
+    nextQuestion = now + (answered ? laterQuestionSeconds : questionSeconds);
+    frame = {};
+    frame[0] = 2;  // COBS of one byte
+    frame[1] = '?';
+    length = 3;
+    written = 0;
+    push();
+    if (written == 0)
+        length = 0;
+    if (++questions == maxQuestions && ! answered)
+        sayConnected();
 }
 
 bool BellPort::push()
@@ -246,9 +307,10 @@ void BellPort::send (const BellBytes& bytes, const std::string& serial, double n
 
     // The rest of a frame that left in part goes first: half a frame would spoil the next one too
     bool there = push();
+    talk (now);
     if (there && written == length)
     {
-        length = frameBell (bytes, frame);
+        length = frameBell (bytes, frame, count);
         written = 0;
         there = push();
         if (written > 0)
@@ -292,7 +354,7 @@ void BellPort::release()
         wait (finish);  // the frame under way
         if (written == length)
         {
-            length = frameBell (blackBell(), frame);
+            length = frameBell (blackBell(), frame, count);
             written = 0;
             wait (finish);
             wait ([this]
