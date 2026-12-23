@@ -594,7 +594,7 @@ other dimmed it again; worst with the divisions pattern and both going the same 
 - `BellRenderer` does the same math, so the preview shows the new firmware. The fixture was made again from the new headers; all 52 frames match.
 
 **Checked.** 993 tests (995 with RTSan). In the simulation (44 speed pairs, 4 patterns, 2 brightnesses) what is left of the up and down is what a perfect
-picture has. The firmware compiles for the Teensy 3.2 (`arduino-cli`), and the old one on the real bell was recognised as old. The human uploaded it: the flicker is gone (the ms a frame wasn't reported).
+picture has. The firmware compiles for the Teensy 3.2 (`arduino-cli`), and the old one on the real bell was recognised as old. The human uploaded it: the flicker is gone (at most 2.7 ms a frame, of 3.8).
 
 **Try.** Upload the firmware (quit TubaRig first), `just run`: under the preview it says "LED bell connected, x ms a frame". It must stay under 3.8 ms, or frames are dropped.
 
