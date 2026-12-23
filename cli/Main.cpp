@@ -10,7 +10,7 @@
 //                  (offline replay of a take, PLAN_CAPTURE 12b: renders it and says whether it
 //                  nulls against what was heard; exit 0 = nulls, 3 = differs, 1 = error)
 //                  (--performance P.tubaperf.json instead of --rig and --bindings)
-//   tubarig-render --export-player FOLDER --rig R [--bindings B] [--name NAME] [--bpm BPM]
+//   tubarig-render --export-player FOLDER --rig R [--bindings B] [--visuals V] [--name NAME] [--bpm BPM]
 //                  (the app's "Export for player", from files; PLAN_PI 13d)
 //   tubarig-render --replay-test                (record and replay scripted takes; ReplayTest.cpp)
 //   tubarig-render --analyse A.json (--in REF.wav|.aiff | --take DIR [--render]) [--from s --to s]
@@ -66,7 +66,7 @@ int usage()
                           "       tubarig-render --edit-test [--block 64]\n"
                           "       tubarig-render --drift-test\n"
                           "       tubarig-render --take DIR [--rig R.tubarig.json] [--bindings B.tubabind.json] [--from s] [--to s] [--out OUT.wav] [--sends OUT.csv] [--visuals V.tubavfx.json] [--bell OUT.csv] [--presets DIR]\n"
-                          "       tubarig-render --export-player FOLDER --rig R.tubarig.json [--bindings B.tubabind.json] [--name NAME] [--bpm BPM]\n"
+                          "       tubarig-render --export-player FOLDER --rig R.tubarig.json [--bindings B.tubabind.json] [--visuals V.tubavfx.json] [--name NAME] [--bpm BPM]\n"
                           "       tubarig-render --replay-test\n"
                           "       tubarig-render --analyse A.json (--in REF.wav|.aiff | --take DIR [--render] [--rig R] [--bindings B]) [--from s] [--to s] [--tempo BPM] [--pair N] [--overlay OTHER.json] [--label NAME]\n"
                           "       tubarig-render --rig RIG --in IN.wav --out OUT.wav ... --analyse A.json [--overlay OTHER.json]\n"
@@ -182,7 +182,7 @@ int renderTake (const char* take, const char* performancePath, const char* rigPa
 }
 
 /** --export-player: the app's "Export for player" from files. */
-int exportPlayer (const char* parent, const char* rigPath, const char* bindingsPath, const char* name, double bpm)
+int exportPlayer (const char* parent, const char* rigPath, const char* bindingsPath, const char* visualsPath, const char* name, double bpm)
 {
     if (rigPath == nullptr)
         return usage();
@@ -193,6 +193,8 @@ int exportPlayer (const char* parent, const char* rigPath, const char* bindingsP
     auto r = tubarig::RigModel::loadFromFile (cwd.getChildFile (rigPath), p.rig);
     if (r.wasOk() && bindingsPath != nullptr)
         r = tubarig::BindingModel::loadFromFile (cwd.getChildFile (bindingsPath), p.bindings);
+    if (r.wasOk() && visualsPath != nullptr)
+        r = tubarig::VisualModel::loadFromFile (cwd.getChildFile (visualsPath), p.visuals);
     tubarig::playerexport::Report report;
     if (r.wasOk())
         r = tubarig::playerexport::write (p, yup::File::getSpecialLocation (yup::File::userApplicationDataDirectory).getChildFile ("Application Support/TubaRig/presets"),
@@ -218,7 +220,7 @@ int main (int argc, char* argv[])
     }
 
     if (const char* parent = argValue (argc, argv, "--export-player"))
-        return exportPlayer (parent, argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--name", "Rig"),
+        return exportPlayer (parent, argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--visuals"), argValue (argc, argv, "--name", "Rig"),
                              std::atof (argValue (argc, argv, "--bpm", "120")));
 
     if (hasFlag (argc, argv, "--bench"))

@@ -12,6 +12,8 @@
 #if defined(__APPLE__)
 #include <pthread.h>
 #include <pthread/qos.h>
+#elif defined(__linux__)
+#include <pthread.h>
 #endif
 
 namespace tubarig
@@ -111,6 +113,8 @@ void Visuals::run()
 #if defined(__APPLE__)
     pthread_setname_np ("TubaRig visuals");
     pthread_set_qos_class_self_np (QOS_CLASS_USER_INITIATED, 0);  // far below the audio thread
+#elif defined(__linux__)
+    pthread_setname_np (pthread_self(), "visuals");  // no real-time priority, as the audio thread has
 #endif
     constexpr double frameSeconds = 1.0 / VisualPlayer::framesPerSecond;
     constexpr double stalled = 0.25;  // no snapshots for this long: the audio has stopped

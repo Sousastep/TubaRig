@@ -2,14 +2,16 @@
 //
 // tubarig-player: a rig without a screen (PLAN_PI 13c), for a Raspberry Pi.
 //
-//   tubarig-player --performance PATH [--device NAME] [--rate 48000] [--block 128] [--periods 2] [--ai]
-//   tubarig-player --rig FILE [--bindings FILE] ...
+//   tubarig-player --performance PATH [--device NAME] [--rate 48000] [--block 128] [--periods 2] [--ai] [--no-visuals]
+//   tubarig-player --rig FILE [--bindings FILE] [--visuals FILE] ...
 //   tubarig-player --latency [--device NAME] ...   loopback cable, output 1 -> input 1
 //   tubarig-player --gamepad                       names what is pressed; A and B try the two motors
 //   tubarig-player --list                          the audio interfaces
 //
 // PATH: a performance file, a folder exported for the player, or a folder of those: then the
 // newest that loads (PLAN_PI 13d). ~/.config/TubaRig/player.json can move channels (engine/io/ChannelMap.h).
+//
+// The performance's visuals run too, and drive the LED bell if there is one (PLAN_VFX 14f).
 //
 // It never writes the rig. Its log goes to stdout (journald under systemd). Exit codes: 0 stopped,
 // 1 the latency test failed, 2 wrong options or an unreadable rig (restarting won't help).
@@ -74,9 +76,9 @@ yup::String temperature()
 
 struct Options
 {
-    yup::File performance, rig, bindings;
+    yup::File performance, rig, bindings, visuals;
     AlsaSettings audio;
-    bool ai = false, latency = false, gamepad = false;
+    bool ai = false, latency = false, gamepad = false, runVisuals = true;
 };
 } // namespace
 
@@ -93,6 +95,7 @@ public:
         , gamepad (gamepadQueue, rumbleQueue)
         , midi (engine)
         , osc (engine)
+        , visuals (engine, std::make_unique<BellPort>())
         , session (engine)
         , live (gamepadQueue)
         , audio ([this] (const float* const* ins, int numIns, float* const* outs, int numOuts, int n)
@@ -109,6 +112,8 @@ public:
         engine.setRumbleQueue (&rumbleQueue);
         live.setMidiQueues (&midi.getAudioQueues());
         session.setAutoSave (false);
+        if (options.runVisuals)
+            session.setVisuals (&visuals);
         gamepad.onActiveChanged = [this]
         {
             const auto name = gamepad.getActiveName();
@@ -132,6 +137,7 @@ public:
         audio.close();
         midi.releaseAllNotes();
         engine.setRumbleQueue (nullptr);
+        session.setVisuals (nullptr);
     }
 
     /** Loads the rig and starts. */
@@ -143,6 +149,8 @@ public:
             auto loaded = session.loadFile (options.rig);
             if (loaded.wasOk() && options.bindings != yup::File())
                 loaded = session.loadBindingsFile (options.bindings);
+            if (loaded.wasOk() && options.visuals != yup::File())
+                loaded = session.loadVisualsFile (options.visuals);
             if (loaded.failed())
                 return loaded;
             haveRig = true;
@@ -307,6 +315,7 @@ private:
                 if (! audio.hasRealtimePriority())
                     say ("no real-time priority (LimitRTPRIO=95 allows it): expect dropouts");
                 audio.takeLoad();
+                describeBell (now);
                 nextReport = now + 60000.0;
             }
             if (! greeted && gamepad.getState().connected)
@@ -323,7 +332,40 @@ private:
         engine.collectGarbage();
         if (options.ai)
             meters_.update (1.0 / 60.0);
+        sayBell (now);
         report (now);
+    }
+
+    /** The bell as it comes and goes. Trouble only once it lasts: a cable just plugged in takes a moment. */
+    void sayBell (double now)
+    {
+        const auto bell = visuals.getBellStatus();
+        if (bell.state != bellState)
+        {
+            bellState = bell.state;
+            bellSince = now;
+            bellSaid = false;
+        }
+        if (bellSaid || bell.text.empty() || (bell.state != BellPort::State::connected && now - bellSince < 1500.0))
+            return;
+        bellSaid = true;
+        say (yup::String::fromUTF8 (bell.text.c_str()));
+    }
+
+    /** For the line per minute: frames the bell got a second, and the port or this computer had no room for. */
+    yup::String describeBell (double now)
+    {
+        const auto bell = visuals.getBellStatus();
+        std::uint64_t made = 0;
+        visuals.getLastFrame (&made);
+        yup::String text;
+        if (bell.state == BellPort::State::connected && now > bellCountedAt && bellCountedAt > 0.0)
+            text << ", bell " << yup::String (static_cast<double> (bell.sent - bellSent) * 1000.0 / (now - bellCountedAt), 1) << " of "
+                 << yup::String (static_cast<double> (made - bellMade) * 1000.0 / (now - bellCountedAt), 1) << " frames/s";
+        bellSent = bell.sent;
+        bellMade = made;
+        bellCountedAt = now;
+        return text;
     }
 
     void report (double now)
@@ -334,11 +376,14 @@ private:
         nextCheck = now + 500.0;
         yup::String problems;
         for (const auto& [what, text] : { std::pair { "rig: ", engine.getLastError() }, std::pair { "rig warning: ", engine.getLastWarnings() },
-                                          std::pair { "bindings: ", engine.getBindingError() } })
+                                          std::pair { "bindings: ", engine.getBindingError() }, std::pair { "visuals: ", session.getVisualsError() } })
             if (! text.empty())
                 problems << what << yup::String::fromUTF8 (text.c_str()) << "\n";
         for (const auto& id : engine.getUnresolvedTargets())
             problems << "bindings: Target " << yup::String (id) << " has nothing to move\n";
+        if (options.runVisuals)
+            for (const auto& id : session.getUnresolvedVisuals())
+                problems << "visuals: " << yup::String (id) << " reads something this rig hasn't got\n";
         for (const auto& v : engine.getNodes())
             if (const auto* entry = findCatalogEntry (v.node->getInfo().type, v.node->getInfo().variant))
                 for (std::size_t i = 0; i < entry->files.size(); ++i)
@@ -362,7 +407,7 @@ private:
         if (saidRunning && audio.isRunning() && now >= nextReport)
         {
             const auto load = audio.takeLoad();
-            say ("load " + percent (load.average) + ", worst " + percent (load.worst) + ", xruns " + yup::String (static_cast<int> (audio.xruns.load())) + temperature());
+            say ("load " + percent (load.average) + ", worst " + percent (load.worst) + ", xruns " + yup::String (static_cast<int> (audio.xruns.load())) + temperature() + describeBell (now));
             nextReport = now + 60000.0;
         }
     }
@@ -375,6 +420,7 @@ private:
         auto r = control::engineStatus (engine, audio.isRunning(), audio.isRunning() ? describeAudio() : yup::String ("none"));
         control::set (r, "xruns", static_cast<int> (audio.xruns.load()));
         control::set (r, "gamepad", gamepad.getActiveName());
+        control::set (r, "bell", yup::String::fromUTF8 (visuals.getBellStatus().text.c_str()));
         control::set (r, "player", "headless: edits are heard but not saved");
         return r;
     }
@@ -395,6 +441,7 @@ private:
     GamepadInput gamepad;
     MidiDevices midi;
     OscOutput osc;
+    Visuals visuals;
     RigSession session;
     LiveInputs live;
     ChannelMap channels;
@@ -408,6 +455,10 @@ private:
     std::uint64_t blocksAtOpen = 0;
     std::uint32_t lastXruns = 0;
     int ownersRevision = -1;
+    BellPort::State bellState = BellPort::State::off;
+    bool bellSaid = false;
+    double bellSince = 0.0, bellCountedAt = 0.0;
+    std::uint64_t bellSent = 0, bellMade = 0;
     yup::StringArray refused;
     yup::String lastOpenError, lastProblems, midiText;
 };
@@ -504,6 +555,8 @@ int run (int argc, char** argv)
         }
         if (a == "--ai")
             options.ai = true;
+        else if (a == "--no-visuals")
+            options.runVisuals = false;
         else if (a == "--latency")
             options.latency = true;
         else if (a == "--gamepad")
@@ -518,6 +571,8 @@ int run (int argc, char** argv)
                 options.rig = file;
             else if (a == "--bindings")
                 options.bindings = file;
+            else if (a == "--visuals")
+                options.visuals = file;
             else if (a == "--device")
                 options.audio.device = value.toStdString();
             else if (a == "--rate")
