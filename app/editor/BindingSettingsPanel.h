@@ -2,6 +2,7 @@
 #pragma once
 
 #include "app/editor/BlockDocument.h"
+#include "engine/visuals/SceneBlocks.h"
 
 #include <yup_gui_widgets/yup_gui_widgets.h>
 
@@ -27,6 +28,9 @@ public:
     /** A block type hovered in the palette ("" = none). */
     void showPaletteHelp (const std::string& type);
 
+    /** The block's live outputs: a Scenes block's table shows what it drew and who is on. */
+    void showValues (const std::vector<Signal>& values);
+
     /** A value is being typed. */
     bool isEditing() const noexcept { return textEditor.isOpen(); }
     std::function<void()> onCommitted;
@@ -42,6 +46,17 @@ public:
 
 private:
     yup::Rectangle<float> valueBounds (int row) const;
+    /** A `row` setting's value has two cells: where it comes from, and the value. */
+    static yup::Rectangle<float> modeCell (yup::Rectangle<float> value);
+    static yup::Rectangle<float> textCell (yup::Rectangle<float> value);
+    /** A line of the Scenes table: the slot's name, a box per look, the lock. Uses the whole width. */
+    enum SlotCell { nameCell = -1, lockCell = scenes::numLooks };
+    yup::Rectangle<float> slotCell (int row, int cell) const;
+    void paintSlot (yup::Graphics& g, const yup::Font& font, int row);
+    yup::String scenesText() const;  // which look has which number, and what was drawn
+    void clickSlot (int row, yup::Point<float> at);
+    void edit (int row, yup::Rectangle<float> area, const yup::String& text);
+    std::string storedOr (const char* key, const char* otherwise) const;
     float headerHeight() const;  // the id, the type and the wrapped description; the settings start here
     float descriptionLines (const BindingBlockInfo& info) const;
     yup::String valueOf (const SettingSpec& spec) const;
@@ -74,6 +89,7 @@ private:
     yup::InPlaceTextEditor textEditor;
     yup::Component editAnchor;
     int editRow = -1;
+    scenes::Status sceneStatus;
     float scroll = 0.0f, contentHeight = 0.0f;  // the settings and ports scroll between the header and the help
     float laidOutWidth = 0.0f;  // the setting the text editor is open on
 };

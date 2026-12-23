@@ -31,6 +31,7 @@ public:
 
     void setProgram (std::unique_ptr<VisualProgram> next);
     const VisualProgram* getProgram() const noexcept { return program.get(); }
+    VisualProgram* getProgram() noexcept { return program.get(); }
 
     /** Called when a fresh start (a take, a replay) arrives: returns the program with fresh blocks. */
     std::function<std::unique_ptr<VisualProgram> (const VisualProgram&)> rebuild;

@@ -33,7 +33,8 @@ struct VisualProgram
     std::unique_ptr<BindingProgram> blocks;
     std::vector<VisualSourceRef> sources;    // what the engine is to send, by slot
     std::uint32_t layout = 0;                // the engine's number for that list (Engine::setVisualSources)
-    std::vector<BellState> looks;
+    std::vector<VisualLook> looks;
+    BellMask mask = BellMask::angle;         // of the last frame
     std::deque<SnapshotLooper> loopers;      // by slot; deques: the blocks point into them
     std::deque<SnapshotGate> gates;
     std::string usbSerial;                   // the LED Bell's: which Teensy ("" = the first one)
@@ -41,6 +42,9 @@ struct VisualProgram
     // To build it again with fresh blocks (a take starts)
     BindingDescription description;
     std::uint64_t seed = 1;
+
+    /** Visuals thread: a block's button. */
+    void press (const std::string& id) noexcept;
 };
 
 namespace visuals

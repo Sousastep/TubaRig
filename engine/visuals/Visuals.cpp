@@ -71,6 +71,12 @@ std::string Visuals::setModel (const VisualModel& model)
     return {};
 }
 
+void Visuals::press (const std::string& blockId)
+{
+    const std::lock_guard<std::mutex> guard (lock);
+    presses.push_back (blockId);
+}
+
 BellFrame Visuals::getLastFrame (std::uint64_t* count) const
 {
     const std::lock_guard<std::mutex> guard (shownLock);
@@ -141,6 +147,7 @@ void Visuals::run()
     {
         std::unique_ptr<VisualProgram> fresh;
         bool swap = false;
+        std::vector<std::string> pressed;
         {
             std::unique_lock<std::mutex> guard (lock);
             if (player.getProgram() == nullptr && ! hasNext && ! quit)
@@ -150,6 +157,7 @@ void Visuals::run()
             swap = std::exchange (hasNext, false);
             if (swap)
                 fresh = std::move (next);
+            pressed.swap (presses);
         }
         if (swap)
         {
@@ -170,6 +178,8 @@ void Visuals::run()
             continue;
         }
 
+        for (const auto& id : pressed)
+            player.getProgram()->press (id);
         const double now = secondsNow();
         bool came = false;
         VisualSnapshot newest;

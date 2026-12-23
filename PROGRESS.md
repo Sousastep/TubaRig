@@ -550,3 +550,32 @@ undo, menu, typing a value, scrolling. The human compared the preview with the b
 - Split view stays Rig + Bindings; the AI tools don't see or edit the Visuals.
 - `ControlRenderPool.CapAndCancel` fails under `nice` (also `nice just test-linux` on the Pi): run it alone, un-niced.
 - `Visuals::programLock` is taken before `lock`, never after.
+
+## 14d: Look, Scenes, Divisions, Palette — 2026-12-22
+
+**Built** (`PLAN_VFX.md` §5, "As built in 14d"). Four blocks on the Visuals canvas (`engine/visuals/SceneBlocks.cpp`, `DrawRow.*`).
+- **Look:** one picture. Each line has a mode and a value: `fixed 0.5`; `song` or `change` with a range `0.5..1` or a list `0.7, 0.8` (`inward*3` counts
+  three times); `driven`, `mod_1`, `mod_2` with `0 > 1`. A list never gives the same entry twice running.
+- **Scenes:** a table, slots down and looks across; click boxes to tick, a name to rename, `lock` to keep a look, `draw_again` for new ones. Blue = drawn for this song.
+  Changes go through black (100 ms each way), signals glide over 700 ms.
+- **Divisions:** never 4, skips the donut numbers, drifts in time with the bars. **Palette:** the colors. **LED Bell** has an `index_mask` inlet.
+- For the human's rig, not in git: `build-visuals/Scenes for SousaFX.tubavfx.json`, an approximation of SousaVFX (its real rebuild is 14e).
+
+**Checked.** 991 tests pass (993 with RTSan), the 26 RTSan renders and `replay-test` (`swap-test` not run: no DSP changed; 14d not yet on the Pi).
+100 000 songs keep the rules and give all ten combinations; 600 000 random frames of Divisions never send 3.5-4.5 with the angle mask, and the block itself never goes
+between 3 and 5. The human's 115 s take with that file: 18 pictures, each drum hit, bass and solo change as expected; two replays give the same frames. By hand in a scratch
+copy: the menus, ticks, lock, Draw again, undo, and a fifth Look added by dragging, one wire and a tick. The human hasn't seen it on the bell yet.
+
+**Pi.** 14c's build passes there, except `Link.StartStopSync`, which failed once while the Mac may have run its own Link tests; `Link.*` then passed 3 times alone.
+
+**Try.** `just run`, view Perform, Load perf..., `build-visuals/SousaFX visuals.tubaperf.json`; view Visuals, Load vfx..., `build-visuals/Scenes for SousaFX.tubavfx.json`. Drum (while the drum loop isn't playing): the drum's look; hold a
+note: the bass's; with the bass loop running: the solo's; 12 s of nothing: the idle look. When the drum loop finishes, new looks and colors come. A fifth Look: drag Look
+from the palette, name it, wire it to `look_5` of Scenes, click Scenes and tick box 5 for a slot, untick the others there to get it every time that slot shows.
+
+**Gotchas.**
+- A Scenes slot takes part only when its `show` or `drive` is wired. A Look wired straight into the LED Bell is fully driven until its `drive` is wired.
+- Visuals blocks tick under `TUBARIG_NONBLOCKING` too, though on their own thread: no allocation in `tick()` (RTSan found one).
+- A wrong line (`fixed 0..1`) refuses the whole canvas: the old show runs on and the error is shown.
+- Settings of kind `hidden` have no line and must be last in the block's list. New block memory: `BlockConfig::data` (visuals only).
+- `ScenesTests` tick a compiled canvas by hand (`Canvas`): the quickest way to test a visuals block.
+- Don't run `Link.*` on the Mac and the Pi at once: they hear each other.

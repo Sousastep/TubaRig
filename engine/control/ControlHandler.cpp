@@ -486,6 +486,10 @@ const char* settingKind (SettingSpec::Kind k)
         case SettingSpec::Kind::param: return "rig param id";
         case SettingSpec::Kind::arg: return "argument";
         case SettingSpec::Kind::toVisuals:
+        case SettingSpec::Kind::row:
+        case SettingSpec::Kind::slot:
+        case SettingSpec::Kind::button:
+        case SettingSpec::Kind::hidden:  // of the Visuals canvas, which these tools don't edit
         case SettingSpec::Kind::text: return "text";
         case SettingSpec::Kind::midiIn: return "MIDI input device";
         case SettingSpec::Kind::midiOut: return "MIDI output device";
@@ -1343,6 +1347,10 @@ std::optional<var> settingValue (const SettingSpec& spec, const var& value, std:
         case SettingSpec::Kind::param:
         case SettingSpec::Kind::arg:
         case SettingSpec::Kind::toVisuals:
+        case SettingSpec::Kind::row:
+        case SettingSpec::Kind::slot:
+        case SettingSpec::Kind::button:
+        case SettingSpec::Kind::hidden:
         case SettingSpec::Kind::text:
         case SettingSpec::Kind::midiIn:
         case SettingSpec::Kind::midiOut:

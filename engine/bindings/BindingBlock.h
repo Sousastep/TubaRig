@@ -54,12 +54,17 @@ struct BindingPort
 /** One setting a block reads in configure(), for the Binding editor's settings panel. */
 struct SettingSpec
 {
-    enum class Kind { choice, number, node, param, arg, text, midiIn, midiOut, toVisuals };  // midiIn/Out: a device menu (stores `device` and `device_id`); toVisuals: the name of a To Visuals block
+    enum class Kind { choice, number, node, param, arg, text, midiIn, midiOut, toVisuals,
+                      row, slot, button, hidden };
+    // midiIn/Out: a device menu (stores `device` and `device_id`); toVisuals: the name of a To Visuals block.
+    // row: "<mode> <value>", choices = the modes (engine/visuals/DrawRow.h); slot: a line of the Scenes table: a name,
+    // and `<key>_looks`, `<key>_lock` (hidden: settings without a line of their own, last in the list); button: presses
+    // the block, stores nothing
     const char* key;
     Kind kind;
     const char* choices = "";  // choice: "a|b|c" (first = default, unless defText names one); node: the block type its menu lists ("" = all)
     float def = 0.0f;          // number
-    const char* defText = "";  // text, node, param, arg; choice: the default if not the first
+    const char* defText = "";  // text, node, param, arg, row, hidden; choice: the default if not the first
     bool inLabel = false;      // shown on the box after the type ("Button a")
 
     /** A choice setting's default: defText if given, else the first choice. */
@@ -116,6 +121,12 @@ private:
 /** How several Parameter Targets writing the same parameter in one tick combine. */
 enum class Combine { last, add, multiply, max, min, priority };
 
+/** Settings that don't fit the numbers of a BlockConfig, read once by configure() (visuals blocks). */
+struct BlockData
+{
+    virtual ~BlockData() = default;
+};
+
 /** What a block needs, resolved on the compiling thread and fixed for one program. */
 struct BlockConfig
 {
@@ -130,6 +141,8 @@ struct BlockConfig
     std::uint32_t owner = 0;    // midiOwner (block id): tags what a sink sends
     int source = -1;            // Visuals: the snapshot slot a From Rig / From Bindings block reads (-1 = unresolved)
     int look = -1;              // Visuals: the BellState this block writes (blocks with a `look` outlet)
+    std::uint32_t looks = 0;    // Visuals, Divisions: the Looks it is wired to, a bit per BellState (0 = none directly)
+    std::shared_ptr<const BlockData> data;  // Visuals only: freed off the audio thread
     std::uint32_t sourceKey = 0;  // Visuals: which source `source` is, so a block knows when it changed
     std::uint64_t seed = 0;     // Visuals: the file's seed mixed with the block's id, for blocks that draw at random
     std::array<char, 64> text {};   // OSC Send: the address
@@ -239,6 +252,9 @@ public:
 
     /** Audio thread. Writes every output, every tick (Triggers are 0 unless they fire). */
     virtual void tick (const BlockConfig& config, const Signal* const* in, Signal* out, const TickContext& ctx) noexcept = 0;
+
+    /** The thread that ticks it: the block's button in the settings panel (Scenes: Draw again). */
+    virtual void press() noexcept {}
 };
 
 using BindingBlockPtr = std::shared_ptr<BindingBlock>;

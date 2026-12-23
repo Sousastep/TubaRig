@@ -404,6 +404,9 @@ void BindingEditor::update (bool live)
             lit = lit || b.litUntil > now;
     const auto& sel = canvas.getSelection();
     settings.show (sel.size() == 1 && preview == nullptr ? *sel.begin() : std::string());
+    if (sel.size() == 1)
+        if (const auto it = values.find (*sel.begin()); it != values.end())
+            settings.showValues (it->second);
     if (changed || lit || wasLit)
         canvas.repaint();
     wasLit = lit;

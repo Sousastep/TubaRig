@@ -1,7 +1,7 @@
 # TubaRig: visuals for an LED bell (milestone 14)
 
 **Date:** 2026-12-21. From the human's request and answers, and a reading of SousaVFX and SousaFX.
-**Status:** 14a, 14b and 14c done (2026-12-22); 14d is next, when the human asks.
+**Status:** 14a, 14b, 14c and 14d done (2026-12-22); 14e is next, when the human asks.
 
 **Goal.** TubaRig drives the human's LED sousaphone bell, doing what `SousaVFX.rnbopat` does today, but
 built from a few blocks that are easy to read and change. It runs on the Mac and on the Raspberry
@@ -232,6 +232,15 @@ loop that plays on after you stop.
 - **Sources:** From Rig (a VFX Send), From Bindings, and the shared ones of 3.1.
 
 The canvas needs one new cord type, `look`, from Look to Scenes.
+
+**As built in 14d**, where it differs from the list above:
+- A Look's row is one text, "mode value" (`engine/visuals/DrawRow.h`): `fixed`, `song`, `change` (once each time the Look comes up), `driven`,
+  `mod_1`, `mod_2`. The driven ends may be drawn too (`0 > -0.4, 0.4`), as Curve needs.
+- `drive` and "you come up now" reach a Look from the Scenes behind it, not by a wire (that would be a loop), one frame late.
+- Scenes has 4 slots and 6 looks, plus an `idle_look` inlet, and outlets `changed`, `song` (for Palette's `draw` and the mask Toggle) and
+  `showing`. The dim after `idle` waits for the human's own LongPress: `idle` is just a gate.
+- Divisions picks by itself when a Look it is wired to comes up. A Look's own random `divisions` never draws 4 either.
+- LED Bell has an `index_mask` gate inlet, so a Toggle can flip the mask each song (2.4).
 
 **Deliberate changes from SousaVFX:** the two faults of 2.5, rotation speed 1.3 becomes reachable (`urn 5`
 draws from a list of six), and Scenes draws from the allowed Looks directly instead of retrying (same odds).

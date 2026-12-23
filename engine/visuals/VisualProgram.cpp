@@ -3,6 +3,16 @@
 
 #include <algorithm>
 
+namespace tubarig
+{
+void VisualProgram::press (const std::string& id) noexcept
+{
+    for (std::size_t i = 0; i < blocks->ids.size(); ++i)
+        if (blocks->ids[i] == id)
+            blocks->steps[i].block->press();
+}
+} // namespace tubarig
+
 namespace tubarig::visuals
 {
 
@@ -72,14 +82,38 @@ Compiled compile (const BindingDescription& description, std::uint64_t seed, Bin
         c.gate = ref.kind == VisualSourceRef::Kind::gate ? &result->gates[slot] : nullptr;
     };
 
+    // Divisions follows the bell's layout, which only the LED Bell knows
+    auto complete = description;
+    for (const auto& bell : description.blocks)
+        if (bell.type == "LedBell")
+            for (auto& b : complete.blocks)
+                if (b.type == "Divisions")
+                {
+                    b.settings.values["_layout"] = bell.settings.str ("layout", "spiral");
+                    b.settings.values["_strips"] = bell.settings.str ("strips", "8");
+                }
+
     auto next = state;  // kept only if all is well
-    auto compiled = BindingCompiler::compileWith (description, next, hooks);
+    auto compiled = BindingCompiler::compileWith (complete, next, hooks);
     if (compiled.program == nullptr)
         return { nullptr, compiled.error };
     if (result->sources.size() > static_cast<std::size_t> (VisualSnapshot::maxSources))
         return { nullptr, "visuals: more than " + std::to_string (VisualSnapshot::maxSources) + " sources" };
     if (numBells > 1)
         return { nullptr, "visuals: only one LED Bell" };
+    if (result->looks.size() > 32)
+        return { nullptr, "visuals: more than 32 looks" };
+
+    // A Divisions draws when a Look it is wired to comes up
+    auto& steps = compiled.program->steps;
+    const auto& ids = compiled.program->ids;
+    const auto stepOf = [&] (const std::string& id) { return static_cast<std::size_t> (std::find (ids.begin(), ids.end(), id) - ids.begin()); };
+    for (const auto& w : description.wires)
+    {
+        auto &from = steps[stepOf (w.from)], &to = steps[stepOf (w.to)];
+        if (std::string (from.block->info().type) == "Divisions" && to.config.look >= 0)
+            from.config.looks |= 1u << static_cast<unsigned> (to.config.look);
+    }
     state = std::move (next);
     result->blocks = std::move (compiled.program);
     return { std::move (result), {} };

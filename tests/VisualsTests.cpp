@@ -294,7 +294,7 @@ TEST (Visuals, BlocksAreMarkedForTheirCanvas)
         EXPECT_EQ (canvasOf (t), BlockCanvas::both) << t;
         EXPECT_NE (VisualRegistry::create (t), nullptr) << t;
     }
-    for (const char* t : { "FromRig", "FromBindings", "ManualLook", "LedBell" })
+    for (const char* t : { "FromRig", "FromBindings", "Look", "Scenes", "Divisions", "Palette", "ManualLook", "LedBell" })
     {
         EXPECT_EQ (canvasOf (t), BlockCanvas::visuals) << t;
         EXPECT_EQ (BindingRegistry::create (t), nullptr) << t;

@@ -73,6 +73,8 @@ public:
     VisualModel& getVisualsForEdit() noexcept { return visuals; }
     /** Saves current.tubavfx.json and (if recompile) runs the visuals as they are now. */
     void commitVisuals (bool recompile = true);
+    /** A block's button on the Visuals canvas (Scenes: Draw again). */
+    void pressVisual (const std::string& blockId);
     yup::Result saveVisualsAs (const yup::File& file);
     int getVisualsRevision() const noexcept { return visualsRevision; }
     /** The Visuals blocks that read something that isn't in the rig or the bindings. */

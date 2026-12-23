@@ -87,6 +87,12 @@ std::map<std::string, std::vector<std::uint32_t>> RigSession::getVisualEdges() c
     return visualsRunner->getEdges();
 }
 
+void RigSession::pressVisual (const std::string& blockId)
+{
+    if (visualsRunner != nullptr)
+        visualsRunner->press (blockId);
+}
+
 yup::Result RigSession::saveVisualsAs (const yup::File& file)
 {
     {

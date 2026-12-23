@@ -6,6 +6,7 @@
 #include "engine/bindings/BindingDescriptions.h"
 #include "engine/bindings/BindingEdits.h"
 #include "engine/graph/RigEdits.h"
+#include "engine/visuals/DrawRow.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,6 +39,34 @@ std::vector<std::string> split (const char* choices)
 }
 
 std::string prop (const yup::DataTree& t, const char* key) { return t.getProperty (yup::Identifier (key)).toString().toStdString(); }
+
+/** The settings with a line of their own; the hidden ones come last. */
+std::size_t numRows (const BindingBlockInfo& info)
+{
+    return static_cast<std::size_t> (std::count_if (info.settings.begin(), info.settings.end(), [] (const SettingSpec& s) { return s.kind != SettingSpec::Kind::hidden; }));
+}
+
+const DrawRowSpec* rowSpecOf (const SettingSpec& spec)
+{
+    for (int i = 0; i < numLookRows; ++i)
+        if (std::string (spec.key) == lookRow (i).key)
+            return &lookRow (i);
+    for (int i = 0; i < numPaletteRows; ++i)
+        if (std::string (spec.key) == paletteRow (i).key)
+            return &paletteRow (i);
+    return nullptr;
+}
+
+const char* modeText (const std::string& mode)
+{
+    if (mode == "fixed") return "fixed: this value";
+    if (mode == "song") return "song: drawn once a song";
+    if (mode == "change") return "change: drawn when it comes up";
+    if (mode == "driven") return "driven: by the slot's signal";
+    if (mode == "mod_1") return "mod_1: by that inlet";
+    if (mode == "mod_2") return "mod_2: by that inlet";
+    return "random: drawn at each draw";
+}
 
 /** Why a block with a `node` setting is red: "no delay.feedback in the rig" (a Target), or the
     block it reads isn't chosen or isn't there. */
@@ -73,6 +102,8 @@ BindingSettingsPanel::BindingSettingsPanel (RigSession& s, BlockDocument& d)
         const auto& spec = info->settings[static_cast<std::size_t> (row)];
         if (spec.kind == SettingSpec::Kind::number)
             set (spec, text.trim().isEmpty() ? yup::var() : yup::var (text.getDoubleValue()));
+        else if (spec.kind == SettingSpec::Kind::row)
+            set (spec, text.trim().isEmpty() ? yup::var (yup::String (spec.defText)) : yup::var (yup::String (draw::modeOf (storedOr (spec.key, spec.defText))) + " " + text.trim()));
         else
             set (spec, text.trim());
         editAnchor.setVisible (false);
@@ -118,9 +149,146 @@ yup::Rectangle<float> BindingSettingsPanel::valueBounds (int row) const
     std::size_t longest = 0;
     if (const auto* info = bedits::infoFor (document.get(), id))
         for (const auto& spec : info->settings)
-            longest = std::max (longest, std::string (spec.key).size());
+            if (spec.kind != SettingSpec::Kind::hidden && spec.kind != SettingSpec::Kind::slot)
+                longest = std::max (longest, std::string (spec.key).size());
     const float keyWidth = std::clamp (static_cast<float> (longest) * 11.0f * 0.6f + 18.0f, 80.0f, std::max (80.0f, getWidth() * 0.5f));
     return { keyWidth, headerHeight() + static_cast<float> (row) * rowHeight + 2.0f - scroll, getWidth() - keyWidth - 10.0f, rowHeight - 4.0f };
+}
+
+yup::Rectangle<float> BindingSettingsPanel::modeCell (yup::Rectangle<float> r) { return r.withWidth (std::min (50.0f, std::round (r.getWidth() * 0.45f))); }
+yup::Rectangle<float> BindingSettingsPanel::textCell (yup::Rectangle<float> r) { return r.withTrimmedLeft (modeCell (r).getWidth() + 3.0f); }
+
+yup::Rectangle<float> BindingSettingsPanel::slotCell (int row, int cell) const
+{
+    constexpr float tick = 18.0f, lock = 36.0f;
+    const auto r = valueBounds (row);
+    const float right = getWidth() - 10.0f, ticks = right - lock - 4.0f - tick * static_cast<float> (scenes::numLooks);
+    if (cell == nameCell)
+        return { 10.0f, r.getY(), ticks - 14.0f, r.getHeight() };
+    if (cell == lockCell)
+        return { right - lock, r.getY(), lock, r.getHeight() };
+    return { ticks + tick * static_cast<float> (cell), r.getY(), tick - 2.0f, r.getHeight() };
+}
+
+std::string BindingSettingsPanel::storedOr (const char* key, const char* otherwise) const
+{
+    const auto v = prop (document.get().findBlock (yup::String (id)), key);
+    return v.empty() ? std::string (otherwise) : v;
+}
+
+void BindingSettingsPanel::paintSlot (yup::Graphics& g, const yup::Font& font, int row)
+{
+    const auto& colors = theme::colors;
+    const std::string key = "slot_" + std::to_string (row + 1);
+    const auto ticks = scenes::ticksFrom (storedOr ((key + "_looks").c_str(), "all"));
+    const int lock = std::atoi (storedOr ((key + "_lock").c_str(), "0").c_str()), drawn = sceneStatus.drawn[static_cast<std::size_t> (row)];
+    const bool showing = sceneStatus.slot == row + 1;
+    const auto name = storedOr (key.c_str(), "");
+    const auto box = [&] (yup::Rectangle<float> r, const yup::String& label, bool filled, yup::Color with, bool faint)
+    {
+        if (filled)
+        {
+            g.setFillColor (with);
+            g.fillRect (r);
+        }
+        g.setStrokeColor (faint ? dim : ink);
+        g.strokeRect (r);
+        g.setFillColor (filled ? colors.invertedInk : faint ? dim : ink);
+        text::fillLine (g, label, font, r, yup::Justification::center);
+    };
+    const auto n = slotCell (row, nameCell);
+    g.setStrokeColor (showing ? colors.blue : ink);
+    g.strokeRect (n);
+    g.setFillColor (showing ? colors.blue : name.empty() ? dim : ink);
+    text::fillLine (g, name.empty() ? yup::String ("Slot ") + yup::String (row + 1) : yup::String (name), font, n.reduced (4.0f, 0.0f), yup::Justification::centerLeft);
+    for (int l = 0; l < scenes::numLooks; ++l)
+    {
+        const bool ticked = ((ticks >> l) & 1u) != 0;
+        box (slotCell (row, l), ticked ? yup::String (l + 1) : yup::String(), ticked, drawn == l + 1 ? colors.blue : colors.grey, ! ticked);
+    }
+    box (slotCell (row, lockCell), "lock", lock > 0, ink, lock == 0);
+}
+
+yup::String BindingSettingsPanel::scenesText() const
+{
+    const auto& model = document.get();
+    std::vector<yup::String> names (static_cast<std::size_t> (scenes::numLooks) + 1);
+    for (const auto& w : bedits::wires (model))
+    {
+        const int port = static_cast<int> (w.getProperty (bids::toPort));
+        if (w.getProperty (bids::to).toString() != yup::String (id) || port < scenes::firstLook || port > scenes::idleLook)
+            continue;
+        const auto from = w.getProperty (bids::from).toString();
+        const auto name = prop (model.findBlock (from), "name");
+        names[static_cast<std::size_t> (port - scenes::firstLook)] = name.empty() ? from : yup::String (name);
+    }
+    yup::String looks, drawn;
+    for (int l = 0; l < scenes::numLooks; ++l)
+        if (const auto& n = names[static_cast<std::size_t> (l)]; n.isNotEmpty())
+            looks << (looks.isEmpty() ? "Looks: " : ", ") << yup::String (l + 1) << " " << n;
+    for (int s = 0; s < scenes::numSlots; ++s)
+        if (const int d = sceneStatus.drawn[static_cast<std::size_t> (s)]; d > 0)
+        {
+            const std::string key = "slot_" + std::to_string (s + 1);
+            drawn << (drawn.isEmpty() ? "This song: " : ", ") << yup::String (storedOr (key.c_str(), ("Slot " + std::to_string (s + 1)).c_str())) << " "
+                  << names[static_cast<std::size_t> (d - 1)];
+        }
+    if (looks.isEmpty())
+        looks = "Wire a Look into look_1, look_2 ... and it gets a number here.";
+    return drawn.isEmpty() ? looks : looks + ". " + drawn + (sceneStatus.slot == 0 ? ". Now: idle." : ". Now on: blue.");
+}
+
+void BindingSettingsPanel::showValues (const std::vector<Signal>& values)
+{
+    if (values.size() < 4)
+        return;
+    const auto* info = bedits::infoFor (document.get(), id);
+    if (info == nullptr || std::string (info->type) != "Scenes")
+        return;
+    const auto now = scenes::unpack (values[3]);
+    if (now.slot != sceneStatus.slot || now.drawn != sceneStatus.drawn)
+    {
+        sceneStatus = now;
+        repaint();
+    }
+}
+
+void BindingSettingsPanel::clickSlot (int row, yup::Point<float> at)
+{
+    const std::string key = "slot_" + std::to_string (row + 1), looksKey = key + "_looks", lockKey = key + "_lock";
+    if (slotCell (row, nameCell).contains (at))
+    {
+        edit (row, slotCell (row, nameCell), yup::String (storedOr (key.c_str(), "")));
+        return;
+    }
+    yup::String changed, value;
+    if (slotCell (row, lockCell).contains (at))
+    {
+        changed = yup::String (lockKey);
+        const int drawn = sceneStatus.drawn[static_cast<std::size_t> (row)];
+        value = storedOr (lockKey.c_str(), "0") != "0" ? yup::String ("0") : yup::String (drawn);
+    }
+    for (int l = 0; l < scenes::numLooks; ++l)
+        if (slotCell (row, l).contains (at))
+        {
+            changed = yup::String (looksKey);
+            value = yup::String (scenes::ticksText (scenes::ticksFrom (storedOr (looksKey.c_str(), "all")) ^ (1u << l)));
+        }
+    if (changed.isEmpty())
+        return;
+    bedits::set (document.getForEdit(), id, changed.toStdString().c_str(), value);
+    document.commit();
+    if (onCommitted)
+        onCommitted();
+    repaint();
+}
+
+void BindingSettingsPanel::edit (int row, yup::Rectangle<float> area, const yup::String& text)
+{
+    editRow = row;
+    editAnchor.setBounds (area);
+    editAnchor.setVisible (true);
+    textEditor.open (editAnchor, text, this);
 }
 
 yup::String BindingSettingsPanel::valueOf (const SettingSpec& spec) const
@@ -155,7 +323,8 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
     }
 
     const float top = headerHeight();
-    for (std::size_t i = 0; i < info->settings.size(); ++i)
+    const auto rowCount = numRows (*info);
+    for (std::size_t i = 0; i < rowCount; ++i)
     {
         const auto& spec = info->settings[i];
         const auto r = valueBounds (static_cast<int> (i));
@@ -163,6 +332,11 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
             break;  // under the help panel
         if (r.getBottom() <= top)
             continue;  // scrolled under the header
+        if (spec.kind == SettingSpec::Kind::slot)
+        {
+            paintSlot (g, font, static_cast<int> (i));
+            continue;
+        }
         g.setFillColor (ink);
         text::fillLine (g, yup::String (spec.key), font, { 10.0f, r.getY(), r.getX() - 12.0f, r.getHeight() }, yup::Justification::centerLeft);
         auto v = valueOf (spec);
@@ -175,19 +349,43 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
                 v = yup::String (spec.def, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
             else if (spec.kind == SettingSpec::Kind::midiIn || spec.kind == SettingSpec::Kind::midiOut)
                 v = yup::String (spec.defText);
+            else if (spec.kind == SettingSpec::Kind::row)
+                v = yup::String (spec.defText);
+            else if (spec.kind == SettingSpec::Kind::button)
+                v = "click";
             else
                 v = spec.kind == SettingSpec::Kind::text ? yup::String (spec.defText) : "(choose)";
         }
         else if (spec.kind == SettingSpec::Kind::node)
             v = yup::String (edits::spokenName (session.getModel(), v.toStdString()));
         g.setStrokeColor (ink);
+        if (spec.kind == SettingSpec::Kind::row)
+        {
+            const auto m = modeCell (r), t = textCell (r);
+            g.strokeRect (m);
+            g.strokeRect (t);
+            g.setFillColor (isDefault ? dim : ink);
+            text::fillLine (g, yup::String (draw::modeOf (v.toStdString())), font, m.reduced (3.0f, 0.0f), yup::Justification::centerLeft);
+            text::fillLine (g, yup::String (draw::valueOf (v.toStdString())), font, t.reduced (4.0f, 0.0f), yup::Justification::centerLeft);
+            continue;
+        }
         g.strokeRect (r);
-        g.setFillColor (isDefault ? dim : ink);
+        g.setFillColor (isDefault && spec.kind != SettingSpec::Kind::button ? dim : ink);
         text::fillLine (g, v, font, r.reduced (4.0f, 0.0f), yup::Justification::centerLeft);
     }
 
     // Ports, so wiring is easy to read
-    const float y = paintPorts (g, font, *info, top + static_cast<float> (info->settings.size()) * rowHeight + 12.0f - scroll);
+    float below = top + static_cast<float> (rowCount) * rowHeight + 12.0f - scroll;
+    if (std::string (info->type) == "Scenes")
+    {
+        const auto t = scenesText();
+        const int lines = std::min (text::numLines (t, font, getWidth() - 20.0f), 8);
+        const float h = static_cast<float> (lines) * text::lineHeight (font);
+        g.setFillColor (ink);
+        text::fillLines (g, t, font, { 10.0f, below, getWidth() - 20.0f, h }, yup::Justification::topLeft, lines);
+        below += h + 10.0f;
+    }
+    const float y = paintPorts (g, font, *info, below);
 
     const auto unresolved = document.getUnresolved();
     if (std::find (unresolved.begin(), unresolved.end(), id) != unresolved.end())
@@ -267,7 +465,7 @@ void BindingSettingsPanel::mouseMove (const yup::MouseEvent& e)
     }
     int setting = -1, port = -1;
     const bool inHeader = p.getY() < headerHeight() - 4.0f;
-    for (std::size_t i = 0; i < info->settings.size(); ++i)
+    for (std::size_t i = 0; i < numRows (*info); ++i)
         if (const auto r = valueBounds (static_cast<int> (i)); p.getY() >= r.getY() - 2.0f && p.getY() < r.getBottom() + 2.0f)
             setting = static_cast<int> (i);
     for (std::size_t i = 0; i < portRows.size(); ++i)
@@ -308,7 +506,11 @@ void BindingSettingsPanel::paintHelp (yup::Graphics& g, const yup::Font& font, c
             detail = "default " + yup::String (spec.def, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
         else if (spec.kind == SettingSpec::Kind::choice)
             detail = "default " + yup::String (spec.defaultChoice());
+        else if (spec.kind == SettingSpec::Kind::row)
+            detail = "default " + yup::String (spec.defText);
         body = yup::String (bdescriptions::settingText (info->type, spec.key));
+        if (spec.kind == SettingSpec::Kind::row)  // a list is often too long for its box
+            body = "Now: " + yup::String (storedOr (spec.key, spec.defText)) + ". " + body;
     }
     else if (info != nullptr && hoverPort >= 0 && hoverPort < static_cast<int> (portRows.size()))
     {
@@ -404,25 +606,42 @@ void BindingSettingsPanel::mouseDown (const yup::MouseEvent& e)
     const auto* info = bedits::infoFor (document.get(), id);
     if (info == nullptr || e.getPosition().getY() >= listBottom() || e.getPosition().getY() < headerHeight() - 4.0f)
         return;
-    for (std::size_t i = 0; i < info->settings.size(); ++i)
+    for (std::size_t i = 0; i < numRows (*info); ++i)
     {
         const auto r = valueBounds (static_cast<int> (i));
+        const auto& spec = info->settings[i];
+        const yup::Rectangle<float> wide (10.0f, r.getY(), r.getRight() - 10.0f, r.getHeight());  // room for a menu or a list
+        if (spec.kind == SettingSpec::Kind::slot)
+        {
+            if (e.getPosition().getY() >= r.getY() && e.getPosition().getY() <= r.getBottom())
+            {
+                clickSlot (static_cast<int> (i), e.getPosition());
+                return;
+            }
+            continue;
+        }
         if (! r.contains (e.getPosition()))
             continue;
-        const auto& spec = info->settings[i];
+        if (spec.kind == SettingSpec::Kind::button)
+        {
+            document.press (id);
+            return;
+        }
+        if (spec.kind == SettingSpec::Kind::row && textCell (r).contains (e.getPosition()))
+        {
+            edit (static_cast<int> (i), wide, yup::String (draw::valueOf (storedOr (spec.key, spec.defText))));
+            return;
+        }
         if (spec.kind == SettingSpec::Kind::number || spec.kind == SettingSpec::Kind::text)
         {
-            editRow = static_cast<int> (i);
-            editAnchor.setBounds (r);
-            editAnchor.setVisible (true);
             auto v = valueOf (spec);
             if (v.isEmpty() && spec.kind == SettingSpec::Kind::number)
                 v = yup::String (spec.def);
-            textEditor.open (editAnchor, v, this);
+            edit (static_cast<int> (i), r, v);
         }
         else
         {
-            choose (spec, r);
+            choose (spec, spec.kind == SettingSpec::Kind::row ? wide : r);
         }
         return;
     }
@@ -439,6 +658,12 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
         case SettingSpec::Kind::choice:
             for (const auto& c : split (spec.choices))
                 items.push_back ({ c, c });
+            break;
+        case SettingSpec::Kind::row:
+            // The row with each mode, its value kept where it fits
+            if (const auto* row = rowSpecOf (spec))
+                for (const auto& m : split (spec.choices))
+                    items.push_back ({ draw::withMode (storedOr (spec.key, spec.defText), m, *row), modeText (m) });
             break;
         case SettingSpec::Kind::node:
             for (int i = 0; i < rig.getNumChildren(); ++i)
@@ -503,12 +728,15 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
             break;
         }
         case SettingSpec::Kind::number:
+        case SettingSpec::Kind::slot:
+        case SettingSpec::Kind::button:
+        case SettingSpec::Kind::hidden:
         case SettingSpec::Kind::text: break;
     }
     if (items.empty())
         return;
 
-    const auto current = valueOf (spec).toStdString();
+    const auto current = spec.kind == SettingSpec::Kind::row ? storedOr (spec.key, spec.defText) : valueOf (spec).toStdString();
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (area));
     for (std::size_t i = 0; i < items.size(); ++i)
         menu->addItem (yup::String (items[i].second), static_cast<int> (i) + 1, true, items[i].first == current || (! current.empty() && items[i].second == current));

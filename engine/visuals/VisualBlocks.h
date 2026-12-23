@@ -22,13 +22,29 @@ struct BellOutput
     BellState look;
 };
 
+/** What a Scenes block tells the Look it shows; read at the next frame. */
+struct LookCue
+{
+    bool given = false;      // a Scenes block shows this look (or may)
+    bool change = false;     // it comes up now, still in the dark: draw
+    float drive = 0.0f;      // the signal of the slot that shows it
+    std::uint32_t song = 0;  // which song: a new number = draw what lasts a song, too
+};
+struct VisualLook
+{
+    BellState state;
+    LookCue cue;
+};
+
 /** One frame's inputs and outputs on the Visuals canvas (TickContext::visuals). Visuals thread. */
 struct VisualTick
 {
     const VisualSlot* slots = nullptr;    // by BlockConfig::source
     const bool* present = nullptr;        // false: the engine sends nothing for that source now
-    BellState* looks = nullptr;           // by BlockConfig::look
+    VisualLook* looks = nullptr;          // by BlockConfig::look
+    int numLooks = 0;
     BellOutput* bell = nullptr;           // the LED Bell's
+    BellMask mask = BellMask::angle;      // how the frame before was cut
 };
 
 /** The canvases a binding block type is on. Controllers, MIDI, OSC and what changes the rig or the

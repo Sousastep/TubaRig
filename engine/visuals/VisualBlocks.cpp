@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "VisualBlocks.h"
 
+#include "engine/visuals/SceneBlocks.h"
 #include "engine/visuals/VisualTap.h"
 
 #include <algorithm>
@@ -169,7 +170,7 @@ public:
         if (ctx.visuals == nullptr || c.look < 0)
             return;
         const auto value = [&] (Input i) { return (c.connected & (1u << i)) != 0 ? in[i]->x : c.num[i]; };
-        auto& s = ctx.visuals->looks[c.look];
+        auto& s = ctx.visuals->looks[c.look].state;
         s.brightness = value (brightness);
         s.radius = value (radius);
         s.width = value (width);
@@ -202,7 +203,7 @@ private:
 class LedBellBlock final : public BindingBlock
 {
 public:
-    TUBARIG_BINDING_INFO ("LedBell", { { "look", P::look } }, {},
+    TUBARIG_BINDING_INFO ("LedBell", { { "look", P::look }, { "index_mask", P::gate } }, {},
                           { { "on", K::choice, "on|off", 0, "", true }, { "max_brightness", K::number, "", 66.0f }, { "mask", K::choice, "angle|index" },
                             { "delay_ms", K::number, "", 0.0f }, { "usb_serial", K::text }, { "layout", K::choice, "spiral|spokes" },
                             { "strips", K::number, "", 8.0f }, { "strip_leds", K::number, "", 26.0f } },
@@ -214,10 +215,11 @@ public:
         c.num[0] = on == 0 ? 1.0f : 0.0f;
         c.num[1] = std::clamp (s.num ("max_brightness", 66.0f), 0.0f, 100.0f) * 0.01f;
         c.num[2] = static_cast<float> (std::max (0, mask));
+        c.num[4] = 0.0f;
         c.num[3] = std::clamp (s.num ("delay_ms", 0.0f), 0.0f, maxDelayMs);
         const int layout = choiceIndex ("spiral|spokes", s.str ("layout", "spiral"));
         if (layout == 1)
-            c.num[2] = 0.0f;  // counting from the center means nothing on straight strips (PLAN_VFX §7)
+            c.num[2] = 0.0f, c.num[4] = 1.0f;  // counting from the center means nothing on straight strips (PLAN_VFX §7)
         if (on < 0)
             return "on: on or off";
         if (layout < 0)
@@ -232,10 +234,11 @@ public:
         auto& bell = *ctx.visuals->bell;
         bell.on = c.num[0] > 0.5f;
         bell.maximum = c.num[1];
-        bell.mask = c.num[2] > 0.5f ? BellMask::index : BellMask::angle;
+        const bool index = (c.connected & 2u) != 0 && c.num[4] < 0.5f ? in[1]->on() : c.num[2] > 0.5f;
+        bell.mask = index ? BellMask::index : BellMask::angle;
         bell.delayMs = c.num[3];
         if ((c.connected & 1u) != 0)
-            bell.look = ctx.visuals->looks[in[0]->index()];
+            bell.look = ctx.visuals->looks[in[0]->index()].state;
         else
             bell.look.brightness = 0.0f;
     }
@@ -264,7 +267,9 @@ const std::vector<BindingRegistry::Entry>& VisualRegistry::entries()
 {
     static const std::vector<BindingRegistry::Entry> all = []
     {
-        std::vector<BindingRegistry::Entry> v { entry<FromRigBlock>(), entry<FromBindingsBlock>(), entry<ManualLookBlock>(), entry<LedBellBlock>() };
+        std::vector<BindingRegistry::Entry> v { entry<FromRigBlock>(), entry<FromBindingsBlock>(), entry<LedBellBlock>(), entry<ManualLookBlock>() };
+        const auto scenes = sceneEntries();
+        v.insert (v.begin() + 2, scenes.begin(), scenes.end());
         for (const auto& e : BindingRegistry::entries())
             if (std::find (std::begin (shared), std::end (shared), std::string (e.type)) != std::end (shared))
                 v.push_back (e);

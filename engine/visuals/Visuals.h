@@ -33,6 +33,9 @@ public:
     std::string setModel (const VisualModel& model);
 
     BellPort::Status getBellStatus() const { return port != nullptr ? port->getStatus() : BellPort::Status {}; }
+    /** Main thread: a block's button (Scenes: Draw again), at the next frame. */
+    void press (const std::string& blockId);
+
     /** The last frame made, and how many there were (any thread). */
     BellFrame getLastFrame (std::uint64_t* count = nullptr) const;
 
@@ -51,6 +54,7 @@ private:
     std::condition_variable wake;
     std::unique_ptr<VisualProgram> next;
     bool hasNext = false, quit = false;
+    std::vector<std::string> presses;
     BindingCompiler::State state;
 
     // Held while the running program is swapped, and while its values are read. Taken before `lock`, never after

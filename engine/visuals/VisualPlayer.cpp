@@ -14,6 +14,8 @@ std::int64_t VisualPlayer::frameSample (std::int64_t k) const noexcept
 
 void VisualPlayer::setProgram (std::unique_ptr<VisualProgram> next)
 {
+    if (next != nullptr && program != nullptr)
+        next->mask = program->mask;  // an edit doesn't change how the bell is cut
     program = std::move (next);
     if (program == nullptr)
         return;
@@ -177,7 +179,7 @@ const BellFrame& VisualPlayer::run (bool live, double beat, int samples)
         onsets = now.onsets;
 
         BellOutput bell;
-        const VisualTick visual { slots.data(), present.data(), p.looks.data(), &bell };
+        const VisualTick visual { slots.data(), present.data(), p.looks.data(), static_cast<int> (p.looks.size()), &bell, p.mask };
         BindingEnvironment env;
         env.tempo = &tempo;
         env.analysis = &analysis;
@@ -188,6 +190,7 @@ const BellFrame& VisualPlayer::run (bool live, double beat, int samples)
         static const ControllerState noPad;
         p.blocks->tick (noPad, static_cast<float> (samples / rate), nullptr, env);
 
+        p.mask = bell.mask;
         made.on = bell.on;
         if (bell.on)
             made.bytes = encodeBell (bell.look, bell.maximum, bell.mask);

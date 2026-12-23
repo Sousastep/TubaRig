@@ -32,6 +32,9 @@ public:
     virtual std::map<std::string, std::vector<Signal>> getValues() const = 0;
     virtual std::map<std::string, std::vector<std::uint32_t>> getEdges() const = 0;
 
+    /** A block's button. */
+    virtual void press (const std::string&) {}
+
     /** The palette. */
     virtual const std::vector<BindingRegistry::Entry>& getTypes() const = 0;
 };
@@ -66,6 +69,7 @@ public:
     const BindingModel& get() const override { return session.getVisuals(); }
     BindingModel& getForEdit() override { return session.getVisualsForEdit(); }
     void commit (bool recompile) override { session.commitVisuals (recompile); }
+    void press (const std::string& id) override { session.pressVisual (id); }
     int getRevision() const override { return session.getVisualsRevision(); }
     std::string getError() const override { return session.getVisualsError(); }
     std::vector<std::string> getUnresolved() const override { return session.getUnresolvedVisuals(); }
