@@ -217,11 +217,12 @@ const std::vector<Block>& all()
             { "out:closed", "On while the gate is fully closed." } } },
 
         // Tempo
-        { "EngineInput", "Reads the engine: the tempo and beat, or the tuba analysis (level, pitch, playing, onsets).",
+        { "EngineInput", "Reads the engine: the tempo and beat, or the tuba analysis (level, pitch, onsets).",
           { { "signal", "tempo (BPM), beat_phase / bar_phase (0 to 1), beat / bar (counts), playing, envelope (your level, 0 "
-                        "to 1), is_playing, pitch_hz, pitch_conf, onset." },
+                        "to 1), pitch_hz, pitch_conf, onset. playing is the transport (Play); for whether you are "
+                        "playing the tuba, use GateState." },
             { "out:value", "The signal's value." },
-            { "out:trigger", "Fires on the signal's event: each beat, bar or onset, or when a gate turns on." } } },
+            { "out:trigger", "Fires on the signal's event: each beat, bar or onset, or when playing turns on." } } },
         { "TapTempo", "Tap a button in time to set the tempo; the first tap of a run lands on beat 1.",
           { { "round_bpm", "1: round the tempo to a whole BPM. 0: keep the exact average." },
             { "timeout_s", "A pause this long, in seconds, starts a new run of taps." },

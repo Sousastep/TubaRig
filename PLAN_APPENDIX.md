@@ -83,7 +83,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | ◆ Trigger (analog) | Value | LT/RT 0–1 |
 | ◆ Stick | Vec2 | raw left or right stick |
 | ◆ D-pad | Index(0–8), 4× Gate, pressed Gate, press/release Trigger | 8-way with diagonals, 0 = released; `diagonal_mode` latch (default) / delay / off: jb.diagonally anti-ghosting (2026-12-10) |
-| ★ Engine Input | Value/Gate | tuba envelope, `isPlaying` (hysteresis, hang time), pitch Hz, pitch confidence, onset Trigger (`yup::OnsetDetector`, tuned on `tuba_recs/`), tempo, beat/bar phase, looper state, any DSP control-out |
+| ★ Engine Input | Value/Gate | tuba envelope, pitch Hz, pitch confidence, onset Trigger (`yup::OnsetDetector`, tuned on `tuba_recs/`), tempo, beat/bar phase, looper state, any DSP control-out |
 | Constant | Value/Index | |
 | Gyro | Vec2/Value | later |
 
@@ -176,7 +176,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | ◆ Graph Action | load preset, swap variant, bypass, mute a path, enable a send |
 | Transport / Looper | tap, start, stop, clear, set length |
 | Monitor | names a value for the Perform view |
-| GateState | reads a chosen Noise Gate: `open` and `closed` Gates (fully open / fully closed), an `is_playing` with your own threshold. Built 2026-12-21 |
+| GateState | reads a chosen Noise Gate: `open` and `closed` Gates (fully open / fully closed): "is the tuba playing", by your own threshold. Built 2026-12-21; replaced Engine Input's `is_playing` 2026-12-23 |
 | Rumble | on a Trigger, rumbles the controller: low and high motor strength, duration, active pad or all pads. Built 2026-12-08 (§A12) |
 
 **Deliberately missing:** general loops and arrays, strings, scripting, MIDI. Expression + Macro cover the long tail. If a SousaFX behavior can't be expressed, add the smallest block that closes the gap.

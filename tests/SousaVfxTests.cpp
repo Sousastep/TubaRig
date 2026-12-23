@@ -56,7 +56,6 @@ struct SousaVfx
             s.sample = static_cast<std::uint64_t> (sample);
             s.layout = 1;
             s.beat = static_cast<double> (sample) / 24000.0;
-            s.analysis.isPlaying = m.plays;
             for (std::size_t i = 0; i < sources.size(); ++i)
             {
                 const auto& id = sources[i].id;
@@ -65,6 +64,8 @@ struct SousaVfx
                     slot.a = static_cast<float> (m.drumLoop), slot.d = finishes;
                 else if (id == "looper2")
                     slot.a = static_cast<float> (m.bassLoop);
+                else if (sources[i].kind == VisualSourceRef::Kind::gate)
+                    slot.a = m.plays ? 0.0f : 1.0f;  // how closed
                 else if (sources[i].kind == VisualSourceRef::Kind::binding)
                     slot.b = m.stutters ? 1.0f : 0.0f;
                 else

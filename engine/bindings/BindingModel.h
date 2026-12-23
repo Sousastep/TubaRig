@@ -18,12 +18,12 @@ struct Kind;
           Block { id, type, x, y, <settings> }   settings are the block's other properties
           Wire { from, fromPort, to, toPort }
 
-    Saved as *.tubabind.json: { "schemaVersion": 1, "kind": "bindings", "bindings": … }.
+    Saved as *.tubabind.json: { "schemaVersion": 2, "kind": "bindings", "bindings": … }.
     Main thread only. Edits are undoable. */
 class BindingModel
 {
 public:
-    static constexpr int schemaVersion = 1;
+    static constexpr int schemaVersion = 2;
     static const presets::Kind& presetKind();
 
     /** The canvas it belongs to. The Visuals canvas (PLAN_VFX §5; *.tubavfx.json, root "Visuals"
@@ -67,7 +67,7 @@ private:
 class VisualModel final : public BindingModel
 {
 public:
-    static constexpr int schemaVersion = 1;
+    static constexpr int schemaVersion = 2;
     static const presets::Kind& presetKind();
 
     VisualModel() : BindingModel (Canvas::visuals) {}

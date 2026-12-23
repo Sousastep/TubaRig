@@ -622,7 +622,7 @@ TEST (DpadSubdiv, ThroughTheEngine)
     b.addBlock ("x", "Button");
     b.set ("x", "button", "x");
     b.addBlock ("playing", "EngineInput");
-    b.set ("playing", "signal", "is_playing");
+    b.set ("playing", "signal", "onset");
     b.addBlock ("busy", "Logic");
     b.set ("busy", "op", "or");
     b.addBlock ("free", "Logic");

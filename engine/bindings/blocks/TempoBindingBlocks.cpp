@@ -76,23 +76,22 @@ bool eventIn (double lo, double hi, double period, double offB) noexcept
 /** One engine signal, chosen by `signal`: out `value` (its number) and `trigger` (its event).
     tempo (BPM); beat_phase / bar_phase (0..1 at the block start; trigger on each beat / bar);
     beat / bar (triggers, value 1 on them); playing (transport Gate; trigger on play);
-    envelope (tuba level over -60..0 dBFS -> 0..1); is_playing (Gate; trigger when a note
-    starts); pitch_hz; pitch_conf (0..1); onset (trigger on each tongued attack). The analysis
+    envelope (tuba level over -60..0 dBFS -> 0..1); pitch_hz; pitch_conf (0..1); onset (trigger on each tongued attack). The analysis
     signals are the previous device block's (the bindings run before the block's audio). */
 class EngineInputBlock final : public BindingBlock
 {
 public:
-    enum Source { tempo, beatPhase, barPhase, beat, bar, playing, envelope, isPlaying, pitchHz, pitchConf, onset };
+    enum Source { tempo, beatPhase, barPhase, beat, bar, playing, envelope, pitchHz, pitchConf, onset };
 
     TUBARIG_BINDING_INFO ("EngineInput", {}, { { "value", P::value }, { "trigger", P::trigger } },
-                          { { "signal", K::choice, "tempo|beat_phase|bar_phase|beat|bar|playing|envelope|is_playing|pitch_hz|pitch_conf|onset", 0, "", true } },
+                          { { "signal", K::choice, "tempo|beat_phase|bar_phase|beat|bar|playing|envelope|pitch_hz|pitch_conf|onset", 0, "", true } },
                           "the engine's tempo or tuba analysis: its value, and a trigger on its event", "Tempo")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
         std::string e;
         c.num[0] = static_cast<float> (choice (s, "signal",
-                                               { "tempo", "beat_phase", "bar_phase", "beat", "bar", "playing", "envelope", "is_playing", "pitch_hz", "pitch_conf", "onset" },
+                                               { "tempo", "beat_phase", "bar_phase", "beat", "bar", "playing", "envelope", "pitch_hz", "pitch_conf", "onset" },
                                                "tempo", e));
         return e;
     }
@@ -129,7 +128,6 @@ public:
                 v = std::clamp ((db + 60.0) / 60.0, 0.0, 1.0);
                 break;
             }
-            case isPlaying: v = a.isPlaying ? 1.0 : 0.0; break;
             case pitchHz: v = static_cast<double> (a.pitchHz); break;
             case pitchConf: v = static_cast<double> (a.confidence); break;
             default:
@@ -138,9 +136,9 @@ public:
                 break;
         }
 
-        // Gates fire on their rising edge (not on the first tick: that's no event)
+        // A gate fires on its rising edge (not on the first tick: that's no event)
         const int src = static_cast<int> (c.num[0]);
-        if (src == playing || src == isPlaying)
+        if (src == playing)
         {
             const bool on = v > 0.5;
             fire = started && on && ! wasOn;

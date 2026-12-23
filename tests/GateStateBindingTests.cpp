@@ -144,6 +144,49 @@ TEST (GateStateBinding, ABypassedGateIsOpen)
     EXPECT_TRUE (r.closed());
 }
 
+// v2: EngineInput's is_playing becomes a GateState on the first Noise Gate; its trigger outlet, an Edge.
+TEST (GateStateBinding, OldIsPlayingBecomesIt)
+{
+    const auto file = [] (const char* kind, const char* root)
+    {
+        return yup::String (R"({ "schemaVersion": 1, "kind": ")") + kind + R"(", ")" + kind + R"(": { "type": ")" + root
+             + R"(", "properties": {}, "children": [
+        { "type": "Block", "properties": { "id": "p", "type": "EngineInput", "x": 10, "y": 20, "signal": "is_playing" }, "children": [] },
+        { "type": "Block", "properties": { "id": "bpm", "type": "EngineInput", "signal": "tempo" }, "children": [] },
+        { "type": "Block", "properties": { "id": "not", "type": "Logic", "op": "not" }, "children": [] },
+        { "type": "Block", "properties": { "id": "flip", "type": "Toggle" }, "children": [] },
+        { "type": "Wire", "properties": { "from": "p", "fromPort": 0, "to": "not", "toPort": 0 }, "children": [] },
+        { "type": "Wire", "properties": { "from": "p", "fromPort": 1, "to": "flip", "toPort": 0 }, "children": [] } ] } })";
+    };
+    BindingModel bindings;
+    VisualModel visuals;
+    const auto a = BindingModel::fromJsonString (file ("bindings", "Bindings"), bindings);
+    ASSERT_TRUE (a.wasOk()) << a.getErrorMessage().toRawUTF8();
+    const auto b = VisualModel::fromJsonString (file ("visuals", "Visuals"), visuals);
+    ASSERT_TRUE (b.wasOk()) << b.getErrorMessage().toRawUTF8();
+    for (const BindingModel* m : { static_cast<const BindingModel*> (&bindings), static_cast<const BindingModel*> (&visuals) })
+    {
+        const auto d = BindingDescription::fromModel (*m);
+        ASSERT_EQ (d.blocks.size(), 5u);
+        EXPECT_EQ (d.blocks[0].type, "GateState");
+        EXPECT_EQ (d.blocks[0].settings.str ("node_type", ""), "Noise Gate");
+        EXPECT_EQ (d.blocks[0].settings.str ("signal", "gone"), "gone");
+        EXPECT_EQ (d.blocks[1].type, "EngineInput");
+        EXPECT_EQ (d.blocks[4].type, "Edge");
+        ASSERT_EQ (d.wires.size(), 3u);
+        EXPECT_EQ (d.wires[0].from, "p");
+        EXPECT_EQ (d.wires[1].from, d.blocks[4].id);
+        EXPECT_EQ (d.wires[1].fromPort, 0);
+        EXPECT_EQ (d.wires[2].from, "p");
+        EXPECT_EQ (d.wires[2].to, d.blocks[4].id);
+    }
+    Engine engine;
+    engine.prepare (48000.0, 64);
+    engine.setBindings (BindingDescription::fromModel (bindings));
+    std::this_thread::sleep_for (std::chrono::milliseconds (50));
+    EXPECT_EQ (engine.getBindingError(), "");
+}
+
 TEST (GateStateBinding, FallsBackByTypeElseReadsClosedAndIsUnresolved)
 {
     GateRig gone ("deleted");

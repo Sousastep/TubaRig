@@ -144,7 +144,7 @@ TEST (TempoBindings, RegisteredWithInfo)
 TEST (TempoBindings, EngineInputReadsTempoAndAnalysis)
 {
     Harness h;
-    const char* signals[] = { "tempo", "beat_phase", "bar_phase", "beat", "bar", "playing", "envelope", "is_playing", "pitch_hz", "pitch_conf", "onset" };
+    const char* signals[] = { "tempo", "beat_phase", "bar_phase", "beat", "bar", "playing", "envelope", "pitch_hz", "pitch_conf", "onset" };
     for (const char* s : signals)
         h.add (s, "EngineInput", { { "signal", s } });
     h.compile();
@@ -160,7 +160,6 @@ TEST (TempoBindings, EngineInputReadsTempoAndAnalysis)
     EXPECT_TRUE (h.out ("beat_phase", 1).on());
     EXPECT_TRUE (h.out ("playing", 0).on());
     EXPECT_FALSE (h.out ("playing", 1).on());     // already playing: no event
-    EXPECT_FALSE (h.out ("is_playing", 1).on());  // nor on the first tick
     EXPECT_NEAR (h.out ("envelope", 0).x, 40.0f / 60.0f, 1e-5f);  // -20 dBFS over -60..0
     EXPECT_FLOAT_EQ (h.out ("pitch_hz", 0).x, 55.0f);
     EXPECT_FLOAT_EQ (h.out ("pitch_conf", 0).x, 0.9f);
@@ -176,20 +175,16 @@ TEST (TempoBindings, EngineInputReadsTempoAndAnalysis)
         EXPECT_EQ (h.out ("bar", 0).on(), t.barSample >= 0);
     }
 
-    // Analysis events: a note starts, an onset; stop and play the transport
+    // Analysis events: an onset; stop and play the transport
     h.analysis = { 41.2f, 0.95f, 1.0f, false, -1 };
     h.tick (64);
-    EXPECT_FALSE (h.out ("is_playing", 0).on());
     EXPECT_FLOAT_EQ (h.out ("envelope", 0).x, 1.0f);
-    h.analysis.isPlaying = true;
     h.analysis.onset = 12;
     h.tick (64);
-    EXPECT_TRUE (h.out ("is_playing", 1).on());
     EXPECT_TRUE (h.out ("onset", 0).on());
     EXPECT_TRUE (h.out ("onset", 1).on());
     h.analysis.onset = -1;
     h.tick (64);
-    EXPECT_FALSE (h.out ("is_playing", 1).on());
     EXPECT_FALSE (h.out ("onset", 1).on());
 
     h.clock.stop();

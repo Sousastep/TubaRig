@@ -2,6 +2,7 @@
 #include "BindingModel.h"
 
 #include "engine/presets/PresetFile.h"
+#include "engine/presets/migrations/BindingMigrations.h"
 #include "engine/visuals/VisualBlocks.h"
 
 #include <set>
@@ -11,15 +12,13 @@ namespace tubarig
 
 const presets::Kind& BindingModel::presetKind()
 {
-    static const std::vector<presets::Migration> none;
-    static const presets::Kind kind { "bindings", schemaVersion, none };
+    static const presets::Kind kind { "bindings", schemaVersion, presets::bindingMigrations() };
     return kind;
 }
 
 const presets::Kind& VisualModel::presetKind()
 {
-    static const std::vector<presets::Migration> none;
-    static const presets::Kind kind { "visuals", schemaVersion, none };
+    static const presets::Kind kind { "visuals", schemaVersion, presets::visualMigrations() };
     return kind;
 }
 

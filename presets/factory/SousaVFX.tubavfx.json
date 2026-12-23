@@ -1,5 +1,5 @@
 {
- "schemaVersion": 1,
+ "schemaVersion": 2,
  "kind": "visuals",
  "visuals": {
   "type": "Visuals",
@@ -72,10 +72,11 @@
     "type": "Block",
     "properties": {
      "id": "tuba",
-     "type": "EngineInput",
+     "type": "GateState",
      "x": 860.0,
      "y": 0.0,
-     "signal": "is_playing"
+     "node": "noise gate3",
+     "node_type": "Noise Gate"
     },
     "children": []
    },

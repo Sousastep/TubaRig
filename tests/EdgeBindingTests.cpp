@@ -141,7 +141,7 @@ TEST (EdgeBinding, RiseAndFallFireOneTickEach)
 }
 
 /** The stutter2 circuit: `fx` (a stand-in for the effect's Active) may switch on only while
-    `play` (a stand-in for EngineInput is_playing) is off. Already on when playing starts, it
+    `play` (a stand-in for GateState open) is off. Already on when playing starts, it
     stays on while held and stops on release; released and pressed again while playing, it stays
     off; still held when playing stops, it comes on. */
 TEST (EdgeBinding, ActivateOnlyWhileNotPlaying)

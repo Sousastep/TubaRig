@@ -143,7 +143,7 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
 
 - **Engine Input** (`A. Sources`): single source block with a `signal` choice setting:
   `tempo` (BPM), `beat_phase` (0..1), `bar_phase` (0..1), `beat` (Trigger), `bar` (Trigger),
-  `playing` (Gate), plus the 7b tuba analysis (`envelope`, `is_playing`, `pitch_hz`,
+  `playing` (Gate), plus the 7b tuba analysis (`envelope`, `is_playing` (removed 2026-12-23: GateState), `pitch_hz`,
   `pitch_conf`, `onset`) and (in 8h) `looper_state` (Index) and `looper_phase` (Value).
 - **Tap Tempo** (`G. Tempo`): `tap` (Trigger) inlet → `bpm` (Value) & `tapped` (Trigger)
   outlets. Settings: `round_bpm` (bool, round to integer), `timeout_s` (default 2.0 s),
