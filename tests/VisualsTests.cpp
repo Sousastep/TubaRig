@@ -779,6 +779,22 @@ TEST (Visuals, TheThreadFollowsTheEngineAndLeavesTheBellDark)
         EXPECT_EQ (visuals.getLastFrame (&count).bytes[radius], 0);
         EXPECT_GT (count, before + 50);
         EXPECT_EQ (visuals.getBellStatus().state, BellPort::State::connected);
+
+        // Power off: dark, the port free, no more frames; on again: it goes on
+        s.engine.setPower (false);
+        std::this_thread::sleep_for (std::chrono::milliseconds (300));
+        EXPECT_FALSE (visuals.getLastFrame (&count).on);
+        EXPECT_EQ (visuals.getLastFrame().bytes, blackBell());
+        EXPECT_EQ (visuals.getBellStatus().state, BellPort::State::off);
+        std::this_thread::sleep_for (std::chrono::milliseconds (100));
+        auto later = count;
+        visuals.getLastFrame (&later);
+        EXPECT_EQ (later, count);
+        s.engine.setPower (true);
+        std::this_thread::sleep_for (std::chrono::milliseconds (300));
+        EXPECT_TRUE (visuals.getLastFrame (&later).on);
+        EXPECT_GT (later, count);
+        EXPECT_EQ (visuals.getBellStatus().state, BellPort::State::connected);
     }
     std::this_thread::sleep_for (std::chrono::milliseconds (20));
     reading = false;

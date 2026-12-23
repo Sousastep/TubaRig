@@ -67,6 +67,7 @@ void BellPreview::update (double elapsedSeconds)
     const auto& error = session.getVisualsError();
     const yup::String text = ! error.empty() ? yup::String (error)
                            : session.getVisuals().isEmpty() ? yup::String ("no visuals: drag blocks in, or Load vfx...")
+                           : ! session.isPowered() ? yup::String ("power is off")
                            : ! frame.on ? yup::String ("no LED Bell, or it is off")
                                         : yup::String (bell.text);
     const bool isError = ! error.empty() || (frame.on && bell.state != BellPort::State::connected);

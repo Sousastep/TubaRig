@@ -20,7 +20,7 @@ class VisualModel;
 
 /** Runs the Visuals canvas beside the engine (PLAN_VFX §3), on a thread of its own: it plays the
     engine's snapshots at the pace of the sound, and sends the frames to the bell. While the audio
-    stands still the show goes on by its own clock. An empty canvas costs nothing: the thread sleeps
+    stands still the show goes on by its own clock; with the engine's power off the bell is dark. An empty canvas costs nothing: the thread sleeps
     and the engine makes no snapshots. */
 class Visuals
 {

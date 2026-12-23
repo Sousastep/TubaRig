@@ -82,6 +82,7 @@ public:
     std::map<std::string, std::vector<Signal>> getVisualValues() const;
     std::map<std::string, std::vector<std::uint32_t>> getVisualEdges() const;
     /** The last frame made for the bell, for the preview (on = false: no LED Bell, or it is off). */
+    bool isPowered() const noexcept { return engine.isPowered(); }
     BellFrame getBellFrame() const { return visualsRunner != nullptr ? visualsRunner->getLastFrame() : BellFrame {}; }
     /** Why the visuals don't run ("" = they do). */
     const std::string& getVisualsError() const noexcept { return visualsError; }

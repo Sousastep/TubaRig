@@ -182,6 +182,23 @@ void Visuals::run()
             continue;
         }
 
+        if (! engine.isPowered())
+        {
+            // Power off: dark, and the show stands still until it is back on
+            for (VisualSnapshot old; engine.getVisualQueue().pop (old);)
+            {
+            }
+            {
+                const std::lock_guard<std::mutex> guard (shownLock);
+                shown = {};
+            }
+            if (port != nullptr && port->getStatus().state != BellPort::State::off)
+                port->release();
+            std::unique_lock<std::mutex> guard (lock);
+            wake.wait_for (guard, std::chrono::milliseconds (10), [this] { return hasNext || quit; });
+            continue;
+        }
+
         for (const auto& id : pressed)
             player.getProgram()->press (id);
         const double now = secondsNow();
