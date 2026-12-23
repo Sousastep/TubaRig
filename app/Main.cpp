@@ -464,6 +464,13 @@ public:
         return true;
     }
 
+    /** Another window covers the pointer: no block is pointed at any more. */
+    void endCanvasHover (const yup::MouseEvent& e)
+    {
+        for (auto* canvas : { &rigEditor.getCanvas(), &bindingEditor.getCanvas(), &visualsEditor.getCanvas() })
+            canvas->mouseExit (e);
+    }
+
     /** A mouse-down anywhere (before the component under it sees it): in Split view the editor
         clicked becomes the active one (its side panel shows, Load/Save follow it). */
     void noteMouseDown (yup::Point<float> p)
@@ -1680,7 +1687,7 @@ private:
 };
 
 //==============================================================================
-/** Sees input before the components do: a window behind another of ours gets no hover moves;
+/** Sees input before the components do: a window behind another one gets no hover moves;
     Cmd+= / Cmd+- / Cmd+0 zoom the pane under the pointer
     (whatever has keyboard focus), and a mouse-down picks the active editor in Split view. */
 class PaneInputFilter final : public yup::DesktopInputFilter
@@ -1705,10 +1712,14 @@ public:
 
     bool mouseEventFiltered (InputEventType type, yup::Component& root, const yup::MouseEvent& event) override
     {
-        // A window behind another of ours doesn't hover (its cursor fought the front one's)
+        // A window behind another doesn't hover (behind one of ours, its cursor fought the front one's)
         if (type == InputEventType::mouseMove)
             if (const auto* native = root.getNativeComponent(); native != nullptr && ! tubarig::pointer::isFrontmostAtPointer (native->getNativeHandle()))
+            {
+                if (content.getTopLevelComponent() == &root)
+                    content.endCanvasHover (event);
                 return true;
+            }
         if (type == InputEventType::mouseDown)
             content.noteMouseDown (content.getLocalPoint (&root, event.getPosition()));
         return false;  // the click goes on as usual
