@@ -515,7 +515,6 @@ further out the bell lights; the wobble makes the three arms wider and narrower;
 red, and it comes back by itself within about 2 s. Quit: dark. With Max's serial port open first, Perform says that Max has it.
 
 **Gotchas.**
-- The headless player keeps and loads visuals but doesn't run them until 14f.
 - A TubaRig from before today refuses a schema 3 Performance or export: the Pi needs the new build.
 - Killed or crashed (not quit), the app leaves the bell lit until something sends a frame.
 - From Rig names a VFX Send by its block id (`vfx send3`), not its name; the canvas will offer a menu.
@@ -621,3 +620,30 @@ together; 13.59 and 14.71 s, a short drum gap). 995 Debug tests and 997 with RTS
 - For no seam at all: LED Bell `mask` index, and delete the wire into `index_mask`.
 - The 14d demo's gradient and rotation numbers are bars per turn used as turns per bar: its colors run up to 16 times too fast.
 - Block settings can't have two wires into one inlet, also triggers: join them with Logic `or` and Edge.
+
+## 14f: the visuals on the Pi — 2026-12-22
+
+**Built.** `tubarig-player` runs a performance's visuals and drives the bell (`oscserial` and RNBO aren't needed). `--no-visuals` leaves them out,
+`--visuals FILE` goes with `--rig`. The log says when the bell comes and goes (trouble once it has lasted 1.5 s), which sources a rig hasn't got, and per minute
+"bell 260.0 of 260.0 frames/s": sent of made. `tubarig-render --export-player` takes `--visuals`. No change to the service, so no sudo.
+- Fixed on the way: on Linux the black frame at the end could be thrown away when the port closed (299 of 300 frames, about 1 in 8 runs of the test; 0 in 100 since).
+
+**Measured** (the human's current rig, 128 samples, Zoom, wall power, nobody playing, a minute each).
+
+| | Load average | Worst | Bell |
+| --- | --- | --- | --- |
+| without visuals | 32.4 % | 46.7 % | |
+| with SousaVFX | 32.1 % | 35.6-44.7 % | 260.0 frames/s |
+| with it, while the test suite kept all four cores busy | 38.7-40.7 % | 80.4 % | 259.9 frames/s |
+
+No xruns in any of them. The visuals thread takes 0.4 % of one core, and no memory to speak of. The Teensy needs 2.8 ms a frame. 995 tests pass on the Mac and the Pi, 997 with RTSan.
+The Pi plays an export of the human's rig, bindings and visuals as they were at 22:19 (`~/rigs/2026-12-22 22.19.02 SousaVFX`).
+
+**Try.** Play an hour with the bell on; once, unplug the Teensy for 10 s and plug it in again. Then `ssh jbaylies@192.168.1.38 journalctl -u tubarig-player -o cat --since today`:
+xruns should stay 0 and the bell near 260. Unplugged, it says so after 1.5 s; plugged in again, "LED bell connected".
+
+**Not checked:** replugging the Teensy, unplugging the Zoom with the bell on, a cold boot with the bell, the V-mount battery, and that hour.
+
+**Gotchas.**
+- A visuals change made on the Mac reaches the Pi only through Export for player and `just send-rig`.
+- `Link.StartStopSync` fails in about half its runs on the Pi (beat 1 comes a fifth of a beat late or not on its sample); it has nothing to do with the visuals. Not looked into.
