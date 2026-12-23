@@ -106,7 +106,7 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-17
 - DPad defaults to latch (two pads pressed together are a diagonal); its delays round up to
   whole ticks. ValueGate `ignore` jumps to the input on its first move after reopening.
 - A Gate becomes Triggers through Edge (`rise` / `fall`); there's no Gate → Trigger cord.
-- EngineInput `is_playing` drops between notes: a short gap counts as not playing. ValueGate
+- GateState `open` drops between notes: a short gap counts as not playing. ValueGate
   `default` jumps to the input when it opens (a pad held when a lock-out ends fires at once).
 - LFO `retrigger` Once arms only when the param *becomes* Once (Off, then Once, to re-arm).
 - New binding blocks need a palette section and their texts in
@@ -115,9 +115,9 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-17
 
 **Presets and files**
 - A new migration: `rig_vN_to_vN+1.cpp`, list it in `RigMigrations.cpp`, bump
-  `RigModel::schemaVersion` (now 10), keep an old-version fixture (the fixtures stay v1 on
-  purpose; the factory files v1/v2). Bindings have no migrations: a renamed param leaves user
-  Targets red.
+  `RigModel::schemaVersion` (now 11), keep an old-version fixture (the fixtures stay v1 on
+  purpose; the factory files v1/v2). Bindings and visuals (schema v2) have theirs in
+  `bindings_v1_to_v2.cpp`, but none for renamed params: those leave user Targets red.
   Known red after renames: Delay / Granular `mix` (now `delay_send`), Octave-up fuzz `mix` /
   Sideband growl `blend` (now `dry_db`), DJ Filter Sweep's `sweep` / `mod_depth` (sign flipped),
   and Graph Action variant names `Shifter` / `Pitch-hold crush` (now Two-tap / Pitch-hold),
@@ -282,8 +282,8 @@ The human's notes after practising; one commit each.
 - (12-21) **Polar** (Gamepad): `magnitude` 0..1 and `angle` 0..1 clockwise from up (0.25 right), kept
   while the stick is pushed less than `hold_below` (0.05).
 - (12-21) **GateState** (Rig): follows a Noise Gate chosen by `node`: `open` while it is fully open
-  (or bypassed), `closed` while fully closed, both off while its attack or release runs. An
-  `is_playing` with your own threshold, hold and release (`GateSource`, `engine/core/Gate.h`). Its
+  (or bypassed), `closed` while fully closed, both off while its attack or release runs. "Is the
+  tuba playing" with your own threshold, hold and release (`GateSource`, `engine/core/Gate.h`). Its
   node menu, and LooperState's, list only blocks of the right type (`SettingSpec::choices` of a node).
 
 **Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
@@ -647,3 +647,23 @@ xruns should stay 0 and the bell near 260. Unplugged, it says so after 1.5 s; pl
 **Gotchas.**
 - A visuals change made on the Mac reaches the Pi only through Export for player and `just send-rig`.
 - `Link.StartStopSync` fails in about half its runs on the Pi (beat 1 comes a fifth of a beat late or not on its sample); it has nothing to do with the visuals. Not looked into.
+
+## Five notes from the human — 2026-12-23
+
+**Built.** One commit each.
+- **Compare** shows its value after the op (`Compare > 0.1`), not while `b` is wired (`SettingSpec::unlessWired`).
+- **Power off** makes the LED bell and its preview dark ("power is off"), frees the bell's port, and the show stands still until power is on.
+- **Hover** no longer goes through other apps' windows (`PointerWindow_mac.mm`: the window a click would hit, of every app; overlays don't count).
+- **EngineInput** lost `is_playing`: use GateState `open`. Old bindings and visuals (now schema v2) get a GateState on the first Noise Gate in the rig, and an Edge
+  if its trigger was wired. The SousaVFX factory file, the human's current bindings and the three files in `build-visuals/` name the "solo" gate (`noise gate3`).
+- **Env Follower** follows its inlet when it is wired, else the tuba; no Source. Rig schema v11: one set to Tuba loses the cords it ignored.
+
+**Checked.** All tests pass on the Mac, also with RTSan, and the 26 RTSan renders, `swap-test` and `replay-test`. In a scratch copy: the Compare boxes, Power off and on, and
+hovering over, beside and under a TextEdit window, and through Lunar's overlay. The real bell wasn't plugged in: its going dark was tried with a simulated cable.
+
+**Try.** `just run`: your pads should lock while you play as before; very soft notes (below the gate's -36 dB) no longer count as playing. Power: off darkens the bell.
+
+**Gotchas.**
+- In a rig without a Noise Gate, GateState reads closed: "not playing".
+- A build from before today refuses files saved now. Takes whose bindings used `is_playing` no longer replay exactly.
+- The bindings from before the conversion: `backups/before-gatestate-2026-12-23` in the app's folder.
