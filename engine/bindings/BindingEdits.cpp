@@ -329,6 +329,17 @@ void set (BindingModel& model, const std::string& id, const std::vector<std::pai
         model.set (yup::String (id), yup::String (key), value);
 }
 
+/** Whether a wire of the block's canvas goes into its inlet `port`. */
+static bool isWired (const yup::DataTree& block, int port)
+{
+    const auto canvas = block.getParent();
+    const auto id = str (block, bids::id);
+    for (int i = 0; canvas.isValid() && i < canvas.getNumChildren(); ++i)
+        if (const auto c = canvas.getChild (i); c.getType() == bids::Wire && str (c, bids::to) == id && num (c, bids::toPort) == port)
+            return true;
+    return false;
+}
+
 std::string summary (const yup::DataTree& block, const RigModel* rig)
 {
     const auto* info = infoForType (str (block, bids::type));
@@ -337,17 +348,17 @@ std::string summary (const yup::DataTree& block, const RigModel* rig)
     std::string s;
     for (const auto& spec : info->settings)
     {
-        if (! spec.inLabel)
+        if (! spec.inLabel || (spec.unlessWired >= 0 && isWired (block, spec.unlessWired)))
             continue;
         auto v = str (block, yup::Identifier (spec.key));
         if (v.empty() && spec.kind == SettingSpec::Kind::choice)
             v = spec.defaultChoice();
         if (v.empty() && (spec.kind == SettingSpec::Kind::midiIn || spec.kind == SettingSpec::Kind::midiOut || spec.kind == SettingSpec::Kind::text))
             v = spec.defText;
-        if (v.empty() && spec.kind == SettingSpec::Kind::number)
+        if (spec.kind == SettingSpec::Kind::number && (v.empty() || block.getProperty (yup::Identifier (spec.key)).isDouble()))
         {
             char text[32];
-            std::snprintf (text, sizeof (text), "%g", static_cast<double> (spec.def));
+            std::snprintf (text, sizeof (text), "%g", v.empty() ? static_cast<double> (spec.def) : static_cast<double> (block.getProperty (yup::Identifier (spec.key))));
             v = text;
         }
         if (v.empty())

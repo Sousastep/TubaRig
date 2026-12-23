@@ -66,6 +66,7 @@ struct SettingSpec
     float def = 0.0f;          // number
     const char* defText = "";  // text, node, param, arg, row, hidden; choice: the default if not the first
     bool inLabel = false;      // shown on the box after the type ("Button a")
+    int unlessWired = -1;      // inLabel: not shown while this inlet, which replaces the setting, has a wire
 
     /** A choice setting's default: defText if given, else the first choice. */
     std::string defaultChoice() const

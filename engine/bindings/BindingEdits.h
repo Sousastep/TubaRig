@@ -54,7 +54,8 @@ std::vector<yup::DataTree> wires (const BindingModel& model);
 const BindingBlockInfo* infoFor (const BindingModel& model, const std::string& id);
 const BindingBlockInfo* infoForType (const std::string& type);
 
-/** "delay.feedback", "a", "scaled_radial": the settings marked inLabel, for the box.
+/** "delay.feedback", "a", "scaled_radial": the settings marked inLabel, for the box ("> 0.1" on a
+    Compare; only ">" while its b is wired).
     With the rig, a named Rig block reads by its name: "Drum Delay.feedback" (edits::spokenName). */
 std::string summary (const yup::DataTree& block, const RigModel* rig = nullptr);
 

@@ -566,6 +566,17 @@ TEST (BindingEdits, RefusalsLabelsAndStyles)
     EXPECT_EQ (bedits::summary (m.findBlock ("target")), "delay.feedback");
     EXPECT_EQ (bedits::summary (m.findBlock ("button")), "a");  // the default choice
     EXPECT_EQ (bedits::summary (m.findBlock ("smooth")), "");
+
+    // Compare shows what it compares with, unless b is wired
+    m.addBlock ("cmp", "Compare");
+    EXPECT_EQ (bedits::summary (m.findBlock ("cmp")), ">= 0.5");
+    m.set ("cmp", "op", "<=");
+    m.set ("cmp", "value", static_cast<double> (0.1f));
+    EXPECT_EQ (bedits::summary (m.findBlock ("cmp")), "<= 0.1");
+    m.connect ("smooth", 0, "cmp", 0);
+    EXPECT_EQ (bedits::summary (m.findBlock ("cmp")), "<= 0.1");
+    m.connect ("smooth", 0, "cmp", 1);
+    EXPECT_EQ (bedits::summary (m.findBlock ("cmp")), "<=");
     EXPECT_EQ (bedits::outputType (m, "button", 1), PortType::trigger);
     EXPECT_EQ (bedits::outputType (m, "stick", 0), PortType::vec2);
 

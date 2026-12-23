@@ -676,7 +676,7 @@ class CompareBlock final : public BindingBlock
 public:
     TUBARIG_BINDING_INFO ("Compare", { { "a", P::value }, { "b", P::value } }, { { "out", P::gate } },
                           { { "op", SettingSpec::Kind::choice, ">=|>|==|!=|<=|<", 0, "", true },
-                            { "value", SettingSpec::Kind::number, "", 0.5f },
+                            { "value", SettingSpec::Kind::number, "", 0.5f, "", true, 1 },
                             { "hysteresis", SettingSpec::Kind::number, "", 0.0f },
                             { "tolerance", SettingSpec::Kind::number, "", 0.0001f } },
                           "on while a is >=, >, ==, !=, <= or < b (or a typed value)", "Logic")
