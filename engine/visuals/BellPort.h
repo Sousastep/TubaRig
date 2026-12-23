@@ -56,7 +56,7 @@ private:
     void talk (double now);
     void sayConnected();
     bool push();  // writes what is left of `frame`, as far as the port takes it; false: the port is gone
-    void close();
+    void close (bool dropRest = true);  // dropRest: what the port hasn't sent yet is thrown away
     void say (State state, std::string text);
 
     Finder find;

@@ -165,11 +165,12 @@ void BellPort::say (State state, std::string text)
     status.skipped = skipped;
 }
 
-void BellPort::close()
+void BellPort::close (bool dropRest)
 {
     if (fd < 0)
         return;
-    tcflush (fd, TCOFLUSH);  // or close() waits for what a stalled port won't take
+    if (dropRest)
+        tcflush (fd, TCOFLUSH);  // or close() waits for what a stalled port won't take
     ::close (fd);
     fd = -1;
     length = written = 0;
@@ -342,6 +343,7 @@ void BellPort::release()
 {
     if (fd >= 0)
     {
+        bool sentAll = false;
         const auto wait = [] (const auto& done)
         {
             for (int i = 0; i < 50 && ! done(); ++i)
@@ -357,13 +359,13 @@ void BellPort::release()
             length = frameBell (blackBell(), frame, count);
             written = 0;
             wait (finish);
-            wait ([this]
+            wait ([this, &sentAll]
                   {
                       int left = 0;
-                      return ioctl (fd, TIOCOUTQ, &left) != 0 || left == 0;
+                      return sentAll = written == length && (ioctl (fd, TIOCOUTQ, &left) != 0 || left == 0);
                   });
         }
-        close();
+        close (! sentAll);  // Linux may still be passing on what it counts as sent
     }
     nextTry = 0.0;
     say (State::off, {});
