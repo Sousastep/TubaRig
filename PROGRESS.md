@@ -538,13 +538,15 @@ red, and it comes back by itself within about 2 s. Quit: dark. With Max's serial
 
 **Checked.** 979 tests (981 with RTSan), the 26 RTSan renders, `swap-test`. `replay-test` failed once in 4 runs: *full-chain*'s in-app replay had 1289 dropouts (its
 offline replay was exact); the next 3 runs passed; not explained further. `just canvas-fps`: 60 fps, also with `--view visuals`. By hand in a scratch copy: add, wire,
-undo, menu, typing a value, scrolling. The preview hasn't been compared with the real bell.
+undo, menu, typing a value, scrolling. The human compared the preview with the bell: it almost matches, but was seen from
+  behind (turning the other way); since then it is mirrored to the front view.
 
 **Try.** `just run`, view Visuals, Load vfx..., `build-visuals/Bell follows the tuba.tubavfx.json`. Play: the preview should move as the bell does. Click ManualLook, set `divisions` to
 5: both change at once; Cmd+Z takes it back. Set LED Bell's `layout` to spokes: only the preview changes places.
 
 **Gotchas.**
 - `view-state.txt` and `ui-zoom.txt` have more numbers now (visuals canvas last); older files still load.
+- The firmware's LED map is the bell from behind: `BellPreview::paint` mirrors x for both layouts, `BellRenderer` keeps the firmware's coordinates.
 - Split view stays Rig + Bindings; the AI tools don't see or edit the Visuals.
 - `ControlRenderPool.CapAndCancel` fails under `nice` (also `nice just test-linux` on the Pi): run it alone, un-niced.
 - `Visuals::programLock` is taken before `lock`, never after.

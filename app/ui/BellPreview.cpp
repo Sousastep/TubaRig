@@ -96,6 +96,8 @@ void BellPreview::paint (yup::Graphics& g)
 
     const auto& layout = renderer.getLayout();
     const float dot = std::max (2.0f, 0.5f * size * 0.93f * layout.spacing * 0.8f), scale = 0.5f * size * 0.93f;
+    // Seen from the front, as the audience does: the firmware's map is the view from behind, so x is
+    // mirrored (the human compared it with the bell: its spokes turn counter-clockwise)
     for (std::size_t i = 0; i < shown.size() && i < layout.leds.size(); ++i)
     {
         const auto& led = layout.leds[i];
@@ -103,7 +105,7 @@ void BellPreview::paint (yup::Graphics& g)
         const bool dark = p.r == 0 && p.g == 0 && p.b == 0;
         g.setFillColor (dark ? colors.bellUnlit : yup::Color (toScreen (p.r), toScreen (p.g), toScreen (p.b)));
         const float d = dark ? dot * 0.5f : dot;
-        g.fillEllipse (yup::Rectangle<float> (disc.getCenterX() + led.x * scale - d * 0.5f, disc.getCenterY() - led.y * scale - d * 0.5f, d, d));
+        g.fillEllipse (yup::Rectangle<float> (disc.getCenterX() - led.x * scale - d * 0.5f, disc.getCenterY() - led.y * scale - d * 0.5f, d, d));
     }
 }
 
