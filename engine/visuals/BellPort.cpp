@@ -171,6 +171,7 @@ void BellPort::close (bool dropRest)
         return;
     if (dropRest)
         tcflush (fd, TCOFLUSH);  // or close() waits for what a stalled port won't take
+    ioctl (fd, TIOCNXCL);  // Linux keeps it on the terminal as long as anyone else has that open
     ::close (fd);
     fd = -1;
     length = written = 0;
