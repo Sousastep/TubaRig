@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "app/ui/Flash.h"
+
 #include <yup_gui_widgets/yup_gui_widgets.h>
 
 #include <functional>
@@ -113,11 +115,12 @@ public:
         they already do or the canvas has no size. Learn calls it for the blocks it drops. */
     void reveal (const std::set<std::string>& ids);
 
-    /** Draws the eye to these boxes: a thick ring in the focus colour that fades out over
-        flashSeconds (held steady, then gone, with macOS Reduce Motion). Doesn't select them.
+    /** Draws the eye to these boxes, also from the corner of it: a wide glow and a thick ring in
+        the focus colour that pulse, with rings closing in on them, then fade (app/ui/Flash.h;
+        held steady, then gone, with macOS Reduce Motion). Doesn't select them.
         Learn flashes the blocks it drops; the Inspector flashes the Targets of a bound param. */
     void flash (const std::set<std::string>& ids);
-    static constexpr double flashSeconds = 1.5;
+    static constexpr double flashSeconds = flash::seconds;
     /** Read-only (a candidate shown, PLAN_CAPTURE 12e): boxes can be selected and the view
         panned and zoomed, but nothing is dragged, wired, deleted or opened. */
     void setReadOnly (bool readOnly) { readOnlyMode = readOnly; interaction = Interaction::idle; repaint(); }
@@ -135,6 +138,10 @@ public:
 
     /** The selected boxes (in the canvas's order) and their bounds in canvas units. */
     std::vector<std::pair<std::string, yup::Rectangle<float>>> getSelectedBounds() const;
+
+    /** What the selected boxes say ("Drum Delay JB"), a line each, from top to bottom ("": none
+        selected). Cmd+C puts it on the system clipboard, beside the editor's copy of the blocks. */
+    yup::String getSelectionText() const;
 
     /** The box under the resting pointer, for the editors' hover help: "" while a box is
         selected, during a drag or a palette drop, and when the pointer is elsewhere. */
@@ -235,7 +242,7 @@ private:
     std::optional<PortHit> wireTarget;  // port under a dragged cord
     static constexpr float scrollMargin = 60.0f;  // screen px past the furthest boxes
 
-    std::optional<PortHit> tipPort;  // the port under the resting pointer
+    std::optional<PortHit> tipPort;  // the port under the pointer: lit at once, its tooltip later
     yup::Point<float> tipAt;  // the pointer
     double tipSince = 0.0;
     bool tipShown = false;  // drawn in the last paint
@@ -251,6 +258,8 @@ private:
     bool readOnlyMode = false;
     std::set<std::string> marked;
     void paintFlashes (yup::Graphics& g) const;
+    void paintGlows (yup::Graphics& g) const;  // a flash's part under the boxes
+    void paintPortHighlight (yup::Graphics& g, const PortHit& port, const yup::Color& colour) const;
     void tickFlashes();
     // Last: repaints the flash every frame while one runs, then lets the window idle
     yup::FrameAttachment flashFrames { *this, [this] (double) { tickFlashes(); }, false };

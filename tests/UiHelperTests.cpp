@@ -2,6 +2,7 @@
 // Headless checks of the UI's pure helpers: the saved window bounds, the inspector's typed
 // values and the canvas's reveal-on-Learn pan.
 #include "app/ui/CaptureSettings.h"
+#include "app/ui/Flash.h"
 #include "app/ui/WindowBounds.h"
 #include "engine/core/Params.h"
 #include "engine/graph/Arrange.h"
@@ -153,6 +154,28 @@ TEST (ParamTyping, NumbersUnitsChoicesAndClamping)
     EXPECT_FLOAT_EQ (*parseParamValue (bypass, "on"), 1.0f);
     EXPECT_FLOAT_EQ (*parseParamValue (bypass, "OFF"), 0.0f);
     EXPECT_FLOAT_EQ (*parseParamValue (bypass, "0.7"), 1.0f);
+}
+
+TEST (Flash, PulsesSmoothlyThenEnds)
+{
+    EXPECT_FLOAT_EQ (flash::level (0.0, false), 1.0f);
+    float last = 1.0f, lowest = 1.0f;
+    for (double s = 0.0; s < flash::seconds; s += 0.01)
+    {
+        const float v = flash::level (s, false);
+        EXPECT_NEAR (v, last, 0.05f) << s;  // no jump, also where the fade begins
+        EXPECT_FLOAT_EQ (flash::level (s, true), 1.0f);
+        EXPECT_LT (flash::ringDistance (s, true), 0.0f);  // Reduce Motion: nothing moves
+        if (s < flash::pulsesEnd)
+            lowest = std::min (lowest, v);
+        last = v;
+    }
+    EXPECT_NEAR (lowest, 0.4f, 0.01f);
+    EXPECT_NEAR (last, 0.0f, 0.01f);
+    EXPECT_EQ (flash::level (flash::seconds, true), 0.0f);
+    EXPECT_FLOAT_EQ (flash::ringDistance (0.0, false), 1.0f);
+    EXPECT_LT (flash::ringDistance (flash::pulsesEnd, false), 0.0f);
+    EXPECT_GT (flash::pulseSeconds, 1.0 / 3.0);  // under 3 pulses a second
 }
 
 TEST (CanvasReveal, PansJustEnough)

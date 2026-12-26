@@ -49,7 +49,7 @@ public:
     void highlight (const std::set<std::string>& ids);
     /** Selects this block (the Inspector shows it), pans to it and flashes it; false if the
         shown rig has no such block. */
-    bool select (const std::string& id);
+    bool select (const std::string& id, const std::string& param = {});  // param: marked in the Inspector too
 
     /** Shows a candidate read-only (PLAN_CAPTURE 12e): its blocks and cords, `marked` ringed,
         no meters, the inspector locked; nullptr shows the live rig again. Call it again (same

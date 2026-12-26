@@ -716,3 +716,24 @@ Pad: another kick; 16 presses play all 16. In Bindings, LooperState `finished` i
 - A Target or Graph Action on the old block's bypass or out trim now reaches only the Kick.
 - A build from before today refuses files saved now.
 - An unreadable sample always falls back to the built-in kick, whatever it was.
+
+## Five UX notes: pointing things out, hold to learn, copy text — 2026-12-26
+
+**Built.**
+- **Right-click a Target:** its Rig block is shown as before, and its parameter's row in the Inspector is scrolled to, flashed and then stays filled in
+  (other bound rows are only outlined) until a click in the panel or another block (`Inspector::showParam`).
+- **Flash** (`app/ui/Flash.h`, every `Canvas::flash`): 2.4 s of a wide glow, a thick ring and three rings closing in from 80 px. Pulses at 1.7 a second (keep it under 3:
+  photosensitivity). Reduce Motion: steady, no moving rings.
+- **Hold Option** = Learn while held; the button says so, and it learns gamepad and MIDI controls too. The button still toggles. Only Option alone counts, not while a value is
+  typed or a candidate is shown (`MainComponent::updateLearning`, 60 Hz).
+- **Ports** light blue under the pointer on all three canvases, and so does the one a cord is dragged from.
+- **Cmd+C** also puts the boxes' text on the system clipboard (`Drum Delay JB`), a line per block, from top to bottom. Cmd+V still pastes blocks.
+
+**Checked.** All tests on the Mac (in parallel shards; `Link.*` and the timed ones alone). In a scratch copy of the human's rig, light and dark: each of the five; that Learn goes on and off
+with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-test` (nothing in the engine changed).
+
+**Try.** `just run`, Split view: right-click a Target. Hold Option and click a parameter: a Target drops, Learn is off again when you let go. Select a block, Cmd+C, paste into a text editor.
+
+**Gotchas.**
+- A gamepad control moved while Option is held for something else drops its block (Cmd+Z in Bindings).
+- A scratch copy of the app that includes `current.tubavfx.json` drives the real LED bell when it is plugged in: leave that file out.

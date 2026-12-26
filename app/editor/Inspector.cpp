@@ -103,6 +103,7 @@ void Inspector::show (const std::string& blockId)
         dragRow = -1;
         hoverRow = -1;
         hoverHeader = false;
+        clearMark();
         repaint();
     }
     else if (session.getRevision() != shownRevision)
@@ -111,6 +112,57 @@ void Inspector::show (const std::string& blockId)
     }
     shownRevision = session.getRevision();
     refreshBound();
+}
+
+void Inspector::showParam (const std::string& paramId)
+{
+    const auto* s = specs();
+    if (s == nullptr)
+        return;
+    const auto it = std::find_if (s->begin(), s->end(), [&] (const ParamSpec& p) { return paramId == p.id; });
+    if (it == s->end())
+        return clearMark();
+    const auto& t = rowTops();
+    const auto row = static_cast<std::size_t> (it - s->begin());
+    const float view = listBottom() - headerHeight;
+    if (view > 0.0f && (t[row] < scroll || t[row + 1] > scroll + view))
+    {
+        valueEditor.close();  // its row scrolls away
+        scroll = std::clamp ((t[row] + t[row + 1] - view) * 0.5f, 0.0f, std::max (0.0f, t.back() - view));
+    }
+    markedParam = paramId;
+    markedSince = yup::Time::getMillisecondCounterHiRes();
+    markFrames.setActive (true);
+    repaint();
+}
+
+void Inspector::clearMark()
+{
+    if (markedParam.empty())
+        return;
+    markedParam.clear();
+    markFrames.setActive (false);
+    repaint();
+}
+
+void Inspector::tickMark()
+{
+    if (yup::Time::getMillisecondCounterHiRes() - markedSince >= flash::seconds * 1000.0)
+        markFrames.setActive (false);
+    repaint();
+}
+
+void Inspector::paintMark (yup::Graphics& g, yup::Rectangle<float> row) const
+{
+    // Bound rows are outlined in blue already: this fills the whole row, strongest while it flashes
+    const float level = flash::level ((yup::Time::getMillisecondCounterHiRes() - markedSince) * 0.001, theme::reduceMotion());
+    const auto r = row.reduced (3.0f, 0.0f);
+    g.setFillColor (theme::colors.focus.withAlpha (0.2f + 0.35f * level));
+    g.fillRect (r);
+    g.setStrokeColor (theme::colors.focus);
+    g.setStrokeWidth (2.0f);
+    g.strokeRect (r.reduced (1.0f));
+    g.setStrokeWidth (1.0f);
 }
 
 void Inspector::showPaletteHelp (const CatalogEntry* e)
@@ -416,6 +468,8 @@ void Inspector::paint (yup::Graphics& g)
         const auto live = bound.find (spec.id);
         const bool isBound = live != bound.end();
         const float v = isBound ? live->second : valueOf (spec);
+        if (markedParam == spec.id)
+            paintMark (g, r);
 
         g.setFillColor (isBound ? blue : ink);
         const float labelX = isBound && theme::differentiateWithoutColor() ? 16.0f : 10.0f;
@@ -668,6 +722,7 @@ void Inspector::mouseExit (const yup::MouseEvent&)
 
 void Inspector::mouseDown (const yup::MouseEvent& e)
 {
+    clearMark();
     if (preview != nullptr)  // a candidate shown read-only
     {
         dragRow = -1;

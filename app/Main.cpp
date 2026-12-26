@@ -219,7 +219,7 @@ public:
             }
         };
         addAndMakeVisible (viewButton);
-        learnButton.onClick = [this] { setLearning (! bindingEditor.isLearning()); };
+        learnButton.onClick = [this] { learnOn = ! learnOn; updateLearning(); };
         addAndMakeVisible (learnButton);
         aiButton.onClick = [this] { setAiControl (! aiControl.isEnabled()); };
         addAndMakeVisible (aiButton);
@@ -234,12 +234,12 @@ public:
         addChildComponent (activeBindings);
         addChildComponent (bellPreview);
         bindingEditor.onLearned = [this] (const yup::String& what) { flash (what); };
-        const auto showRigBlock = [this] (const std::string& node)
+        const auto showRigBlock = [this] (const std::string& node, const std::string& param)
         {
             // Select the Target's block on the Rig canvas: in Split view (the Rig side becomes
             // active, so the Inspector shows it) if the Rig canvas isn't on screen. After the
             // click, as Split view reparents the side panels.
-            yup::MessageManager::callAsync ([safe = yup::Component::SafePointer<MainComponent> (this), node]
+            yup::MessageManager::callAsync ([safe = yup::Component::SafePointer<MainComponent> (this), node, param]
             {
                 if (safe == nullptr)
                     return;
@@ -254,7 +254,7 @@ public:
                     safe->setSplit (true);
                 if (safe->split && safe->view != View::rig)
                     safe->setActiveSplitView (View::rig);
-                safe->rigEditor.select (node);
+                safe->rigEditor.select (node, param);
             });
         };
         bindingEditor.onShowRigBlock = showRigBlock;
@@ -1144,9 +1144,15 @@ private:
         });
     }
 
-    void setLearning (bool learn)
+    /** Learn is on while its button is, or while Option (alone) is held. */
+    void updateLearning()
     {
-        bindingEditor.setLearning (learn);
+        const auto mods = SDL_GetModState();  // cleared by SDL when our windows lose the keyboard
+        const bool held = (mods & SDL_KMOD_ALT) != 0 && (mods & (SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_GUI)) == 0
+                       && shownCandidate.empty() && ! rigEditor.getInspector().isEditing() && ! bindingEditor.getSettingsPanel().isEditing();
+        if ((learnOn || held) == bindingEditor.isLearning())
+            return;
+        bindingEditor.setLearning (learnOn || held);
         updateViewButtons();
         repaint();  // the High Contrast accent bar under Learn
     }
@@ -1377,6 +1383,7 @@ private:
                 audio.requireInputChannels (rig.getInputChannels());
             }
         }
+        updateLearning();
         bindingEditor.learnFromGamepad (gamepad.getState());
 
         // Hover help on the canvases: only with nothing selected on any canvas in view
@@ -1496,6 +1503,7 @@ private:
     yup::Rectangle<float> statusArea;
     yup::String laidOutStatus;
     yup::PopupMenu::Ptr overflowMenu, saveMenu;
+    bool learnOn = false;  // the Learn button (holding Option turns it on too, updateLearning)
     yup::String flashText;
     double flashUntil = 0.0;
     yup::FileChooser::Ptr chooser;

@@ -321,7 +321,7 @@ void RigEditor::highlight (const std::set<std::string>& ids)
     canvas.flash (ids);
 }
 
-bool RigEditor::select (const std::string& id)
+bool RigEditor::select (const std::string& id, const std::string& param)
 {
     if (preview == nullptr && session.getRevision() != shownRevision)
         rebuild();
@@ -332,6 +332,8 @@ bool RigEditor::select (const std::string& id)
     if (canvas.isShowing())
         canvas.reveal ({ id });
     canvas.flash ({ id });
+    if (! param.empty())
+        inspector.showParam (param);
     return true;
 }
 
@@ -372,6 +374,7 @@ bool RigEditor::handleKey (const yup::KeyPress& key)
             return true;
         const std::vector<std::string> chosen (sel.begin(), sel.end());
         clipboard = edits::copyBlocks (shown(), chosen);
+        yup::SystemClipboard::copyTextToClipboard (canvas.getSelectionText());
         pastes = 0;
         if (k == yup::KeyPress::textXKey)
         {

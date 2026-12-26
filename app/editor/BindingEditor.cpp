@@ -161,7 +161,7 @@ BindingEditor::BindingEditor (RigSession& s, BlockDocument& d)
         if (! block.isValid() || (prop (block, bids::type) != "Target" && ! document.isVisuals()) || ! onShowRigBlock)
             return;
         if (const auto node = block.getProperty ("node").toString().toStdString(); ! node.empty())
-            onShowRigBlock (node);
+            onShowRigBlock (node, block.getProperty ("param").toString().toStdString());
     };
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintValues (g, box, r); };
     canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
@@ -256,7 +256,7 @@ void BindingEditor::paint (yup::Graphics& g)
     else if (! unresolved.empty())
         message = yup::String (static_cast<int> (unresolved.size())) + (document.isVisuals() ? " block(s) red: what they read isn't there" : " block(s) red: target not in the rig, or MIDI device not on; they do nothing"), colour = red;
     else
-        message = "drag blocks from the palette; outlet -> inlet to wire; right-click for Add";
+        message = yup::String ("drag blocks from the palette; outlet -> inlet to wire; right-click for Add") + (document.isVisuals() ? "" : "; hold Option to learn");
     g.setFillColor (colour);
     tubarig::text::fillLine (g, message, font, status.reduced (8.0f, 0.0f), yup::Justification::centerLeft);
 }
@@ -471,7 +471,7 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
     const auto mods = key.getModifiers();
     if (! mods.isCommandDown())
         return false;
-    if (preview != nullptr && key.getKey() != yup::KeyPress::textAKey)
+    if (preview != nullptr && key.getKey() != yup::KeyPress::textAKey && key.getKey() != yup::KeyPress::textCKey)
         return true;  // read-only: nothing that edits
     auto& model = document.getForEdit();
     const int k = key.getKey();
@@ -490,7 +490,8 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
         if (sel.empty())
             return true;
         const std::vector<std::string> chosen (sel.begin(), sel.end());
-        clipboard = bedits::copyBlocks (model, chosen);
+        clipboard = bedits::copyBlocks (shown(), chosen);
+        yup::SystemClipboard::copyTextToClipboard (canvas.getSelectionText());
         pastes = 0;
         if (k == yup::KeyPress::textXKey)
         {

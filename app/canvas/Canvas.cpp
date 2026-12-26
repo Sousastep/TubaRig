@@ -108,6 +108,7 @@ void Canvas::setContent (std::vector<CanvasBox> newBoxes, std::vector<CanvasCord
 
     boxes = std::move (newBoxes);
     cords = std::move (newCords);
+    setTooltipPort (std::nullopt, {});  // it names a box by index
     pointedCord = -1;  // until the pointer moves again, so a cord just faded shows it
 
     dragStart.clear();
@@ -384,19 +385,40 @@ void Canvas::paintFlashes (yup::Graphics& g) const
         }
     const double now = yup::Time::getMillisecondCounterHiRes();
     const bool still = theme::reduceMotion();
+    const float scale = std::max (1.0f, zoom);
     for (const auto& [id, start] : flashes)
     {
         const int i = findBox (id);
-        const double t = (now - start) / (flashSeconds * 1000.0);
-        if (i < 0 || t >= 1.0)
+        const double s = (now - start) * 0.001;
+        const float level = flash::level (s, still);
+        if (i < 0 || level <= 0.0f)
             continue;
-        // Full for the first third, then a smooth fade (none with Reduce Motion)
-        const float fade = still || t < 1.0 / 3.0 ? 1.0f : static_cast<float> (0.5 + 0.5 * std::cos ((t - 1.0 / 3.0) * 1.5 * 3.14159265358979));
-        const float gap = 3.0f * std::max (1.0f, zoom), width = 3.0f * std::max (1.0f, zoom);
-        g.setStrokeColor (theme::colors.focus.withAlpha (fade));
+        const auto r = boxScreenBounds (boxes[static_cast<std::size_t> (i)]);
+        const float gap = 3.0f * scale, width = 5.0f * scale;
+        g.setStrokeColor (theme::colors.focus.withAlpha (level));
         g.setStrokeWidth (width);
-        g.strokeRoundedRect (boxScreenBounds (boxes[static_cast<std::size_t> (i)]).enlarged (gap + width * 0.5f), 3.0f + gap);
+        g.strokeRoundedRect (r.enlarged (gap + width * 0.5f), 3.0f + gap);
+        if (const float d = flash::ringDistance (s, still); d >= 0.0f)
+        {
+            const float out = gap + width + 80.0f * d;  // screen px, whatever the zoom
+            g.setStrokeColor (theme::colors.focus.withAlpha (0.9f * (1.0f - d)));
+            g.setStrokeWidth (4.0f);
+            g.strokeRoundedRect (r.enlarged (out), 3.0f + out);
+        }
     }
+}
+
+void Canvas::paintGlows (yup::Graphics& g) const
+{
+    const double now = yup::Time::getMillisecondCounterHiRes();
+    const bool still = theme::reduceMotion();
+    for (const auto& [id, start] : flashes)
+        if (const int i = findBox (id); i >= 0)
+        {
+            const float out = 18.0f * std::max (1.0f, zoom);
+            g.setFillColor (theme::colors.focus.withAlpha (0.4f * flash::level ((now - start) * 0.001, still)));
+            g.fillRoundedRect (boxScreenBounds (boxes[static_cast<std::size_t> (i)]).enlarged (out), out);
+        }
 }
 
 void Canvas::zoomBy (float factor, yup::Point<float> about)
@@ -420,6 +442,22 @@ std::vector<std::pair<std::string, yup::Rectangle<float>>> Canvas::getSelectedBo
         if (selection.count (b.id) != 0)
             r.emplace_back (b.id, boxBounds (b));
     return r;
+}
+
+yup::String Canvas::getSelectionText() const
+{
+    std::vector<const CanvasBox*> chosen;
+    for (const auto& b : boxes)
+        if (selection.count (b.id) != 0)
+            chosen.push_back (&b);
+    std::stable_sort (chosen.begin(), chosen.end(), [] (const CanvasBox* a, const CanvasBox* b)
+    {
+        return a->pos.getY() != b->pos.getY() ? a->pos.getY() < b->pos.getY() : a->pos.getX() < b->pos.getX();
+    });
+    yup::String t;
+    for (const auto* b : chosen)
+        t << (t.isEmpty() ? "" : "\n") << b->heading() << (b->variant.isEmpty() ? yup::String() : " " + b->variant);
+    return t;
 }
 
 void Canvas::setTooltipPort (std::optional<PortHit> port, yup::Point<float> at)
@@ -467,7 +505,7 @@ std::string Canvas::getPointedBox() const
 void Canvas::mouseMove (const yup::MouseEvent& e)
 {
     pointer = e.getPosition();
-    setTooltipPort (portHelp ? portAt (e.getPosition()) : std::nullopt, e.getPosition());
+    setTooltipPort (portAt (e.getPosition()), e.getPosition());
     const int c = boxAt (e.getPosition()) < 0 ? cordAt (e.getPosition()) : -1;
     setPointedCord (c >= 0 && cords[static_cast<std::size_t> (c)].faded ? c : -1);
 }
@@ -651,6 +689,17 @@ void Canvas::paintBreakMark (yup::Graphics& g, yup::Point<float> from, yup::Poin
     }
 }
 
+void Canvas::paintPortHighlight (yup::Graphics& g, const PortHit& port, const yup::Color& colour) const
+{
+    if (port.box < 0 || port.box >= static_cast<int> (boxes.size()))
+        return;
+    const auto c = portScreenPos (port);
+    const float w = (portWidth + 4.0f) * zoom, h = (portHeight + 3.0f) * zoom;
+    const float y = port.isInput ? c.getY() - 1.5f * zoom : c.getY() - h + 1.5f * zoom;
+    g.setFillColor (colour);
+    g.fillRect (c.getX() - w * 0.5f, y, w, h);
+}
+
 void Canvas::paintContent (yup::Graphics& g)
 {
     g.setFillColor (paper);
@@ -676,6 +725,7 @@ void Canvas::paintContent (yup::Graphics& g)
             paintBreakMark (g, from, to);
     }
 
+    paintGlows (g);
     for (const auto& box : boxes)
     {
         paintBox (g, box, selection.count (box.id) != 0);
@@ -684,21 +734,20 @@ void Canvas::paintContent (yup::Graphics& g)
     }
     paintFlashes (g);
 
+    // The port under the pointer: a press here starts a cord
+    if (interaction == Interaction::idle && tipPort.has_value() && ! readOnlyMode)
+        paintPortHighlight (g, *tipPort, blue);
+
     if (interaction == Interaction::draggingWire)
     {
+        paintPortHighlight (g, wireFrom, blue);
         g.setStrokeColor (ink);
         g.setStrokeWidth (1.0f);
         g.strokeLine (portScreenPos (wireFrom), lastScreen);
 
         // The port the cord would land on: green if it can connect, red if not
         if (wireTarget.has_value())
-        {
-            const auto c = portScreenPos (*wireTarget);
-            const float w = (portWidth + 4.0f) * zoom, h = (portHeight + 3.0f) * zoom;
-            const float y = wireTarget->isInput ? c.getY() - 1.5f * zoom : c.getY() - h + 1.5f * zoom;
-            g.setFillColor (wireAllowed (*wireTarget) ? green : red);
-            g.fillRect (c.getX() - w * 0.5f, y, w, h);
-        }
+            paintPortHighlight (g, *wireTarget, wireAllowed (*wireTarget) ? green : red);
     }
 
     if (interaction == Interaction::rubberBand)
@@ -914,7 +963,7 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
         {
             wireTarget = wireTargetAt (pos);
             // Port help while choosing where the cord goes (not for the port it starts from)
-            auto port = portHelp ? portAt (pos) : std::nullopt;
+            auto port = portAt (pos);
             if (port.has_value() && port->box == wireFrom.box && port->port == wireFrom.port && port->isInput == wireFrom.isInput)
                 port.reset();
             setTooltipPort (port, pos);
@@ -1018,6 +1067,8 @@ bool Canvas::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wh
         const auto previous = offset;
         offset = offset + yup::Point<float> (-wheel.getDeltaX(), wheel.getDeltaY()) * 20.0f;
         clampOffset (previous);
+        if (interaction == Interaction::idle)
+            setTooltipPort (portAt (e.getPosition()), e.getPosition());  // the port now under the pointer
     }
 
     // Scrolled or zoomed with the button held (as in Max): the press stays at its place on the

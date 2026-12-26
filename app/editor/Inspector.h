@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "app/ui/Flash.h"
 #include "shared/RigSession.h"
 #include "engine/graph/RigEdits.h"
 
@@ -49,6 +50,10 @@ public:
 
     /** "" shows nothing. Cheap to call every frame. */
     void show (const std::string& blockId);
+
+    /** Points out one parameter of the shown block (a Target was right-clicked): scrolls to its row and
+        flashes it; the row then stays marked until a click in the panel or another block. */
+    void showParam (const std::string& paramId);
 
     /** A palette item under the pointer (nullptr: none): its description and source take
         the help panel while it's there. */
@@ -143,8 +148,17 @@ private:
     yup::InPlaceTextEditor nameEditor;  // a click on the title: the block's name
     yup::Component nameAnchor;
 
+    std::string markedParam;   // showParam: its row is marked
+    double markedSince = 0.0;  // ms, getMillisecondCounterHiRes
+    void clearMark();
+    void paintMark (yup::Graphics& g, yup::Rectangle<float> row) const;
+
     mutable const std::vector<ParamSpec>* laidOut = nullptr;
     mutable std::vector<float> tops;
+
+    // Last: repaints while a row flashes
+    yup::FrameAttachment markFrames { *this, [this] (double) { tickMark(); }, false };
+    void tickMark();
 };
 
 } // namespace tubarig
