@@ -16,8 +16,8 @@
 namespace tubarig
 {
 
-/** The Takes... window (PLAN_CAPTURE 12c): the takes in Application Support/TubaRig/takes with
-    their length and size; rename, notes, delete to the Trash; Restore take's rig / bindings (one
+/** The Takes... window (PLAN_CAPTURE 12c): the takes folder (Application Support/TubaRig/takes,
+    or one chosen here), its takes with their length and size; rename, notes, delete to the Trash; Restore take's rig / bindings (one
     undo step each); and the replay strip: the dry waveform, Play / Stop, a loop region with a
     muted pre-roll, A/B between heard.wav and the current rig. Replay runs through the live engine
     with the current rig and bindings (Engine::startReplay); edits made meanwhile are ordinary
@@ -28,7 +28,10 @@ public:
     TakesWindow (Engine& engine, RigSession& session, std::function<bool()> audioRunning, std::function<void (const yup::String&)> flash);
     ~TakesWindow() override;
 
+    /** The chosen takes folder, else the default (CaptureSettings.h). */
     static yup::File getTakesDirectory();
+    /** Another takes folder was chosen (after it was saved). */
+    void setOnFolderChanged (std::function<void()> changed);
 
     /** Re-reads the takes folder (a new take, one deleted in Finder). */
     void refresh();

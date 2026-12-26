@@ -69,7 +69,8 @@ configurations** from the reference and TubaRig's catalog.
 
 ## 2. The take
 
-A folder in `Application Support/TubaRig/takes/<yyyy-mm-dd hh-mm-ss>[ name]/`:
+A folder `<yyyy-mm-dd hh-mm-ss>[ name]/` in the takes folder: `Application Support/TubaRig/takes/`,
+or the one chosen in the Takes window (`takes_folder` in `capture.json`):
 
 | File | What |
 |---|---|

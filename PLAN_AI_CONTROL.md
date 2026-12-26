@@ -251,7 +251,7 @@ port counts and kinds) and `BindingModel` (via the binding registry: every wire 
 ## 7. Setup
 
 ```bash
-claude mcp add tubarig -- /Users/jbaylies/Documents/TubaRig/build/Debug/tubarig-mcp
+claude mcp add tubarig -- /Volumes/Dev/TubaRig/build/Debug/tubarig-mcp
 ```
 
 Then open TubaRig, click **AI: off** so it reads **AI: ON**, and ask the AI about the rig.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Headless checks of the UI's pure helpers: the saved window bounds, the inspector's typed
 // values and the canvas's reveal-on-Learn pan.
+#include "app/ui/CaptureSettings.h"
 #include "app/ui/WindowBounds.h"
 #include "engine/core/Params.h"
 #include "engine/graph/Arrange.h"
@@ -32,6 +33,49 @@ TEST (WindowBounds, JsonRoundTripAndRejects)
     ASSERT_TRUE (windowbounds::load (dir).has_value());
     EXPECT_EQ (*windowbounds::load (dir), b);
     dir.deleteRecursively();
+}
+
+TEST (CaptureSettings, TakesFolder)
+{
+    namespace cs = capturesettings;
+    const auto dir = yup::File::createTempFile ("tubarig-capture");
+    const auto chosen = yup::File::createTempFile ("tubarig-takes");
+
+    // Nothing saved: the default folder, created when it's needed
+    EXPECT_TRUE (cs::load (dir).recordHeard);
+    EXPECT_EQ (cs::takesFolder (dir), dir.getChildFile ("takes"));
+    EXPECT_EQ (cs::prepareTakesFolder (dir), "");
+    EXPECT_TRUE (dir.getChildFile ("takes").isDirectory());
+
+    // A file from before the setting, then a chosen folder: neither setting loses the other
+    ASSERT_TRUE (cs::file (dir).replaceWithText (R"({"record_heard": false})"));
+    auto s = cs::load (dir);
+    EXPECT_FALSE (s.recordHeard);
+    EXPECT_EQ (s.takesFolder, "");
+    s.takesFolder = chosen.getFullPathName();
+    ASSERT_TRUE (cs::save (dir, s));
+    EXPECT_FALSE (cs::load (dir).recordHeard);
+    EXPECT_EQ (cs::takesFolder (dir), chosen);
+
+    // Missing (its drive is unplugged): said, not created, and not replaced by the default
+    EXPECT_NE (cs::prepareTakesFolder (dir), "");
+    EXPECT_FALSE (chosen.exists());
+    EXPECT_EQ (cs::takesFolder (dir), chosen);
+    chosen.createDirectory();
+    EXPECT_EQ (cs::prepareTakesFolder (dir), "");
+    ASSERT_TRUE (chosen.setReadOnly (true));
+    EXPECT_NE (cs::prepareTakesFolder (dir), "");
+    chosen.setReadOnly (false);
+
+    // Back to the default; a relative path isn't one we use
+    s.takesFolder = {};
+    ASSERT_TRUE (cs::save (dir, s));
+    EXPECT_EQ (cs::takesFolder (dir), dir.getChildFile ("takes"));
+    ASSERT_TRUE (cs::file (dir).replaceWithText (R"({"takes_folder": "takes/here"})"));
+    EXPECT_EQ (cs::takesFolder (dir), dir.getChildFile ("takes"));
+
+    dir.deleteRecursively();
+    chosen.deleteRecursively();
 }
 
 TEST (WindowBounds, FitsTheScreensThereAre)

@@ -669,3 +669,21 @@ On the Pi all tests pass but `Link.StartStopSync` (as in 14f: passes and fails i
 - In a rig without a Noise Gate, GateState reads closed: "not playing".
 - A build from before today refuses files saved now. Takes whose bindings used `is_playing` no longer replay exactly.
 - The bindings from before the conversion: `backups/before-gatestate-2026-12-23` in the app's folder.
+
+## The takes folder, and the project on the NVMe — 2026-12-26
+
+**Built.**
+- The project lives in `/Volumes/Dev/TubaRig` (moved from `~/Documents`; `build*/` made again there, as CMake keeps absolute paths).
+- **Takes window:** a Folder row with the takes folder, **Change folder...** and **Use default**. Saved as `takes_folder` in `capture.json`
+  (`app/ui/CaptureSettings.h`); Rec, the Rec menu and the AI's `list_takes` follow it at once. Takes already recorded stay where they are.
+- A chosen folder that is missing (its drive unplugged) isn't created or swapped for the default: Rec refuses, says why and opens the Takes window.
+
+**Checked.** All tests on the Mac, also with RTSan (in parallel shards; `Layout.HundredBoxesAreQuick` missed its time limit once under that load, passes alone). In a scratch copy: choosing a
+folder in the panel, the list following it, the saved setting. Not clicked: Use default, and Rec with real audio into a chosen folder.
+
+**Try.** `just run`, right-click Rec, Takes..., Change folder..., pick `/Volumes/Dev/TubaRig_takes`, record a take.
+
+**Gotchas.**
+- macOS may ask once whether TubaRig may use files on a removable volume (`NSRemovableVolumesUsageDescription`).
+- After a CMakeLists.txt change to `PLIST_ENTRIES`, run `just configure`: `just build` alone kept the old Info.plist.
+- The folder panel has no New Folder button (YUP_UPSTREAM): make the folder in Finder first.

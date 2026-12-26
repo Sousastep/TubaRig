@@ -227,3 +227,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: TubaRig sends frames to a Teensy (an LED bell) over USB serial, about 260 a second, from a thread that must never block. YUP (like JUCE) has no serial port: no listing of ports with their USB vendor, product and serial numbers, no non-blocking write, no notice of an unplug.
 - Our workaround: `engine/visuals/BellPort.cpp`: POSIX `open`/`write` with `O_NONBLOCK`, `termios`, and IOKit (macOS) or `/sys/class/tty` (Linux) to find the Teensy.
 - Suggested message: Would a small SerialPort class fit in yup_core or a module of its own (list ports with their USB identity, open, non-blocking read and write, an error when unplugged)? Lighting and controller projects often need one.
+
+## FileChooser::browseForDirectory can't make a new folder (macOS)
+- Kind: missing feature
+- Status: open
+- Upstream? yes (one line)
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: `yup_FileChooser_mac.mm` sets `setCanCreateDirectories:YES` on the save panel only, so the panel for choosing a directory has no New Folder button. Choosing a folder for recordings is a usual moment to make one.
+- Our workaround: none; make the folder in Finder first (Takes window, Change folder...).
+- Suggested message: Could `browseForDirectory` call `[panel setCanCreateDirectories:YES]` on macOS, as the save panel does, so people can make a new folder there?

@@ -2,10 +2,13 @@
 #include "TakesWindow.h"
 
 #include "app/audio/AudioEngine.h"
+#include "app/ui/CaptureSettings.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 #include "engine/bindings/BindingEdits.h"
 #include "engine/graph/RigEdits.h"
+
+#include <yup_gui_dialogs/yup_gui_dialogs.h>
 
 #include <algorithm>
 #include <cmath>
@@ -201,6 +204,8 @@ public:
             else
                 getTakesDirectory().revealToUser();
         });
+        button (folderButton, "Change folder...", [this] { chooseFolder(); });
+        button (defaultFolderButton, "Use default", [this] { setFolder ({}); });
         refresh();
     }
 
@@ -213,8 +218,55 @@ public:
         std::uint64_t bytes = 0;
     };
 
+    // ==== The takes folder. Takes stay where they were recorded: only the list and Rec move.
+    void chooseFolder()
+    {
+        chooser = yup::FileChooser::create ("Choose the folder for takes", getTakesDirectory().getParentDirectory());
+        chooser->browseForDirectory ([this, alive = SafePointer<yup::Component> (this)] (bool success, const yup::Array<yup::File>& results)
+        {
+            if (alive != nullptr && success && ! results.isEmpty())
+                setFolder (results[0]);
+        });
+    }
+
+    /** File(): the default. */
+    void setFolder (const yup::File& folder)
+    {
+        const auto dir = AudioEngine::getSettingsDirectory();
+        auto settings = capturesettings::load (dir);
+        const bool isDefault = folder == yup::File() || folder == capturesettings::defaultTakesFolder (dir);
+        if (engine.isRecording())
+            status = "Stop recording before changing the takes folder";
+        else if (folder.getChildFile ("take.json").existsAsFile())
+            status = "That's a take: choose the folder that holds the takes";
+        else if (! isDefault && ! folder.hasWriteAccess())
+            status = "Can't write to " + folder.getFullPathName();
+        else
+        {
+            saveNotes();
+            if (isReplaying())
+                stop();
+            settings.takesFolder = isDefault ? yup::String() : folder.getFullPathName();
+            if (capturesettings::save (dir, settings))
+                status.clear();
+            else
+                status = "Couldn't save the takes folder setting";
+            listScroll = 0;
+            refresh();
+            if (onFolderChanged)
+                onFolderChanged();
+        }
+        repaint();
+    }
+
+    std::function<void()> onFolderChanged;
+
     void refresh()
     {
+        const auto settingsDir = AudioEngine::getSettingsDirectory();
+        folderProblem = capturesettings::prepareTakesFolder (settingsDir);
+        folderPath = getTakesDirectory().getFullPathName();
+        defaultFolderButton.setEnabled (getTakesDirectory() != capturesettings::defaultTakesFolder (settingsDir));
         const auto keep = selected >= 0 ? rows[static_cast<std::size_t> (selected)].folder : yup::File();
         rows.clear();
         for (const auto& dir : getTakesDirectory().findChildFiles (yup::File::findDirectories, false))
@@ -623,6 +675,14 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced (12.0f);
+        auto folderRow = area.removeFromTop (26.0f);
+        folderLabel = folderRow.removeFromLeft (50.0f);
+        defaultFolderButton.setBounds (folderRow.removeFromRight (120.0f));
+        folderRow.removeFromRight (6.0f);
+        folderButton.setBounds (folderRow.removeFromRight (140.0f));
+        folderRow.removeFromRight (6.0f);
+        folderArea = folderRow;
+        area.removeFromTop (6.0f);
         listArea = area.removeFromTop (std::max (90.0f, area.getHeight() * 0.3f));
         area.removeFromTop (8.0f);
         auto nameRow = area.removeFromTop (26.0f);
@@ -668,6 +728,11 @@ public:
         const auto font = theme->getDefaultFont().withHeight (13.0f);
         const auto small = theme->getDefaultFont().withHeight (11.0f);
 
+        g.setFillColor (c.dim);
+        text::fillLine (g, "Folder", small, folderLabel, yup::Justification::centerLeft);
+        g.setFillColor (folderProblem.isEmpty() ? c.ink : c.red);
+        text::fillLine (g, folderPath, small, folderArea, yup::Justification::centerLeft);
+
         // The list
         g.setStrokeColor (c.grey);
         g.setStrokeWidth (1.0f);
@@ -678,8 +743,8 @@ public:
         listScroll = std::clamp (listScroll, 0, std::max (0, static_cast<int> (rows.size()) - visible));
         if (rows.empty())
         {
-            g.setFillColor (c.dim);
-            text::fillLine (g, "No takes yet: press Rec in the main window to record one", font, listArea.reduced (8.0f, 2.0f).withHeight (rowH), yup::Justification::centerLeft);
+            g.setFillColor (folderProblem.isEmpty() ? c.dim : c.red);
+            text::fillLine (g, folderProblem.isEmpty() ? yup::String ("No takes here yet: press Rec in the main window to record one") : folderProblem, font, listArea.reduced (8.0f, 2.0f).withHeight (rowH), yup::Justification::centerLeft);
         }
         for (int i = listScroll; i < static_cast<int> (rows.size()) && i < listScroll + visible; ++i)
         {
@@ -934,6 +999,8 @@ private:
     std::vector<std::pair<std::string, yup::File>> bSources;  // candidate renders of this take
     int bSource = 0;
     yup::String loadError, status;
+    yup::String folderPath, folderProblem;  // the takes folder; why it can't be used ("" if it can)
+    yup::FileChooser::Ptr chooser;
     yup::String busyText;          // what the Loader is doing
     std::string pendingCandidate;  // show_candidate's B, once the take has loaded
     std::vector<std::pair<float, float>> overview;
@@ -945,8 +1012,8 @@ private:
     std::uint64_t shownPosition = 0, shownDiverged = 0;
 
     yup::TextEditor nameEditor, notesEditor;
-    yup::TextButton playButton, loopButton, preRollButton, abButton, bSourceButton, restoreRigButton, restoreBindingsButton, deleteButton, revealButton;
-    yup::Rectangle<float> listArea, nameLabel, notesLabel, waveArea, waveLabel, statusArea;
+    yup::TextButton playButton, loopButton, preRollButton, abButton, bSourceButton, restoreRigButton, restoreBindingsButton, deleteButton, revealButton, folderButton, defaultFolderButton;
+    yup::Rectangle<float> folderLabel, folderArea, listArea, nameLabel, notesLabel, waveArea, waveLabel, statusArea;
     Loader loader;  // last: its thread stops (destroyed first) before the rest goes
 };
 
@@ -957,12 +1024,14 @@ TakesWindow::TakesWindow (Engine& engine, RigSession& session, std::function<boo
 {
     setTitle ("Takes");
     addAndMakeVisible (*content);
-    centreWithSize ({ 760, 600 });
+    centreWithSize ({ 760, 632 });
 }
 
 TakesWindow::~TakesWindow() = default;
 
-yup::File TakesWindow::getTakesDirectory() { return AudioEngine::getSettingsDirectory().getChildFile ("takes"); }
+yup::File TakesWindow::getTakesDirectory() { return capturesettings::takesFolder (AudioEngine::getSettingsDirectory()); }
+
+void TakesWindow::setOnFolderChanged (std::function<void()> changed) { content->onFolderChanged = std::move (changed); }
 
 void TakesWindow::refresh() { content->refresh(); }
 

@@ -24,6 +24,7 @@
 #include "app/ui/BellPreview.h"
 #include "app/ui/GainStrip.h"
 #include "app/ui/ActiveBindings.h"
+#include "app/ui/CaptureSettings.h"
 #include "app/ui/GamepadView.h"
 #include "app/ui/MidiMonitorView.h"
 #include "app/ui/MidiWindow.h"
@@ -1000,24 +1001,18 @@ private:
 
     //==============================================================================
     // Takes (PLAN_CAPTURE 12a): Rec records the dry input, the controllers, MIDI and tempo, and
-    // the rig and bindings it started with, into Application Support/TubaRig/takes/<time>/
+    // the rig and bindings it started with, into <the takes folder>/<time>/ (Takes window: Change folder...)
 
-    static yup::File getTakesDirectory() { return AudioEngine::getSettingsDirectory().getChildFile ("takes"); }
-    static yup::File getCaptureSettingsFile() { return AudioEngine::getSettingsDirectory().getChildFile ("capture.json"); }
+    static yup::File getTakesDirectory() { return TakesWindow::getTakesDirectory(); }
 
-    void loadCaptureSettings()
-    {
-        yup::var doc;
-        if (getCaptureSettingsFile().existsAsFile() && yup::JSON::parse (getCaptureSettingsFile().loadFileAsString(), doc).wasOk())
-            recordHeard = static_cast<bool> (doc.getProperty ("record_heard", true));
-    }
+    void loadCaptureSettings() { recordHeard = capturesettings::load (AudioEngine::getSettingsDirectory()).recordHeard; }
 
     void saveCaptureSettings() const
     {
-        auto o = std::make_unique<yup::DynamicObject>();
-        o->setProperty ("record_heard", recordHeard);
-        getCaptureSettingsFile().getParentDirectory().createDirectory();
-        getCaptureSettingsFile().replaceWithText (yup::JSON::toString (yup::var (o.release())));
+        const auto dir = AudioEngine::getSettingsDirectory();
+        auto settings = capturesettings::load (dir);  // keeps the takes folder
+        settings.recordHeard = recordHeard;
+        capturesettings::save (dir, settings);
     }
 
     /** "1:23  45.6 MB" (yup::String (double, 0) is full precision, not none: always one decimal) */
@@ -1094,8 +1089,13 @@ private:
             flash ("No audio: nothing to record (--no-audio)");
             return;
         }
+        if (const auto problem = capturesettings::prepareTakesFolder (AudioEngine::getSettingsDirectory()); problem.isNotEmpty())
+        {
+            flash ("Not recording. " + problem);
+            showTakes();  // where the folder can be changed
+            return;
+        }
         studio.setRecording (true);  // renders stop: the live audio comes first
-        getTakesDirectory().createDirectory();
         capture::TakeSettings settings;
         auto folder = getTakesDirectory().getChildFile (yup::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S"));
         for (int i = 2; folder.exists(); ++i)
@@ -1134,8 +1134,10 @@ private:
             }
             else if (chosen == revealId)
             {
-                getTakesDirectory().createDirectory();
-                getTakesDirectory().revealToUser();
+                if (const auto problem = capturesettings::prepareTakesFolder (AudioEngine::getSettingsDirectory()); problem.isNotEmpty())
+                    flash (problem);
+                else
+                    getTakesDirectory().revealToUser();
             }
             else if (chosen == takesId)
                 showTakes();
@@ -1450,6 +1452,7 @@ private:
             takesWindow = std::make_unique<TakesWindow> (audio.getEngine(), rig, [this] { return audio.isStarted(); },
                                                          [this] (const yup::String& text) { flash (text); });
             takesWindow->setRenderSource ([this] (const std::string& take) { return studio.rendersOf (take); });
+            takesWindow->setOnFolderChanged ([this] { studio.setTakesFolder (getTakesDirectory()); });
         }
         takesWindow->refresh();
         takesWindow->setVisible (true);

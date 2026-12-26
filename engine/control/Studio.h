@@ -86,6 +86,8 @@ public:
 
     RenderPool& getPool() noexcept { return pool; }
     const Paths& getPaths() const noexcept { return paths; }
+    /** The human chose another takes folder. Main thread. */
+    void setTakesFolder (const yup::File& folder) { paths.takes = folder; }
     void setWavCap (std::int64_t bytes) noexcept { wavCap = bytes; }
 
     /** The analysis tubarig-render command line (tests compare against it run by hand). */

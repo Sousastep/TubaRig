@@ -152,6 +152,7 @@ if (TUBARIG_BUILD_APP)
         # Ableton Link's local network prompt, added to YUP's plist template
         PLIST_ENTRIES
             NSLocalNetworkUsageDescription "TubaRig uses Ableton Link to share tempo and beat with other music apps on your network."
+            NSRemovableVolumesUsageDescription "TubaRig reads and records takes in the folder you choose, which can be on an external drive."
         MODULES
             ${engine_modules}
             yup::yup_events

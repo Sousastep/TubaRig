@@ -694,6 +694,8 @@ Reply Studio::listTakes()
 {
     if (! paths.takes.isDirectory())
         paths.takes.createDirectory();
+    if (! paths.takes.isDirectory())
+        return Reply::failure ("The takes folder isn't there (is its drive connected?): " + paths.takes.getFullPathName());
     auto folders = paths.takes.findChildFiles (yup::File::findDirectories, false);
     std::sort (folders.begin(), folders.end(), [] (const yup::File& a, const yup::File& b) { return a.getFileName() > b.getFileName(); });
     yup::Array<var> list;
