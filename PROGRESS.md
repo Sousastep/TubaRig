@@ -702,7 +702,8 @@ folder in the panel, the list following it, the saved setting. Not clicked: Use 
 
 **Checked.** All tests pass on the Mac, also with RTSan (`Link.StartStopSync` failed once in 3 full runs, then passed 3 times alone), and the 26 RTSan renders, `swap-test`
 and `replay-test`. A 6 s take with Randomize on every beat, on the human's four folders, replays bit for bit. The human's 118 s take of 12-25, its WAVs named: the
-converted rig is within -136 dBFS of the build before. Not checked: the Sample row and its menus on the screen, nor by ear.
+converted rig is within -136 dBFS of the build before. All tests pass on the Pi too (a clean build takes
+19 minutes while the player plays); its player runs the new build from its next start. Not checked: the Sample row and its menus on the screen, nor by ear.
 
 **Try.** `just run`: four Samplers above the drum looper, sounding as before. Click one's Sample row, Folder of WAV files..., `/Volumes/Dev/TubaRig_samples/kick`. Click Randomize, then
 Pad: another kick; 16 presses play all 16. In Bindings, LooperState `finished` into a Target on each Sampler's Randomize gives a new kit with each song.
