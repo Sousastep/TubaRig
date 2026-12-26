@@ -130,7 +130,7 @@ Every block has input/output trims, a crossfaded bypass and mini in/out meters. 
 | Delay | Digital | ringOut | time in ms (tempo sync later); HP, LP and limiter inside the feedback loop; freeze |
 | Reverb | Freeverb (placeholder from `yup_audio_basics`), Dattorro plate | ringOut | two variants so variant-swap is exercised early |
 
-Port DSP from `/Volumes/jbaylies/Documents/sousa_fx_generator/` (§A1: a network share; if it isn't mounted, ask the human to mount it) where a good variant exists (prefer `ratings.json` ≥ 4). Read `sousa_fx_generator/AGENTS.md` §3 before porting codebox~ to C++.
+Port DSP from `/Volumes/Dev/sousa_fx_generator/` (§A1: on the external NVMe; if it isn't mounted, ask the human) where a good variant exists (prefer `ratings.json` ≥ 4). Read `sousa_fx_generator/AGENTS.md` §3 before porting codebox~ to C++.
 
 ### 4.2 Binding blocks (mini-rig subset)
 
@@ -273,7 +273,7 @@ Build/verify: just build | just test | just rtsan | just swap-test | just run
 11. **Log every YUP bug, missing feature and patch in `YUP_UPSTREAM.md`** (§9.1). Don't contact the YUP developer yourself.
 12. **Don't read `archive/` unless the human asks.** It holds superseded plans, the original prompt and the planning-interview answers, all already folded into this plan.
 13. **Verify with `just` targets** (§7.1), not ad-hoc commands, and don't call a sub-step done until its gates pass.
-14. `sousa_fx_generator` is on a network share (§A1). If it isn't mounted, ask the human; never copy it locally (disk space is tight).
+14. `sousa_fx_generator` is at `/Volumes/Dev/sousa_fx_generator`, on the external NVMe (§A1). If the drive isn't mounted, ask the human; never copy it to the internal disk (space there is tight).
 
 ### 9.1 YUP_UPSTREAM.md
 

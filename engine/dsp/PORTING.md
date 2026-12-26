@@ -2,7 +2,7 @@
 
 Short notes for milestone 7 (PLAN_EFFECTS.md). Read the generator's `AGENTS.md` §3
 (codebox~ traps) and §4 (IO contract) first; this file is what changes on the C++ side.
-Sources live on the share (`/Volumes/jbaylies/Documents/sousa_fx_generator`, PLAN_APPENDIX
+Sources live on the external NVMe (`/Volumes/Dev/sousa_fx_generator`, PLAN_APPENDIX
 §A1): `generated_fx/<folder>/<name>.txt` plus `<name>_paraminfo.txt` (the musician's
 description, a good start for the param names and the block's doc comment).
 

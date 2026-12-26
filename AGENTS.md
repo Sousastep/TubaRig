@@ -26,7 +26,7 @@ session, so keep it small: when a milestone's entries stop being current, move t
 11. **Log every YUP bug, missing feature and patch in `YUP_UPSTREAM.md`** (PLAN.md §9.1). Don't contact the YUP developer yourself.
 12. **Don't read `archive/` unless the human asks.** It holds superseded plans, the original prompt and the planning-interview answers, all already folded into the plan.
 13. **Verify with `just` targets** (PLAN.md §7.1), not ad-hoc commands, and don't call a sub-step done until its gates pass.
-14. `sousa_fx_generator` is on a network share (PLAN_APPENDIX.md §A1). If it isn't mounted, ask the human; never copy it locally (disk space is tight).
+14. `sousa_fx_generator` is at `/Volumes/Dev/sousa_fx_generator`, on the external NVMe (PLAN_APPENDIX.md §A1). If the drive isn't mounted, ask the human; never copy it to the internal disk (space there is tight).
 
 ## Build notes
 
