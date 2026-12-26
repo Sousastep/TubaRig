@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingMigrations.h"
 
+#include "RigMigrations.h"
+
 #include <memory>
 #include <set>
 
@@ -77,12 +79,41 @@ yup::Result isPlayingToGateState (yup::DynamicObject& root, const char* payload)
     return yup::Result::ok();
 }
 
+// Bindings v3: a Drum Sampler's pads are Samplers of their own (rig v12). `padN` and `padN_...` were
+// its params alone, so a Target on one is known by them (old files don't always say the node's type).
+yup::Result drumPadsToSamplers (yup::DynamicObject& root)
+{
+    auto* children = root.getProperty ("bindings").getProperty ("children", {}).getArray();
+    if (children == nullptr)
+        return yup::Result::ok();
+    for (auto& c : *children)
+    {
+        auto* p = propertiesOf (c);
+        if (p == nullptr || p->getProperty ("type").toString() != "Target")
+            continue;
+        const auto param = p->getProperty ("param").toString(), type = p->getProperty ("node_type").toString();
+        if (type.isNotEmpty() && type != "Drum Sampler")
+            continue;
+        const int pad = param.startsWith ("pad") ? param.substring (3, 4).getIntValue() - 1 : -1;
+        if (pad >= 0 && pad < 4)
+        {
+            p->setProperty ("node", p->getProperty ("node").toString() + drumSamplerPadSuffix (pad));
+            p->setProperty ("param", param.length() == 4 ? yup::String ("pad") : param.substring (5));
+        }
+        else if (type.isEmpty())
+            continue;
+        p->setProperty ("node_type", "Sampler");
+    }
+    return yup::Result::ok();
+}
+
 constexpr const char* what = "EngineInput is_playing becomes GateState open (the first Noise Gate)";
 } // namespace
 
 const std::vector<Migration>& bindingMigrations()
 {
-    static const std::vector<Migration> all { { 1, what, [] (yup::DynamicObject& root) { return isPlayingToGateState (root, "bindings"); } } };
+    static const std::vector<Migration> all { { 1, what, [] (yup::DynamicObject& root) { return isPlayingToGateState (root, "bindings"); } },
+                                               { 2, "Targets on a Drum Sampler's pads move to the four Samplers", drumPadsToSamplers } };
     return all;
 }
 

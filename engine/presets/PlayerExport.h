@@ -10,7 +10,7 @@
 
         2026-12-22 17.05.09 SousaFX/
             performance.tubaperf.json   the rig, bindings, visuals, notes and tempo
-            samples/kick1.wav ...       every sample the rig loads, the factory's too
+            samples/kick1.wav ...       every sample the rig loads; a folder of them stays a folder (its WAV files)
             presets/Name.tubarig.json   the rigs its Graph Actions load, if any
             export.json                 { "name", "exported" (ms since 1970) }; written last
 

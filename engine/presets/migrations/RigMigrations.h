@@ -20,5 +20,9 @@ yup::Result rigV7ToV8 (yup::DynamicObject& root);
 yup::Result rigV8ToV9 (yup::DynamicObject& root);
 yup::Result rigV9ToV10 (yup::DynamicObject& root);
 yup::Result rigV10ToV11 (yup::DynamicObject& root);
+yup::Result rigV11ToV12 (yup::DynamicObject& root);
+
+/** What v12 puts after a Drum Sampler's id for its pad 0..3 ("" for the kick). */
+const char* drumSamplerPadSuffix (int pad);
 
 } // namespace tubarig::presets

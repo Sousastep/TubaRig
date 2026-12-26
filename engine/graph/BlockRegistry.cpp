@@ -30,7 +30,7 @@
 #include "engine/blocks/Drive/DistortionBlocks.h"
 #include "engine/blocks/Drive/WavefolderBlocks.h"
 #include "engine/blocks/Overdrive/OverdriveBlock.h"
-#include "engine/blocks/Performance/DrumSamplerBlock.h"
+#include "engine/blocks/Performance/SamplerBlock.h"
 #include "engine/blocks/Performance/MetronomeBlock.h"
 #include "engine/blocks/Performance/OverdubLooperBlock.h"
 #include "engine/blocks/Performance/RissetDropBlock.h"
@@ -180,7 +180,7 @@ BlockRegistry::BlockRegistry()
         { "Reverb", "Tiny", &make<TinyReverb>, space },
         { "PD Shaper", "Quadrature Chebyshev", &make<QuadratureChebyshev>, design },
         { "Metronome", "", &make<MetronomeBlock>, performance },
-        { "Drum Sampler", "", &make<DrumSamplerBlock>, performance },
+        { "Sampler", "", &make<SamplerBlock>, performance },
         { "Looper", "Dual-head", &make<LooperBlock>, performance },
         { "Looper", "Overdub", &make<OverdubLooperBlock>, performance },
         { "RissetDrop", "", &make<RissetDropBlock>, performance },

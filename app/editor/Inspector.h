@@ -33,9 +33,10 @@ namespace tubarig
     The title is the block's name, or its id until it has one: click it (or Cmd+R on the canvas)
     to type a name, which its box, the Gain Strip, Targets and the AI's tools then show.
 
-    A block's file slots (a Drum Sampler's samples) follow its parameters as menu rows: the
-    factory sample, the built-in sound, or a WAV file chosen from disk. A file that can't be
-    read is shown in red (the block plays its built-in sound).
+    A block's file slot (a Sampler's sample) follows its parameters as a menu row: the built-in
+    sounds, a WAV file or a folder of them chosen from disk. A folder shows which of its samples
+    plays now. A file that can't be read is shown in red (the block plays a built-in sound); its
+    help panel says so, and which files of a folder were left out.
 
     Hover help: a panel at the bottom (the rows scroll above it) shows what the hovered row
     does (its range and default too), or, over the header, what the block does and where its
@@ -98,7 +99,7 @@ private:
     const std::vector<ParamSpec>* specs() const;
     const std::vector<FileSlot>* fileSlots() const;
     int numRows() const;
-    bool liveFileMissing (int slot) const;
+    std::shared_ptr<EffectNode> liveNode() const;
     void chooseFile (int slot, yup::Rectangle<float> area);
     float valueOf (const ParamSpec& spec) const;
     void refreshBound();

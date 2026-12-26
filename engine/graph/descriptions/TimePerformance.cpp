@@ -202,52 +202,22 @@ void addPerformance (std::vector<Block>& b)
                      { "tone_hz", "The pitch of the click, in Hz." },
                      { "sub_db", "How loud the subdivision ticks are against the beat click, in dB. 0 dB = as loud." } } });
 
-    std::vector<Param> drums;
-    static const char* const ids[4][6] = {
-        { "pad1", "pad1_level_db", "pad1_pan", "pad1_tune", "pad1_roll", "pad1_mode" },
-        { "pad2", "pad2_level_db", "pad2_pan", "pad2_tune", "pad2_roll", "pad2_mode" },
-        { "pad3", "pad3_level_db", "pad3_pan", "pad3_tune", "pad3_roll", "pad3_mode" },
-        { "pad4", "pad4_level_db", "pad4_pan", "pad4_tune", "pad4_roll", "pad4_mode" },
-    };
-    static const char* const modeTexts[4] = {
-        "Retrigger: a new kick cuts off the last one (tight rolls). Overlap: they ring on together.",
-        "Retrigger: a new snare cuts off the last one (tight rolls). Overlap: they ring on together.",
-        "Overlap: claps ring on together (a fuller, layered clap). Retrigger: a new clap cuts off the last.",
-        "Retrigger: a new tom cuts off the last one (tight rolls). Overlap: they ring on together.",
-    };
-    static const char* const files[4] = { "file:pad1", "file:pad2", "file:pad3", "file:pad4" };
-    static const char* const texts[4][6] = {
-        { "Plays the kick when pressed. Bind it to a gamepad button.", "How loud the kick is, in dB. -inf = off.",
-          "Where the kick sits left to right.", "Tunes the kick up or down, in semitones.",
-          "While the pad is held, plays the kick again on every note of this length, in time.",
-          "Which sound the kick pad plays: the factory sample, the built-in sound, or your own WAV file." },
-        { "Plays the snare when pressed. Bind it to a gamepad button.", "How loud the snare is, in dB. -inf = off.",
-          "Where the snare sits left to right.", "Tunes the snare up or down, in semitones.",
-          "While the pad is held, plays the snare again on every note of this length, in time.",
-          "Which sound the snare pad plays: the factory sample, the built-in sound, or your own WAV file." },
-        { "Plays the clap when pressed. Bind it to a gamepad button.", "How loud the clap is, in dB. -inf = off.",
-          "Where the clap sits left to right.", "Tunes the clap up or down, in semitones.",
-          "While the pad is held, plays the clap again on every note of this length, in time.",
-          "Which sound the clap pad plays: the factory sample, the built-in sound, or your own WAV file." },
-        { "Plays the tom when pressed. Bind it to a gamepad button.", "How loud the tom is, in dB. -inf = off.",
-          "Where the tom sits left to right.", "Tunes the tom up or down, in semitones.",
-          "While the pad is held, plays the tom again on every note of this length, in time (a drum roll).",
-          "Which sound the tom pad plays: the factory sample, the built-in sound, or your own WAV file." },
-    };
-    for (int p = 0; p < 4; ++p)
-    {
-        for (int k = 0; k < 5; ++k)
-            drums.push_back ({ ids[p][k], texts[p][k] });
-        drums.push_back ({ ids[p][5], modeTexts[p] });
-        drums.push_back ({ files[p], texts[p][5] });
-    }
-    drums.push_back ({ "bypass", "Off: new hits are ignored; the ones already sounding ring out." });
-    b.push_back ({ "Drum Sampler", "",
-                   "Four drum pads (kick, snare, clap, tom) to play with gamepad buttons, with tempo-synced rolls. The orange "
-                   "outlet follows the kick, to duck the tuba on each kick.",
-                   "Written for TubaRig. Factory kit: the human's Beat Thang samples; synthesized 808-style sounds as the "
-                   "built-in fallback.",
-                   drums });
+    b.push_back ({ "Sampler", "",
+                   "Plays a sample of yours from a gamepad button, with tempo-synced rolls: one WAV file, or a folder of them "
+                   "that Randomize picks from. The orange outlet follows its level, to duck the tuba on each kick.",
+                   "Written for TubaRig; Randomize works as RNBO's urn. The built-in sounds are synthesized, 808 style.",
+                   { { "pad", "Plays the sample when pressed. Bind it to a gamepad button." },
+                     { "level_db", "How loud the sample is, in dB. -inf = off." },
+                     { "pan", "Where the sample sits left to right." },
+                     { "tune", "Tunes the sample up or down, in semitones." },
+                     { "roll", "While the pad is held, plays the sample again on every note of this length, in time." },
+                     { "mode", "Retrigger: a new hit cuts off the last one (tight rolls). Overlap: they ring on together, as "
+                               "claps do." },
+                     { "randomize", "Each press picks another sample of the folder at random: all of them once before any comes "
+                                    "again. On the pad's own button: a new one every press." },
+                     { "bypass", "Off: new hits are ignored; the ones already sounding ring out." },
+                     { "file:sample", "What the pad plays: a built-in sound, your own WAV file, or a folder of WAV files (the "
+                                      "first by name until you press Randomize)." } } });
 
     // Looper
     b.push_back ({ "Looper", "",

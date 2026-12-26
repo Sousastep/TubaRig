@@ -80,14 +80,16 @@ TEST (Presets, OldFilesLoadAndMigrate)
         // and Filter SVF's new type (v4; checked in FilterSvfBecomesMultimode), and the dry/wet
         // outlets (v5; checked in DryWetOutletsMigrate), the doubled variant names (v6;
         // checked in DoubledVariantNamesMigrate) and LFO Classic's Retrigger (v7; checked in
-        // LfoRetriggerAndMetronomeBypassMigrate)
+        // LfoRetriggerAndMetronomeBypassMigrate) and the Drum Sampler's split (v12; checked in
+        // Sampler.ADrumSamplerBecomesFourSamplers)
         const auto text = f.loadFileAsString();
         const bool dryWet = text.contains ("\"Delay\"") || text.contains ("\"Granular\"") || text.contains ("\"Octaver\"")
                          || text.contains ("\"Stutter\"") || text.contains ("\"Looper\"");
         const bool doubled = text.contains ("\"Noise Gate\"") || text.contains ("\"Env Follower\"") || text.contains ("\"Pitch Shifter\"")
                           || text.contains ("\"Bitcrusher\"");
         const bool retrigger = text.contains ("\"retrigger\"");
-        if (! text.contains ("\"DJ Filter\"") && ! text.contains ("\"SVF\"") && ! dryWet && ! doubled && ! retrigger)
+        const bool drums = text.contains ("\"Drum Sampler\"");
+        if (! text.contains ("\"DJ Filter\"") && ! text.contains ("\"SVF\"") && ! dryWet && ! doubled && ! retrigger && ! drums)
             EXPECT_TRUE (m.getTree().isEquivalentTo (yup::DataTree::fromJson (raw.getProperty ("rig", {}))));
 
         const auto saved = m.toJsonString();

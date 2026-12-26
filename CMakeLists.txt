@@ -116,8 +116,6 @@ function (tubarig_add_sources target)
     set_source_files_properties (${engine_sources} ${ARGN} TARGET_DIRECTORY ${target}
         PROPERTIES COMPILE_OPTIONS "${strict_warnings}")
     set_target_properties (${target} PROPERTIES FOLDER "TubaRig")
-    # Drum Sampler's factory kit ("factory:" paths) loads from the source tree until packaging
-    target_compile_definitions (${target} PRIVATE TUBARIG_SAMPLES_DIR="${CMAKE_CURRENT_FUNCTION_LIST_DIR}/presets/samples")
     target_compile_definitions (${target} PRIVATE TUBARIG_VERSION="${tubarig_version}" TUBARIG_GIT_HASH="${tubarig_git_hash}")
     # The agent's render pool (PLAN_CAPTURE 12e) runs <build>/Release/tubarig-render (else Debug)
     target_compile_definitions (${target} PRIVATE TUBARIG_BUILD_DIR="${CMAKE_BINARY_DIR}")

@@ -145,7 +145,7 @@ void RigModel::resolveFiles (const yup::File& folder)
             if (file.getType() != ids::File)
                 continue;
             const auto path = file.getProperty (ids::path).toString();
-            if (path.isEmpty() || path.startsWith ("factory:") || path.startsWith ("builtin:") || yup::File::isAbsolutePath (path))
+            if (path.isEmpty() || path.startsWith ("builtin:") || yup::File::isAbsolutePath (path))
                 continue;
             auto t = file.beginTransaction();
             t.setProperty (ids::path, folder.getChildFile (path).getFullPathName());

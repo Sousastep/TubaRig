@@ -387,9 +387,13 @@ private:
         for (const auto& v : engine.getNodes())
             if (const auto* entry = findCatalogEntry (v.node->getInfo().type, v.node->getInfo().variant))
                 for (std::size_t i = 0; i < entry->files.size(); ++i)
+                {
+                    if (const auto warning = v.node->fileWarning (static_cast<int> (i)); ! warning.empty())
+                        problems << "samples: " << yup::String (edits::spokenName (session.getModel(), v.id)) << ": " << yup::String (warning) << "\n";
                     if (v.node->isFileMissing (static_cast<int> (i)))
                         problems << "MISSING SAMPLE: " << yup::String (edits::spokenName (session.getModel(), v.id)) << ", " << entry->files[i].name << ": "
                                  << yup::String (edits::filePath (session.getModel(), v.id, entry->files[i].id)) << "\n";
+                }
         if (problems != lastProblems && problems.isNotEmpty())
             say (problems.trimEnd());
         lastProblems = problems;

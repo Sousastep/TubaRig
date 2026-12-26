@@ -223,6 +223,7 @@ the tempo/engine-input family without waiting for the rest of the 44-block catal
     Engine BPM from the recorded loop when transport was free/stopped and Link is off).
     Overdub feedback/decay (0–100 %), 10 ms raised-cosine crossfade at loop seam so loops
     never click, single-level undo of last overdub.
+- (Since 2026-12-26 this is the one-pad **Sampler**, without factory samples: see `PROGRESS.md`.)
 - **Drum Sampler** (`Performance`, stereo audio out + `kick` `mod` outlet for ducking):
   - 4 pads (**Kick**, **Snare**, **Clap**, **Tom**). Factory kit bundles the human's four
     BKE Beat Thang WAVs in `presets/samples/beat_thang/` (`kick1.wav`, `snare6.wav`,

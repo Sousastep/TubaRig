@@ -48,10 +48,10 @@ public:
             for (const auto& slot : entry->files)
             {
                 const auto path = edits::filePath (rig, id, slot.id);
-                if (path.empty() || path.rfind ("builtin:", 0) == 0)
+                if (path.empty() || samples::isBuiltin (path))
                     continue;
                 yup::String name;
-                if (auto r = copy (samples::resolve (path), name); r.failed())
+                if (auto r = copy (path, name); r.failed())
                     return r;
                 if (name.isNotEmpty())
                     rig.setFile (yup::String (id), slot.id, prefix + "samples/" + name);
@@ -77,12 +77,13 @@ private:
             name = done->second;
             return yup::Result::ok();
         }
-        const yup::File source { yup::String (path) };
-        if (! source.existsAsFile())
+        const yup::File source { yup::File::isAbsolutePath (yup::String (path)) ? yup::String (path) : yup::String() };
+        const auto inside = samples::listFolder (path);
+        if (! source.existsAsFile() && inside.empty())
             return yup::Result::ok();
         // Names that differ only by case would clash on a USB stick
         const auto legal = yup::File::createLegalFileName (source.getFileName());
-        const auto dot = legal.lastIndexOfChar ('.');
+        const auto dot = inside.empty() ? legal.lastIndexOfChar ('.') : -1;
         const auto stem = dot > 0 ? legal.substring (0, dot) : legal;
         const auto extension = dot > 0 ? legal.substring (dot) : yup::String();
         name = legal;
@@ -90,10 +91,18 @@ private:
             name = stem + "-" + yup::String (i) + extension;
         if (auto r = samplesFolder.createDirectory(); r.failed())
             return r;
-        if (! source.copyFileTo (samplesFolder.getChildFile (name)))
-            return yup::Result::fail ("could not copy " + source.getFullPathName());
+        const auto target = samplesFolder.getChildFile (name);
+        if (! inside.empty())
+            if (auto r = target.createDirectory(); r.failed())
+                return r;
+        for (const auto& file : inside.empty() ? std::vector<std::string> { path } : inside)
+        {
+            const yup::File from { yup::String (file) };
+            if (! from.copyFileTo (inside.empty() ? target : target.getChildFile (from.getFileName())))
+                return yup::Result::fail ("could not copy " + from.getFullPathName());
+            ++report.samples;
+        }
         copied[path] = name;
-        ++report.samples;
         return yup::Result::ok();
     }
 

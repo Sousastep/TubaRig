@@ -7,6 +7,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <string>
+#include <vector>
+
 using namespace tubarig;
 
 namespace
@@ -19,7 +23,27 @@ struct Scratch
     ~Scratch() { folder.deleteRecursively(); }
 };
 
-yup::File factoryKick() { return yup::File (yup::String (samples::resolve ("factory:beat_thang/kick1.wav"))); }
+/** A mono 16-bit WAV of `frames` samples. */
+void writeWav (const yup::File& file, int frames)
+{
+    ASSERT_TRUE (file.getParentDirectory().createDirectory().wasOk());
+    yup::MemoryBlock data;
+    const auto put32 = [&data] (std::uint32_t v) { data.append (&v, 4); };
+    const auto bytes = static_cast<std::uint32_t> (frames) * 2u;
+    data.append ("RIFF", 4);
+    put32 (36u + bytes);
+    data.append ("WAVEfmt ", 8);
+    put32 (16u);
+    put32 (0x00010001u);  // PCM, mono
+    put32 (48000u);
+    put32 (96000u);
+    put32 (0x00100002u);  // 2 bytes a frame, 16 bits
+    data.append ("data", 4);
+    put32 (bytes);
+    const std::vector<std::int16_t> samples (static_cast<std::size_t> (frames), 1000);
+    data.append (samples.data(), bytes);
+    ASSERT_TRUE (file.replaceWithData (data.getData(), data.getSize()));
+}
 
 const yup::Time when (2026, 11, 22, 17, 5, 9);  // months from 0
 } // namespace
@@ -27,22 +51,26 @@ const yup::Time when (2026, 11, 22, 17, 5, 9);  // months from 0
 TEST (PlayerExport, TakesEverySampleAndWorksWhereverItIsCopied)
 {
     Scratch s;
-    // Two different files with one name, one used twice, one missing
+    // Two different files with one name, one used twice; two folders with one name; one missing
     const auto a = s.folder.getChildFile ("a/Hit.wav"), b = s.folder.getChildFile ("b/hit.wav");
-    ASSERT_TRUE (a.getParentDirectory().createDirectory().wasOk());
-    ASSERT_TRUE (b.getParentDirectory().createDirectory().wasOk());
-    ASSERT_TRUE (factoryKick().copyFileTo (a));
-    ASSERT_TRUE (yup::File (yup::String (samples::resolve ("factory:beat_thang/snare6.wav"))).copyFileTo (b));
+    writeWav (a, 100);
+    writeWav (b, 200);
+    const auto kicks = s.folder.getChildFile ("a/kicks"), kicks2 = s.folder.getChildFile ("b/kicks");
+    writeWav (kicks.getChildFile ("k1.wav"), 300);
+    writeWav (kicks.getChildFile ("k2.wav"), 400);
+    ASSERT_TRUE (kicks.getChildFile ("readme.txt").replaceWithText ("not copied"));
+    writeWav (kicks2.getChildFile ("k1.wav"), 500);
 
     Performance p;
     p.name = "Sousa/FX";
     p.tempo.bpm = 140.0;
-    const auto first = edits::addBlock (p.rig, "Drum Sampler", {}, 0, 0), second = edits::addBlock (p.rig, "Drum Sampler", {}, 0, 80);
-    edits::setFile (p.rig, first, "pad1", a.getFullPathName().toStdString());
-    edits::setFile (p.rig, first, "pad2", b.getFullPathName().toStdString());
-    edits::setFile (p.rig, first, "pad3", "/no/such/clap.wav");
-    edits::setFile (p.rig, first, "pad4", "builtin:");
-    edits::setFile (p.rig, second, "pad1", a.getFullPathName().toStdString());
+    std::vector<std::string> ids;
+    for (const auto& path : { a.getFullPathName(), b.getFullPathName(), a.getFullPathName(), kicks.getFullPathName(), kicks2.getFullPathName(),
+                              yup::String ("/no/such/clap.wav"), yup::String ("builtin:tom") })
+    {
+        ids.push_back (edits::addBlock (p.rig, "Sampler", {}, 0, 80.0f * static_cast<float> (ids.size())));
+        edits::setFile (p.rig, ids.back(), "sample", path.toStdString());
+    }
     const auto before = p.rig.toJsonString();
 
     playerexport::Report report;
@@ -50,34 +78,41 @@ TEST (PlayerExport, TakesEverySampleAndWorksWhereverItIsCopied)
     ASSERT_TRUE (playerexport::write (p, {}, exports, when, report).wasOk());
     EXPECT_EQ (p.rig.toJsonString(), before);  // the live rig keeps its own paths
     EXPECT_TRUE (report.folder.getFileName().startsWith ("2026-12-22 17.05.09 ")) << report.folder.getFileName();
-    EXPECT_EQ (report.samples, 5);  // a, b, and the second sampler's factory snare, clap and tom
+    EXPECT_EQ (report.samples, 5);  // a, b, k1, k2 and the other k1
     ASSERT_EQ (report.missing.size(), 1u);
     EXPECT_NE (report.missing[0].find ("/no/such/clap.wav"), std::string::npos);
 
     // Copied elsewhere, the originals gone
     const auto moved = s.folder.getChildFile ("elsewhere");
     ASSERT_TRUE (report.folder.moveFileTo (moved));
-    a.deleteFile();
-    b.deleteFile();
+    a.getParentDirectory().deleteRecursively();
+    b.getParentDirectory().deleteRecursively();
     const auto files = playerexport::candidates (moved);
     ASSERT_EQ (files.size(), 1u);
     Performance loaded;
     ASSERT_TRUE (Performance::loadFromFile (files[0], loaded).wasOk());
     EXPECT_EQ (loaded.tempo.bpm, 140.0);
-    const auto read = [&loaded] (const std::string& id, const char* slot)
+    const auto path = [&] (std::size_t i) { return edits::filePath (loaded.rig, ids[i], "sample"); };
+    const auto length = [] (const std::string& file)
     {
         SampleBuffer buffer;
         std::string error;
-        EXPECT_TRUE (samples::load (edits::filePath (loaded.rig, id, slot), buffer, error)) << error;
+        EXPECT_TRUE (samples::load (file, buffer, error)) << error;
         return buffer.length();
     };
-    EXPECT_NE (read (first, "pad1"), read (first, "pad2"));  // the clashing names stayed two files
-    EXPECT_EQ (read (first, "pad1"), read (second, "pad1"));
-    EXPECT_GT (read (second, "pad4"), 0);
-    for (const char* slot : { "pad1", "pad2", "pad3", "pad4" })
-        EXPECT_TRUE (yup::String (edits::filePath (loaded.rig, second, slot)).startsWith (moved.getFullPathName())) << slot;
-    EXPECT_EQ (edits::filePath (loaded.rig, first, "pad4"), "builtin:");
-    EXPECT_EQ (edits::filePath (loaded.rig, first, "pad3"), "/no/such/clap.wav");  // the player's log names it
+    EXPECT_EQ (length (path (0)), 100);  // the clashing names stayed two files
+    EXPECT_EQ (length (path (1)), 200);
+    EXPECT_EQ (path (2), path (0));
+    const auto first = samples::listFolder (path (3)), second = samples::listFolder (path (4));
+    ASSERT_EQ (first.size(), 2u);
+    ASSERT_EQ (second.size(), 1u);
+    EXPECT_EQ (length (first[1]), 400);
+    EXPECT_EQ (length (second[0]), 500);
+    EXPECT_EQ (yup::File (yup::String (path (3))).getNumberOfChildFiles (yup::File::findFiles), 2);
+    for (std::size_t i = 0; i < 5; ++i)
+        EXPECT_TRUE (yup::String (path (i)).startsWith (moved.getFullPathName())) << i;
+    EXPECT_EQ (path (5), "/no/such/clap.wav");  // the player's log names it
+    EXPECT_EQ (path (6), "builtin:tom");
 
     // The file itself holds no path of this computer
     EXPECT_FALSE (files[0].loadFileAsString().contains (s.folder.getFullPathName()));
@@ -89,7 +124,10 @@ TEST (PlayerExport, TakesThePresetsOfGraphActions)
     const auto presets = s.folder.getChildFile ("mine");
     ASSERT_TRUE (presets.createDirectory().wasOk());
     RigModel other;
-    const auto drums = edits::addBlock (other, "Drum Sampler", {}, 0, 0);
+    const auto drums = edits::addBlock (other, "Sampler", {}, 0, 0);
+    const auto hit = s.folder.getChildFile ("hit.wav");
+    writeWav (hit, 100);
+    edits::setFile (other, drums, "sample", hit.getFullPathName().toStdString());
     ASSERT_TRUE (other.saveToFile (presets.getChildFile ("Dub.tubarig.json")).wasOk());
 
     Performance p;
@@ -102,13 +140,13 @@ TEST (PlayerExport, TakesThePresetsOfGraphActions)
     }
     playerexport::Report report;
     ASSERT_TRUE (playerexport::write (p, presets, s.folder.getChildFile ("exports"), when, report).wasOk());
-    EXPECT_EQ (report.samples, 4);
+    EXPECT_EQ (report.samples, 1);
     EXPECT_EQ (report.missing, std::vector<std::string> { "preset Gone" });
     RigModel loaded;
     ASSERT_TRUE (RigModel::loadFromFile (report.folder.getChildFile ("presets/Dub.tubarig.json"), loaded).wasOk());
     SampleBuffer buffer;
     std::string error;
-    EXPECT_TRUE (samples::load (edits::filePath (loaded, drums, "pad1"), buffer, error)) << error;
+    EXPECT_TRUE (samples::load (edits::filePath (loaded, drums, "sample"), buffer, error)) << error;
 }
 
 TEST (PlayerExport, CandidatesAreNewestFirstAndFinished)

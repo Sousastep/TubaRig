@@ -30,7 +30,7 @@ public:
         v4: Filter SVF is its own type, Multimode Filter (rig_v3_to_v4.cpp).
         v5: dry outlet 0, wet outlet 1 on Stutter, Looper, Delay, Granular, Octaver; their mix
         knobs go (rig_v4_to_v5.cpp). */
-    static constexpr int schemaVersion = 11;
+    static constexpr int schemaVersion = 12;
     static const presets::Kind& presetKind();
 
     RigModel();
@@ -61,7 +61,7 @@ public:
     void setFile (const yup::String& nodeId, const yup::String& fileId, const yup::String& path);
 
     /** Turns sample paths relative to `folder` (an export for the player, PLAN_PI 13d) into absolute ones;
-        "factory:", "builtin:" and absolute paths stay. Loading a file does it with the file's folder. Not an undo step. */
+        "builtin:" and absolute paths stay. Loading a file does it with the file's folder. Not an undo step. */
     void resolveFiles (const yup::File& folder);
 
     yup::DataTree findNode (const yup::String& id) const;

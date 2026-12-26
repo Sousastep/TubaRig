@@ -125,7 +125,7 @@ void moveBlocks (RigModel& model, const std::vector<std::pair<std::string, std::
     transaction (a knob drag: beginNewTransaction() on mouse-down, then one undo step). */
 void setParam (RigModel& model, const std::string& id, const std::string& param, float value, bool newTransaction = true);
 
-/** A block's file slot (FileSlot): "factory:...", "builtin:" or an absolute path. One undo step. */
+/** A block's file slot (FileSlot): "builtin:<sound>" or an absolute path (a folder, if the slot takes them). One undo step. */
 void setFile (RigModel& model, const std::string& id, const std::string& slot, const std::string& path);
 
 /** The path a block's file slot has in the model (its default if the model names none). */

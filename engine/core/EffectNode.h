@@ -47,14 +47,16 @@ struct PortSpec
 };
 
 /** A file a block loads (a sample), named by a node's `File` child in the Rig (PLAN_TEMPO 8i).
-    `def` is the path used when the Rig names none: "factory:<path>" (under the factory sample
-    folder), "builtin:" (the block's own synthesized fallback) or an absolute path. */
+    `def` is the path used when the Rig names none: "builtin:<sound>" (one the block synthesizes)
+    or an absolute path. */
 struct FileSlot
 {
     const char* id;
     const char* name;
     const char* def = "builtin:";
     const char* description = "";  // the inspector's hover help
+    const char* builtins = "";     // the block's own sounds, "kick|snare": path "builtin:kick"
+    bool folders = false;          // the path may also be a folder of samples
 };
 
 /** (slot id, path), one per FileSlot of a block, in its order. */
@@ -185,6 +187,12 @@ public:
     /** After prepare(): true when the file of slot `slot` (its index in info().files) couldn't
         be loaded and the block uses its built-in fallback instead. Any thread. */
     virtual bool isFileMissing (int slot) const noexcept { (void) slot; return false; }
+    /** After prepare(): what is wrong with a slot that still plays ("" = nothing): files of a
+        folder left out or unreadable. Any thread. */
+    virtual std::string fileWarning (int slot) const { (void) slot; return {}; }
+    /** After prepare(): which of a folder's samples plays now ("kick7.wav"); "" = not a folder.
+        Any thread. */
+    virtual std::string currentFile (int slot) const { (void) slot; return {}; }
 
     /** Dynamics blocks: the largest gain reduction (dB, >= 0) since the last call, for the
         UI's GR meter (one reader); -2 = no audio block since the last call (hold the last

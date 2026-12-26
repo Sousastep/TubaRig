@@ -115,9 +115,9 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-17
 
 **Presets and files**
 - A new migration: `rig_vN_to_vN+1.cpp`, list it in `RigMigrations.cpp`, bump
-  `RigModel::schemaVersion` (now 11), keep an old-version fixture (the fixtures stay v1 on
+  `RigModel::schemaVersion` (now 12), keep an old-version fixture (the fixtures stay v1 on
   purpose; the factory files v1/v2). Bindings and visuals (schema v2) have theirs in
-  `bindings_v1_to_v2.cpp`, but none for renamed params: those leave user Targets red.
+  `BindingMigrations.cpp`, but none for renamed params: those leave user Targets red.
   Known red after renames: Delay / Granular `mix` (now `delay_send`), Octave-up fuzz `mix` /
   Sideband growl `blend` (now `dry_db`), DJ Filter Sweep's `sweep` / `mod_depth` (sign flipped),
   and Graph Action variant names `Shifter` / `Pitch-hold crush` (now Two-tap / Pitch-hold),
@@ -126,8 +126,8 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-17
 - JSON numbers come back as ints when whole, so a loaded DataTree isn't `isEquivalentTo` the one
   saved: compare JSON text, or two loaded trees.
 - Loading a preset clears undo history; the backup ring (`backups/current.01…`) is the way back.
-- Factory presets load from the source tree (`TUBARIG_FACTORY_DIR`, samples from
-  `TUBARIG_SAMPLES_DIR`) until packaging; they were written by a script, not saved by the app.
+- Factory presets load from the source tree (`TUBARIG_FACTORY_DIR`) until packaging; they were
+  written by a script, not saved by the app. TubaRig ships no samples: they use built-in sounds.
 
 **MIDI and OSC**
 - Switch MIDI devices on in TubaRig's MIDI... window; YUP's stock Audio settings window has a
@@ -687,3 +687,31 @@ folder in the panel, the list following it, the saved setting. Not clicked: Use 
 - macOS may ask once whether TubaRig may use files on a removable volume (`NSRemovableVolumesUsageDescription`).
 - After a CMakeLists.txt change to `PLIST_ENTRIES`, run `just configure`: `just build` alone kept the old Info.plist.
 - The folder panel has no New Folder button (YUP_UPSTREAM): make the folder in Finder first.
+
+## Sampler: one pad, your own samples — 2026-12-26
+
+**Built.** The four-pad Drum Sampler is now **Sampler** (Performance, `SamplerBlock`): one pad playing one sample; use as many as you need.
+- Its **Sample** row: a built-in sound (kick, snare, clap, tom; synthesized), a WAV file, or a folder of WAV files. The outlet `kick` became `env`.
+- **Randomize** (momentary) draws the folder's next sample as RNBO's `urn @norepeat 1 @autoclear 1` (`engine/dsp/Urn.h`): each once per round, and a round never
+  starts with the one that ended the last. The first by name plays until then. In one block the draw comes before the hit, so one button wired to both plays a new
+  sample each press. What sounds rings on; a held roll keeps its sample.
+- A folder is loaded whole (not its subfolders), up to 256 files or 128 MB. The Inspector shows which one plays; "(!)" means some were left out or unreadable (point at the row), and the player logs it.
+- TubaRig ships no samples: the Beat Thang WAVs and `factory:` paths are gone. Export for player copies whole folders.
+- Rig schema v12, bindings v3: an old Drum Sampler becomes four Samplers (Kick, Snare, Clap, Tom) with its settings, cords and Targets.
+- The human's current rig and the two performances in `build-visuals/` name the same four WAVs in `/Volumes/Dev/TubaRig_samples`; as they were: `backups/before-sampler-2026-12-26`.
+
+**Checked.** All tests pass on the Mac, also with RTSan (`Link.StartStopSync` failed once in 3 full runs, then passed 3 times alone), and the 26 RTSan renders, `swap-test`
+and `replay-test`. A 6 s take with Randomize on every beat, on the human's four folders, replays bit for bit. The human's 118 s take of 12-25, its WAVs named: the
+converted rig is within -136 dBFS of the build before. Not checked: the Sample row and its menus on the screen, nor by ear.
+
+**Try.** `just run`: four Samplers above the drum looper, sounding as before. Click one's Sample row, Folder of WAV files..., `/Volumes/Dev/TubaRig_samples/kick`. Click Randomize, then
+Pad: another kick; 16 presses play all 16. In Bindings, LooperState `finished` into a Target on each Sampler's Randomize gives a new kit with each song.
+
+**Gotchas.**
+- The draw is seeded by the beat of each press, so a take's replay draws the same samples without anything new in the take.
+- Rec, Power off and choosing another file or folder go back to the folder's first sample. Bypass keeps the one drawn.
+- Takes, backups and presets from before today that use the factory samples get the built-in sounds, unless their files name the WAVs (`File` children of the Drum
+  Sampler; a block that never had its samples changed names none).
+- A Target or Graph Action on the old block's bypass or out trim now reaches only the Kick.
+- A build from before today refuses files saved now.
+- An unreadable sample always falls back to the built-in kick, whatever it was.

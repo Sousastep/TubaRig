@@ -338,22 +338,23 @@ TEST (Presets, SyncedFactoryPerformances)
         loadFactory (engine, "Dub + Looper Jam", p);
         EXPECT_EQ (p.tempo.bpm, 90.0);
         for (auto [n, q] : { std::pair { "looper", "button" }, { "stutter", "active" }, { "delay", "feedback" }, { "delay", "delay_send" },
-                             { "drums", "pad1" }, { "drums", "pad2" }, { "drums", "pad3" }, { "drums", "pad4" } })
+                             { "drums", "pad" }, { "drums snare", "pad" }, { "drums clap", "pad" }, { "drums tom", "pad" } })
             EXPECT_TRUE (bound (engine, n, q)) << n << "." << q;
 
         auto* looper = findNode<LooperSource> (engine, "looper");
-        auto* drums = findNode<EffectNode> (engine, "drums");
-        ASSERT_TRUE (looper != nullptr && drums != nullptr);
+        ASSERT_TRUE (looper != nullptr);
         play (engine, {}, 0.2);
 
-        // The D-pad plays the pads: down = kick, up = snare, left = clap, right = tom
-        for (auto [b, pad] : { std::pair { GamepadButton::dpadDown, "pad1" }, { GamepadButton::dpadUp, "pad2" },
-                               { GamepadButton::dpadLeft, "pad3" }, { GamepadButton::dpadRight, "pad4" } })
+        // The D-pad plays the Samplers: down = kick, up = snare, left = clap, right = tom
+        for (auto [b, pad] : { std::pair { GamepadButton::dpadDown, "drums" }, { GamepadButton::dpadUp, "drums snare" },
+                               { GamepadButton::dpadLeft, "drums clap" }, { GamepadButton::dpadRight, "drums tom" } })
         {
+            auto* sampler = findNode<EffectNode> (engine, pad);
+            ASSERT_NE (sampler, nullptr) << pad;
             play (engine, pressed (b), 0.05);
-            EXPECT_EQ (drums->getParam (drums->findParam (pad)), 1.0f) << pad;
+            EXPECT_EQ (sampler->getParam (sampler->findParam ("pad")), 1.0f) << pad;
             play (engine, {}, 0.05);
-            EXPECT_EQ (drums->getParam (drums->findParam (pad)), 0.0f) << pad;
+            EXPECT_EQ (sampler->getParam (sampler->findParam ("pad")), 0.0f) << pad;
         }
 
         // A is the looper's button: a tap arms or records (the transport may be playing: bar quantize)

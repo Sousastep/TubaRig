@@ -173,8 +173,7 @@ The human's question. Both of their ideas, split by what a block does:
 song signal. Clearing a loop with a double tap while it plays doesn't fire it. The Overdub looper has no
 stopping state, so there the human wires another trigger.
 
-TubaRig's Drum Sampler has no kit randomize. If one is added, the same trigger can drive it; it isn't part
-of this milestone.
+The same trigger can drive the Randomize of a Sampler (since 2026-12-26), for a new kit with each song.
 
 ## 4. Modulation through stutters and loopers
 

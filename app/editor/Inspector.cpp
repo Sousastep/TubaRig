@@ -235,12 +235,12 @@ int Inspector::numRows() const
     return (s != nullptr ? static_cast<int> (s->size()) : 0) + (f != nullptr ? static_cast<int> (f->size()) : 0);
 }
 
-bool Inspector::liveFileMissing (int slot) const
+EffectNodePtr Inspector::liveNode() const
 {
     for (const auto& n : engine.getNodes())
         if (n.id == id)
-            return n.node->isFileMissing (slot);
-    return false;
+            return n.node;
+    return nullptr;
 }
 
 void Inspector::chooseFile (int slot, yup::Rectangle<float> area)
@@ -249,7 +249,7 @@ void Inspector::chooseFile (int slot, yup::Rectangle<float> area)
     if (f == nullptr || slot < 0 || slot >= static_cast<int> (f->size()))
         return;
     const auto& fileSlot = (*f)[static_cast<std::size_t> (slot)];
-    const std::string slotId = fileSlot.id, def = fileSlot.def;
+    const std::string slotId = fileSlot.id;
     const auto current = edits::filePath (model(), id, slotId);
 
     const auto apply = [this, slotId] (const std::string& path)
@@ -261,32 +261,42 @@ void Inspector::chooseFile (int slot, yup::Rectangle<float> area)
         repaint();
     };
 
+    constexpr int fileItem = 1, folderItem = 2, firstBuiltin = 10;
+    yup::StringArray builtins;
+    builtins.addTokens (fileSlot.builtins, "|", {});
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (area));
-    if (def.rfind ("factory:", 0) == 0)
-        menu->addItem ("Factory: " + yup::String (samples::displayName (def)), 1, true, current == def);
-    menu->addItem ("Built-in sound", 2, true, current.rfind ("builtin:", 0) == 0);
-    const bool custom = current != def && current.rfind ("builtin:", 0) != 0;
-    menu->addItem (custom ? "File: " + yup::String (samples::displayName (current)) : yup::String ("File..."), 3, true, custom);
-    if (custom)
-        menu->addItem ("Choose another file...", 4);
-    menu->show ([this, apply, def, custom, current] (int chosen)
+    for (int i = 0; i < builtins.size(); ++i)
+        menu->addItem ("Built-in " + builtins[i], firstBuiltin + i, true, current == "builtin:" + builtins[i].toStdString());
+    const bool custom = ! current.empty() && ! samples::isBuiltin (current);
+    const yup::File now { custom && yup::File::isAbsolutePath (yup::String (current)) ? yup::String (current) : yup::String() };
+    const bool isFolder = custom && now.isDirectory();
+    const auto name = yup::String (samples::displayName (current));
+    menu->addItem (custom && ! isFolder ? "WAV file: " + name + "..." : yup::String ("WAV file..."), fileItem, true, custom && ! isFolder);
+    if (fileSlot.folders)
+        menu->addItem (isFolder ? "Folder: " + name + "..." : yup::String ("Folder of WAV files..."), folderItem, true, isFolder);
+    menu->show ([this, apply, builtins, custom, now, isFolder] (int chosen)
     {
-        if (chosen == 1)
-            apply (def);
-        else if (chosen == 2)
-            apply ("builtin:");
-        else if (chosen == 4 || (chosen == 3 && ! custom))
+        if (chosen >= firstBuiltin && chosen < firstBuiltin + builtins.size())
         {
-            const auto folder = custom ? yup::File (yup::String (current)).getParentDirectory()
-                                       : yup::File::getSpecialLocation (yup::File::userMusicDirectory);
-            chooser = yup::FileChooser::create ("Choose a sample (WAV)", folder, "*.wav");
-            chooser->browseForFileToOpen ([apply, alive = SafePointer<yup::Component> (this)] (bool success, const yup::Array<yup::File>& results)
-            {
-                if (alive == nullptr || ! success || results.isEmpty())
-                    return;
-                apply (results[0].getFullPathName().toStdString());
-            });
+            apply ("builtin:" + builtins[chosen - firstBuiltin].toStdString());
+            return;
         }
+        if (chosen != fileItem && chosen != folderItem)
+            return;
+        const auto start = ! custom ? yup::File::getSpecialLocation (yup::File::userMusicDirectory)
+                         : isFolder ? now
+                                    : now.getParentDirectory();
+        const auto done = [apply, alive = SafePointer<yup::Component> (this)] (bool success, const yup::Array<yup::File>& results)
+        {
+            if (alive == nullptr || ! success || results.isEmpty())
+                return;
+            apply (results[0].getFullPathName().toStdString());
+        };
+        chooser = yup::FileChooser::create (chosen == fileItem ? "Choose a sample (WAV)" : "Choose a folder of samples (WAV)", start, chosen == fileItem ? "*.wav" : "");
+        if (chosen == fileItem)
+            chooser->browseForFileToOpen (done);
+        else
+            chooser->browseForDirectory (done);
     });
 }
 
@@ -479,17 +489,23 @@ void Inspector::paint (yup::Graphics& g)
                 continue;
             const auto& slot = (*f)[k];
             const auto path = edits::filePath (model(), id, slot.id);
-            const bool named = ! path.empty() && path.rfind ("builtin:", 0) != 0;
-            const bool missing = named && (liveFileMissing (static_cast<int> (k)) || ! yup::File (yup::String (samples::resolve (path))).existsAsFile());
+            const auto live = liveNode();
+            const bool missing = ! path.empty() && ! samples::isBuiltin (path)
+                              && ((live != nullptr && live->isFileMissing (static_cast<int> (k))) || ! yup::File::isAbsolutePath (yup::String (path))
+                                  || ! yup::File (yup::String (path)).exists());
             g.setFillColor (ink);
             g.fillFittedText (yup::String (slot.name), font, { 10.0f, r.getY(), labelWidth - 12.0f, r.getHeight() }, yup::Justification::centerLeft);
             const auto bar = yup::Rectangle<float> (labelWidth, r.getCenterY() - (rowHeight - 6.0f) * 0.5f, getWidth() - labelWidth - 10.0f, rowHeight - 6.0f);
             auto inner = bar.reduced (4.0f, 0.0f);
             text::fillLine (g, "v", font, inner.removeFromRight (10.0f), yup::Justification::centerRight);
             auto name = yup::String (samples::displayName (path));
+            const auto playing = live != nullptr ? live->currentFile (static_cast<int> (k)) : std::string();
+            const bool partly = live != nullptr && ! live->fileWarning (static_cast<int> (k)).empty();
             if (missing)
                 name << " (missing)";
-            g.setFillColor (missing ? theme::colors.red : (path == slot.def ? dim : ink));
+            else if (! playing.empty())
+                name << ": " << yup::String (playing) << (partly ? " (!)" : "");
+            g.setFillColor (missing || partly ? theme::colors.red : (path == slot.def ? dim : ink));
             text::fillLine (g, name, font, inner.withTrimmedRight (6.0f), yup::Justification::centerLeft);
             g.setStrokeColor (ink);
             g.strokeRect (bar);
@@ -595,6 +611,14 @@ void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
         const auto& slot = (*f)[static_cast<std::size_t> (hoverRow - numParams)];
         title = slot.name;
         body = yup::String (slot.description);
+        if (const auto node = liveNode())
+        {
+            const int k = hoverRow - numParams;
+            if (node->isFileMissing (k))
+                detail = "Can't be read (no WAV there): plays the built-in sound";
+            else if (const auto warning = node->fileWarning (k); ! warning.empty())
+                detail = "This folder: " + yup::String (warning);
+        }
     }
     else
     {

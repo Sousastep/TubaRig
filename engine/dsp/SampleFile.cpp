@@ -12,40 +12,44 @@ namespace tubarig::samples
 
 namespace
 {
-const std::string factoryPrefix = "factory:";
 const std::string builtinPrefix = "builtin:";
 } // namespace
 
-std::string factoryRoot()
-{
-#ifdef TUBARIG_SAMPLES_DIR
-    return TUBARIG_SAMPLES_DIR;
-#else
-    return {};
-#endif
-}
+bool isBuiltin (const std::string& path) { return path.rfind (builtinPrefix, 0) == 0; }
 
-std::string resolve (const std::string& path)
+std::vector<std::string> listFolder (const std::string& folder)
 {
-    if (path.rfind (factoryPrefix, 0) == 0)
-        return factoryRoot() + "/" + path.substr (factoryPrefix.size());
-    return path;
+    const yup::String path (folder);
+    if (! yup::File::isAbsolutePath (path) || ! yup::File (path).isDirectory())
+        return {};
+    std::vector<yup::File> found;
+    for (const auto& f : yup::File (path).findChildFiles (yup::File::findFiles, false))
+        if (! f.getFileName().startsWithChar ('.') && f.hasFileExtension ("wav"))  // "._kick.wav": macOS's own, on some drives
+            found.push_back (f);
+    std::sort (found.begin(), found.end(), [] (const yup::File& a, const yup::File& b)
+    {
+        const int order = a.getFileName().compareNatural (b.getFileName());
+        return order != 0 ? order < 0 : a.getFileName().compare (b.getFileName()) < 0;
+    });
+    std::vector<std::string> paths;
+    for (const auto& f : found)
+        paths.push_back (f.getFullPathName().toStdString());
+    return paths;
 }
 
 bool load (const std::string& path, SampleBuffer& out, std::string& error)
 {
     out = {};
-    if (path.empty() || path.rfind (builtinPrefix, 0) == 0)
+    if (path.empty() || isBuiltin (path))
     {
         error = "no file";
         return false;
     }
 
-    const auto full = resolve (path);
-    const yup::File file { yup::String (full) };
-    if (! yup::File::isAbsolutePath (yup::String (full)) || ! file.existsAsFile())
+    const yup::File file { yup::File::isAbsolutePath (yup::String (path)) ? yup::String (path) : yup::String() };
+    if (! file.existsAsFile())
     {
-        error = "not found: " + full;
+        error = "not found: " + path;
         return false;
     }
 
@@ -53,7 +57,7 @@ bool load (const std::string& path, SampleBuffer& out, std::string& error)
     std::unique_ptr<yup::AudioFormatReader> reader (wav.createReaderFor (file.createInputStream().release()));
     if (reader == nullptr || reader->sampleRate <= 0.0 || reader->numChannels < 1 || reader->lengthInSamples < 1)
     {
-        error = "not a WAV file: " + full;
+        error = "not a WAV file: " + path;
         return false;
     }
 
@@ -68,7 +72,7 @@ bool load (const std::string& path, SampleBuffer& out, std::string& error)
     if (! reader->read (channels, stereo ? 2 : 1, 0, length))
     {
         out = {};
-        error = "couldn't read " + full;
+        error = "couldn't read " + path;
         return false;
     }
 
@@ -89,10 +93,12 @@ bool load (const std::string& path, SampleBuffer& out, std::string& error)
 
 std::string displayName (const std::string& path)
 {
-    if (path.empty() || path.rfind (builtinPrefix, 0) == 0)
-        return "built-in";
-    const auto slash = path.find_last_of ("/:");
-    return slash == std::string::npos ? path : path.substr (slash + 1);
+    if (path.empty() || isBuiltin (path))
+        return path.size() > builtinPrefix.size() ? "built-in " + path.substr (builtinPrefix.size()) : "built-in";
+    const auto end = path.find_last_not_of ('/');
+    const auto name = path.substr (0, end == std::string::npos ? path.size() : end + 1);
+    const auto slash = name.find_last_of ("/:");
+    return slash == std::string::npos ? name : name.substr (slash + 1);
 }
 
 } // namespace tubarig::samples

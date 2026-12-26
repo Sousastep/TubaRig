@@ -101,10 +101,10 @@ const std::vector<Block>& portEntries()
                          "Wire it AND the wet outlet onward." },
             { "out:wet", "Wet (right): only the accelerating loop (silent until you drop). Wire it AND the dry outlet "
                          "onward." } } },
-        { "Drum Sampler", "", "", "",
-          { { "out:out", "The drums, in stereo." },
-            { "out:kick", "The kick drum's level (orange, 0 to 1): wire it into a Gain's mod inlet to duck the tuba on each "
-                          "kick." } } },
+        { "Sampler", "", "", "",
+          { { "out:out", "The sample, in stereo." },
+            { "out:env", "The level of what plays (orange, 0 to 1): wire a kick's into a Gain's mod inlet to duck the tuba on "
+                         "each kick." } } },
         { "Metronome", "", "", "",
           { { "out:out", "The clicks. Wire them to an Output on your headphone pair (3-4), so the audience doesn't hear "
                          "them." } } },

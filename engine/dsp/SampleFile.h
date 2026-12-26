@@ -23,17 +23,22 @@ namespace samples
 /** Longest sample loaded (longer files are cut, with a 5 ms fade). */
 constexpr double maxSeconds = 30.0;
 
-/** The folder "factory:" paths are relative to (the source tree's presets/samples until packaging). */
-std::string factoryRoot();
+/** At most this much of a folder is loaded: a folder's samples are all held in memory. */
+constexpr int maxFolderFiles = 256;
+constexpr std::size_t maxFolderBytes = 128u * 1024u * 1024u;
 
-/** "factory:beat_thang/kick1.wav" → an absolute path; other paths unchanged. */
-std::string resolve (const std::string& path);
+/** "builtin:" or "builtin:<sound>": a sound the block makes itself, not a file. */
+bool isBuiltin (const std::string& path);
+
+/** The WAV files directly inside a folder (hidden ones left out), by name, numbers in number
+    order (kick2 before kick10). Empty if it isn't a folder. Non-audio thread. */
+std::vector<std::string> listFolder (const std::string& folder);
 
 /** Reads a WAV file (any rate, the first two channels). Non-audio thread. Returns false (and
     sets `error`) if it can't be read; `out` is then empty. */
 bool load (const std::string& path, SampleBuffer& out, std::string& error);
 
-/** The file name shown for a path ("kick1.wav", "built-in"). */
+/** The name shown for a path ("kick1.wav", a folder's name, "built-in kick"). */
 std::string displayName (const std::string& path);
 } // namespace samples
 
