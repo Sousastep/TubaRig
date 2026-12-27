@@ -339,6 +339,19 @@ void Canvas::reveal (const std::set<std::string>& ids)
     }
 }
 
+void Canvas::focusOn (const std::string& id)
+{
+    const int i = findBox (id);
+    if (i < 0 || getWidth() <= 0.0f || getHeight() <= 0.0f)
+        return;
+    const auto r = boxScreenBounds (boxes[static_cast<std::size_t> (i)]);
+    if (r.getX() >= 30.0f && r.getY() >= 30.0f && r.getRight() <= getWidth() - 30.0f && r.getBottom() <= getHeight() - 30.0f)
+        return;
+    offset = offset + (getLocalBounds().getCenter() - r.getCenter());
+    setTooltipPort (std::nullopt, {});
+    repaint();
+}
+
 void Canvas::flash (const std::set<std::string>& ids)
 {
     const double now = yup::Time::getMillisecondCounterHiRes();
@@ -660,6 +673,20 @@ void Canvas::paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) co
     }
 }
 
+void Canvas::paintKeyCap (yup::Graphics& g, const CanvasBox& box) const
+{
+    const bool awaiting = ! awaitingKey.empty() && box.id == awaitingKey;
+    if (box.key == 0 && ! awaiting)
+        return;
+    const auto r = boxScreenBounds (box);
+    const float size = 14.0f * zoom;
+    const yup::Rectangle<float> cap { r.getX() - size - 3.0f * zoom, r.getCenterY() - size * 0.5f, size, size };
+    g.setFillColor (awaiting ? blue : ink);
+    g.fillRoundedRect (cap, 3.0f * zoom);
+    g.setFillColor (paper);
+    g.fillFittedText (yup::String (std::string (1, awaiting ? '?' : box.key)), font.withHeight (11.0f * zoom), cap, yup::Justification::center);
+}
+
 void Canvas::paint (yup::Graphics& g)
 {
     const double t0 = yup::Time::getMillisecondCounterHiRes();
@@ -729,6 +756,7 @@ void Canvas::paintContent (yup::Graphics& g)
     for (const auto& box : boxes)
     {
         paintBox (g, box, selection.count (box.id) != 0);
+        paintKeyCap (g, box);
         if (paintBoxExtras)
             paintBoxExtras (g, box, boxScreenBounds (box));
     }

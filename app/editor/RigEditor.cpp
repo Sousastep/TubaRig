@@ -83,6 +83,10 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     addAndMakeVisible (palette);
     addAndMakeVisible (canvas);
     addAndMakeVisible (inspector);
+    addAndMakeVisible (paletteTab);
+    addAndMakeVisible (panelTab);
+    paletteTab.onClick = [this] { if (onTogglePalette) onTogglePalette(); };
+    panelTab.onClick = [this] { if (onTogglePanel) onTogglePanel(); };
     inspector.onCommitted = [this] { rebuild(); canvas.takeKeyboardFocus(); };
     canvas.onKey = [this] (const yup::KeyPress& key) { return handleKey (key); };
 
@@ -117,6 +121,7 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     };
     canvas.onVariantClicked = [this] (const std::string& id, yup::Rectangle<float> area) { showVariantMenu (id, area); };
     canvas.onBackgroundMenu = [this] (yup::Point<float> pos, yup::Point<float> screen) { showAddMenu (pos, screen); };
+    canvas.onBoxMenu = [this] (const std::string& id, yup::Point<float> screen) { showBoxMenu (id, screen); };
     canvas.onCordMenu = [this] (int cord, yup::Point<float> screen) { showCordMenu (cord, screen); };
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintMeters (g, box, r); };
     canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
@@ -145,6 +150,59 @@ void RigEditor::setPanelExternal (bool external)
     if (! external)
         addAndMakeVisible (inspector);
     resized();
+}
+
+void RigEditor::setCollapsed (bool isPaletteCollapsed, bool isPanelCollapsed)
+{
+    if (isPaletteCollapsed == paletteCollapsed && isPanelCollapsed == panelCollapsed)
+        return;
+    paletteCollapsed = isPaletteCollapsed;
+    panelCollapsed = isPanelCollapsed;
+    paletteTab.setCollapsed (paletteCollapsed);
+    panelTab.setCollapsed (panelCollapsed);
+    const auto before = canvas.getBounds();
+    resized();
+    if (before.getWidth() > 0.0f)  // the canvas's left edge moved, the boxes don't
+        canvas.setOffset (canvas.getOffset() + yup::Point<float> (before.getX() - canvas.getX(), 0.0f));
+}
+
+bool RigEditor::setFocusKey (const std::string& id, char key)
+{
+    auto& model = session.getModelForEdit();
+    if (preview != nullptr || ! focuskeys::assign (model.getTree(), model.getUndoManager(), id, key))
+        return false;
+    session.commit (false);  // only the editor uses it
+    rebuild();
+    return true;
+}
+
+void RigEditor::focus (const std::string& id)
+{
+    if (session.getRevision() != shownRevision)
+        rebuild();  // hidden editors don't update: the boxes may be stale
+    canvas.setSelection ({ id });
+    canvas.focusOn (id);
+    canvas.flash ({ id });
+    canvas.takeKeyboardFocus();
+}
+
+void RigEditor::showBoxMenu (const std::string& id, yup::Point<float> screen)
+{
+    const auto block = shown().findNode (yup::String (id));
+    if (! block.isValid())
+        return;
+    const char key = focuskeys::keyOf (block);
+    menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
+    menu->addItem (key != 0 ? "Quick-focus key (" + yup::String (std::string (1, key)) + ")..." : yup::String ("Quick-focus key..."), 1);
+    if (key != 0)
+        menu->addItem ("Remove quick-focus key", 2);
+    menu->show ([this, id] (int chosen)
+    {
+        if (chosen == 1 && onAskFocusKey)
+            onAskFocusKey (id);
+        else if (chosen == 2)
+            setFocusKey (id, 0);
+    });
 }
 
 void RigEditor::setPaneZooms (float paletteScale, float panelScale)
@@ -186,9 +244,18 @@ void RigEditor::tidy()
 void RigEditor::resized()
 {
     auto area = getLocalBounds();
-    zoom::setBounds (palette, area.removeFromLeft (std::round (palette.getPreferredWidth() * paletteZoom)), paletteZoom);
+    palette.setVisible (! paletteCollapsed);
+    if (! paletteCollapsed)
+        zoom::setBounds (palette, area.removeFromLeft (std::round (palette.getPreferredWidth() * paletteZoom)), paletteZoom);
+    paletteTab.setBounds (area.removeFromLeft (SideTab::width));
+    panelTab.setVisible (! panelExternal);
     if (! panelExternal)
-        zoom::setBounds (inspector, area.removeFromRight (std::round (240.0f * panelZoom)), panelZoom);
+    {
+        inspector.setVisible (! panelCollapsed);
+        if (! panelCollapsed)
+            zoom::setBounds (inspector, area.removeFromRight (std::round (240.0f * panelZoom)), panelZoom);
+        panelTab.setBounds (area.removeFromRight (SideTab::width));
+    }
     canvas.setBounds (area);
     if (shownRevision < 0)
         rebuild();
@@ -228,6 +295,7 @@ void RigEditor::rebuild()
             b.name = yup::String (name);
             b.nameSaysType = edits::nameSaysType (name, type);
             b.variant = yup::String (entry != nullptr ? entry->variant : prop (c, ids::variant));
+            b.key = focuskeys::keyOf (c);
             b.hasVariants = variantsOf (type).size() > 1;
             if (type == "Output")  // which device outputs: main vs monitor at a glance ("Output 3-4")
             {
@@ -392,11 +460,18 @@ bool RigEditor::handleKey (const yup::KeyPress& key)
         commit();
         canvas.setSelection ({ added.begin(), added.end() });
     }
+    else if (k == yup::KeyPress::textKKey)
+    {
+        if (const auto& sel = canvas.getSelection(); sel.size() == 1 && onAskFocusKey)
+            onAskFocusKey (*sel.begin());
+    }
     else if (k == yup::KeyPress::textRKey)
     {
         const auto& sel = canvas.getSelection();
         if (sel.size() == 1)
         {
+            if (onNeedPanel)
+                onNeedPanel();
             inspector.show (*sel.begin());
             inspector.openNameEditor();
         }

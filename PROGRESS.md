@@ -737,3 +737,26 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 **Gotchas.**
 - A gamepad control moved while Option is held for something else drops its block (Cmd+Z in Bindings).
 - A scratch copy of the app that includes `current.tubavfx.json` drives the real LED bell when it is plugged in: leave that file out.
+
+## Collapsible sidebars and quick-focus keys — 2026-12-26
+
+**Built.**
+- **Sidebars:** each has a strip on its canvas side (`app/ui/SideTab.h`); a click collapses it to that strip, or brings it back. Six, each remembered (`view-state.txt`): the three palettes,
+  the side panel (Inspector / settings, shared by the single views), the controller column, and Split view's right column. The boxes stay where they are on the screen.
+  Right-clicking a Target and Cmd+R open the side panel again if it is collapsed.
+- **Quick-focus keys** (`engine/graph/FocusKeys.h`): select a block, **Cmd+K** (or right-click it), then a letter but C or T, or a digit; Delete for none, Esc or a click to leave it. The key shows on a
+  cap at the box's left. Pressing it, from any view, shows the canvas the block is on, selects it, centres it if it was out of view and flashes it. One block per key over all three canvases.
+  Saved with the block (`focus_key`), so it comes along with the rig, bindings or visuals file.
+- **T (tap) and C (clear clips) work:** they compared `getTextCharacter()`, which is SDL's scancode (YUP_UPSTREAM). Plain keys also work with nothing focused (at launch, after Esc in a text box).
+
+**Checked.** All tests on the Mac (in shards; `Link.*` and the timed ones alone), `canvas-fps`. In a scratch copy of the human's rig, light and dark: all of the above but the Visuals' keys, Delete and T's tempo
+(`--no-audio` always shows 120). Not run: `rtsan`, `swap-test` (no DSP changed). Not on the Pi.
+
+**Try.** `just run`: click the strips. Select your drum looper, Cmd+K, D; go to Perform, press D.
+
+**Gotchas.**
+- A build from before today refuses a Rig file with a quick-focus key (its schema knows no `focus_key`); exports for the player leave the Rig's out.
+- `focus_key` is a property of a binding block that is not a setting: code that lists settings skips it (`BindingDescription::fromModel`, ControlHandler).
+- Several blocks with one key (an undo, files loaded one by one): each press goes to the next. A pasted copy has no key.
+- Right-clicking a Target still shows its Rig block: Cmd+K is the way to give a Target a key.
+- New plain-key shortcuts go in `MainComponent::keyDown` through `characterOf`, and must be refused by `focuskeys::normalise`.

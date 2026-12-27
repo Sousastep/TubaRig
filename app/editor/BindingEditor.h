@@ -5,7 +5,9 @@
 #include "app/canvas/Palette.h"
 #include "app/editor/BindingSettingsPanel.h"
 #include "app/editor/BlockDocument.h"
+#include "app/ui/SideTab.h"
 #include "engine/bindings/BindingEdits.h"
+#include "engine/graph/FocusKeys.h"
 
 #include <map>
 #include <set>
@@ -21,6 +23,7 @@ namespace tubarig
     the Rig editor (Delete, cmd+Z / shift+cmd+Z, cmd+C/X/V, cmd+A, cmd+Y align, shift+opt+cmd+H / V
     distribute). Hovering a port shows what it is for. Right-clicking a Target selects the Rig block it
     drives and marks the parameter in the Inspector. Cmd+C also copies the blocks' text.
+    Cmd+K gives the selected block a quick-focus key.
 
     The Visuals canvas (PLAN_VFX 14c) is a second one of these, on a VisualsDocument: its own palette, no
     Learn, and right-clicking a block that reads the Rig selects what it reads. */
@@ -52,6 +55,8 @@ public:
 
     /** Pans the canvas to these blocks (when it's showing) and flashes them. */
     void highlight (const std::set<std::string>& ids);
+    /** A quick-focus key: selects this block, centres it if it is out of view, and flashes it. */
+    void focus (const std::string& id);
     /** Called after a Learn drop (e.g. to show a status line). */
     std::function<void (const yup::String& what)> onLearned;
     /** Right-click on a Target, or on what reads the Rig on the Visuals canvas: that Rig block (its
@@ -72,6 +77,20 @@ public:
     /** Split view: the settings panel is laid out by the main window; false takes it back. */
     void setPanelExternal (bool external);
 
+    /** Which of its sidebars are collapsed to their strips: the palette, and the side panel (laid
+        out here only outside Split view). The boxes stay where they are on the screen. */
+    void setCollapsed (bool paletteCollapsed, bool panelCollapsed);
+    /** A sidebar's strip was clicked. */
+    std::function<void()> onTogglePalette, onTogglePanel;
+
+    /** Asks for a quick-focus key for this block (Cmd+K, the block's menu); the main window reads it. */
+    std::function<void (const std::string& id)> onAskFocusKey;
+    /** The blocks shown with this quick-focus key. */
+    std::vector<std::string> blocksWithKey (char key) const { return focuskeys::blocksWith (shown().getTree(), key); }
+    /** Gives the block the key (0: none), taking it from any other here; "" only takes it. One undo
+        step. False if nothing changed. */
+    bool setFocusKey (const std::string& id, char key);
+
     /** The palette's and the settings panel's zoom (Cmd+= / Cmd+- over them). */
     void setPaneZooms (float paletteZoom, float panelZoom);
 
@@ -91,6 +110,7 @@ private:
     void commit();
     bool handleKey (const yup::KeyPress& key);
     void paintValues (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
+    void showBoxMenu (const std::string& id, yup::Point<float> screen);
     void showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen);
     yup::Point<float> learnSpot (bool source) const;
     /** learnt: dropped by Learn, so it is revealed and flashed. */
@@ -107,9 +127,11 @@ private:
     BlockDocument& document;
     bool panelExternal = false;
     float paletteZoom = 1.0f, panelZoom = 1.0f;
+    bool paletteCollapsed = false, panelCollapsed = false;
     Canvas canvas;
     BindingSettingsPanel settings;
     Palette palette;
+    SideTab paletteTab, panelTab { "Settings", false };
     int shownRevision = -1;
     const RigModel* previewRig = nullptr;  // the candidate's rig: its names
     const RigModel& shownRig() const { return preview != nullptr && previewRig != nullptr ? *previewRig : session.getModel(); }

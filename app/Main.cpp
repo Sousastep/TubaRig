@@ -20,6 +20,7 @@
 #include "shared/io/OscOutput.h"
 #include "app/editor/BindingEditor.h"
 #include "app/editor/RigEditor.h"
+#include "app/ui/SideTab.h"
 #include "engine/graph/RigEdits.h"
 #include "app/ui/BellPreview.h"
 #include "app/ui/GainStrip.h"
@@ -254,11 +255,23 @@ public:
                     safe->setSplit (true);
                 if (safe->split && safe->view != View::rig)
                     safe->setActiveSplitView (View::rig);
+                if (! param.empty())
+                    safe->openSidePanel();  // the parameter is marked there
                 safe->rigEditor.select (node, param);
             });
         };
         bindingEditor.onShowRigBlock = showRigBlock;
         visualsEditor.onShowRigBlock = showRigBlock;
+        rigEditor.onNeedPanel = [this] { openSidePanel(); };
+        rigEditor.onTogglePalette = [this] { toggleSidebar (rigPaletteBar); };
+        bindingEditor.onTogglePalette = [this] { toggleSidebar (bindingPaletteBar); };
+        visualsEditor.onTogglePalette = [this] { toggleSidebar (visualsPaletteBar); };
+        rigEditor.onTogglePanel = bindingEditor.onTogglePanel = visualsEditor.onTogglePanel = [this] { toggleSidebar (panelBar); };
+        columnTab.onClick = [this] { toggleSidebar (split ? splitColumnBar : columnBar); };
+        addAndMakeVisible (columnTab);
+        rigEditor.onAskFocusKey = [this] (const std::string& id) { askFocusKey (View::rig, id); };
+        bindingEditor.onAskFocusKey = [this] (const std::string& id) { askFocusKey (View::bindings, id); };
+        visualsEditor.onAskFocusKey = [this] (const std::string& id) { askFocusKey (View::visuals, id); };
         rigEditor.onPaletteHelp = [this] (bool showing) { showPaletteHelpFor (View::rig, showing); };
         bindingEditor.onPaletteHelp = [this] (bool showing) { showPaletteHelpFor (View::bindings, showing); };
         rigEditor.getInspector().outputPairNames = [this] { return audio.getOutputPairNames(); };
@@ -373,7 +386,17 @@ public:
         auto area = getLocalBounds();
         layoutToolbar (area.removeFromTop (toolbarHeight).reduced (8.0f, 6.0f));
 
-        auto right = area.removeFromRight (rightColumn);
+        // The right column: collapsed, only its strip stays (in Split view it holds the side panel)
+        const bool columnShown = ! collapsed[split ? splitColumnBar : columnBar];
+        auto right = area.removeFromRight (columnShown ? rightColumn : 0.0f);
+        columnTab.setBounds (area.removeFromRight (SideTab::width));
+        columnTab.setName (split ? "Inspector" : "Controller");
+        columnTab.setCollapsed (! columnShown);
+        gainStrip.setVisible (view == View::perform || columnShown);
+        gamepadView.setVisible (! split && columnShown);
+        midiMonitor.setVisible (! split && columnShown);
+        updateBellPreview();
+        updateSidePanel();
         const float strip = 230.0f;
         rigEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
         bindingEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
@@ -465,6 +488,61 @@ public:
         return true;
     }
 
+    /** The letter (upper case), digit (the keypad's too) or sign on a key; 0 for any other key. From the
+        key: KeyPress::getTextCharacter() is SDL's scancode in YUP's SDL windows (YUP_UPSTREAM). */
+    static char32_t characterOf (const yup::KeyPress& key)
+    {
+        const int k = key.getKey();
+        if (k >= yup::KeyPress::kp0Key && k <= yup::KeyPress::kp9Key)
+            return static_cast<char32_t> (U'0' + (k - yup::KeyPress::kp0Key));
+        return k > ' ' && k < 127 ? static_cast<char32_t> (k) : U'\0';
+    }
+
+    /** A key press before anything else sees it: while a block waits for its quick-focus key, that key
+        (Delete: none; Esc: leave it as it was). True if it was used. */
+    bool takeFocusKey (const yup::KeyPress& key)
+    {
+        if (! awaitingKey)
+            return false;
+        const auto mods = key.getModifiers();
+        const int k = key.getKey();
+        const bool remove = k == yup::KeyPress::backspaceKey || k == yup::KeyPress::deleteKey;
+        const char chosen = focuskeys::normalise (characterOf (key));
+        if (mods.isCommandDown() || mods.isControlDown() || mods.isAltDown())
+        {
+            endFocusKey();
+            return false;  // another shortcut
+        }
+        if (k == yup::KeyPress::escapeKey)
+        {
+            endFocusKey();
+            flash ("Quick-focus key: no change");
+        }
+        else if (remove || chosen != 0)
+        {
+            const auto [v, id] = *awaitingKey;
+            endFocusKey();
+            if (! remove)
+                for (const auto other : { View::rig, View::bindings, View::visuals })
+                    if (other != v)
+                        withEditor (other, [&] (auto& e) { e.setFocusKey ({}, chosen); });  // one block per key
+            withEditor (v, [&, block = id] (auto& e) { e.setFocusKey (block, remove ? '\0' : chosen); });
+            flash (remove ? yup::String ("Quick-focus key removed") : "Press " + yup::String (std::string (1, chosen)) + " to come back to this block");
+        }
+        else if (characterOf (key) != 0)
+            flash ("Not that one: a letter but C or T, or a digit");
+        return true;
+    }
+
+    /** Stops waiting for a quick-focus key (also on any click). */
+    void endFocusKey()
+    {
+        if (! awaitingKey)
+            return;
+        withEditor (awaitingKey->first, [] (auto& e) { e.getCanvas().setAwaitingKey ({}); });
+        awaitingKey.reset();
+    }
+
     /** Another window covers the pointer: no block is pointed at any more. */
     void endCanvasHover (const yup::MouseEvent& e)
     {
@@ -485,25 +563,25 @@ public:
             setActiveSplitView (View::bindings);
     }
 
-    /** T taps the tempo; C clears every red clip indicator (the Gain Strip's and the blocks'
+    /** A quick-focus key brings its block into view. T taps the tempo; C clears every red clip indicator (the Gain Strip's and the blocks'
         meters'). The canvas and the other views pass unused keys up to here. */
     bool keyDown (const yup::KeyPress& key, const yup::Point<float>&) override
     {
         const auto mods = key.getModifiers();
         if (mods.isCommandDown() || mods.isControlDown() || mods.isAltDown())
             return false;
-        const auto c = key.getTextCharacter();
-        if (c == U't' || c == U'T')
+        const auto c = characterOf (key);
+        if (c == U'T')
         {
             transportBar.tap();
             return true;
         }
-        if (c == U'c' || c == U'C')
+        if (c == U'C')
         {
             clearClipIndicators();
             return true;
         }
-        return false;
+        return focusByKey (focuskeys::normalise (c));
     }
 
     /** Auto Gain blocks: say when one starts listening, and write a finished calibration's Gain
@@ -544,7 +622,6 @@ public:
         g.setStrokeWidth (1.0f);
         g.setStrokeColor (colors.ink);
         g.strokeLine (0.0f, toolbarHeight, getWidth(), toolbarHeight);
-        g.strokeLine (getWidth() - rightColumn - 0.5f, toolbarHeight, getWidth() - rightColumn - 0.5f, getHeight());
         if (split && view != View::perform)
         {
             const float x = rigEditor.getRight() + 0.5f;
@@ -596,6 +673,9 @@ public:
         const auto t = yup::StringArray::fromTokens (viewStateFile().loadFileAsString(), true);
         if (keepVisualsCentred || t.size() < 8)
             visualsEditor.centreNextRebuild();  // no saved scroll yet: once its canvas has its size
+        for (int i = 0; i < numSidebars && 8 + i < t.size(); ++i)
+            collapsed[i] = t[8 + i] == "1";
+        applySidebars();  // before the scroll: it moves the canvases
         if (t.size() < 6)
             return;
         if (! keepRigCentred)
@@ -625,11 +705,84 @@ private:
     enum Pane { palettePane, rigCanvasPane, bindingCanvasPane, performPane, inspectorPane, visualsCanvasPane, numPanes };
     float zooms[numPanes] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
 
+    // Collapsed sidebars, saved in view-state.txt. panelBar: the Inspector or settings beside a single
+    // canvas; columnBar: the controller, bell and Gain Strip; splitColumnBar: Split view's right
+    // column, which holds the side panel.
+    enum Sidebar { rigPaletteBar, bindingPaletteBar, visualsPaletteBar, panelBar, columnBar, splitColumnBar, numSidebars };
+    bool collapsed[numSidebars] = {};
+    SideTab columnTab { "Controller", false };
+
+    void applySidebars()
+    {
+        rigEditor.setCollapsed (collapsed[rigPaletteBar], collapsed[panelBar]);
+        bindingEditor.setCollapsed (collapsed[bindingPaletteBar], collapsed[panelBar]);
+        visualsEditor.setCollapsed (collapsed[visualsPaletteBar], collapsed[panelBar]);
+        resized();
+        repaint();
+    }
+
+    void toggleSidebar (Sidebar s)
+    {
+        collapsed[s] = ! collapsed[s];
+        if (view != View::perform)
+            getShownCanvas().takeKeyboardFocus();  // not a text box that is about to hide
+        applySidebars();
+    }
+
+    /** Shows the side panel if it is collapsed: something in it is about to be pointed at. */
+    void openSidePanel()
+    {
+        if (const auto s = split ? splitColumnBar : panelBar; collapsed[s])
+            toggleSidebar (s);
+    }
+
+    // Quick-focus keys (engine/graph/FocusKeys.h)
+    std::optional<std::pair<View, std::string>> awaitingKey;  // the block whose key is being chosen
+
+    template <typename Function>
+    void withEditor (View v, Function&& f)
+    {
+        if (v == View::rig)
+            f (rigEditor);
+        else
+            f (v == View::visuals ? visualsEditor : bindingEditor);
+    }
+
+    void askFocusKey (View v, const std::string& id)
+    {
+        endFocusKey();
+        awaitingKey = { v, id };
+        withEditor (v, [&] (auto& e) { e.getCanvas().setAwaitingKey (id); });
+        flash ("Press the block's quick-focus key: a letter (not C or T) or a digit; Delete for none");
+    }
+
+    /** Brings the block with this key into view, on whichever canvas it is. Several (after an undo, or
+        files loaded one by one): in turns. False if there is none. */
+    bool focusByKey (char key)
+    {
+        std::vector<std::pair<View, std::string>> found;
+        for (const auto v : { View::rig, View::bindings, View::visuals })
+            withEditor (v, [&] (auto& e) { for (const auto& id : e.blocksWithKey (key)) found.push_back ({ v, id }); });
+        if (found.empty())
+            return false;
+        std::size_t next = 0;
+        for (std::size_t i = 0; i < found.size(); ++i)
+            if (found[i].first == view)
+                withEditor (view, [&] (auto& e) { if (e.getCanvas().getSelection() == std::set<std::string> { found[i].second }) next = (i + 1) % found.size(); });
+        const auto& [v, id] = found[next];
+        if (split && v != View::visuals)
+            setActiveSplitView (v);
+        else if (view != v)
+            showView (v);
+        withEditor (v, [&, block = id] (auto& e) { e.focus (block); });
+        return true;
+    }
+
     static yup::File zoomFile() { return AudioEngine::getSettingsDirectory().getChildFile ("ui-zoom.txt"); }
     static yup::File viewStateFile() { return AudioEngine::getSettingsDirectory().getChildFile ("view-state.txt"); }
     bool viewStateRestored = false;
 
-    /** "<view> <split|single> <rig x> <rig y> <bindings x> <bindings y> <visuals x> <visuals y>" (canvas scroll offsets). */
+    /** "<view> <split|single> <rig x> <rig y> <bindings x> <bindings y> <visuals x> <visuals y> <collapsed 0|1, per Sidebar>" (canvas scroll offsets). */
     void saveViewState()
     {
         const auto r = rigEditor.getCanvas().getOffset(), b = bindingEditor.getCanvas().getOffset(), x = visualsEditor.getCanvas().getOffset();
@@ -637,6 +790,8 @@ private:
         text << (view == View::bindings ? "bindings" : view == View::visuals ? "visuals" : view == View::perform ? "perform" : "rig") << " " << (split ? "split" : "single") << " "
              << yup::String (r.getX(), 1) << " " << yup::String (r.getY(), 1) << " " << yup::String (b.getX(), 1) << " "
              << yup::String (b.getY(), 1) << " " << yup::String (x.getX(), 1) << " " << yup::String (x.getY(), 1);
+        for (const bool c : collapsed)
+            text << (c ? " 1" : " 0");
         const auto file = viewStateFile();
         file.getParentDirectory().createDirectory();
         file.replaceWithText (text);
@@ -698,18 +853,14 @@ private:
         rigEditor.setVisible (v == View::rig || split);
         bindingEditor.setVisible (v == View::bindings || split);
         visualsEditor.setVisible (v == View::visuals);
-        updateBellPreview();
         activeBindings.setVisible (v == View::perform);
-        gamepadView.setVisible (! split);
-        midiMonitor.setVisible (! split);
-        updateSidePanel();
         updateViewButtons();
         resized();
         repaint();
     }
 
     /** The bell's preview: beside the Visuals canvas, and in Perform once there are visuals. */
-    void updateBellPreview() { bellPreview.setVisible (view == View::visuals || (view == View::perform && ! rig.getVisuals().isEmpty())); }
+    void updateBellPreview() { bellPreview.setVisible (! collapsed[columnBar] && (view == View::visuals || (view == View::perform && ! rig.getVisuals().isEmpty()))); }
 
     /** Split view: shows the active editor's side panel, or the one whose palette (or, with
         nothing selected, canvas block) is pointed at. */
@@ -718,8 +869,9 @@ private:
         if (! split)
             return;
         const auto shown = paletteHelpView.value_or (view);
-        rigEditor.getInspector().setVisible (shown == View::rig);
-        bindingEditor.getSettingsPanel().setVisible (shown == View::bindings);
+        const bool open = ! collapsed[splitColumnBar];
+        rigEditor.getInspector().setVisible (open && shown == View::rig);
+        bindingEditor.getSettingsPanel().setVisible (open && shown == View::bindings);
     }
 
     /** Split view: pointing at a block in either palette or canvas shows its help, without making that editor active
@@ -1708,6 +1860,8 @@ public:
 
     bool keyDownFiltered (yup::Component& root, const yup::KeyPress& key, const yup::Point<float>& position) override
     {
+        if (content.getTopLevelComponent() == &root && content.takeFocusKey (key))
+            return true;
         const auto mods = key.getModifiers();
         if (! mods.isCommandDown() || mods.isAltDown() || mods.isControlDown())
             return false;
@@ -1732,7 +1886,10 @@ public:
                 return true;
             }
         if (type == InputEventType::mouseDown)
+        {
+            content.endFocusKey();
             content.noteMouseDown (content.getLocalPoint (&root, event.getPosition()));
+        }
         return false;  // the click goes on as usual
     }
 
@@ -1769,6 +1926,12 @@ public:
     }
 
     void moved() override { noteBounds(); }
+
+    /** With nothing focused (at launch, after Esc in a text box) YUP sends keys to the window itself. */
+    bool keyDown (const yup::KeyPress& key, const yup::Point<float>& position) override
+    {
+        return content.keyDown (key, position) || yup::DocumentWindow::keyDown (key, position);
+    }
 
     void userTriedToCloseWindow() override
     {

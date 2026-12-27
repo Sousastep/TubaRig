@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "RigEdits.h"
+#include "engine/graph/FocusKeys.h"
 #include "engine/graph/descriptions/Descriptions.h"
 
 #include "engine/graph/BlockRegistry.h"
@@ -663,6 +664,7 @@ std::vector<std::string> pasteBlocks (RigModel& model, const Clip& clip, float d
         {
             auto tx = copy.beginTransaction();
             tx.setProperty (ids::id, yup::String (newId));
+            tx.removeProperty (focuskeys::property);  // the original keeps it
             tx.setProperty (ids::x, static_cast<double> (copy.getProperty (ids::x)) + static_cast<double> (dx));
             tx.setProperty (ids::y, static_cast<double> (copy.getProperty (ids::y)) + static_cast<double> (dy));
         }

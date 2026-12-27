@@ -2,6 +2,7 @@
 #include "PlayerExport.h"
 
 #include "engine/dsp/SampleFile.h"
+#include "engine/graph/FocusKeys.h"
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
@@ -123,6 +124,7 @@ yup::Result fill (const Performance& performance, const yup::File& presetDirecto
     RigModel rig;
     if (auto r = RigModel::fromJsonString (performance.rig.toJsonString(), rig); r.failed())
         return r;
+    focuskeys::removeAll (rig.getTree());  // no canvas there; a player from before them would refuse the rig
     if (auto r = copier.collect (rig, {}); r.failed())
         return r;
 
@@ -144,6 +146,7 @@ yup::Result fill (const Performance& performance, const yup::File& presetDirecto
             copier.noteMissing ("preset " + name.toStdString());
             continue;
         }
+        focuskeys::removeAll (preset.getTree());
         if (auto r = copier.collect (preset, "../"); r.failed())
             return r;
         const auto folder = report.folder.getChildFile ("presets");

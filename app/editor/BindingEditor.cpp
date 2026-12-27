@@ -84,10 +84,15 @@ BindingEditor::BindingEditor (RigSession& s, BlockDocument& d)
         }
         return sections;
     }())
+    , paletteTab (d.isVisuals() ? "Visuals" : "Bindings", true)
 {
     addAndMakeVisible (palette);
     addAndMakeVisible (canvas);
     addAndMakeVisible (settings);
+    addAndMakeVisible (paletteTab);
+    addAndMakeVisible (panelTab);
+    paletteTab.onClick = [this] { if (onTogglePalette) onTogglePalette(); };
+    panelTab.onClick = [this] { if (onTogglePanel) onTogglePanel(); };
 
     canvas.canConnect = [this] (const std::string& from, int fp, const std::string& to, int tp)
     { return bedits::canWire (document.get(), from, fp, to, tp); };
@@ -155,13 +160,16 @@ BindingEditor::BindingEditor (RigSession& s, BlockDocument& d)
     };
     canvas.onKey = [this] (const yup::KeyPress& key) { return handleKey (key); };
     canvas.onBackgroundMenu = [this] (yup::Point<float> pos, yup::Point<float> screen) { showAddMenu (pos, screen); };
-    canvas.onBoxMenu = [this] (const std::string& id, yup::Point<float>)
+    canvas.onBoxMenu = [this] (const std::string& id, yup::Point<float> screen)
     {
         const auto block = shown().findBlock (yup::String (id));
-        if (! block.isValid() || (prop (block, bids::type) != "Target" && ! document.isVisuals()) || ! onShowRigBlock)
+        if (! block.isValid())
             return;
-        if (const auto node = block.getProperty ("node").toString().toStdString(); ! node.empty())
+        const auto node = block.getProperty ("node").toString().toStdString();
+        if ((prop (block, bids::type) == "Target" || document.isVisuals()) && onShowRigBlock && ! node.empty())
             onShowRigBlock (node, block.getProperty ("param").toString().toStdString());
+        else
+            showBoxMenu (id, screen);
     };
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintValues (g, box, r); };
     canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
@@ -187,6 +195,59 @@ void BindingEditor::setPanelExternal (bool external)
     if (! external)
         addAndMakeVisible (settings);
     resized();
+}
+
+void BindingEditor::setCollapsed (bool isPaletteCollapsed, bool isPanelCollapsed)
+{
+    if (isPaletteCollapsed == paletteCollapsed && isPanelCollapsed == panelCollapsed)
+        return;
+    paletteCollapsed = isPaletteCollapsed;
+    panelCollapsed = isPanelCollapsed;
+    paletteTab.setCollapsed (paletteCollapsed);
+    panelTab.setCollapsed (panelCollapsed);
+    const auto before = canvas.getBounds();
+    resized();
+    if (before.getWidth() > 0.0f)  // the canvas's left edge moved, the boxes don't
+        canvas.setOffset (canvas.getOffset() + yup::Point<float> (before.getX() - canvas.getX(), 0.0f));
+}
+
+bool BindingEditor::setFocusKey (const std::string& id, char key)
+{
+    auto& model = document.getForEdit();
+    if (preview != nullptr || ! focuskeys::assign (model.getTree(), model.getUndoManager(), id, key))
+        return false;
+    document.commit (false);  // only the editor uses it
+    rebuild();
+    return true;
+}
+
+void BindingEditor::focus (const std::string& id)
+{
+    if (document.getRevision() != shownRevision)
+        rebuild();  // hidden editors don't update: the boxes may be stale
+    canvas.setSelection ({ id });
+    canvas.focusOn (id);
+    canvas.flash ({ id });
+    canvas.takeKeyboardFocus();
+}
+
+void BindingEditor::showBoxMenu (const std::string& id, yup::Point<float> screen)
+{
+    const auto block = shown().findBlock (yup::String (id));
+    if (! block.isValid())
+        return;
+    const char key = focuskeys::keyOf (block);
+    menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
+    menu->addItem (key != 0 ? "Quick-focus key (" + yup::String (std::string (1, key)) + ")..." : yup::String ("Quick-focus key..."), 1);
+    if (key != 0)
+        menu->addItem ("Remove quick-focus key", 2);
+    menu->show ([this, id] (int chosen)
+    {
+        if (chosen == 1 && onAskFocusKey)
+            onAskFocusKey (id);
+        else if (chosen == 2)
+            setFocusKey (id, 0);
+    });
 }
 
 void BindingEditor::setPaneZooms (float paletteScale, float panelScale)
@@ -228,9 +289,18 @@ void BindingEditor::resized()
 {
     auto area = getLocalBounds();
     area.removeFromBottom (statusHeight);
-    zoom::setBounds (palette, area.removeFromLeft (std::round (palette.getPreferredWidth() * paletteZoom)), paletteZoom);
+    palette.setVisible (! paletteCollapsed);
+    if (! paletteCollapsed)
+        zoom::setBounds (palette, area.removeFromLeft (std::round (palette.getPreferredWidth() * paletteZoom)), paletteZoom);
+    paletteTab.setBounds (area.removeFromLeft (SideTab::width));
+    panelTab.setVisible (! panelExternal);
     if (! panelExternal)
-        zoom::setBounds (settings, area.removeFromRight (std::round (240.0f * panelZoom)), panelZoom);
+    {
+        settings.setVisible (! panelCollapsed);
+        if (! panelCollapsed)
+            zoom::setBounds (settings, area.removeFromRight (std::round (240.0f * panelZoom)), panelZoom);
+        panelTab.setBounds (area.removeFromRight (SideTab::width));
+    }
     canvas.setBounds (area);
     if (shownRevision < 0)
         rebuild();
@@ -291,6 +361,7 @@ void BindingEditor::rebuild()
             b.pos = { static_cast<float> (static_cast<double> (c.getProperty (bids::x))), static_cast<float> (static_cast<double> (c.getProperty (bids::y))) };
             b.numInputs = info != nullptr ? static_cast<int> (info->inputs.size()) : 0;
             b.numOutputs = info != nullptr ? static_cast<int> (info->outputs.size()) : 0;
+            b.key = focuskeys::keyOf (c);
             b.error = std::find (unresolved.begin(), unresolved.end(), b.id) != unresolved.end();
             boxes.push_back (std::move (b));
         }
@@ -508,6 +579,11 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
         const auto added = bedits::pasteBlocks (model, clipboard, d, d);
         commit();
         canvas.setSelection ({ added.begin(), added.end() });
+    }
+    else if (k == yup::KeyPress::textKKey)
+    {
+        if (const auto& sel = canvas.getSelection(); sel.size() == 1 && onAskFocusKey)
+            onAskFocusKey (*sel.begin());
     }
     else if (k == yup::KeyPress::textAKey)
     {

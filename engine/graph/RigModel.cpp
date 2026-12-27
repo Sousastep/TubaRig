@@ -20,6 +20,7 @@ const char* schemaJson = R"({
         "type": { "type": "string", "required": true },
         "variant": { "type": "string", "default": "" },
         "name": { "type": "string", "default": "" },
+        "focus_key": { "type": "string", "default": "" },
         "x": { "type": "number", "default": 0 },
         "y": { "type": "number", "default": 0 }
       },

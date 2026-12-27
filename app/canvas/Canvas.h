@@ -29,6 +29,7 @@ struct CanvasBox
     bool nameSaysType = false;  // the name holds the label ("Drum delay"): the label isn't repeated
     /** What comes before the variant: "Drum Delay". */
     yup::String heading() const { return name.isEmpty() ? label : (nameSaysType ? name : name + " " + label); }
+    char key = 0;  // its quick-focus key, on a cap at its left (0: none)
     bool error = false;  // drawn red (e.g. a binding Target whose parameter is gone)
 };
 
@@ -114,6 +115,12 @@ public:
     /** Pans just enough (at the current zoom) that these boxes show with a margin; nothing if
         they already do or the canvas has no size. Learn calls it for the blocks it drops. */
     void reveal (const std::set<std::string>& ids);
+
+    /** Brings one box into view (a quick-focus key): centred, unless all of it already shows. */
+    void focusOn (const std::string& id);
+
+    /** Shows "?" on this box's key cap while its quick-focus key is being chosen ("": none). */
+    void setAwaitingKey (std::string id) { awaitingKey = std::move (id); repaint(); }
 
     /** Draws the eye to these boxes, also from the corner of it: a wide glow and a thick ring in
         the focus colour that pulse, with rings closing in on them, then fade (app/ui/Flash.h;
@@ -257,6 +264,8 @@ private:
     std::map<std::string, double> flashes;  // box id -> flash start (ms, getMillisecondCounterHiRes)
     bool readOnlyMode = false;
     std::set<std::string> marked;
+    std::string awaitingKey;
+    void paintKeyCap (yup::Graphics& g, const CanvasBox& box) const;
     void paintFlashes (yup::Graphics& g) const;
     void paintGlows (yup::Graphics& g) const;  // a flash's part under the boxes
     void paintPortHighlight (yup::Graphics& g, const PortHit& port, const yup::Color& colour) const;

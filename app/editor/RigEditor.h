@@ -8,9 +8,11 @@
 #include "app/canvas/Canvas.h"
 #include "app/canvas/Palette.h"
 #include "app/editor/Inspector.h"
+#include "app/ui/SideTab.h"
 #include "shared/MeterBank.h"
 #include "engine/blocks/Delay/LooperBlock.h"
 #include "engine/blocks/Performance/OverdubLooperBlock.h"
+#include "engine/graph/FocusKeys.h"
 #include "engine/graph/RigEdits.h"
 
 namespace tubarig
@@ -23,7 +25,7 @@ namespace tubarig
     underlined variant for the variant dropdown (a hot-swap). Right-click the background
     for an Add menu. The inspector on the right edits the selected block's parameters.
     cmd+Z / shift+cmd+Z undo and redo; cmd+C, cmd+X, cmd+V copy, cut and paste blocks; cmd+Y
-    aligns the selected blocks, cmd+R names the selected one (as clicking its title in the inspector), shift+opt+cmd+H / V distributes them (as in Max). Every edit goes through edits:: (engine/graph/RigEdits.h) and
+    aligns the selected blocks, cmd+R names the selected one (as clicking its title in the inspector), cmd+K gives it a quick-focus key, shift+opt+cmd+H / V distributes them (as in Max). Every edit goes through edits:: (engine/graph/RigEdits.h) and
     RigSession::commit(), so the engine crossfades it while playing. Thin in/out meter
     bars sit beside each box. */
 class RigEditor final : public yup::Component
@@ -50,6 +52,8 @@ public:
     /** Selects this block (the Inspector shows it), pans to it and flashes it; false if the
         shown rig has no such block. */
     bool select (const std::string& id, const std::string& param = {});  // param: marked in the Inspector too
+    /** A quick-focus key: selects this block, centres it if it is out of view, and flashes it. */
+    void focus (const std::string& id);
 
     /** Shows a candidate read-only (PLAN_CAPTURE 12e): its blocks and cords, `marked` ringed,
         no meters, the inspector locked; nullptr shows the live rig again. Call it again (same
@@ -67,6 +71,22 @@ public:
     /** Split view: the inspector is laid out by the main window (beside both canvases); false
         takes it back. */
     void setPanelExternal (bool external);
+
+    /** Which of its sidebars are collapsed to their strips: the palette, and the side panel (laid
+        out here only outside Split view). The boxes stay where they are on the screen. */
+    void setCollapsed (bool paletteCollapsed, bool panelCollapsed);
+    /** A sidebar's strip was clicked. */
+    std::function<void()> onTogglePalette, onTogglePanel;
+
+    /** Asks for a quick-focus key for this block (Cmd+K, the block's menu); the main window reads it. */
+    std::function<void (const std::string& id)> onAskFocusKey;
+    /** The blocks shown with this quick-focus key. */
+    std::vector<std::string> blocksWithKey (char key) const { return focuskeys::blocksWith (shown().getTree(), key); }
+    /** Gives the block the key (0: none), taking it from any other here; "" only takes it. One undo
+        step. False if nothing changed. */
+    bool setFocusKey (const std::string& id, char key);
+    /** Cmd+R is about to use the inspector: the main window opens it if it is collapsed. */
+    std::function<void()> onNeedPanel;
 
     /** The palette's and the inspector's zoom (Cmd+= / Cmd+- over them). */
     void setPaneZooms (float paletteZoom, float panelZoom);
@@ -88,6 +108,7 @@ private:
     void dropFromPalette (const std::string& type, const std::string& variant, yup::Point<float> canvasScreen);
     void showVariantMenu (const std::string& id, yup::Rectangle<float> area);
     void showCordMenu (int cordIndex, yup::Point<float> screen);
+    void showBoxMenu (const std::string& id, yup::Point<float> screen);
     void showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen);
     bool handleKey (const yup::KeyPress& key);
     void paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
@@ -108,11 +129,13 @@ private:
     const RigModel& shown() const { return preview != nullptr ? *preview : session.getModel(); }
     bool panelExternal = false;
     float paletteZoom = 1.0f, panelZoom = 1.0f;
+    bool paletteCollapsed = false, panelCollapsed = false;
     unsigned shownOnsets = 0;
     double onsetFlashUntil = 0.0;
     Canvas canvas;
     Inspector inspector;
     Palette palette;
+    SideTab paletteTab { "Effects", true }, panelTab { "Inspector", false };
     int shownRevision = -1;
     bool centreFirst = true, centrePending = false;
     edits::Clip clipboard;

@@ -236,3 +236,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: `yup_FileChooser_mac.mm` sets `setCanCreateDirectories:YES` on the save panel only, so the panel for choosing a directory has no New Folder button. Choosing a folder for recordings is a usual moment to make one.
 - Our workaround: none; make the folder in Finder first (Takes window, Change folder...).
 - Suggested message: Could `browseForDirectory` call `[panel setCanCreateDirectories:YES]` on macOS, as the save panel does, so people can make a new folder there?
+
+## KeyPress::getTextCharacter() holds SDL's scancode, not a character
+- Kind: bug
+- Status: open
+- Upstream? yes
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: `toKeyPress` in `native/yup_WindowingUtilities_sdl.cpp` passes `static_cast<char32_t> (scancode)` as the KeyPress's text character, so `getTextCharacter()` for the T key is 23 (SDL_SCANCODE_T), not 't'. Our single-letter shortcuts (T, C) compared it with letters and never fired.
+- Our workaround: `MainComponent::characterOf` (`app/Main.cpp`) reads `getKey()`, which is the upper-case letter or the digit.
+- Suggested message: In the SDL windowing code, `toKeyPress` fills KeyPress's text character with the scancode, so `getTextCharacter()` never returns the typed character. Could it use the keycode (with shift applied), or 0 when there is no character?

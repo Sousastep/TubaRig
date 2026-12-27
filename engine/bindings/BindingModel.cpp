@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingModel.h"
 
+#include "engine/graph/FocusKeys.h"
 #include "engine/presets/PresetFile.h"
 #include "engine/presets/migrations/BindingMigrations.h"
 #include "engine/visuals/VisualBlocks.h"
@@ -174,7 +175,7 @@ BindingDescription BindingDescription::fromModel (const BindingModel& model)
                     b.id = value;
                 else if (name == bids::type)
                     b.type = value;
-                else if (name != bids::x && name != bids::y)
+                else if (name != bids::x && name != bids::y && name != focuskeys::property)
                     b.settings.values[name.toString().toStdString()] = value;
             }
             d.blocks.push_back (std::move (b));

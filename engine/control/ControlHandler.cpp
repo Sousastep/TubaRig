@@ -4,6 +4,7 @@
 
 #include "engine/bindings/BindingDescriptions.h"
 #include "engine/bindings/BindingEdits.h"
+#include "engine/graph/FocusKeys.h"
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/LayoutModels.h"
 #include "engine/graph/RigEdits.h"
@@ -571,7 +572,7 @@ Reply getBindings (const BindingModel& model, const RigModel& rig)
         for (int p = 0; p < b.getNumProperties(); ++p)
         {
             const auto name = b.getPropertyName (p);
-            if (name == bids::id || name == bids::type || name == bids::x || name == bids::y)
+            if (name == bids::id || name == bids::type || name == bids::x || name == bids::y || name == focuskeys::property)
                 continue;
             const auto value = b.getProperty (name);
             set (settings, name.toString().toRawUTF8(), value.isDouble() ? number (static_cast<double> (value)) : value);
@@ -2045,7 +2046,7 @@ var diffModels (const RigModel& fromRig, const BindingModel& fromBindings, const
         {
             std::map<std::string, std::string> m;
             for (int i = 0; i < t.getNumProperties(); ++i)
-                if (const auto name = t.getPropertyName (i); name != bids::id && name != bids::x && name != bids::y)
+                if (const auto name = t.getPropertyName (i); name != bids::id && name != bids::x && name != bids::y && name != focuskeys::property)
                     m[name.toString().toStdString()] = t.getProperty (name).toString().toStdString();
             return m;
         };
