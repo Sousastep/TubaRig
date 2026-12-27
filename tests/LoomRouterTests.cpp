@@ -57,7 +57,13 @@ void checkRoutes (const G& g)
         const auto end = g.sampleAtDistance (int (i), route->length + 1);
         checkPoint (end.position, pts.back().position);
         if (route->bundle >= 0)
+        {
             checkPoint (end.tangent, { 0, 1 });
+            // After departure, independent branches can cross on their way to different rows.
+            for (const auto& hit : g.runs()[i].crossings)
+                if (hit.t * route->length < route->branchDistance)
+                    EXPECT_NE (g.route (int (hit.other))->bundle, route->bundle);
+        }
     }
     EXPECT_EQ (g.routeSegmentCount(), total);
 }
@@ -284,19 +290,38 @@ TEST (LoomRouter, ShiftWholeBankAndRestore)
 {
     LoomRouter router;
     G g;
-    G::Box label { "label", { -12, 40, 2, 90 } };
+    G::Box label { "label", { -21, 40, 2, 90 } };
     g.rebuild ({ { "src", { -14.5f, -20, 29, 20 }, 1, 2 },
                  terminal ("a", -60, 240), terminal ("b", -30, 240),
                  terminal ("c", 30, 240), terminal ("d", 60, 240), label },
                { { "src", 0, "a", 0 }, { "src", 0, "b", 0 }, { "src", 1, "c", 0 }, { "src", 1, "d", 0 } }, 4, &router);
     const auto lane = [&] (int i) { return g.sampleAtDistance (i, g.route (i)->branchDistance).position; };
-    EXPECT_EQ (lane (0).x, -23);
+    // The leftmost trunk at -11 clears the actual label by 8, inside the halo.
+    EXPECT_EQ (lane (0).x, 1);
     EXPECT_EQ (lane (2).x - lane (1).x, 10);
     label.bounds = { -50, 35, 100, 120 };
     g.updateBoxes ({ label }, &router);
     compareRebuild (g);
+    // Both extremes hide two trunks. Prefer the left one on a tie.
     for (int i = 0; i < 4; ++i)
-        EXPECT_EQ (g.route (i)->bundle, -1);
+    {
+        ASSERT_GE (g.route (i)->bundle, 0);
+        EXPECT_EQ (g.route (i)->lane, i % 2);
+        EXPECT_EQ (g.runs()[std::size_t (i)].occlusions.empty(), i < 2);
+    }
+    EXPECT_EQ (lane (0).x, -59);
+    EXPECT_EQ (lane (3).x, -37);
+    checkRoutes (g);
+    // Complete coverage gives no advantage to shifting away from centre.
+    label.bounds = { -80, 60, 160, 40 };
+    g.updateBoxes ({ label }, &router);
+    compareRebuild (g);
+    EXPECT_EQ (lane (0).x, -11);
+    for (int i = 0; i < 4; ++i)
+    {
+        EXPECT_GE (g.route (i)->bundle, 0);
+        EXPECT_FALSE (g.runs()[std::size_t (i)].occlusions.empty());
+    }
     label.bounds.x = 100;
     g.updateBoxes ({ label }, &router);
     compareRebuild (g);
@@ -308,6 +333,27 @@ TEST (LoomRouter, ShiftWholeBankAndRestore)
     EXPECT_EQ (g.cordsTouching ({ -18, 0, 18, 85 }, "a"), (std::vector<int> { 1 }));
     EXPECT_EQ (g.nearestCord ({ -10, 6 }, 5, 0.35f), 1);
     EXPECT_EQ (g.nearestCord ({ -10, 6 }, 5, 0.35f, 0), 0);
+}
+
+TEST (LoomRouter, ClearanceAtSearchLimit)
+{
+    LoomRouter router;
+    G g;
+    G::Box label { "label", { 80, 165, 10, 20 } };
+    g.rebuild ({ terminal ("src", 0, 0), terminal ("a", -80, 240), terminal ("b", 80, 240),
+                 { "wall", { -100, 60, 127, 40 } }, label },
+               { { "src", 0, "a", 0 }, { "src", 0, "b", 0 } }, 4, &router);
+    const auto left = [&] { return g.sampleAtDistance (0, g.route (0)->branchDistance).position.x; };
+    EXPECT_EQ (left(), 45);
+    // Only the halo reaches the last candidate, five units below the trunk.
+    label.bounds.x = 60;
+    g.updateBoxes ({ label }, &router);
+    compareRebuild (g);
+    EXPECT_EQ (left(), 33);
+    label.bounds.x = 80;
+    g.updateBoxes ({ label }, &router);
+    compareRebuild (g);
+    EXPECT_EQ (left(), 45);
 }
 
 // Known distances independent of Loom's flattening or lane placement.

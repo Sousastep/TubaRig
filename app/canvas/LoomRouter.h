@@ -12,6 +12,7 @@ public:
     using Box = CordGeometry::Box;
     using Cord = CordGeometry::Cord;
     static constexpr float lanePitch = 6, bundleGutter = 10, escape = 8, branchRadius = 8, maxTrunk = 160;
+    static constexpr float clearanceX = 10, clearanceY = 6, maxOffset = 48;
 
     void rebuild (std::span<const Box>, std::span<const Cord>, std::span<CordRoute>) override;
     void updateBoxes (std::span<const Box>, std::span<const Cord>, std::span<const int>,

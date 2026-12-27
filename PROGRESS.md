@@ -878,3 +878,17 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 **Gotchas.**
 - `yup::Component` defaults to opaque; non-painting containers (`Area`) and components with transparent focus margins (`Card`, `Button`) must call `setOpaque (false)` to avoid `yup_Component.cpp:1879` assertions.
 - Live interactive drag/rewire/audio playback manual smoke test remains for the human (`just run`).
+
+## Biomes Step 5A: LoomRouter clearance polish and HUD biome specs — 2026-12-27
+
+**Built.**
+- `app/canvas/LoomRouter.{h,cpp}`: widened obstacle clearance (`clearanceX = 10`, `clearanceY = 6`) and search offsets (`0, ±12, ±24, ±36, ±48 u`), two-pass `Obstacles` (`padded` vs `solid`) minimizing `(hiddenTrunks, clearanceViolations)` with nearest-offset left-before-right ties so obstructed banks stay bundled underneath boxes instead of collapsing to straight diagonals, and expanded incremental dirty-check pad to cover the full search range + clearance halo.
+- `tests/LoomRouterTests.cpp`: updated trunk-only intra-bundle crossing check, updated `ShiftWholeBankAndRestore` for bundled pass-under routing, and added `ClearanceAtSearchLimit`.
+- Authored Step 5B design spec for 3 Game/FUI biomes (**Mecha HUD**, **Cyberdeck**, **Callout**) in `build/biome-evidence/step5-codex-hud-specs.md` (untracked).
+
+**Checked.** `just build`, focused `LoomRouter.*:BiomeGeometry.*:Biome.*` (16/16), full `just test` (294.22 s, 100% pass), and `just rtsan` (61.30 s, 100% pass + all 26 RTSan renders) all pass. Visually verified 6 updated captures (`bindings`, `rig`, `edge_cases` in Dark + Light) in `build/biome-evidence/step5a-loom-polish/` against Step 3C.
+
+**Try.** `just run`, `Cmd+B` → Loom, open dense Bindings (`SubdivMap 1/8` stays bundled along the left of the `Target *.subdiv` stack) and drag a box across the right fan to watch lanes shift together and route underneath when fully blocked.
+
+**Gotchas.**
+- Independent branches can cross after leaving their bundles on dense patches (3 new post-branch crossings where banks now stay bundled instead of collapsing straight).

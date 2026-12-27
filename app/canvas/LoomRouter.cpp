@@ -97,11 +97,15 @@ struct Group
 class Obstacles
 {
 public:
-    explicit Obstacles (std::span<const Box> boxes)
+    Obstacles (std::span<const Box> boxes, float dx, float dy)
     {
         for (const auto& box : boxes)
         {
-            const auto r = box.bounds;
+            auto r = box.bounds;
+            r.x -= dx;
+            r.y -= dy;
+            r.width += 2 * dx;
+            r.height += 2 * dy;
             edges.push_back (r.x);
             edges.push_back (r.x + r.width);
             pending.push_back (r);
@@ -151,7 +155,7 @@ private:
     std::vector<CordRect> pending;
 };
 
-bool placeBank (const Obstacles& obstacles, std::vector<Group>& groups, float& spread, float commonEnd)
+float placeBank (const Obstacles& padded, const Obstacles& solid, std::vector<Group>& groups, float commonEnd)
 {
     float width = -Router::bundleGutter, center = 0;
     for (const auto& g : groups)
@@ -171,7 +175,11 @@ bool placeBank (const Obstacles& obstacles, std::vector<Group>& groups, float& s
     }
 
     const float y = groups.front().source.y + Router::escape;
-    for (float offset : { 0.f, -12.f, 12.f, -24.f, 24.f })
+    // Minimise hidden trunks first, then clearance violations. Ties favour
+    // the nearest offset, left before right, regardless of drag history.
+    std::pair<Index, Index> best { std::numeric_limits<Index>::max(), 0 };
+    float shift = 0, spread = 0;
+    for (float offset : { 0.f, -12.f, 12.f, -24.f, 24.f, -36.f, 36.f, -Router::maxOffset, Router::maxOffset })
     {
         float reach = 0;
         for (const auto& g : groups)
@@ -179,19 +187,28 @@ bool placeBank (const Obstacles& obstacles, std::vector<Group>& groups, float& s
                 reach = std::max (reach, std::abs (lane.x + offset - g.source.x));
         const float fan = std::min (std::clamp (0.6f * reach, 18.f, 48.f), commonEnd - y - 12);
         const float top = y + fan;
-        bool blocked = false;
+        std::pair<Index, Index> cost {};
         for (const auto& g : groups)
             for (const auto& lane : g.lanes)
-                blocked |= obstacles.blocked (lane.x + offset, top);
-        if (blocked)
-            continue;
-        spread = fan;
-        for (auto& g : groups)
-            for (auto& lane : g.lanes)
-                lane.x += offset;
-        return true;
+                if (padded.blocked (lane.x + offset, top))
+                {
+                    ++cost.second;
+                    if (solid.blocked (lane.x + offset, top))
+                        ++cost.first;
+                }
+        if (cost < best)
+        {
+            best = cost;
+            shift = offset;
+            spread = fan;
+        }
+        if (cost.second == 0)
+            break;
     }
-    return false;
+    for (auto& g : groups)
+        for (auto& lane : g.lanes)
+            lane.x += shift;
+    return spread;
 }
 
 struct Bank
@@ -243,18 +260,11 @@ void collectBank (std::span<const Box> boxes, std::span<const Cord> wires, Index
     work.push_back ({ source, minimum, commonEnd, std::move (groups) });
 }
 
-void routeBank (Bank& bank, const Obstacles& obstacles, std::span<CordRoute> routes)
+void routeBank (Bank& bank, const Obstacles& padded, const Obstacles& solid, std::span<CordRoute> routes)
 {
     auto& groups = bank.groups;
     const auto commonEnd = bank.commonEnd, minimum = bank.minimum;
-    float spread = 0;
-    if (! placeBank (obstacles, groups, spread, commonEnd))
-    {
-        for (const auto& g : groups)
-            for (const auto& l : g.lanes)
-                appendPoint (routes[l.wire], l.dest);
-        return;
-    }
+    const float spread = placeBank (padded, solid, groups, commonEnd);
     for (auto& g : groups)
     {
         // Work inward from either edge. A nearer inlet takes precedence
@@ -324,15 +334,16 @@ void buildBanks (std::span<const Box> boxes, std::span<const Cord> wires, std::s
         for (auto i : members)
             affected |= dirty[targets[i]] != 0;
         // A moved label can obstruct a previously clear bank or reveal a
-        // previously shifted/fallback bank. Bound all five candidate offsets.
+        // shifted bank. Include the clearance halo at both search limits.
         if (! affected && members.size() > 1)
         {
             const auto src = boxes[source].bounds;
-            const float pad = 24 + float (members.size()) * Router::bundleGutter / 2;
+            const float pad = Router::maxOffset + Router::clearanceX + float (members.size()) * Router::bundleGutter / 2;
             const auto near = [&] (CordRect r)
             {
                 return r.x <= src.x + src.width + pad && r.x + r.width >= src.x - pad
-                    && r.y < src.y + src.height + Router::maxTrunk && r.y + r.height > src.y + src.height;
+                    && r.y < src.y + src.height + Router::maxTrunk + Router::clearanceY
+                    && r.y + r.height > src.y + src.height - Router::clearanceY;
             };
             for (int i : moved)
                 affected |= near (previous[Index (i)]) || near (boxes[Index (i)].bounds);
@@ -346,11 +357,12 @@ void buildBanks (std::span<const Box> boxes, std::span<const Cord> wires, std::s
     {
         return std::tie (a.commonEnd, boxes[a.source].id) < std::tie (b.commonEnd, boxes[b.source].id);
     });
-    Obstacles obstacles (boxes);
+    Obstacles padded (boxes, Router::clearanceX, Router::clearanceY), solid (boxes, 0, 0);
     for (auto& bank : work)
     {
-        obstacles.advance (bank.commonEnd);
-        routeBank (bank, obstacles, routes);
+        padded.advance (bank.commonEnd);
+        solid.advance (bank.commonEnd);
+        routeBank (bank, padded, solid, routes);
     }
 }
 }
