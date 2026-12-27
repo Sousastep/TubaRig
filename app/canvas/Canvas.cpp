@@ -110,6 +110,8 @@ void Canvas::setContent (std::vector<CanvasBox> newBoxes, std::vector<CanvasCord
     cords = std::move (newCords);
     setTooltipPort (std::nullopt, {});  // it names a box by index
     pointedCord = -1;  // until the pointer moves again, so a cord just faded shows it
+    tracedCord = -1;
+    geometryDirty = true;
 
     dragStart.clear();
     for (const auto& [id, start, now] : dragged)
@@ -521,6 +523,16 @@ void Canvas::mouseMove (const yup::MouseEvent& e)
     setTooltipPort (portAt (e.getPosition()), e.getPosition());
     const int c = boxAt (e.getPosition()) < 0 ? cordAt (e.getPosition()) : -1;
     setPointedCord (c >= 0 && cords[static_cast<std::size_t> (c)].faded ? c : -1);
+    if (biome::active() != biome::Id::pd)
+        setTracedCord (c);  // a biome traces any cord pointed at; PD only lifts faded ones
+}
+
+void Canvas::setTracedCord (int cord)
+{
+    if (cord == tracedCord)
+        return;
+    tracedCord = cord;
+    repaint();
 }
 
 void Canvas::setPointedCord (int cord)
@@ -535,6 +547,7 @@ void Canvas::mouseExit (const yup::MouseEvent&)
 {
     pointer.reset();
     setPointedCord (-1);
+    setTracedCord (-1);
     setTooltipPort (std::nullopt, {});
 }
 
@@ -690,7 +703,12 @@ void Canvas::paintKeyCap (yup::Graphics& g, const CanvasBox& box) const
 void Canvas::paint (yup::Graphics& g)
 {
     const double t0 = yup::Time::getMillisecondCounterHiRes();
-    paintContent (g);
+    if (biome::active() != biomeId)
+        syncBiome();
+    if (biomeRenderer == nullptr)
+        paintContent (g);  // PD: exactly as before the biomes
+    else
+        paintBiomeContent (g);
     const double ms = yup::Time::getMillisecondCounterHiRes() - t0;
     if (stats.lastAt > 0.0)
         stats.maxGapMs = std::max (stats.maxGapMs, t0 - stats.lastAt);
@@ -955,6 +973,15 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
             const auto delta = (pos - downScreen) / zoom;
             for (const auto& [i, start] : dragStart)
                 boxes[static_cast<std::size_t> (i)].pos = { std::round (start.getX() + delta.getX()), std::round (start.getY() + delta.getY()) };
+            if (biomeRenderer != nullptr && ! geometryDirty)
+            {
+                // Cables, crossings and gaps follow the boxes mid-drag
+                std::vector<CordGeometry::Box> moved;
+                moved.reserve (dragStart.size());
+                for (const auto& [i, start] : dragStart)
+                    moved.push_back (geometryBox (*this, boxes[static_cast<std::size_t> (i)]));
+                geometry.updateBoxes (moved);
+            }
 
             // A lone box touching cords: each lights blue if mouse-up inserts it there, red if not
             hoverCords.clear();
@@ -1154,6 +1181,177 @@ bool Canvas::keyUp (const yup::KeyPress& key, const yup::Point<float>&)
         return false;
     spaceDown = false;
     return true;
+}
+
+//==============================================================================
+// Non-PD biomes (PLAN_BIOMES). Canvas keeps the order, text, flashes, extras and tooltip;
+// the renderer draws the surface, cords, faces, terminals, key caps and feedback.
+void Canvas::syncBiome()
+{
+    biomeId = biome::active();
+    biomeRenderer = biomeId == biome::Id::pd ? nullptr : createCanvasBiome (biomeId);
+    geometryDirty = true;
+    tracedCord = -1;
+}
+
+void Canvas::syncBiomeGeometry()
+{
+    if (! geometryDirty)
+        return;
+    geometryDirty = false;
+    std::vector<CordGeometry::Box> gb;
+    gb.reserve (boxes.size());
+    for (const auto& b : boxes)
+        gb.push_back (geometryBox (*this, b));
+    std::vector<CordGeometry::Cord> gc;
+    gc.reserve (cords.size());
+    for (const auto& c : cords)
+        gc.push_back (geometryCord (c));
+    geometry.rebuild (std::move (gb), std::move (gc));
+
+    connectedIn.assign (boxes.size(), {});
+    connectedOut.assign (boxes.size(), {});
+    for (std::size_t i = 0; i < boxes.size(); ++i)
+    {
+        connectedIn[i].assign (static_cast<std::size_t> (std::max (0, boxes[i].numInputs)), 0);
+        connectedOut[i].assign (static_cast<std::size_t> (std::max (0, boxes[i].numOutputs)), 0);
+    }
+    const auto& index = geometry.boxIndices();
+    for (const auto& c : cords)
+    {
+        const auto from = index.find (c.from), to = index.find (c.to);
+        if (from == index.end() || to == index.end())
+            continue;
+        if (auto& v = connectedOut[from->second]; c.fromPort >= 0 && static_cast<std::size_t> (c.fromPort) < v.size())
+            v[static_cast<std::size_t> (c.fromPort)] = 1;
+        if (auto& v = connectedIn[to->second]; c.toPort >= 0 && static_cast<std::size_t> (c.toPort) < v.size())
+            v[static_cast<std::size_t> (c.toPort)] = 1;
+    }
+}
+
+void Canvas::paintBiomeLabel (yup::Graphics& g, const CanvasBox& box, const biome::BiomeColors& c) const
+{
+    // PD's text layout (the box widths and the variant's click area depend on it), in the biome's
+    // opaque colours: ink (the error colour outside High Contrast), Detail for what follows a
+    // name and for the variant. No "! " prefix: the face carries the error badge.
+    const auto r = boxScreenBounds (box);
+    const bool hc = theme::isHighContrast();
+    const auto colour = box.error && ! hc ? c.error : c.ink;
+    const auto f = font.withHeight (fontHeight * zoom);
+    auto text = r.reduced (5.0f * zoom, 0.0f);
+    const auto heading = box.heading();
+    g.setFillColor (colour);
+    const auto paintHeading = [&] (yup::Rectangle<float> area)
+    {
+        if (box.name.isEmpty() || box.nameSaysType)
+        {
+            g.fillFittedText (heading, f, area, yup::Justification::centerLeft);
+            return;
+        }
+        const float labelW = static_cast<float> (box.label.length()) * fontHeight * 0.6f * zoom;
+        const float nameW = static_cast<float> (heading.length()) * fontHeight * 0.6f * zoom - labelW;
+        g.fillFittedText (heading.dropLastCharacters (box.label.length() + 1), f, area.removeFromLeft (nameW), yup::Justification::centerLeft);
+        g.setFillColor (c.detail);
+        g.fillFittedText (box.label, f, area, yup::Justification::centerLeft);
+    };
+    if (box.variant.isEmpty())
+    {
+        paintHeading (text);
+        return;
+    }
+    const float labelW = static_cast<float> (heading.length() + 1) * fontHeight * 0.6f * zoom;
+    paintHeading (text.removeFromLeft (labelW));
+    g.setFillColor (c.detail);
+    g.fillFittedText (box.variant, f, text, yup::Justification::centerLeft);
+    if (box.hasVariants)
+    {
+        const float w = static_cast<float> (box.variant.length()) * fontHeight * 0.6f * zoom;
+        g.fillRect (text.getX(), r.getBottom() - 4.0f * zoom, w, 1.0f);
+    }
+}
+
+void Canvas::paintBiomeContent (yup::Graphics& g)
+{
+    syncBiomeGeometry();
+    const auto& colours = biome::colors();
+    const BiomeFrame frame { g, colours, zoom, g.getContextScale(), theme::isHighContrast(), theme::differentiateWithoutColor(),
+                             theme::reduceMotion(), offset, visualsMode };
+    auto& r = *biomeRenderer;
+
+    // 1. Surface, 2. cords with their crossings, stems and ticks
+    r.paintSurface (frame, { getLocalBounds() });
+    r.paintCords (frame, geometry, CordFeedback { selectedCord, tracedCord, hoverCords, dropCords });
+
+    // 3. Flash glows under the boxes, 4. faces, terminals, labels, key caps and extras in box order
+    paintGlows (g);
+    for (std::size_t i = 0; i < boxes.size(); ++i)
+    {
+        const auto& box = boxes[i];
+        portScratch.clear();
+        const auto ports = [&] (bool input)
+        {
+            const int count = input ? box.numInputs : box.numOutputs;
+            const auto& mods = input ? box.modInputs : box.modOutputs;
+            const auto* conn = i < connectedIn.size() ? (input ? &connectedIn[i] : &connectedOut[i]) : nullptr;
+            for (int p = 0; p < count; ++p)
+            {
+                const auto k = static_cast<std::size_t> (p);
+                portScratch.push_back ({ canvasToScreen (input ? inletPos (box, p) : outletPos (box, p)),
+                                         conn != nullptr && k < conn->size() && (*conn)[k] != 0,
+                                         k < mods.size() && mods[k] });
+            }
+        };
+        ports (true);
+        ports (false);
+        const auto inputs = static_cast<std::size_t> (std::max (0, box.numInputs));
+        const BoxPorts bp { std::span<const BoxPorts::Port> (portScratch.data(), inputs),
+                            std::span<const BoxPorts::Port> (portScratch.data() + inputs, portScratch.size() - inputs) };
+        const bool awaiting = ! awaitingKey.empty() && box.id == awaitingKey;
+        const BoxPaintState state { box, boxScreenBounds (box), selection.count (box.id) != 0, marked.count (box.id) != 0, awaiting, &bp };
+        r.paintBox (frame, state);
+        r.paintPorts (frame, state, bp);
+        paintBiomeLabel (g, box, colours);
+        if (box.key != 0 || awaiting)
+        {
+            const float size = 14.0f * zoom;
+            const yup::Rectangle<float> cap { state.bounds.getX() - size - 3.0f * zoom, state.bounds.getCenterY() - size * 0.5f, size, size };
+            r.paintKeyCap (frame, KeyCapState { state, cap, awaiting ? '?' : box.key });
+        }
+        if (paintBoxExtras)
+            paintBoxExtras (g, box, state.bounds);
+    }
+
+    // 5. Flash foregrounds, 6. drag, wire, band, port and preview feedback, 7. the tooltip
+    paintFlashes (g);
+    OverlayState overlay;
+    const int traced = selectedCord >= 0 ? selectedCord : tracedCord;
+    if (traced >= 0 && static_cast<std::size_t> (traced) < geometry.runs().size() && geometry.runs()[static_cast<std::size_t> (traced)].length > 0.0f)
+    {
+        const auto& run = geometry.runs()[static_cast<std::size_t> (traced)];
+        overlay.tracedEnds = OverlayState::Wire { frame.project (run.a), frame.project (run.b) };
+    }
+    if (interaction == Interaction::idle && tipPort.has_value() && ! readOnlyMode && tipPort->box >= 0 && tipPort->box < static_cast<int> (boxes.size()))
+        overlay.hoverPort = OverlayState::PortMark { portScreenPos (*tipPort), tipPort->isInput };
+    if (interaction == Interaction::draggingWire)
+    {
+        overlay.wire = OverlayState::Wire { portScreenPos (wireFrom), lastScreen };
+        overlay.wireSource = OverlayState::PortMark { portScreenPos (wireFrom), wireFrom.isInput };
+        if (wireTarget.has_value())
+        {
+            overlay.wireTarget = OverlayState::PortMark { portScreenPos (*wireTarget), wireTarget->isInput };
+            overlay.validTarget = wireAllowed (*wireTarget);
+        }
+    }
+    if (interaction == Interaction::rubberBand)
+        overlay.rubberBand = yup::Rectangle<float> (std::min (downScreen.getX(), lastScreen.getX()), std::min (downScreen.getY(), lastScreen.getY()),
+                                                    std::abs (lastScreen.getX() - downScreen.getX()), std::abs (lastScreen.getY() - downScreen.getY()));
+    if (previewLabel.has_value())
+    {
+        overlay.preview = previewBounds();
+        overlay.previewLabel = &*previewLabel;
+    }
+    r.paintOverlayFeedback (frame, overlay);
+    paintTooltip (g);
 }
 
 } // namespace tubarig

@@ -2,6 +2,7 @@
 #include "RigEditor.h"
 #include "app/ui/PaneZoom.h"
 #include "app/ui/TextDraw.h"
+#include "app/ui/Biome.h"
 #include "app/ui/Theme.h"
 
 #include "engine/graph/Arrange.h"
@@ -17,6 +18,24 @@ namespace tubarig
 namespace
 {
 const yup::Color &ink = theme::colors.ink, &red = theme::colors.red, &paper = theme::colors.paper;
+
+// Extras under a non-PD biome (PLAN_BIOMES): cords may run beneath them, so they get an opaque
+// paper backing; in its High Contrast the 0.45-alpha "inactive" tones become opaque (Detail for
+// text and outlines), as composited alpha can't promise their contrast. PD is unchanged.
+bool biomeOn() { return biome::active() != biome::Id::pd; }
+yup::Color inactive (const yup::Color& c, bool keepHue = false)
+{
+    if (biomeOn() && theme::isHighContrast())
+        return keepHue ? c : biome::colors().detail;
+    return c.withAlpha (0.45f);
+}
+void backing (yup::Graphics& g, yup::Rectangle<float> r)
+{
+    if (! biomeOn())
+        return;
+    g.setFillColor (biome::colors().paper);
+    g.fillRect (r);
+}
 
 float meterFill (float peak) noexcept
 {
@@ -518,12 +537,14 @@ void RigEditor::paintAnalysis (yup::Graphics& g, yup::Rectangle<float> r)
     const float z = canvas.getZoom();
     const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f * z);
     const yup::Rectangle<float> area { r.getX(), r.getBottom() + 3.0f * z, 190.0f * z, 30.0f * z };
-    g.setFillColor (a.isPlaying ? ink : ink.withAlpha (0.45f));
+    backing (g, area);
+    g.setFillColor (a.isPlaying ? ink : inactive (ink));
     g.fillFittedText (text, font, area, yup::Justification::topLeft);
 
     // Onset: a square that flashes on each note attack
     const float s = 8.0f * z;
     const yup::Rectangle<float> dot { r.getRight() + 12.0f * z, r.getY() + (r.getHeight() - s) * 0.5f, s, s };
+    backing (g, dot);
     g.setStrokeColor (ink);
     g.setStrokeWidth (1.0f);
     g.strokeRect (dot);
@@ -552,12 +573,14 @@ void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectan
         // A modulator's output is its 0..1 value, drawn linearly in the mod colour
         const bool modOut = isOut && m->modulator;
         const float h = r.getHeight() * (modOut ? std::clamp (v, 0.0f, 1.0f) : meterFill (v));
+        backing (g, { x, r.getY(), w, r.getHeight() });
         g.setFillColor (modOut ? theme::colors.mod : (m->clipped ? red : ink));
         g.fillRect (x, r.getBottom() - h, w, h);
         x += w + 1.0f;
     }
     if (m->grShare >= 0.0f)  // gain reduction: down from the top, 0..24 dB (a Gate: how closed)
     {
+        backing (g, { x, r.getY(), w, r.getHeight() });
         g.setFillColor (theme::colors.mod);
         g.fillRect (x, r.getY(), w, r.getHeight() * m->grShare);
         x += w + 1.0f;
@@ -577,16 +600,17 @@ void RigEditor::paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, co
     const float dot = 7.0f * z;
     const float cy = r.getCenterY();
     const yup::Rectangle<float> dotRect { x0, cy - dot * 0.5f, dot, dot };
+    backing (g, { xStart, r.getY(), (x0 + dot + 4.0f * z + 7.0f * 0.6f * 11.0f * z + 4.0f * z + 48.0f * z) - xStart, r.getHeight() });
 
     yup::String tag;
     yup::Color tone = c.dim;
     switch (s.state)
     {
-        case LooperState::stopped: tag = "STOP"; tone = c.dim.withAlpha (0.45f); break;
+        case LooperState::stopped: tag = "STOP"; tone = inactive (c.dim); break;
         case LooperState::recording: tag = "REC"; tone = c.red; break;
         case LooperState::playing: tag = "PLAY"; tone = c.green; break;
         case LooperState::stopping: tag = "STOP..."; tone = c.blue; break;
-        case LooperState::armed: tag = "ARM"; tone = c.red.withAlpha (0.45f); break;
+        case LooperState::armed: tag = "ARM"; tone = inactive (c.red, true); break;
         case LooperState::overdubbing: tag = "DUB"; tone = c.red; break;
     }
     if (s.state == LooperState::stopped || s.state == LooperState::armed)
@@ -604,7 +628,7 @@ void RigEditor::paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, co
     const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f * z);
     const float tagX = x0 + dot + 4.0f * z;
     const float tagW = 7.0f * 0.6f * 11.0f * z + 2.0f * z;  // "STOP..." in monospace
-    g.setFillColor (s.state == LooperState::stopped ? ink.withAlpha (0.45f) : ink);
+    g.setFillColor (s.state == LooperState::stopped ? inactive (ink) : ink);
     text::fillLine (g, tag, font, { tagX, r.getY(), tagW, r.getHeight() }, yup::Justification::centerLeft);
 
     // The bars
@@ -638,10 +662,10 @@ void RigEditor::paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, co
         {
             case LooperState::stopped:
             case LooperState::armed:
-                g.setStrokeColor (ink.withAlpha (0.45f));
+                g.setStrokeColor (inactive (ink));
                 g.setStrokeWidth (1.0f);
                 g.strokeRect (track);
-                g.setFillColor (ink.withAlpha (0.45f));
+                g.setFillColor (inactive (ink));
                 text::fillLine (g, s.hasLoop ? yup::String (s.activeBars) + "b" : yup::String ("empty"), font, track, yup::Justification::center);
                 break;
             case LooperState::recording:
@@ -669,10 +693,10 @@ void RigEditor::paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, co
         case LooperState::stopped:
         {
             const yup::Rectangle<float> track { bx, cy - bh - gap * 0.5f, bw, 2.0f * bh + gap };
-            g.setStrokeColor (ink.withAlpha (0.45f));
+            g.setStrokeColor (inactive (ink));
             g.setStrokeWidth (1.0f);
             g.strokeRect (track);
-            g.setFillColor (ink.withAlpha (0.45f));
+            g.setFillColor (inactive (ink));
             text::fillLine (g, yup::String (s.activeBars) + "b", font, track, yup::Justification::center);
             break;
         }

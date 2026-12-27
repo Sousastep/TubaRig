@@ -5,10 +5,11 @@
 //                                   the app (a .tubarig.json / .tubabind.json / .tubavfx.json; default: the last ones)
 //   TubaRig --no-audio              open the UI without starting CoreAudio (never triggers macOS Mic prompt)
 //   TubaRig --view bindings         start in the Binding editor (or --view visuals, --view perform)
-//   TubaRig --theme light|dark|hc [--split] [--zoom FACTOR] [--snapshot FILE.png]
+//   TubaRig --theme light|dark|hc [--biome pd|drafting] [--split] [--zoom FACTOR] [--snapshot FILE.png]
 //                                   process-only appearance, optional 2x content capture and quit
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
-//   TubaRig --canvas-fps [secs]     shown patch, or a 20-box Rig with meters (just canvas-fps)
+//   TubaRig --canvas-fps [secs] [--zoom-sweep]
+//                                   shown patch, or a 20-box Rig with meters (just canvas-fps); the sweep zooms every frame
 //   TubaRig --latency [--device NAME] [--buffer N] [--rate HZ]
 //                                   loopback round-trip latency (just latency)
 
@@ -38,6 +39,7 @@
 #include "app/ui/PaneZoom.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
+#include "app/ui/Biome.h"
 #include "app/ui/TransportBar.h"
 #include "app/ui/WindowBounds.h"
 
@@ -347,6 +349,20 @@ public:
         updateThemeButton();
         addAndMakeVisible (themeButton);
 
+        biomeButton.onClick = [this] { showBiomeMenu(); };
+        updateBiomeButton();
+        addAndMakeVisible (biomeButton);
+        biome::setChangeCallback ([this, alive = SafePointer<yup::Component> (this)]
+        {
+            if (alive == nullptr)
+                return;
+            updateBiomeButton();
+            // Split and read-only candidates use these same editor canvases.
+            rigEditor.getCanvas().repaint();
+            bindingEditor.getCanvas().repaint();
+            visualsEditor.getCanvas().repaint();
+        });
+
         tubarig::theme::startSystemObserver ([this, alive = SafePointer<yup::Component> (this)]
         {
             if (alive != nullptr)
@@ -598,9 +614,14 @@ public:
     bool keyDown (const yup::KeyPress& key, const yup::Point<float>&) override
     {
         const auto mods = key.getModifiers();
+        const auto c = characterOf (key);
+        if (mods.isCommandDown() && ! mods.isControlDown() && ! mods.isAltDown() && c == U'B')
+        {
+            showBiomeMenu();
+            return true;
+        }
         if (mods.isCommandDown() || mods.isControlDown() || mods.isAltDown())
             return false;
-        const auto c = characterOf (key);
         if (c == U'T')
         {
             transportBar.tap();
@@ -685,6 +706,7 @@ public:
 
     ~MainComponent() override
     {
+        biome::clearChangeCallback();
         tubarig::theme::stopSystemObserver();
         zooms[rigCanvasPane] = rigEditor.getCanvas().getZoom();
         zooms[bindingCanvasPane] = bindingEditor.getCanvas().getZoom();
@@ -972,8 +994,8 @@ private:
     //==============================================================================
     // The toolbar: items that don't fit go into the >> overflow menu, in this order
     // (status first, BPM last); Power, Load, Save, View, Learn and Play never hide.
-    enum Hideable { hideStatus = 1, hideTheme = 2, hideBeats = 4, hideLink = 8, hideSignature = 16, hideAudio = 32, hideTap = 64, hideBpm = 128, hideAi = 256, hideRec = 512 };
-    static constexpr int hideOrder[] = { hideStatus, hideTheme, hideAi, hideBeats, hideLink, hideSignature, hideAudio, hideTap, hideRec, hideBpm };
+    enum Hideable { hideStatus = 1, hideTheme = 2, hideBeats = 4, hideLink = 8, hideSignature = 16, hideAudio = 32, hideTap = 64, hideBpm = 128, hideAi = 256, hideRec = 512, hideBiome = 1024 };
+    static constexpr int hideOrder[] = { hideStatus, hideBiome, hideTheme, hideAi, hideBeats, hideLink, hideSignature, hideAudio, hideTap, hideRec, hideBpm };
 
     static int transportMask (int hiddenMask)
     {
@@ -993,6 +1015,8 @@ private:
         return (audio.getEngine().isPowered() ? yup::String() : yup::String ("POWER OFF   ")) + deviceStatus() + "   rig: " + rig.getName() + rigStatus();
     }
 
+    static constexpr float biomeWidth = 126.0f;
+
     void layoutToolbar (yup::Rectangle<float> bar)
     {
         const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
@@ -1004,6 +1028,7 @@ private:
                     + tubarig::TransportBar::widthFor (transportMask (mask)) + 8.0f + 100.0f;
             if ((mask & hideAudio) == 0) w += 2.0f * (80.0f + 8.0f);
             if ((mask & hideStatus) == 0) w += 16.0f + statusWidth;
+            if ((mask & hideBiome) == 0) w += 8.0f + biomeWidth;
             if ((mask & hideTheme) == 0) w += 8.0f + 90.0f;
             if ((mask & hideAi) == 0) w += 8.0f + 70.0f;
             if ((mask & hideRec) == 0) w += 8.0f + recWidth;
@@ -1053,6 +1078,12 @@ private:
             overflowButton.setBounds (bar.removeFromRight (32.0f));
             bar.removeFromRight (8.0f);
         }
+        biomeButton.setVisible ((hiddenItems & hideBiome) == 0);
+        if (biomeButton.isVisible())
+        {
+            biomeButton.setBounds (bar.removeFromRight (biomeWidth));
+            bar.removeFromRight (8.0f);
+        }
         themeButton.setVisible ((hiddenItems & hideTheme) == 0);
         if (themeButton.isVisible())
         {
@@ -1068,6 +1099,46 @@ private:
             bar.removeFromRight (8.0f);
         }
         statusArea = (hiddenItems & hideStatus) == 0 ? bar.withTrimmedLeft (16.0f) : yup::Rectangle<float>();
+    }
+
+    static constexpr int biomeFirst = 20; // overflow commands below 20, transport starts at 100
+
+    void updateBiomeButton()
+    {
+        for (const auto& d : biome::descriptors())
+            if (d.id == biome::active())
+                biomeButton.setButtonText (yup::String ("Biome: ") + d.name);
+    }
+
+    static yup::PopupMenu::Ptr makeBiomeMenu (const yup::PopupMenu::Options& options = {})
+    {
+        auto menu = yup::PopupMenu::create (options);
+        for (const auto& d : biome::descriptors())
+            if (d.available)
+                menu->addItem (d.name, biomeFirst + static_cast<int> (d.id), true, d.id == biome::active());
+        return menu;
+    }
+
+    void chooseBiome (int chosen)
+    {
+        for (const auto& d : biome::descriptors())
+            if (d.available && chosen == biomeFirst + static_cast<int> (d.id))
+            {
+                if (! biome::setActive (d.id))
+                    flash ("Could not save biome.json");
+                return;
+            }
+    }
+
+    void showBiomeMenu()
+    {
+        const auto anchor = biomeButton.isVisible() ? biomeButton.getBounds() : overflowButton.getBounds();
+        biomeMenu = makeBiomeMenu (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (anchor));
+        biomeMenu->show ([this, alive = SafePointer<yup::Component> (this)] (int chosen)
+        {
+            if (alive != nullptr)
+                chooseBiome (chosen);
+        });
     }
 
     void showOverflowMenu()
@@ -1105,8 +1176,12 @@ private:
             themeSub->addItem ("Follow system Increase Contrast", followContrastId, true, tubarig::theme::followSystemContrast());
             overflowMenu->addSubMenu ("Theme", themeSub);
         }
-        overflowMenu->show ([this] (int chosen)
+        if (hiddenItems & hideBiome)
+            overflowMenu->addSubMenu ("Biome", makeBiomeMenu());
+        overflowMenu->show ([this, alive = SafePointer<yup::Component> (this)] (int chosen)
         {
+            if (alive == nullptr)
+                return;
             if (chosen == themeLightId)
             {
                 tubarig::theme::setMode (tubarig::theme::Mode::light);
@@ -1137,6 +1212,8 @@ private:
                 toggleRecording();
             else if (chosen == takesId)
                 showTakes();
+            else if (chosen >= biomeFirst && chosen < transportFirst)
+                chooseBiome (chosen);
             else if (chosen >= transportFirst)
                 transportBar.handleMenuItem (chosen, transportFirst);
         });
@@ -1144,6 +1221,7 @@ private:
 
     void refreshAppearance()
     {
+        biome::themeChanged();
         updateThemeButton();
         if (auto* top = getTopLevelComponent())
             top->repaint();
@@ -1680,14 +1758,14 @@ private:
     MidiMonitorView midiMonitor;
     tubarig::TransportBar transportBar;
     View view = View::rig;
-    yup::TextButton powerButton, settingsButton, midiButton, loadButton, saveButton, learnButton, aiButton, themeButton, overflowButton;
+    yup::TextButton powerButton, settingsButton, midiButton, loadButton, saveButton, learnButton, aiButton, themeButton, biomeButton, overflowButton;
     ViewButton viewButton;
     bool split = false;
     std::optional<View> paletteHelpView;  // Split view: the editor whose palette is pointed at
     int hiddenItems = 0;
     yup::Rectangle<float> statusArea;
     yup::String laidOutStatus;
-    yup::PopupMenu::Ptr overflowMenu, saveMenu;
+    yup::PopupMenu::Ptr overflowMenu, biomeMenu, saveMenu;
     bool learnOn = false;  // the Learn button (holding Option turns it on too, updateLearning)
     yup::String flashText;
     double flashUntil = 0.0;
@@ -2162,10 +2240,19 @@ private:
 class CanvasFpsRun final : private yup::Timer
 {
 public:
-    CanvasFpsRun (RigSession& rigSession, MainComponent& c, int phaseSeconds, bool loadedPatch)
+    CanvasFpsRun (RigSession& rigSession, MainComponent& c, int phaseSeconds, bool loadedPatch, bool sweepZoom = false)
         : content (c)
         , seconds (phaseSeconds)
     {
+        if (sweepZoom)
+        {
+            // --zoom-sweep: the zoom changes every frame, as a Cmd+scroll does (0.6..1.6, 2 s period)
+            sweep.emplace (c.getShownCanvas(), [this] (double)
+            {
+                const double t = yup::Time::getMillisecondCounterHiRes() * 0.001;
+                content.getShownCanvas().setZoom (static_cast<float> (1.1 + 0.5 * std::sin (t * 3.14159265)));
+            }, true);
+        }
         rigSession.setAutoSave (false);
         if (! loadedPatch)
             loadChain (rigSession);
@@ -2203,6 +2290,7 @@ private:
         if (! measuring)
         {
             canvas.resetPaintStats();
+            canvas.resetBiomeStats();
             start = yup::Time::getMillisecondCounterHiRes();
             measuring = true;
             startTimer (seconds * 1000);
@@ -2214,8 +2302,12 @@ private:
         const double elapsed = (yup::Time::getMillisecondCounterHiRes() - start) / 1000.0;
         const double fps = s.frames / elapsed;
         const double meanMs = s.frames > 0 ? s.totalMs / s.frames : 0.0;
-        std::printf ("canvas-fps: %d boxes on screen, %.1f frames/s over %.1f s (every display frame requested); paint %.2f ms mean, %.2f ms max; longest gap %.1f ms; biome=pd theme=%s\n",
-                     static_cast<int> (canvas.getBoxes().size()), fps, elapsed, meanMs, s.maxMs, s.maxGapMs, theme::modeToString (theme::mode()));
+        std::printf ("canvas-fps: %d boxes on screen, %.1f frames/s over %.1f s (every display frame requested); paint %.2f ms mean, %.2f ms max; longest gap %.1f ms; biome=%s theme=%s\n",
+                     static_cast<int> (canvas.getBoxes().size()), fps, elapsed, meanMs, s.maxMs, s.maxGapMs,
+                     biome::toString (biome::active()), theme::modeToString (theme::mode()));
+        std::printf ("canvas-fps: zoom=%.2f%s %s\n", static_cast<double> (canvas.getZoom()), sweep.has_value() ? " (sweep 0.6..1.6)" : "",
+                     canvas.describeBiome().toRawUTF8());
+        sweep.reset();
         const bool pass = (canvas.getBoxes().size() >= 20 || ! content.isShowingRig()) && fps >= 59.0 && meanMs < 8.0;
         std::printf ("canvas-fps: %s\n", pass ? "PASS (>= 59 fps: every display frame painted, paint under half a 60 Hz frame)" : "FAIL");
         std::fflush (stdout);
@@ -2224,6 +2316,7 @@ private:
         yup::MessageManager::callAsync ([app] { app->systemRequestedQuit(); });
     }
 
+    std::optional<yup::FrameAttachment> sweep;
     MainComponent& content;
     int seconds;
     bool measuring = false;
@@ -2360,6 +2453,7 @@ public:
             a = a.unquoted();
 
         tubarig::theme::loadSaved();  // before any window paints
+        tubarig::biome::loadSaved();
 
         const auto argValue = [&args] (const char* name) -> yup::String
         {
@@ -2379,6 +2473,15 @@ public:
                 return;
             }
             tubarig::theme::setTransientMode (mode);
+            tubarig::biome::themeChanged();
+        }
+        if (args.contains ("--biome"))
+        {
+            const auto name = argValue ("--biome");
+            const auto id = tubarig::biome::fromString (name);
+            if (name != tubarig::biome::toString (id) || ! tubarig::biome::available (id))
+                std::fprintf (stderr, "TubaRig: unknown or unavailable --biome '%s', using pd\n", name.toRawUTF8());
+            tubarig::biome::setTransient (id);
         }
 
         snapshot = args.contains ("--snapshot");
@@ -2514,7 +2617,7 @@ public:
         if (benchmark)
         {
             const auto secs = argValue ("--canvas-fps").getIntValue();
-            fpsRun = std::make_unique<tubarig::CanvasFpsRun> (*rig, window->getContent(), secs >= 2 ? secs : 5, loadedPatch);
+            fpsRun = std::make_unique<tubarig::CanvasFpsRun> (*rig, window->getContent(), secs >= 2 ? secs : 5, loadedPatch, args.contains ("--zoom-sweep"));
         }
     }
 
@@ -2613,7 +2716,9 @@ private:
 #endif
         if (! temp.overwriteTargetFileWithTemporary())
             return false;
-        std::printf ("snapshot: wrote %s (%dx%d)\n", file.getFullPathName().toRawUTF8(), image.getWidth(), image.getHeight());
+        std::printf ("snapshot: wrote %s (%dx%d) biome=%s theme=%s\n", file.getFullPathName().toRawUTF8(),
+                     image.getWidth(), image.getHeight(), tubarig::biome::toString (tubarig::biome::active()),
+                     tubarig::theme::modeToString (tubarig::theme::mode()));
         return true;
     }
 

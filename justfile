@@ -148,6 +148,19 @@ canvas-fps seconds="5" flags="": build
     cat "$out"
     grep -q "canvas-fps: PASS" "$out"
 
+# Check the biome drawings (app/ui/yui/*.yui) with YUP's host yup_yui_tool, loaded as the app
+# embeds them (the first run builds the tool into build/_yup_host_tools, ~2 min). Run it after
+# any .yui change, beside just test.
+yui-verify: _configured
+    cmake --build --preset default --target TubaRigYuiCheck_verify
+    build/_yup_host_tools/bin/yup_yui_tool lint app/ui/yui/drafting.yui app/ui/yui/biome_sheet.yui
+
+# Render the biome comparison sheet (every drawing, Light, Dark and High Contrast) with yup_yui_tool
+yui-render out="build/biome-evidence/yui-sheet": yui-verify
+    mkdir -p {{out}}
+    build/_yup_host_tools/bin/yup_yui_tool render app/ui/yui/biome_sheet.yui --output {{out}}/biome_sheet_light.png --theme light
+    build/_yup_host_tools/bin/yup_yui_tool render app/ui/yui/biome_sheet.yui --output {{out}}/biome_sheet_dark.png --theme dark
+
 # Gamepad update rate, idle and redrawing; keep both sticks moving (runs via the app bundle for its permissions)
 gamepad-rate seconds="5": build
     #!/usr/bin/env bash

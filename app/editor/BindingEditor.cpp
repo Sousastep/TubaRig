@@ -2,6 +2,7 @@
 #include "BindingEditor.h"
 #include "app/ui/PaneZoom.h"
 #include "app/ui/TextDraw.h"
+#include "app/ui/Biome.h"
 #include "app/ui/Theme.h"
 #include "engine/bindings/BindingDescriptions.h"
 #include "engine/graph/Arrange.h"
@@ -172,6 +173,7 @@ BindingEditor::BindingEditor (RigSession& s, BlockDocument& d)
             showBoxMenu (id, screen);
     };
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintValues (g, box, r); };
+    canvas.setVisualsMode (document.isVisuals());
     canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
     {
         const auto* info = bedits::infoFor (shown(), id);
@@ -498,6 +500,8 @@ void BindingEditor::paintValues (yup::Graphics& g, const CanvasBox& box, yup::Re
     const double now = yup::Time::getMillisecondCounterHiRes();
     float x = r.getRight() + 5.0f * z;
     const float h = 14.0f * z, y = r.getCenterY() - h * 0.5f;
+    // A non-PD biome: readouts get a paper backing, as cords may run beneath them (PD unchanged)
+    const bool opaque = biome::active() != biome::Id::pd;
     for (std::size_t k = 0; k < it->second.size() && k < ports.size(); ++k)
     {
         const auto v = it->second[k];
@@ -507,6 +511,11 @@ void BindingEditor::paintValues (yup::Graphics& g, const CanvasBox& box, yup::Re
         if (type == PortType::gate || type == PortType::trigger)
         {
             const yup::Rectangle<float> t (x, y, h, h);
+            if (opaque)
+            {
+                g.setFillColor (biome::colors().paper);
+                g.fillRect (t);
+            }
             g.setStrokeColor (ink);
             g.setStrokeWidth (1.0f);
             g.strokeRect (t);
@@ -528,6 +537,11 @@ void BindingEditor::paintValues (yup::Graphics& g, const CanvasBox& box, yup::Re
             text = yup::String (v.x, 2);
         const float w = (static_cast<float> (text.length()) * 10.0f * 0.6f + 8.0f) * z;
         const yup::Rectangle<float> t (x, y, w, h);
+        if (opaque)
+        {
+            g.setFillColor (biome::colors().paper);
+            g.fillRect (t);
+        }
         g.setStrokeColor (dim);
         g.setStrokeWidth (1.0f);
         g.strokeRect (t);

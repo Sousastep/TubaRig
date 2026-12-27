@@ -160,6 +160,7 @@ if (TUBARIG_BUILD_APP)
             yup::yup_gui_widgets
             yup::yup_gui_theme
             yup::yup_gui_dialogs
+            yup::yup_gui_markup     # YUI biome drawings (PLAN_BIOMES §5): the app only, never engine/shared/CLI/tests
             yup::yup_audio_gui)
     file (GLOB_RECURSE app_sources CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_LIST_DIR}/app/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/app/*.h")
@@ -178,6 +179,27 @@ if (TUBARIG_BUILD_APP)
         # The canvas is drawn in JetBrains Mono (box widths assume its 0.6 em advance); YUP now
         # loads the theme's monospace font from the system unless it is embedded
         YUP_EMBED_DEFAULT_THEME_TEXT_MONOSPACE_FONT=1)
+
+    # ==== Biome drawings (PLAN_BIOMES §5, YuiStampCache). The .yui files are embedded into the app
+    # (generated into build/TubaRigYui, never the YUP tree) and read only from there, never from
+    # the source tree. biome_sheet.yui uses every drawing so that verify compiles them.
+    set (tubarig_yui_files
+        app/ui/yui/drafting.yui
+        app/ui/yui/biome_sheet.yui)
+    yup_add_yui_resources (TubaRigYui
+        BASE_DIR "${CMAKE_CURRENT_LIST_DIR}/app/ui/yui"
+        NAMESPACE tubarig
+        FILES ${tubarig_yui_files})
+    target_link_libraries (TubaRig PRIVATE TubaRigYui)
+
+    # The same files checked by the host yup_yui_tool, only on demand (just yui-verify): the
+    # tool's first build is long, so `just build` doesn't pay for it. Nothing links this copy.
+    yup_add_yui_resources (TubaRigYuiCheck
+        BASE_DIR "${CMAKE_CURRENT_LIST_DIR}/app/ui/yui"
+        NAMESPACE tubarig_check
+        VERIFY
+        FILES ${tubarig_yui_files})
+    set_target_properties (TubaRigYuiCheck PROPERTIES EXCLUDE_FROM_ALL ON)
 endif()
 
 # ==== CLI: offline render, used by the swap test

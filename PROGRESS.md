@@ -796,3 +796,20 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 - Blue selected text on `#0B131D` is `6.94:1` (< `7.0:1` AAA): keep HC labels opaque white.
 - `Canvas::mouseDrag()` mutates `boxes[i].pos` directly: cache invalidation must hook drag moves too.
 - `yup_yui_tool verify` skips drawings not used by a document, and misspelled custom palette colors silently read transparent (`YUP_UPSTREAM.md`).
+
+## Biomes Step 2: foundation, YUI StampCache, and Drafting — 2026-12-26
+
+**Built.**
+- `app/ui/BiomeData.h`, `app/ui/Biome.{h,cpp}` (`biome.json` persistence, `--biome` transient override, checked Toolbar & Overflow Biome menu + `Cmd+B`).
+- `app/canvas/CordGeometry.{h,cpp}` (64-unit spatial-bucket crossings & occlusions, deterministic layering, incremental drag updates) and `app/canvas/CanvasBiome.h`.
+- `app/canvas/YuiStampCache.{h,cpp}` (embedded `TubaRigYui`, `2^(k/4)` zoom buckets, 32 MB / 512 LRU), `app/ui/yui/{drafting,biome_sheet}.yui`, `app/canvas/DraftingBiome.{h,cpp}`, untouched PD fast path in `Canvas.{h,cpp}`, non-PD opaque backing / HC fixes in `RigEditor.cpp` and `BindingEditor.cpp`.
+- `just yui-verify` / `just yui-render`, `scripts/biome-bench.sh`, `tests/BiomeGeometryTests.cpp`, extended `tests/AccessibilityTests.cpp`.
+
+**Checked.** `just build`, `just yui-verify`, full `just test`, and `just rtsan` all pass. 16/19 PD captures byte-identical to Step 0 (only live-animated Visuals bell differs). Embedded-only and missing/broken/compile fallbacks verified.
+- `canvas-fps` (Debug, 5 s, `--no-audio`, 60 fps): 20-box Rig `1.09 ms` (PD `1.14 ms`), Dense Rig `4.30 ms` (PD `4.44 ms`), Dense Bindings `5.62 ms` (PD `5.74 ms`), Dense Visuals `3.35 ms` (PD `4.03 ms`); continuous zoom sweep 0 misses on Rig20/DenseRig/DenseBind (`4.32 ms` / `5.71 ms`).
+
+**Try.** `just run`, click `Biome` (or `Cmd+B`) and switch between PD and Drafting across Light, Dark, and High Contrast.
+
+**Gotchas.**
+- Live drag/rewire/audio playback manual checks still pending human smoke test.
+- The first benchmark run before `--zoom 1` was added briefly shifted `ui-zoom.txt` (restored to `1.000`).

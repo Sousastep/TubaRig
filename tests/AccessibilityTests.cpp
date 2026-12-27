@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "app/ui/BiomeData.h"
 #include "app/ui/ThemeData.h"
+
+#include <set>
 
 #include <gtest/gtest.h>
 
@@ -82,3 +85,78 @@ TEST (Accessibility, SettingsJsonRoundTripAndLegacyMigration)
 }
 
 } // namespace tubarig::theme
+
+namespace tubarig::biome
+{
+TEST (Biome, Registry)
+{
+    std::set<Id> ids;
+    std::set<std::string> keys;
+    EXPECT_EQ (descriptors().front().id, Id::pd);
+    for (const auto& d : descriptors())
+    {
+        EXPECT_TRUE (ids.insert (d.id).second);
+        EXPECT_TRUE (keys.insert (d.key).second);
+        EXPECT_STREQ (toString (d.id), d.key);
+        EXPECT_EQ (fromString (d.key), d.id);
+        EXPECT_EQ (available (d.id), d.id == Id::pd || d.id == Id::drafting);
+        EXPECT_EQ (resolveAvailable (d.id), d.available ? d.id : Id::pd);
+    }
+    EXPECT_EQ (keys, (std::set<std::string> { "pd", "drafting", "underpass", "cut-paper", "night-garden", "loom" }));
+    EXPECT_EQ (fromString ("other"), Id::pd);
+}
+
+TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
+{
+    const auto dir = yup::File::getSpecialLocation (yup::File::tempDirectory)
+                         .getChildFile ("tubarig-biome-test-" + yup::String (yup::Time::getHighResolutionTicks()));
+    dir.createDirectory();
+    const auto prefs = dir.getChildFile ("accessibility.json");
+    const auto file = dir.getChildFile ("biome.json");
+    const auto original = theme::settingsToJson ({ theme::Mode::highContrast, false, "on" });
+    ASSERT_TRUE (prefs.replaceWithText (original));
+    EXPECT_EQ (loadSettingsFromDir (dir).id, Id::pd);
+    EXPECT_FALSE (file.existsAsFile());
+    for (auto id : { Id::drafting, Id::pd })
+    {
+        EXPECT_TRUE (saveSettingsToDir (dir, { id }));
+        EXPECT_EQ (loadSettingsFromDir (dir).id, id);
+    }
+    for (const auto* bad : { "broken", "[]", "{}", R"({"biome":"drafting"})",
+                             R"({"schemaVersion":1,"biome":"drafting"}junk)",
+                             R"({"schemaVersion":1,"biome":"drafting"}{})",
+                             R"({"schemaVersion":1,"biome":"drafting",})",
+                             R"({"schemaVersion":1,"biome":"unknown"})",
+                             R"({"schemaVersion":1,"biome":"underpass"})",
+                             R"({"schemaVersion":2,"biome":"drafting"})",
+                             R"({"schemaVersion":"1","biome":"drafting"})",
+                             R"({"schemaVersion":true,"biome":"drafting"})" })
+    {
+        ASSERT_TRUE (file.replaceWithText (bad));
+        EXPECT_EQ (loadSettingsFromDir (dir).id, Id::pd) << bad;
+        EXPECT_EQ (file.loadFileAsString(), yup::String (bad));
+    }
+    EXPECT_EQ (prefs.loadFileAsString(), original);
+    dir.deleteRecursively();
+}
+
+TEST (Biome, HighContrastOnPaperAndFace)
+{
+    for (auto id : { Id::drafting, Id::underpass })
+    {
+        const auto p = paletteFor (id, theme::Mode::highContrast);
+        EXPECT_EQ (p.paper, 0xff070c12u);
+        EXPECT_EQ (p.face, 0xff0b131du);
+        EXPECT_EQ (p.ink, 0xffffffffu);
+        for (auto bg : { p.paper, p.face })
+        {
+            for (auto fg : { p.ink, p.detail, p.focus })
+                EXPECT_GE (theme::contrastRatio (fg, bg), 7.0);
+            for (auto fg : { p.audio, p.control, p.mod, p.faded, p.selection, p.error, p.valid,
+                             p.outline, p.socket, p.meterLow, p.meterYellow, p.meterOrange })
+                EXPECT_GE (theme::contrastRatio (fg, bg), 4.5);
+            EXPECT_GE (theme::contrastRatio (p.idle, bg), 3.0);
+        }
+    }
+}
+} // namespace tubarig::biome

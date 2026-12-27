@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "app/canvas/CordGeometry.h"
+#include "app/ui/Biome.h"
+#include <memory>
+#include <optional>
+#include <span>
+
+namespace tubarig
+{
+class Canvas;
+struct CanvasBox;
+struct CanvasCord;
+
+// Canvas adapters for rebuild() and updateBoxes(). Keep original indices.
+CordGeometry::Box geometryBox (const Canvas&, const CanvasBox&);
+CordGeometry::Cord geometryCord (const CanvasCord&);
+
+// Borrowed for one paint only. Geometry is in canvas units. All paint bounds,
+// feedback and port centers are in logical screen pixels.
+struct BiomeFrame
+{
+    yup::Graphics& g;
+    const biome::BiomeColors& colors;
+    float zoom, displayScale;
+    bool highContrast, nonColor, reduceMotion;
+    yup::Point<float> offset {};
+    bool visuals = false;
+
+    yup::Point<float> project (CordGeometry::Vec2 p) const
+    {
+        return yup::Point<float> (p.x, p.y) * zoom + offset;
+    }
+};
+
+struct CanvasViewport { yup::Rectangle<float> bounds; };
+
+struct BoxPorts
+{
+    struct Port
+    {
+        yup::Point<float> center;
+        bool connected, modulation;
+    };
+    std::span<const Port> inputs, outputs;
+};
+
+struct BoxPaintState
+{
+    const CanvasBox& box;
+    yup::Rectangle<float> bounds;
+    bool selected, marked, awaitingKey;
+    const BoxPorts* ports = nullptr;  // so a biome may stamp face and terminals together
+};
+
+struct CordFeedback
+{
+    int selected = -1, traced = -1;
+    std::span<const int> hoverCords {}, dropCords {};
+};
+
+struct KeyCapState
+{
+    const BoxPaintState& owner;
+    yup::Rectangle<float> bounds;
+    char key;
+};
+
+struct OverlayState
+{
+    struct Wire { yup::Point<float> from, to; };
+    struct PortMark { yup::Point<float> center; bool isInput; };
+    std::optional<Wire> wire;                  // a cord being dragged: port to pointer
+    std::optional<PortMark> hoverPort, wireSource, wireTarget;
+    bool validTarget = false;
+    std::optional<Wire> tracedEnds;            // the selected or pointed cord's two ports
+    std::optional<yup::Rectangle<float>> rubberBand, preview;
+    const yup::String* previewLabel = nullptr;
+};
+
+// Canvas owns ordering, text, flashes, hit tests, live extras and tooltips.
+// Null renderer means PD. No geometry or stamp cache needed on that path.
+class CanvasBiome
+{
+public:
+    virtual ~CanvasBiome() = default;
+    virtual void paintSurface (const BiomeFrame&, const CanvasViewport&) const = 0;
+    virtual void paintCords (const BiomeFrame&, const CordGeometry&, const CordFeedback&) const = 0;
+    virtual void paintBox (const BiomeFrame&, const BoxPaintState&) const = 0;
+    virtual void paintPorts (const BiomeFrame&, const BoxPaintState&, const BoxPorts&) const = 0;
+    virtual void paintKeyCap (const BiomeFrame&, const KeyCapState&) const = 0;
+    virtual void paintOverlayFeedback (const BiomeFrame&, const OverlayState&) const = 0;
+    /** One line for canvas-fps: stamp cache use, YUI state. */
+    virtual yup::String describe() const { return {}; }
+    /** Clears per-run counters (canvas-fps measures after a settle). */
+    virtual void resetStats() {}
+};
+
+std::unique_ptr<CanvasBiome> createCanvasBiome (biome::Id id);
+} // namespace tubarig

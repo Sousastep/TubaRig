@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "app/canvas/CanvasBiome.h"
 #include "app/ui/Flash.h"
 
 #include <yup_gui_widgets/yup_gui_widgets.h>
@@ -188,6 +189,13 @@ public:
     /** Right-click on a box (not in read-only mode). The selection is left as it is. */
     std::function<void (const std::string& id, yup::Point<float> screen)> onBoxMenu;
 
+    /** The Visuals canvas: a non-PD biome keeps its decoration quieter there (no grid at overview). */
+    void setVisualsMode (bool isVisuals) { visualsMode = isVisuals; repaint(); }
+
+    /** canvas-fps: what the active biome renderer did ("" for PD). */
+    yup::String describeBiome() const { return biomeRenderer != nullptr ? biomeRenderer->describe() : yup::String(); }
+    void resetBiomeStats() { if (biomeRenderer != nullptr) biomeRenderer->resetStats(); }
+
     /** Extra painting per box after it is drawn (meters beside it). */
     std::function<void (yup::Graphics&, const CanvasBox&, yup::Rectangle<float> screen)> paintBoxExtras;
 
@@ -256,7 +264,21 @@ private:
     void timerCallback() override;
 
     PaintStats stats;
-    void paintContent (yup::Graphics& g);
+    void paintContent (yup::Graphics& g);  // PD, untouched by the biomes
+
+    // A non-PD biome (PLAN_BIOMES): null for PD, which never builds any of this
+    std::unique_ptr<CanvasBiome> biomeRenderer;
+    biome::Id biomeId = biome::Id::pd;
+    CordGeometry geometry;
+    bool geometryDirty = true, visualsMode = false;
+    std::vector<std::vector<char>> connectedIn, connectedOut;  // per box index, per port
+    std::vector<BoxPorts::Port> portScratch;
+    int tracedCord = -1;  // any cord under the pointer (non-PD only)
+    void syncBiome();
+    void syncBiomeGeometry();
+    void paintBiomeContent (yup::Graphics& g);
+    void paintBiomeLabel (yup::Graphics& g, const CanvasBox& box, const biome::BiomeColors& c) const;
+    void setTracedCord (int cord);
 
     std::optional<yup::String> previewLabel;
     yup::Point<float> previewScreen;

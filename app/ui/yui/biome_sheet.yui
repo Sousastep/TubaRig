@@ -1,0 +1,148 @@
+// TubaRig Biomes: the comparison sheet for every biome drawing the app embeds. `just yui-verify`
+// checks it as embedded: yup_yui_tool compiles only the drawings a document uses
+// (YUP_UPSTREAM.md), so every drawing and every state it has must appear here.
+// `just yui-render` renders it in light and dark.
+//
+// The palettes mirror app/ui/BiomeData.h (paletteFor) and DraftingBiome's palette: the eight
+// YUP roles plus TubaRig's custom colours.
+
+import "drafting.yui";
+
+palette DraftingLight {
+    colors: "#f4f6f5 #0058b8 #17272e";
+    mode: light;
+    background: #f4f6f5;
+    surface: #ffffff;
+    surfaceRaised: #ffffff;
+    outline: #354f5c;
+    text: #17272e;
+    textMuted: #455d68;
+    accent: #0058b8;
+    onAccent: #f4f6f5;
+    paper: #f4f6f5;
+    face: #ffffff;
+    ink: #17272e;
+    detail: #455d68;
+    edge: #354f5c;
+    selection: #0058b8;
+    focus: #17272e;
+    error: #d02020;
+    mod: #a44709;
+    socket: #173944;
+    recess: #dde5e7;
+    valid: #3aa845;
+}
+
+palette DraftingDark {
+    colors: "#141b20 #73bfff #e7f0f3";
+    mode: dark;
+    background: #141b20;
+    surface: #1d272e;
+    surfaceRaised: #1d272e;
+    outline: #a2bbc7;
+    text: #e7f0f3;
+    textMuted: #abc0c9;
+    accent: #73bfff;
+    onAccent: #141b20;
+    paper: #141b20;
+    face: #1d272e;
+    ink: #e7f0f3;
+    detail: #abc0c9;
+    edge: #a2bbc7;
+    selection: #73bfff;
+    focus: #e7f0f3;
+    error: #ff5c5c;
+    mod: #ffae64;
+    socket: #e7f5fa;
+    recess: #233039;
+    valid: #3cc060;
+}
+
+palette DraftingHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    face: #0b131d;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    error: #ff3b5c;
+    mod: #c06eff;
+    socket: #ffffff;
+    recess: #070c12;
+    valid: #18c964;
+}
+
+drawing Panel {
+    rect { bounds: bounds; fill: palette.paper; stroke: palette.detail; strokeWidth: 1; }
+    text { bounds: rect (12, 6, bounds.width - 24, 18);
+           text: palette.dark ? (palette.edge == #ffffff ? "Drafting - High Contrast" : "Drafting - Dark") : "Drafting - Light";
+           justification: centerLeft; font: defaultFont.withHeight (13); fill: palette.detail; }
+}
+
+style {
+    .panel   { drawing: Panel; }
+    .light   { palette: DraftingLight; }
+    .dark    { palette: DraftingDark; }
+    .hc      { palette: DraftingHighContrast; highContrast: true; nonColor: true; }
+
+    .face    { drawing: DraftingFace; showLabel: true; z: 2; px: 0.5; preferredHeight: 40; paintMargin: 20; }
+    .short   { label: "Gain"; preferredWidth: 120; numInputs: 2; numOutputs: 1; connInMask: 1; connOutMask: 1; modInMask: 2; }
+    .long    { label: "Solo Delay JB 1/8 dotted"; preferredWidth: 380; numInputs: 3; numOutputs: 2; modInMask: 4; connInMask: 5; connOutMask: 2; }
+    .sel     { label: "Bassline Filter OTA"; preferredWidth: 290; numInputs: 2; numOutputs: 1; selected: true; connInMask: 3; connOutMask: 1; }
+    .err     { label: "Target Drum.gone"; preferredWidth: 250; numInputs: 1; numOutputs: 0; error: true; }
+    .mod     { label: "LFO JB"; preferredWidth: 150; numInputs: 1; numOutputs: 2; modOutMask: 3; connOutMask: 1; }
+    .crowd   { label: "Mix"; preferredWidth: 100; numInputs: 8; numOutputs: 4; connInMask: 85; modOutMask: 8; connOutMask: 9; }
+    .overview { z: 0.6; preferredHeight: 12; preferredWidth: 90; showLabel: false; numInputs: 6; numOutputs: 2; connInMask: 21; modInMask: 32; connOutMask: 1; }
+}
+
+Row {
+    width: 1500;
+    height: 560;
+    gap: 16;
+    padding: 16;
+
+    Column {
+        class: "panel light";
+        flexGrow: 1; gap: 26; padding: "40 28 16 28";
+        Component { class: "face short"; }
+        Component { class: "face long"; }
+        Component { class: "face sel"; }
+        Component { class: "face err"; }
+        Component { class: "face mod"; }
+        Component { class: "face crowd"; }
+        Component { class: "face overview"; }
+    }
+    Column {
+        class: "panel dark";
+        flexGrow: 1; gap: 26; padding: "40 28 16 28";
+        Component { class: "face short"; }
+        Component { class: "face long"; }
+        Component { class: "face sel"; }
+        Component { class: "face err"; nonColor: true; }
+        Component { class: "face mod"; }
+        Component { class: "face crowd"; }
+        Component { class: "face overview"; }
+    }
+    Column {
+        class: "panel hc";
+        flexGrow: 1; gap: 26; padding: "40 28 16 28";
+        Component { class: "face short"; }
+        Component { class: "face long"; }
+        Component { class: "face sel"; }
+        Component { class: "face err"; }
+        Component { class: "face mod"; }
+        Component { class: "face crowd"; }
+        Component { class: "face overview"; }
+    }
+}

@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -euo pipefail
 
-if [[ $# != 2 || $1 != pd || -z $2 ]]; then
-    echo "usage: $0 pd <output_dir>" >&2
+if [[ $# != 2 || -z $1 || -z $2 ]]; then
+    echo "usage: $0 <biome_id> <output_dir>" >&2
     exit 2
 fi
+biome=$1
 root=$(cd "$(dirname "$0")/.." && pwd)
 app="${TUBARIG_APP:-$root/build/Debug/TubaRig.app/Contents/MacOS/TubaRig}"
 fixtures="$root/tests/fixtures/biomes"
@@ -24,7 +25,7 @@ bindings=("${rig[@]}" --bindings "$fixtures/dense_bindings.tubabind.json")
 capture() {
     local name=$1 theme=$2
     shift 2
-    "$app" --no-audio --theme "$theme" "$@" --snapshot "$out/$name.png"
+    "$app" --no-audio --biome "$biome" --theme "$theme" "$@" --snapshot "$out/$name.png"
 }
 
 for theme in light dark hc; do
