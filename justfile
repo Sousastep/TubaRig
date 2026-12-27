@@ -153,13 +153,15 @@ canvas-fps seconds="5" flags="": build
 # any .yui change, beside just test.
 yui-verify: _configured
     cmake --build --preset default --target TubaRigYuiCheck_verify
-    build/_yup_host_tools/bin/yup_yui_tool lint app/ui/yui/drafting.yui app/ui/yui/underpass.yui app/ui/yui/cut_paper.yui app/ui/yui/night_garden.yui app/ui/yui/loom.yui app/ui/yui/biome_sheet.yui
+    build/_yup_host_tools/bin/yup_yui_tool lint app/ui/yui/drafting.yui app/ui/yui/underpass.yui app/ui/yui/cut_paper.yui app/ui/yui/night_garden.yui app/ui/yui/loom.yui app/ui/yui/biome_sheet.yui app/ui/yui/biome_gallery.yui
 
 # Render the biome comparison sheet (every drawing, Light, Dark and High Contrast) with yup_yui_tool
 yui-render out="build/biome-evidence/yui-sheet": yui-verify
     mkdir -p {{out}}
     build/_yup_host_tools/bin/yup_yui_tool render app/ui/yui/biome_sheet.yui --output {{out}}/biome_sheet_light.png --theme light
     build/_yup_host_tools/bin/yup_yui_tool render app/ui/yui/biome_sheet.yui --output {{out}}/biome_sheet_dark.png --theme dark
+    build/_yup_host_tools/bin/yup_yui_tool render app/ui/yui/biome_gallery.yui --output {{out}}/biome_gallery_light.png --theme light
+    build/_yup_host_tools/bin/yup_yui_tool render app/ui/yui/biome_gallery.yui --output {{out}}/biome_gallery_dark.png --theme dark
 
 # Gamepad update rate, idle and redrawing; keep both sticks moving (runs via the app bundle for its permissions)
 gamepad-rate seconds="5": build

@@ -863,3 +863,18 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 **Gotchas.**
 - Trunk obstacle avoidance does not bend post-departure branches around nearby boxes (cosmetic stub on `edge_cases` Gain → Overdrive behind LFO JB).
 - Live mouse/audio playback checks remain pending human smoke test.
+
+## Biomes Step 4: responsive YUI Biome Gallery and docs — 2026-12-27
+
+**Built.**
+- `app/ui/yui/biome_gallery.yui`, `app/ui/BiomeGalleryLayout.h` (pure `yup_core`), and `app/ui/BiomeGalleryWindow.{h,cpp}`: owned top-level window with YUI chrome + native fallback, responsive 3/2/1-column card grid, keyboard navigation, and live miniature previews rendered via `Canvas::setBiomeOverride` inside `YuiStampCache::PrivateScope` so live canvas stamps are never evicted.
+- Wired `"Biome Gallery…"` in `app/Main.cpp`'s `Biome` menu, appearance refresh hooks, and non-persisting `--biome-gallery` / `--size WIDTHxHEIGHT` CLI flags (+ gallery `--snapshot` support). Registered `biome_gallery.yui` in `CMakeLists.txt` and `justfile` (`yui-verify` / `yui-render`).
+- Added `BiomeGallery.WindowSizeAndResponsiveGrid` in `tests/AccessibilityTests.cpp` and musician + developer docs in `docs/BIOMES.md`.
+
+**Checked.** `just build`, `just yui-verify`, full `just test`, `just rtsan`, and `just canvas-fps 5 --no-audio` (60.0 fps, 1.13 ms mean) all pass. Captured and visually verified all 6 Gallery PNGs (`light`, `dark`, `hc`, `dark_2col`, `dark_1col`, `TUBARIG_YUI_BREAK=compile` fallback) in `build/biome-evidence/step4-gallery/` with zero YUP assertions.
+
+**Try.** `just run`, `Cmd+B` → `Biome Gallery…`, resize across 3/2/1 columns, compare all 6 biomes live across Light, Dark, and High Contrast, and test `Return to PD`.
+
+**Gotchas.**
+- `yup::Component` defaults to opaque; non-painting containers (`Area`) and components with transparent focus margins (`Card`, `Button`) must call `setOpaque (false)` to avoid `yup_Component.cpp:1879` assertions.
+- Live interactive drag/rewire/audio playback manual smoke test remains for the human (`just run`).

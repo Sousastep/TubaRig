@@ -5,7 +5,7 @@
 //                                   the app (a .tubarig.json / .tubabind.json / .tubavfx.json; default: the last ones)
 //   TubaRig --no-audio              open the UI without starting CoreAudio (never triggers macOS Mic prompt)
 //   TubaRig --view bindings         start in the Binding editor (or --view visuals, --view perform)
-//   TubaRig --theme light|dark|hc [--biome pd|drafting|underpass|cut-paper|night-garden|loom] [--split] [--zoom FACTOR] [--snapshot FILE.png]
+//   TubaRig --theme light|dark|hc [--biome pd|drafting|underpass|cut-paper|night-garden|loom] [--split] [--zoom FACTOR] [--biome-gallery] [--size WIDTHxHEIGHT] [--snapshot FILE.png]
 //                                   process-only appearance, optional 2x content capture and quit
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
 //   TubaRig --canvas-fps [secs] [--zoom-sweep]
@@ -40,6 +40,7 @@
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 #include "app/ui/Biome.h"
+#include "app/ui/BiomeGalleryWindow.h"
 #include "app/ui/TransportBar.h"
 #include "app/ui/WindowBounds.h"
 
@@ -54,7 +55,9 @@
 #endif
 
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
+#include <string>
 #include <functional>
 #include <map>
 #include <set>
@@ -357,6 +360,9 @@ public:
             if (alive == nullptr)
                 return;
             updateBiomeButton();
+            // refreshAppearance() also reaches here via biome::themeChanged().
+            if (biomeGallery)
+                biomeGallery->refresh();
             // Split and read-only candidates use these same editor canvases.
             rigEditor.getCanvas().repaint();
             bindingEditor.getCanvas().repaint();
@@ -704,8 +710,28 @@ public:
         }
     }
 
+    BiomeGalleryWindow& openBiomeGallery (std::optional<yup::Size<int>> size = {})
+    {
+        if (! biomeGallery)
+        {
+            BiomeGalleryWindow::Callbacks callbacks;
+            callbacks.choose = [this] (biome::Id id) { activateBiome (id); };
+            callbacks.closed = [this]
+            {
+                if (auto* top = getTopLevelComponent())
+                    top->toFront (true);
+                if (getShownCanvas().isShowing())
+                    getShownCanvas().takeKeyboardFocus();
+            };
+            biomeGallery = std::make_unique<BiomeGalleryWindow> (std::move (callbacks));
+        }
+        biomeGallery->open (size);
+        return *biomeGallery;
+    }
+
     ~MainComponent() override
     {
+        biomeGallery.reset();  // destroy the native window without raising Main on quit
         biome::clearChangeCallback();
         tubarig::theme::stopSystemObserver();
         zooms[rigCanvasPane] = rigEditor.getCanvas().getZoom();
@@ -1101,6 +1127,7 @@ private:
         statusArea = (hiddenItems & hideStatus) == 0 ? bar.withTrimmedLeft (16.0f) : yup::Rectangle<float>();
     }
 
+    static constexpr int biomeGalleryId = 40;
     static constexpr int biomeFirst = 20; // overflow commands below 20, transport starts at 100
 
     void updateBiomeButton()
@@ -1116,16 +1143,28 @@ private:
         for (const auto& d : biome::descriptors())
             if (d.available)
                 menu->addItem (d.name, biomeFirst + static_cast<int> (d.id), true, d.id == biome::active());
+        menu->addSeparator();
+        menu->addItem (yup::String::fromUTF8 ("Biome Gallery…"), biomeGalleryId);
         return menu;
+    }
+
+    void activateBiome (biome::Id id)
+    {
+        if (! biome::setActive (id))
+            flash ("Could not save biome.json");
     }
 
     void chooseBiome (int chosen)
     {
+        if (chosen == biomeGalleryId)
+        {
+            openBiomeGallery();
+            return;
+        }
         for (const auto& d : biome::descriptors())
             if (d.available && chosen == biomeFirst + static_cast<int> (d.id))
             {
-                if (! biome::setActive (d.id))
-                    flash ("Could not save biome.json");
+                activateBiome (d.id);
                 return;
             }
     }
@@ -1765,6 +1804,7 @@ private:
     int hiddenItems = 0;
     yup::Rectangle<float> statusArea;
     yup::String laidOutStatus;
+    std::unique_ptr<BiomeGalleryWindow> biomeGallery;
     yup::PopupMenu::Ptr overflowMenu, biomeMenu, saveMenu;
     bool learnOn = false;  // the Learn button (holding Option turns it on too, updateLearning)
     yup::String flashText;
@@ -2485,6 +2525,33 @@ public:
         }
 
         snapshot = args.contains ("--snapshot");
+        const bool showGallery = args.contains ("--biome-gallery");
+        std::optional<yup::Size<int>> size;
+        if (args.contains ("--size"))
+        {
+            const auto spec = argValue ("--size").toStdString();
+            const auto* end = spec.data() + spec.size();
+            int w = 0, h = 0;
+            const auto width = std::from_chars (spec.data(), end, w);
+            if (width.ec == std::errc{} && width.ptr != end && *width.ptr == 'x')
+            {
+                const auto height = std::from_chars (width.ptr + 1, end, h);
+                if (height.ec == std::errc{} && height.ptr == end && w > 0 && h > 0)
+                    size.emplace (w, h);
+            }
+            if (! size || (! showGallery && ! snapshot))
+            {
+                std::fprintf (stderr, "TubaRig: expected --size WIDTHxHEIGHT with --biome-gallery or --snapshot\n");
+                setApplicationReturnValue (1);
+                systemRequestedQuit();
+                return;
+            }
+        }
+        if (snapshot)
+        {
+            tubarig::biome::setTransient (tubarig::biome::active());
+            tubarig::theme::setTransientMode (tubarig::theme::mode());
+        }
         const bool benchmark = args.contains ("--canvas-fps");
         const bool loadedPatch = args.contains ("--rig") || args.contains ("--bindings") || args.contains ("--visuals");
         const bool transientLayout = snapshot || args.contains ("--zoom") || args.contains ("--split") || (benchmark && loadedPatch);
@@ -2566,7 +2633,7 @@ public:
             rig->loadStartupVisuals();
         }
 
-        if (! args.contains ("--no-audio"))
+        if (! snapshot && ! args.contains ("--no-audio"))
         {
             const auto error = audio->start();
             if (error.isNotEmpty())
@@ -2574,7 +2641,8 @@ public:
         }
 
         window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *midi, *osc, *rig, transientLayout);
-        window->centreWithSize ({ tubarig::windowbounds::defaultWidth, tubarig::windowbounds::defaultHeight });
+        const yup::Size<int> defaultSize (tubarig::windowbounds::defaultWidth, tubarig::windowbounds::defaultHeight);
+        window->centreWithSize (showGallery ? defaultSize : size.value_or (defaultSize));
         window->setVisible (true);
         // The benchmark modes keep the default size and never touch the user's saved bounds
         if (! snapshot && ! benchmark && ! args.contains ("--gamepad-rate"))
@@ -2594,12 +2662,17 @@ public:
             window->getContent().configureCanvases (args.contains ("--split"), scale, snapshot || benchmark);
         }
 
+        auto* gallery = showGallery ? &window->getContent().openBiomeGallery (size) : nullptr;
         if (snapshot)
         {
             setApplicationReturnValue (1);  // also fail if closed before capture
-            yup::Timer::callAfterDelay (450, [this, path = argValue ("--snapshot")]
+            yup::Timer::callAfterDelay (gallery ? 800 : 450, [this, gallery, path = argValue ("--snapshot")]
             {
-                if (writeSnapshot (path))
+                auto& target = gallery ? gallery->getContent() : window->getContent();
+                const bool ok = (! gallery || gallery->isVisible()) && writeSnapshot (target, path);
+                if (gallery)
+                    std::printf ("%s\n", gallery->describe().toRawUTF8());
+                if (ok)
                     setApplicationReturnValue (0);
                 else
                     std::fprintf (stderr, "snapshot: could not write %s\n", path.toRawUTF8());
@@ -2649,9 +2722,8 @@ public:
     }
 
 private:
-    bool writeSnapshot (const yup::String& path)
+    bool writeSnapshot (yup::Component& content, const yup::String& path)
     {
-        auto& content = window->getContent();
         auto* native = content.getNativeComponent();
         auto* context = native != nullptr ? native->getGraphicsContext() : nullptr;
         if (context == nullptr || path.isEmpty())

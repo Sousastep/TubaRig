@@ -20,6 +20,7 @@
 #include <functional>
 #include <list>
 #include <memory>
+#include <string>
 #include <unordered_map>
 
 namespace tubarig
@@ -61,8 +62,27 @@ public:
     YuiStampCache (const char* resource, const char* drawingName, std::size_t maxBytes = 32u << 20, std::size_t maxEntries = 512);
     ~YuiStampCache();
 
-    /** One cache per drawing, shared by every canvas while any of them holds it. */
+    /** One cache per drawing, shared by every canvas while any of them holds it. Inside a
+        PrivateScope: the scope's own cache instead, never the one the live canvases share. */
     static std::shared_ptr<YuiStampCache> shared (const char* resource, const char* drawingName);
+
+    /** While one lives (GUI thread, nested scopes allowed), shared() hands out caches owned by it
+        and the renderers made then: the Biome Gallery's previews render without adding to,
+        evicting or clearing the live canvas's stamps, and their textures go with the scope and
+        those renderers. */
+    class PrivateScope
+    {
+    public:
+        PrivateScope();
+        ~PrivateScope();
+        PrivateScope (const PrivateScope&) = delete;
+        PrivateScope& operator= (const PrivateScope&) = delete;
+
+    private:
+        friend class YuiStampCache;
+        PrivateScope* previous = nullptr;
+        std::unordered_map<std::string, std::shared_ptr<YuiStampCache>> caches;
+    };
 
     /** True once the drawing parsed and compiled. False: the biome paints natively (getError says why). */
     bool isReady();

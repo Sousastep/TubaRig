@@ -1,0 +1,134 @@
+# TubaRig Biomes
+
+Biomes are switchable visual styles for TubaRig's **Rig**, **Bindings**, and **Visuals** patch
+canvases (including Split view). They change how boxes, ports, and signal cords read without
+touching audio DSP, patch files, or compilation.
+
+---
+
+## Musician Guide
+
+### Switching and previewing biomes
+
+You can switch biomes from any of three places:
+
+- **Toolbar:** click the **Biome** button (or open the toolbar overflow menu on narrow windows).
+- **Keyboard:** press `Cmd+B` to open the **Biome** menu.
+- **Biome Gallery:** choose **Biome Gallery…** from the **Biome** menu to open an owned preview
+  window showing all six biomes side-by-side with live miniature patches.
+  - Responsive grid: 3 columns on wide windows, 2 columns on medium windows, 1 column on narrow
+    windows.
+  - Pointer or keyboard: arrow keys, `Home`, and `End` move across cards; click or press
+    `Return`/`Space` to apply immediately (the window stays open so you can compare).
+  - Press `Escape` or click **Close** to hide the gallery and return keyboard focus to the main
+    canvas.
+
+**Return to PD at any time.** Choose **PD** in the **Biome** menu or click the **PD** card (or the
+**Return to PD** button) in the Biome Gallery to revert immediately. The active biome is stored on
+its own in `biome.json`—it never modifies your patches, `appearance.txt`, or `accessibility.json`.
+
+### Independent of Theme and Accessibility
+
+Biomes compose orthogonally with:
+
+- **Theme:** `Light`, `Dark`, and `High Contrast`
+- **Accessibility settings:** `Follow System Contrast`, `Differentiate Without Color`, and
+  `Reduce Motion`
+
+In **High Contrast**, every non-PD biome collapses decorative fills, grids, and textures back into
+the high-contrast paper and face colors, keeps primary box labels opaque white (≥ 7:1 AAA contrast),
+and uses crisp geometry and strokes to distinguish roles and crossings.
+
+### The six biomes
+
+| Biome | Key | What it does |
+| --- | --- | --- |
+| **PD** | `pd` | Classic flat straight-line patching. Zero extra canvas overhead. |
+| **Drafting** | `drafting` | Architectural/schematic look with crisp ground, chamfered corners and port tabs, and local crossing arcs/breaks for dense patches. |
+| **Underpass** | `underpass` | Raised bevelled faceplates, subtle directional contact/cast shadows, machined socket collars, symmetric pass-under cable fades with entry/exit plug sleeves, and lifted traced paths. |
+| **Cut Paper** | `cut-paper` | Collaged cardstock with distinct silhouettes per block role (`processor`, `source`, `target`, `modulator`, `io`), notched slot ports, diamond mod punches, and layered elevation. |
+| **Night Garden** | `night-garden` | Botanical herbarium: daylight ink-on-vellum in Light mode, restrained nocturnal accents in Dark mode, asymmetric specimen labels, bud/seed sockets, and smoothstep tapered stems. |
+| **Loom** | `loom` | Routed woven ribbons that bundle cords leaving shared outlets into parallel multi-strand tracks with mitred doubled rails, local crossing breaks, and perpendicular latency ticks. |
+
+In **Loom**, clicking near a shared socket opens a keyboard- and pointer-friendly **strand chooser**
+menu so you can pick an individual cord inside a bundled ribbon.
+
+### Non-persisting CLI preview flags
+
+Launch flags override preferences for the current process only without saving to disk:
+
+```text
+TubaRig --biome pd|drafting|underpass|cut-paper|night-garden|loom
+        --theme light|dark|hc
+        --split
+        --zoom <factor>
+        --biome-gallery
+        --size <WIDTHxHEIGHT>
+        --snapshot <file.png>
+        --no-audio
+```
+
+`--size WIDTHxHEIGHT` applies to `--biome-gallery` or `--snapshot`. `--snapshot` automatically
+skips CoreAudio, captures a 2× PNG, and quits.
+
+---
+
+## Developer Guide: Adding a 7th Biome
+
+The engine (`engine/`), shared layer (`shared/`), CLI tools (`tubarig-render`, `tubarig-player`,
+`tubarig-mcp`), and `tubarig-tests` must stay free of `yup_gui` and `yup_gui_markup`.
+
+### 1. Register metadata and palettes (`app/ui/BiomeData.h`)
+
+This header depends only on `yup_core` so headless unit tests can verify it directly.
+
+- Add a value to `tubarig::biome::Id`.
+- Add a `Descriptor { Id, key, name, available }` entry to `registry`.
+- Add Light and Dark `PaletteHex` entries in `paletteFor (Id, theme::Mode)`.
+  High Contrast automatically returns the shared `theme::Mode::highContrast` palette; keep all
+  primary box labels in `ink` / `detail` so HC text stays AAA-legible.
+- Add a caption string to `tubarig::gallery::caption (biome::Id)` in `app/ui/BiomeGalleryLayout.h`.
+
+### 2. Author YUI drawings and register resources
+
+Create `app/ui/yui/<name>.yui` for the biome's reusable YUI surfaces/drawings.
+
+1. Instantiate **every** new drawing inside `app/ui/yui/biome_sheet.yui` (YUP's `yup_yui_tool verify`
+   skips uninstantiated drawings).
+2. Add `app/ui/yui/<name>.yui` to `tubarig_yui_files` in `CMakeLists.txt`.
+3. Add `app/ui/yui/<name>.yui` to the `yup_yui_tool lint` list in `justfile`'s `yui-verify` target.
+
+### 3. Reuse `YuiStampCache` and provide a native fallback
+
+`app/canvas/YuiStampCache.{h,cpp}` renders YUI faces once per quantized zoom bucket (`2^(k/4)`,
+32 MB / 512 LRU entries, invalidated on `biome::appearanceRevision()`). Gallery miniatures render
+inside `YuiStampCache::PrivateScope` so they never evict live canvas stamps.
+
+Every non-PD biome **must** provide a native `yup::Graphics` fallback when YUI stamps fail to load
+or compile (`TUBARIG_YUI_BREAK=compile|missing|broken`), and stay fast at 60 fps during steady state
+and continuous zoom sweeps.
+
+### 4. Implement `CanvasBiome` and wire factory
+
+- Subclass `CanvasBiome` in `app/canvas/<Name>Biome.{h,cpp}`, reusing shared helpers from
+  `app/canvas/BiomePaint.h` (`CordPass` caches fan/pitch tables on `CordGeometry::rebuildCount()`).
+- If the biome needs non-straight cord paths (like Loom), implement a `CordRouteProvider` and
+  return it from `routeProvider()`.
+- Register the new class in `createCanvasBiome()` inside `app/canvas/CanvasBiome.cpp`.
+- Leave PD's `nullptr` fast path in `app/canvas/Canvas.{h,cpp}` untouched.
+
+### 5. Verify before landing
+
+- Update `tests/AccessibilityTests.cpp` (enabled registry checks, palette readability, and High
+  Contrast AAA checks).
+- Run the gates:
+  - `just build` (twice if Xcode's first pass misses a newly added `.cpp` file)
+  - `just yui-verify`
+  - `just test` (full suite)
+  - `just rtsan`
+  - `just canvas-fps 5 --no-audio`
+- Capture the 19-shot matrix and run benchmarks:
+  - `./scripts/capture-biome-matrix.sh <key>`
+  - `./scripts/biome-bench.sh`
+- Test native fallback with `TUBARIG_YUI_BREAK=compile` (and `missing`/`broken` if applicable).
+- Log any newly discovered YUP bugs or gaps in `YUP_UPSTREAM.md` without editing `third_party/yup/`.

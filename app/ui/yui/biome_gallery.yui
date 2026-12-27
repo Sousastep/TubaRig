@@ -1,0 +1,273 @@
+// TubaRig Biomes, Step 4A: the Biome Gallery's chrome (build/biome-evidence/step3-codex-review-and-specs.md §6).
+// Three drawings, painted live by app/ui/BiomeGalleryWindow.cpp on its own components:
+//   GalleryPanel   the window surface: header (title, subtitle, effective theme pill), footer band
+//   GalleryCard    one biome's card: frame, preview well, title, caption, active checkmark and
+//                  2 px selection outline, and a separate 2 px keyboard focus outline 2 px outside it
+//   GalleryButton  footer buttons (Return to PD, Close) and the header's close cross
+// C++ owns layout (columns, scrolling), keyboard and focus, the miniatures (drawn over the
+// preview well by the real biome painters) and biome switching. A card or button component is
+// 4 px larger than what it draws on every side, so the focus outline and its gap fit inside it.
+//
+// Colours are custom palette colours set by the host (BiomeGalleryWindow.cpp, galleryPalette) and
+// by the palettes below for yup_yui_tool: paper, surface, ink, detail, edge, selection, focus,
+// onSelection, hover. A misspelt name reads transparent: keep the two lists in step. High
+// Contrast: white titles, #b8c4d0 captions, geometry only (no blur, glow or shadow anywhere).
+
+palette GalleryLight {
+    colors: "#ffffff #0000ff #000000";
+    mode: light;
+    background: #ffffff;
+    surface: #f7f7f7;
+    surfaceRaised: #ffffff;
+    outline: #767676;
+    text: #000000;
+    textMuted: #4d4d4d;
+    accent: #0000ff;
+    onAccent: #ffffff;
+    paper: #ffffff;
+    ink: #000000;
+    detail: #4d4d4d;
+    edge: #767676;
+    selection: #0000ff;
+    focus: #0050d8;
+    onSelection: #ffffff;
+    hover: #f0f3f8;
+}
+
+palette GalleryDark {
+    colors: "#1c1c1e #5c9dff #e6e6e6";
+    mode: dark;
+    background: #1c1c1e;
+    surface: #222225;
+    surfaceRaised: #26262a;
+    outline: #8c8c8c;
+    text: #e6e6e6;
+    textMuted: #b4b4b4;
+    accent: #5c9dff;
+    onAccent: #1c1c1e;
+    paper: #1c1c1e;
+    ink: #e6e6e6;
+    detail: #b4b4b4;
+    edge: #8c8c8c;
+    selection: #5c9dff;
+    focus: #5c9dff;
+    onSelection: #1c1c1e;
+    hover: #2a2a2e;
+}
+
+palette GalleryHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    onSelection: #070c12;
+    hover: #0b131d;
+}
+
+// ==== The window surface. `bounds` is the whole window.
+drawing GalleryPanel {
+    property heading: string = "Biomes";
+    property subtitle: string = "Choose how your patch is drawn.";
+    property themeName: string = "Light";
+    property headerHeight: number = 76;
+    property footerHeight: number = 60;
+    property pad: number = 24;
+    property pillRight: number = 0;           // the pill's right edge (left of the close cross); 0: pad from the right
+    property highContrast: boolean = false;
+
+    let titleFont: defaultFont.withHeight (20);
+    let smallFont: defaultFont.withHeight (13);
+    let pillFont: defaultFont.withHeight (12);
+    let right: pillRight > 0 ? pillRight : bounds.width - pad;
+    let pillText: pillFont.textBounds (themeName, point (0, 0));
+    let pillW: pillText.width + 20;
+    let footerTop: bounds.height - footerHeight;
+
+    rect { id: page; bounds: bounds; fill: palette.paper; }
+    rect { id: header; bounds: rect (0, 0, bounds.width, headerHeight); fill: palette.surface; }
+    rect { id: footer; bounds: rect (0, footerTop, bounds.width, footerHeight); fill: palette.surface; }
+    line { from: point (0, headerHeight - 0.5); to: point (bounds.width, headerHeight - 0.5);
+           stroke: palette.edge; strokeWidth: 1; }
+    line { from: point (0, footerTop + 0.5); to: point (bounds.width, footerTop + 0.5);
+           stroke: palette.edge; strokeWidth: 1; }
+
+    text { id: title; bounds: rect (pad, 14, right - pad - pillW - 12, 26); text: heading; justification: centerLeft;
+           font: titleFont; fill: palette.ink; }
+    text { id: subtitle; bounds: rect (pad, 42, right - pad - pillW - 12, 18); text: subtitle; justification: centerLeft;
+           font: smallFont; fill: palette.detail; }
+
+    // The effective theme: an outlined pill (never colour alone: it carries its name)
+    let pill: rect (right - pillW, 26, pillW, 24);
+    rect { id: pill; bounds: pill.reduced (0.5); cornerRadius: 12; fill: palette.paper;
+           stroke: highContrast ? palette.ink : palette.edge; strokeWidth: highContrast ? 1.5 : 1; }
+    text { id: pillLabel; bounds: pill; text: themeName; justification: center; font: pillFont; fill: palette.ink; }
+}
+
+// ==== One biome's card. The card is bounds.reduced (4); the miniature fills its preview well.
+drawing GalleryCard {
+    property heading: string = "PD";
+    property caption: string = "Classic straight-line patching";
+    property active: boolean = false;
+    property keyFocus: boolean = false;
+    property pointed: boolean = false;
+    property previewHeight: number = 188;
+    property highContrast: boolean = false;
+    property placeholder: boolean = false;     // tool sheets: no miniature, a hatched well instead
+
+    let card: bounds.reduced (4);
+    let cw: bounds.width - 8;
+    let right: bounds.width - 4;
+    let well: rect (6, 6, cw - 4, previewHeight);
+    let bodyTop: 6 + previewHeight;
+    let titleFont: defaultFont.withHeight (15);
+    let captionFont: defaultFont.withHeight (12);
+
+    rect { id: face; bounds: card; cornerRadius: 6; fill: (pointed && ! highContrast) ? palette.hover : palette.surface; }
+    rect { id: well; bounds: well; topLeftRadius: 4; topRightRadius: 4; fill: palette.paper; }
+    path { id: wellHatch; visible: placeholder;
+           data: path ().moveTo (18, bodyTop - 12).lineTo (right - 14, 18);
+           fill: none; stroke: palette.edge; strokeWidth: 1; dash: dash (4, 4); }
+    line { from: point (6, bodyTop + 0.5); to: point (right - 2, bodyTop + 0.5);
+           stroke: palette.edge; strokeWidth: 1; }
+
+    text { id: title; bounds: rect (16, bodyTop + 8, cw - 48, 20); text: heading; justification: centerLeft;
+           font: titleFont; fill: palette.ink; }
+    text { id: caption; bounds: rect (16, bodyTop + 30, cw - 24, 18); text: caption; justification: centerLeft;
+           font: captionFont; fill: palette.detail; }
+
+    // Resting frame, or the 2 px selection outline on the active card (inside the card's edge)
+    rect { id: frame; visible: ! active; bounds: card.reduced (0.5); cornerRadius: 6; fill: none;
+           stroke: palette.edge; strokeWidth: highContrast ? 1.5 : 1; }
+    rect { id: selectionOutline; visible: active; bounds: card.reduced (1); cornerRadius: 6; fill: none;
+           stroke: palette.selection; strokeWidth: 2; }
+
+    // The checkmark: a filled disc with a tick, right of the title (a shape, not colour alone)
+    let mark: point (right - 22, bodyTop + 18);
+    circle { id: checkDisc; visible: active; center: mark; radius: 9; fill: palette.selection; }
+    path { id: tick; visible: active;
+           data: path ().moveTo (mark.x - 4.5, mark.y + 0.5).lineTo (mark.x - 1.2, mark.y + 3.8).lineTo (mark.x + 4.8, mark.y - 3.2);
+           fill: none; stroke: palette.onSelection; strokeWidth: 2; cap: round; join: round; }
+
+    // Keyboard focus: its own 2 px outline, 2 px outside the card (the component's margin)
+    rect { id: focusOutline; visible: keyFocus; bounds: bounds.reduced (1); cornerRadius: 9; fill: none;
+           stroke: palette.focus; strokeWidth: 2; }
+}
+
+// ==== A button: footer actions, or the header's close cross (icon). Drawn in bounds.reduced (4).
+drawing GalleryButton {
+    property label: string = "Close";
+    property keyFocus: boolean = false;
+    property pointed: boolean = false;
+    property down: boolean = false;
+    property icon: boolean = false;            // the close cross, no label
+    property highContrast: boolean = false;
+
+    let box: bounds.reduced (4);
+    let lit: pointed || down;
+    rect { id: face; bounds: box.reduced (0.5); cornerRadius: 5;
+           fill: down ? palette.hover : (lit && ! highContrast ? palette.hover : palette.paper);
+           stroke: icon && ! lit && ! keyFocus ? palette.surface : palette.edge; strokeWidth: highContrast ? 1.5 : 1; }
+    text { id: label; visible: ! icon; bounds: box; text: label; justification: center;
+           font: defaultFont.withHeight (13); fill: palette.ink; }
+    let c: bounds.center;
+    path { id: cross; visible: icon;
+           data: path ().moveTo (c.x - 5, c.y - 5).lineTo (c.x + 5, c.y + 5).moveTo (c.x + 5, c.y - 5).lineTo (c.x - 5, c.y + 5);
+           fill: none; stroke: palette.ink; strokeWidth: 1.5; cap: round; }
+    rect { id: focusOutline; visible: keyFocus; bounds: bounds.reduced (1); cornerRadius: 8; fill: none;
+           stroke: palette.focus; strokeWidth: 2; }
+}
+
+// ==== Tool sheet (just yui-verify compiles only drawings a document uses; just yui-render shows
+//      them): a small gallery per theme, every card and button state. Not loaded by the app.
+style {
+    .glight  { palette: GalleryLight; }
+    .gdark   { palette: GalleryDark; }
+    .ghc     { palette: GalleryHighContrast; highContrast: true; }
+    .panel   { drawing: GalleryPanel; }
+    .card    { drawing: GalleryCard; placeholder: true; previewHeight: 110; preferredWidth: 200; preferredHeight: 176; }
+    .button  { drawing: GalleryButton; preferredWidth: 132; preferredHeight: 40; }
+    .icon    { drawing: GalleryButton; icon: true; preferredWidth: 36; preferredHeight: 36; }
+}
+
+Row {
+    width: 2100;
+    height: 560;
+    gap: 16;
+    padding: 16;
+
+    Column {
+        class: "panel glight"; themeName: "Light";
+        flexGrow: 1; gap: 8; padding: "84 20 16 20";
+        Row { gap: 4; height: 184;
+            Component { class: "card"; heading: "PD"; caption: "Classic straight-line patching"; active: true; }
+            Component { class: "card"; heading: "Drafting"; caption: "Precise schematic crossings"; keyFocus: true; }
+            Component { class: "card"; heading: "Underpass"; caption: "Raised blocks and recessed cables"; pointed: true; }
+        }
+        Row { gap: 4; height: 184;
+            Component { class: "card"; heading: "Cut Paper"; caption: "Shapes reveal block roles"; }
+            Component { class: "card"; heading: "Night Garden"; caption: "Botanical sockets and stems"; }
+            Component { class: "card"; heading: "Loom"; caption: "Trace individual cable strands"; active: true; keyFocus: true; }
+        }
+        Row { gap: 8; height: 44;
+            Component { class: "button"; label: "Return to PD"; keyFocus: true; }
+            Component { class: "button"; label: "Close"; pointed: true; }
+            Component { class: "button"; label: "Pressed"; down: true; }
+            Component { class: "icon"; }
+            Component { class: "icon"; keyFocus: true; }
+        }
+    }
+    Column {
+        class: "panel gdark"; themeName: "Dark";
+        flexGrow: 1; gap: 8; padding: "84 20 16 20";
+        Row { gap: 4; height: 184;
+            Component { class: "card"; heading: "PD"; caption: "Classic straight-line patching"; active: true; }
+            Component { class: "card"; heading: "Drafting"; caption: "Precise schematic crossings"; keyFocus: true; }
+            Component { class: "card"; heading: "Underpass"; caption: "Raised blocks and recessed cables"; pointed: true; }
+        }
+        Row { gap: 4; height: 184;
+            Component { class: "card"; heading: "Cut Paper"; caption: "Shapes reveal block roles"; }
+            Component { class: "card"; heading: "Night Garden"; caption: "Botanical sockets and stems"; }
+            Component { class: "card"; heading: "Loom"; caption: "Trace individual cable strands"; active: true; keyFocus: true; }
+        }
+        Row { gap: 8; height: 44;
+            Component { class: "button"; label: "Return to PD"; keyFocus: true; }
+            Component { class: "button"; label: "Close"; pointed: true; }
+            Component { class: "button"; label: "Pressed"; down: true; }
+            Component { class: "icon"; }
+            Component { class: "icon"; keyFocus: true; }
+        }
+    }
+    Column {
+        class: "panel ghc"; themeName: "High Contrast";
+        flexGrow: 1; gap: 8; padding: "84 20 16 20";
+        Row { gap: 4; height: 184;
+            Component { class: "card"; heading: "PD"; caption: "Classic straight-line patching"; active: true; highContrast: true; }
+            Component { class: "card"; heading: "Drafting"; caption: "Precise schematic crossings"; keyFocus: true; highContrast: true; }
+            Component { class: "card"; heading: "Underpass"; caption: "Raised blocks and recessed cables"; pointed: true; highContrast: true; }
+        }
+        Row { gap: 4; height: 184;
+            Component { class: "card"; heading: "Cut Paper"; caption: "Shapes reveal block roles"; highContrast: true; }
+            Component { class: "card"; heading: "Night Garden"; caption: "Botanical sockets and stems"; highContrast: true; }
+            Component { class: "card"; heading: "Loom"; caption: "Trace individual cable strands"; active: true; keyFocus: true; highContrast: true; }
+        }
+        Row { gap: 8; height: 44;
+            Component { class: "button"; label: "Return to PD"; keyFocus: true; highContrast: true; }
+            Component { class: "button"; label: "Close"; pointed: true; highContrast: true; }
+            Component { class: "button"; label: "Pressed"; down: true; highContrast: true; }
+            Component { class: "icon"; highContrast: true; }
+            Component { class: "icon"; keyFocus: true; highContrast: true; }
+        }
+    }
+}

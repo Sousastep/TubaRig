@@ -192,6 +192,12 @@ public:
     /** The Visuals canvas: a non-PD biome keeps its decoration quieter there (no grid at overview). */
     void setVisualsMode (bool isVisuals) { visualsMode = isVisuals; repaint(); }
 
+    /** A noninteractive preview (the Biome Gallery's miniatures): this canvas draws `id` with
+        `colorsFor (id, theme::mode())` instead of the active biome, which it never reads or
+        changes. nullopt follows the active biome again. The renderer is made (or released) at
+        once, so a caller can scope its stamp caches (YuiStampCache::PrivateScope). */
+    void setBiomeOverride (std::optional<biome::Id> id);
+
     /** canvas-fps: what the active biome renderer did ("" for PD). */
     yup::String describeBiome() const { return biomeRenderer != nullptr ? biomeRenderer->describe() : yup::String(); }
     void resetBiomeStats() { if (biomeRenderer != nullptr) biomeRenderer->resetStats(); }
@@ -269,6 +275,9 @@ private:
     // A non-PD biome (PLAN_BIOMES): null for PD, which never builds any of this
     std::unique_ptr<CanvasBiome> biomeRenderer;
     biome::Id biomeId = biome::Id::pd;
+    std::optional<biome::Id> previewBiome;  // setBiomeOverride
+    biome::BiomeColors previewColours {};
+    biome::Id shownBiome() const noexcept { return previewBiome.value_or (biome::active()); }
     CordGeometry geometry;
     bool geometryDirty = true, visualsMode = false;
     std::vector<std::vector<char>> connectedIn, connectedOut;  // per box index, per port

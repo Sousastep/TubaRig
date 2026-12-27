@@ -558,7 +558,7 @@ void Canvas::mouseMove (const yup::MouseEvent& e)
     setTooltipPort (portAt (e.getPosition()), e.getPosition());
     const int c = boxAt (e.getPosition()) < 0 ? cordAt (e.getPosition()) : -1;
     setPointedCord (c >= 0 && cords[static_cast<std::size_t> (c)].faded ? c : -1);
-    if (biome::active() != biome::Id::pd)
+    if (shownBiome() != biome::Id::pd)
         setTracedCord (c);  // a biome traces any cord pointed at; PD only lifts faded ones
 }
 
@@ -738,7 +738,7 @@ void Canvas::paintKeyCap (yup::Graphics& g, const CanvasBox& box) const
 void Canvas::paint (yup::Graphics& g)
 {
     const double t0 = yup::Time::getMillisecondCounterHiRes();
-    if (biome::active() != biomeId)
+    if (shownBiome() != biomeId)
         syncBiome();
     if (biomeRenderer == nullptr)
         paintContent (g);  // PD: exactly as before the biomes
@@ -1238,15 +1238,25 @@ bool Canvas::keyUp (const yup::KeyPress& key, const yup::Point<float>&)
 // the renderer draws the surface, cords, faces, terminals, key caps and feedback.
 void Canvas::syncBiome()
 {
-    biomeId = biome::active();
+    biomeId = shownBiome();
     biomeRenderer = biomeId == biome::Id::pd ? nullptr : createCanvasBiome (biomeId);
     geometryDirty = true;
     tracedCord = -1;
 }
 
+void Canvas::setBiomeOverride (std::optional<biome::Id> id)
+{
+    previewBiome = id;
+    if (id.has_value())
+        previewColours = biome::colorsFor (*id, theme::mode());
+    if (shownBiome() != biomeId)
+        syncBiome();
+    repaint();
+}
+
 void Canvas::ensureBiomeGeometry()
 {
-    if (biome::active() != biomeId)
+    if (shownBiome() != biomeId)
         syncBiome();
     if (biomeRenderer != nullptr)
         syncBiomeGeometry();
@@ -1402,7 +1412,7 @@ void Canvas::paintBiomeLabel (yup::Graphics& g, const CanvasBox& box, const biom
 void Canvas::paintBiomeContent (yup::Graphics& g)
 {
     syncBiomeGeometry();
-    const auto& colours = biome::colors();
+    const auto& colours = previewBiome.has_value() ? previewColours : biome::colors();
     const BiomeFrame frame { g, colours, zoom, g.getContextScale(), theme::isHighContrast(), theme::differentiateWithoutColor(),
                              theme::reduceMotion(), offset, visualsMode };
     auto& r = *biomeRenderer;

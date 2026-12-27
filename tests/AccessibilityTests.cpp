@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "app/ui/BiomeData.h"
+#include "app/ui/BiomeGalleryLayout.h"
 #include "app/ui/ThemeData.h"
 
 #include <set>
@@ -208,3 +209,19 @@ TEST (Biome, PaperCategoryFromTypeAndPorts)
     EXPECT_EQ (paperCategory ("LFO", 0, 2, { true }), P::source);  // fewer flags than outlets: not all-mod
 }
 } // namespace tubarig::biome
+
+namespace tubarig::gallery
+{
+TEST (BiomeGallery, WindowSizeAndResponsiveGrid)
+{
+    EXPECT_EQ (windowSizeFor (300, 350), std::make_pair (320, 360));
+    EXPECT_EQ (windowSizeFor (900, 720), std::make_pair (852, 672));
+    EXPECT_EQ (windowSizeFor (1920, 1080), std::make_pair (1040, 760));
+
+    // Breakpoints apply to the content left after both side margins.
+    EXPECT_EQ (layoutFor (583.0f).columns, 1); // 551
+    EXPECT_EQ (layoutFor (584.0f).columns, 2); // 552
+    EXPECT_EQ (layoutFor (887.0f).columns, 2); // 839
+    EXPECT_EQ (layoutFor (888.0f).columns, 3); // 840
+}
+} // namespace tubarig::gallery

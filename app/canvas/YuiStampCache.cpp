@@ -35,11 +35,31 @@ YuiStampCache::YuiStampCache (const char* resource, const char* drawingName, std
 
 YuiStampCache::~YuiStampCache() = default;
 
+namespace
+{
+YuiStampCache::PrivateScope* privateScope = nullptr;
+}
+
+YuiStampCache::PrivateScope::PrivateScope()
+    : previous (privateScope)
+{
+    privateScope = this;
+}
+
+YuiStampCache::PrivateScope::~PrivateScope() { privateScope = previous; }
+
 std::shared_ptr<YuiStampCache> YuiStampCache::shared (const char* resource, const char* drawingName)
 {
+    const auto name = std::string (resource) + "/" + drawingName;
+    if (privateScope != nullptr)
+    {
+        auto& own = privateScope->caches[name];
+        if (own == nullptr)
+            own = std::make_shared<YuiStampCache> (resource, drawingName);
+        return own;
+    }
     // Weak, so the textures go with the last canvas, before the GPU device does
     static std::map<std::string, std::weak_ptr<YuiStampCache>> caches;
-    const auto name = std::string (resource) + "/" + drawingName;
     if (auto alive = caches[name].lock())
         return alive;
     auto made = std::make_shared<YuiStampCache> (resource, drawingName);
