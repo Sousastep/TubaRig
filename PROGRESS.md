@@ -384,3 +384,24 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
 **Gotchas.**
 - Taller HUD boxes (`28–32 u`) preserve saved model coordinates; dense patches may look tighter until the user spaces boxes out.
 - Live interactive drag/rewire/audio playback smoke test remains for the human (`just run`).
+
+## Biomes Step 6: CurveRouter, floating glass/gel biomes (Black Tide, Jellybean, Ion Kiln), and 3×4 Gallery — 2026-12-27
+
+**Built.**
+- `app/canvas/CurveRouter.{h,cpp}` and `tests/CurveRouterTests.cpp` (Codex): deterministic zero-`yup_gui` `CordRouteProvider` with `rope`, `liquidGlass`, and `pipe` modes (≤ 13/15/13 segments), monotonic arc lengths, `tickSample` averaged join tangents, shared-port rope fans, incremental `updateBoxes()`, and bidirectional `preview()`.
+- `app/canvas/CanvasBiome.h` (`paintBoxShadows` batched whole-pass hook), `app/canvas/Canvas.{h,cpp}` (pre-box shadow call outside HC, HC-only `paintSolidFlashes` for `biome::isGlass`, and per-box `StyledText` + `lineHeight` shaping cache on HUD/glass labels), `app/ui/BiomeData.h` (`blackTide`, `jellybean`, `ionKiln`, `isGlass`, exact Light/Dark/HC palettes), `app/ui/BiomeGalleryLayout.h`, and `app/ui/BiomeGalleryWindow.cpp` (3×4 grid with compact glass demo patch & shadow-aware fit).
+- `app/canvas/GlassBiome.{h,cpp}` and `app/canvas/{BlackTide,Jellybean,IonKiln}Biome.{h,cpp}` + `app/ui/yui/{black_tide,jellybean,ion_kiln}.yui` + rows 9–11 in `app/ui/yui/biome_sheet.yui` (`3000×15760` at 2×, under Metal's 16,384 px limit): 3-part YUI body stamps (`0.01–0.47 MB`), batched native `Graphics::setFeather` floating shadows (zero stamp VRAM), translucent pass-under cables with protected `0.84/0.94` text coat, native fallbacks, HC geometry-only (`18.66:1` primary labels).
+- Updated `app/canvas/CanvasBiome.cpp`, `app/Main.cpp`, `CMakeLists.txt`, `justfile`, `scripts/biome-bench.sh`, `tests/AccessibilityTests.cpp`, and `docs/BIOMES.md`.
+
+**Checked.** `just build` (zero warnings), `just yui-verify` (13 `.yui` files), `just yui-render`, `just canvas-fps 5 --no-audio` (`60.0 fps`, `0.53 ms` mean Callout), full `just test` (`299.70 s`, `100%` pass), and `just rtsan` (`59.76 s`, `100%` pass + all 26 renders). PD byte-identity: `17/19` deterministic PNGs match Step 0 (`diff_non_vfx=0`). All 42 preview/gallery captures have `YUP Assertion count: 0` and were visually inspected; primary fonts resolved (`Optima/Bold`, `Avenir Next/Demi Bold`, `DIN Alternate/Bold`).
+- Post-`StyledText`-cache benchmark (`build/biome-evidence/step6b-bench-glass-opt.tsv`, Debug, `2 s/run`, `--no-audio`, `0` evictions, `0.01–0.47 MB`):
+  - **Black Tide:** Rig20 `1.81 ms` (60.0 fps), Dense Rig `3.80 ms`, Dense Bindings `5.02 ms` (59.9 fps), Dense Visuals `2.99 ms`.
+  - **Jellybean:** Rig20 `1.83 ms` (60.0 fps), Dense Rig `3.73 ms`, Dense Bindings `4.61 ms` (60.0 fps), Dense Visuals `2.99 ms`.
+  - **Ion Kiln:** Rig20 `1.46 ms` (60.0 fps), Dense Rig `3.04 ms`, Dense Bindings `3.70 ms` (60.0 fps), Dense Visuals `2.51 ms`.
+
+**Try.** `just run`, `Cmd+B` → `Biome Gallery…` (scroll to Row 4 of the 3×4 grid), try **Black Tide** (smoked glass + liquid-glass S-curves), **Jellybean** (glossy gel pills + candy ropes), and **Ion Kiln** (chamfered uranium glass + rounded neon pipes) across Light, Dark, and High Contrast.
+
+**Gotchas.**
+- Taller glass/gel boxes (`30–34 u`) can overlap on tight legacy layouts (saved positions are never rewritten).
+- During continuous zoom sweep on Dense Bindings, Black Tide (`12.17 ms`, `53.6 fps`) and Jellybean (`12.07 ms`, `53.6 fps`) rebuild cached cord/shadow paths per frame in Debug; Release is far faster.
+- Live interactive drag/rewire/strand-menu/audio smoke test remains for the human (`just run`).

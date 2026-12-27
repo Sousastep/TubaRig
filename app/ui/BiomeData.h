@@ -8,7 +8,7 @@
 
 namespace tubarig::biome
 {
-enum class Id { pd, drafting, underpass, cutPaper, nightGarden, loom, mechaHud, cyberdeck, callout };
+enum class Id { pd, drafting, underpass, cutPaper, nightGarden, loom, mechaHud, cyberdeck, callout, blackTide, jellybean, ionKiln };
 
 struct Descriptor
 {
@@ -27,7 +27,10 @@ inline constexpr std::array registry {
     Descriptor { Id::loom, "loom", "Loom", true },
     Descriptor { Id::mechaHud, "mecha-hud", "Mecha HUD", true },
     Descriptor { Id::cyberdeck, "cyberdeck", "Cyberdeck", true },
-    Descriptor { Id::callout, "callout", "Callout", true }
+    Descriptor { Id::callout, "callout", "Callout", true },
+    Descriptor { Id::blackTide, "black-tide", "Black Tide", true },
+    Descriptor { Id::jellybean, "jellybean", "Jellybean", true },
+    Descriptor { Id::ionKiln, "ion-kiln", "Ion Kiln", true }
 };
 
 inline constexpr const auto& descriptors() noexcept { return registry; }
@@ -57,6 +60,13 @@ inline constexpr bool available (Id id) noexcept
 }
 
 inline constexpr Id resolveAvailable (Id id) noexcept { return available (id) ? id : Id::pd; }
+
+/** The three floating glass biomes (step6-codex-glass-specs.md): native box shadows, translucent
+    faces and, in High Contrast, solid (never alpha-faded) flash feedback. */
+inline constexpr bool isGlass (Id id) noexcept
+{
+    return id == Id::blackTide || id == Id::jellybean || id == Id::ionKiln;
+}
 
 struct Settings
 {
@@ -213,6 +223,44 @@ inline constexpr PaletteHex paletteFor (Id id, theme::Mode mode) noexcept
                      0xff6cefffu, 0xfff0fbffu, 0xffff9da4u, 0xff73f4cbu,
                      0xff11263cu, 0xff061320u, 0xffe3faffu, 0xff789cb9u,
                      0xff45ddb2u, 0xffffd558u, 0xffff9258u };
+        // build/biome-evidence/step6-codex-glass-specs.md "Color master" (opaque; the glass alpha
+        // is applied only when painting)
+        case Id::blackTide:
+            if (light)
+                return { 0xffe3eff2u, 0xfff4ffffu, 0xff092431u, 0xff294754u, 0xff326576u,
+                         0xff006575u, 0xff3d5291u, 0xff7033a1u, 0xff586f80u,
+                         0xff0053acu, 0xff092431u, 0xff961f42u, 0xff006344u,
+                         0xffc7e0e6u, 0xffb5d4dau, 0xff063446u, 0xff698493u,
+                         0xff269e68u, 0xffd5b522u, 0xffe57427u };
+            return { 0xff050d19u, 0xff0c2030u, 0xfff1ffffu, 0xffbfe8f0u, 0xff6cb9cdu,
+                     0xff54f6ebu, 0xff90baffu, 0xffcc97ffu, 0xff81a2bbu,
+                     0xff60dfffu, 0xfff1ffffu, 0xffffa8bcu, 0xff75edc1u,
+                     0xff102030u, 0xff020813u, 0xffd4fffau, 0xff617586u,
+                     0xff43d78eu, 0xfff6cd4eu, 0xffff9041u };
+        case Id::jellybean:
+            if (light)
+                return { 0xffffe9ddu, 0xfffff6efu, 0xff401030u, 0xff603055u, 0xff974664u,
+                         0xffb30052u, 0xff893881u, 0xff155c69u, 0xff885665u,
+                         0xff78209au, 0xff401030u, 0xff991433u, 0xff006142u,
+                         0xfff6d3cbu, 0xffeec4c0u, 0xff6a204bu, 0xffa26874u,
+                         0xff32b572u, 0xffedbd21u, 0xfff4762bu };
+            return { 0xff220c26u, 0xff371331u, 0xfffff9edu, 0xffffd5e4u, 0xffed82b6u,
+                     0xffff659bu, 0xffffb054u, 0xff73fadcu, 0xffc78aa5u,
+                     0xffffd44fu, 0xfffff9edu, 0xffffaf9du, 0xff79f7bdu,
+                     0xff35112cu, 0xff16091bu, 0xffffe7bdu, 0xff94607fu,
+                     0xff67e9a6u, 0xfff4db41u, 0xffff8641u };
+        case Id::ionKiln:
+            if (light)
+                return { 0xffecefe5u, 0xfff9ffebu, 0xff1a291au, 0xff354a30u, 0xff466736u,
+                         0xff426600u, 0xff075a60u, 0xff964000u, 0xff63705cu,
+                         0xff894100u, 0xff1a291au, 0xff99281cu, 0xff005c39u,
+                         0xffd6dfcau, 0xffbdcebau, 0xff283e20u, 0xff718069u,
+                         0xff59b337u, 0xffd9bb27u, 0xffed7625u };
+            return { 0xff101612u, 0xff1b261bu, 0xfffbffe7u, 0xffd9efb7u, 0xffb8d17du,
+                     0xffcaff40u, 0xff82e6cbu, 0xffffa545u, 0xff9dad91u,
+                     0xffffc65eu, 0xfffbffe7u, 0xffffb29cu, 0xff8af6b9u,
+                     0xff212c1eu, 0xff080e0bu, 0xffe4ffa7u, 0xff75836bu,
+                     0xff94e443u, 0xfffadd42u, 0xffff8332u };
         case Id::pd: break;
     }
     return paletteFor (Id::pd, mode);

@@ -1,0 +1,174 @@
+// TubaRig Biomes, Step 6B: the Ion Kiln body (build/biome-evidence/step6-codex-glass-specs.md §11).
+// A borosilicate bus bar: an eight-sided slab with 6 u chamfers and 3 u vertical end facets cut
+// yellow-green, thin transparent skirts, a protected face coat over the whole text band (y 5 ..
+// h - 4; 0.84 Light / 0.94 Dark), a second 1 u inner contour inset 2 u that stops at each chamfer,
+// a white 1.5 u upper-left specular, the molten amber furnace edge along the bottom and, close up,
+// a sharp diagonal prism facet along the right.
+//
+// The app stamps this drawing in three parts (part 1: the left 18 u, 2: an 8 u middle it
+// stretches, 3: the right 18 u; mx / my: the margins around them) with every count, mask and state
+// zeroed, and paints the rim, states, collars, text and the floor shadow natively (GlassBiome).
+// part 0 is the whole body, for the comparison sheet: `sheet` adds the illustrative rim, states
+// and collars the app paints itself.
+//
+// High Contrast: an opaque flat face and a white rim, no gradient, translucency or feather.
+//
+// Colours are custom palette colours set by the host (GlassBiome::paletteFor) and by the palettes
+// of biome_sheet.yui: paper, face, ink, detail, edge, audio, control, mod, selection, focus, error,
+// valid, grid, recess, socket. A misspelt name reads transparent: keep them in step.
+
+drawing IonKilnFace {
+    property z: number = 1;                     // screen px per canvas unit (the zoom bucket)
+    property px: number = 0.5;                  // one physical pixel in screen px (1 / display scale)
+    property part: integer = 0;                 // 0 whole body, 1 left end, 2 stretchable middle, 3 right end
+    property mx: number = 0;                    // parts 1 and 3: the outer margin beside the body
+    property my: number = 0;                    // parts: the margin above and below the body
+    property selected: boolean = false;
+    property error: boolean = false;
+    property marked: boolean = false;
+    property awaitingKey: boolean = false;
+    property highContrast: boolean = false;
+    property nonColor: boolean = false;
+    property visuals: boolean = false;          // Visuals canvas: decoration capped at LOD 1
+    property lod: integer = 1;                  // 0 overview (< 0.75), 1 normal, 2 close-up (>= 1.45)
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;            // bit i set: inlet i is a modulation port
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;           // bit i set: inlet i has a cord
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;        // tool sheets only: the app draws its own text
+    property label: string = "";
+    property labelFont: font = defaultFont;
+    property sheet: boolean = false;            // tool sheets only: rim, states and collars too
+
+    let sx: part == 0 ? z : (part == 2 ? bounds.width / 8 : (bounds.width - mx) / 18);
+    let w: part == 0 ? bounds.width : 44 * sx;
+    let h: bounds.height - 2 * my;
+    let ox: part == 0 ? 0 : (part == 1 ? mx : (part == 2 ? -18 * sx : -26 * sx));
+    let lit: visuals ? min (lod, 1) : lod;
+    let coat: palette.dark ? 0.94 : 0.84;
+    let skirt: palette.dark ? 0.55 : 0.48;
+    let lift: (coat - skirt) / (1 - skirt);
+    let c: min (6 * z, min (w, h) * 0.5);
+    let band: rect (3 * z, 5 * z, max (0, w - 6 * z), max (0, h - 9 * z));
+    let s: max (1, z);
+    let slab: path ().moveTo (c, 0).lineTo (w - c, 0).lineTo (w, c).lineTo (w, h - c)
+                     .lineTo (w - c, h).lineTo (c, h).lineTo (0, h - c).lineTo (0, c).close ();
+    let ci: c + 2.5 * s * 0.41421356;
+    let inset: path ().moveTo (ci, 2.5 * s).lineTo (w - ci, 2.5 * s).lineTo (w - 2.5 * s, ci).lineTo (w - 2.5 * s, h - ci)
+                      .lineTo (w - ci, h - 2.5 * s).lineTo (ci, h - 2.5 * s).lineTo (2.5 * s, h - ci).lineTo (2.5 * s, ci).close ();
+
+    group {
+        transform: transform.translation (ox, my);
+
+        // ==== High Contrast: opaque and flat
+        path { visible: highContrast; data: slab; fill: palette.face; }
+        path { visible: highContrast && sheet; data: slab; fill: none; stroke: palette.ink; strokeWidth: max (1.25, min (2 * z, 2)); strokePosition: inside; join: miter; }
+        path { visible: highContrast && sheet && lit >= 1; data: inset; fill: none; stroke: palette.detail; strokeWidth: 1.25; join: miter; }
+
+        // ==== Ordinary modes: the glass bar
+        group {
+            visible: ! highContrast;
+
+            // 1. Thin transparent skirts
+            path { data: slab; fill: palette.face.withAlpha (skirt); }
+
+            clip {
+                clipPath { path { data: slab; } }
+
+                // 2. The protected coat over the whole text band
+                rect { bounds: band; fill: palette.face.withAlpha (lift); }
+
+                // 3. The yellow-green cut ends: 3 u vertical facets
+                rect { bounds: rect (0, 0, 3 * z, h); fill: palette.audio.withAlpha (palette.dark ? 0.24 : 0.2); }
+                rect { bounds: rect (w - 3 * z, 0, 3 * z, h); fill: palette.audio.withAlpha (palette.dark ? 0.24 : 0.2); }
+
+                // 4. The amber furnace edge along the bottom, with its bounce
+                rect { bounds: rect (c, h - 2 * z, max (0, w - 2 * c), 1.5 * z);
+                       fill: palette.mod.withAlpha (palette.dark ? 0.65 : 0.36); feather: 1 * z; }
+
+                // 5. Close up: the sharp diagonal prism facet along the right
+                path { visible: lit >= 2;
+                       data: path ().moveTo (w - 9 * z, 0).lineTo (w - 6.5 * z, 0).lineTo (w - 3.5 * z, h).lineTo (w - 6 * z, h).close ();
+                       fill: colors.white.withAlpha (palette.dark ? 0.16 : 0.35); }
+            }
+
+            // 6. The inner contour, inset 2 u, stopping at each chamfer
+            path { visible: lit >= 1;
+                   data: path ().moveTo (c, 2 * z).lineTo (w - c, 2 * z).moveTo (c, h - 2 * z).lineTo (w - c, h - 2 * z)
+                                .moveTo (2 * z, c).lineTo (2 * z, h - c).moveTo (w - 2 * z, c).lineTo (w - 2 * z, h - c);
+                   fill: none; stroke: palette.edge.withAlpha (0.5); strokeWidth: max (px, 0.5 * z); cap: butt; }
+
+            // 7. The white 1.5 u upper-left specular
+            path { data: path ().moveTo (1.2 * z, c + 2 * z).lineTo (1.2 * z, c - 0.5 * z).lineTo (c - 0.5 * z, 1.2 * z).lineTo (c + 9 * z, 1.2 * z);
+                   fill: none; stroke: colors.white.withAlpha (palette.dark ? 0.7 : 0.9); strokeWidth: 1.5 * z; cap: butt; join: miter; }
+
+            // ==== Tool sheet only: the rim the app paints natively
+            path { visible: sheet; data: slab; fill: none; stroke: palette.edge; strokeWidth: max (px, min (2 * z, 3.2)); strokePosition: inside; join: miter; }
+        }
+
+        // States (sheet)
+        let accent: highContrast ? palette.ink : palette.selection;
+        let g: 1.75 * s;
+        let cg: c + g * 0.41421356;
+        path { visible: sheet && selected;
+               data: path ().moveTo (cg - g, -g).lineTo (w - cg + g, -g).lineTo (w + g, cg - g).lineTo (w + g, h - cg + g)
+                            .lineTo (w - cg + g, h + g).lineTo (cg - g, h + g).lineTo (-g, h - cg + g).lineTo (-g, cg - g).close ();
+               fill: none; stroke: accent; strokeWidth: 1.5 * s; join: miter; }
+        rect { visible: sheet && selected; bounds: rect (-3.25 * s, -4.75 * s, 4 * s, 1.5 * s); fill: accent; }
+        rect { visible: sheet && selected; bounds: rect (w + 3.25 * s - 4 * s, h + 3.25 * s, 4 * s, 1.5 * s); fill: accent; }
+        rect { visible: sheet && marked; bounds: rect (5 * z, 0.34 * h, max (1, z), 0.32 * h); fill: accent; }
+        rect { visible: sheet && marked; bounds: rect (8 * z, 0.34 * h, max (1, z), 0.32 * h); fill: accent; }
+        path { visible: sheet && error;
+               data: path ().moveTo (w - 5 * z, h * 0.5 - 4 * z).lineTo (w - 0.6 * z, h * 0.5 + 3.6 * z).lineTo (w - 9.4 * z, h * 0.5 + 3.6 * z).close ();
+               fill: highContrast ? palette.ink : palette.error; }
+        rect { visible: sheet && error; bounds: rect (w - 5.56 * z, h * 0.5 - 1.76 * z, 1.12 * z, 2.88 * z); fill: highContrast ? palette.face : palette.paper; }
+        rect { visible: sheet && error; bounds: rect (w - 5.56 * z, h * 0.5 + 1.76 * z, 1.12 * z, 1.12 * z); fill: highContrast ? palette.face : palette.paper; }
+
+        // Collars (sheet): 7 x 5 u with a square bore; a 3 u hot square when connected, a
+        // diagonally split bore for modulation
+        let span: w - 9 * z;
+        let line: highContrast ? 1.25 : max (px, min (1, 0.6 * z));
+        repeat i in 0 .. numInputs {
+            let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+            let pitch: numInputs <= 1 ? 1000000 : span / (numInputs - 1.0);
+            let hw: max (px, min (3.5 * z, (pitch - px) * 0.5));
+            let hh: min (2.5 * z, hw);
+            let b: max (px, min (1.5 * z, 0.75 * hh));
+            let isMod: int (modInMask / pow (2, i)) % 2 == 1;
+            let isOn: int (connInMask / pow (2, i)) % 2 == 1;
+            let tone: highContrast ? palette.ink : (isMod ? palette.mod : palette.socket);
+            rect { visible: sheet; bounds: rect (x - hw, -hh, 2 * hw, 2 * hh); fill: highContrast ? palette.face : palette.recess;
+                   stroke: highContrast ? palette.ink : palette.edge; strokeWidth: line; }
+            rect { visible: sheet; bounds: rect (x - b, -b, 2 * b, 2 * b);
+                   fill: isOn && ! isMod ? tone : colors.transparentBlack; stroke: isOn && ! isMod ? colors.transparentBlack : tone; strokeWidth: line; }
+            path { visible: sheet && isMod;
+                   data: isOn ? path ().moveTo (x + b, -b).lineTo (x + b, b).lineTo (x - b, b).close ()
+                              : path ().moveTo (x - b, b).lineTo (x + b, -b);
+                   fill: isOn ? tone : colors.transparentBlack; stroke: isOn ? colors.transparentBlack : tone; strokeWidth: line; }
+        }
+        repeat i in 0 .. numOutputs {
+            let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+            let pitch: numOutputs <= 1 ? 1000000 : span / (numOutputs - 1.0);
+            let hw: max (px, min (3.5 * z, (pitch - px) * 0.5));
+            let hh: min (2.5 * z, hw);
+            let b: max (px, min (1.5 * z, 0.75 * hh));
+            let isMod: int (modOutMask / pow (2, i)) % 2 == 1;
+            let isOn: int (connOutMask / pow (2, i)) % 2 == 1;
+            let tone: highContrast ? palette.ink : (isMod ? palette.mod : palette.socket);
+            rect { visible: sheet; bounds: rect (x - hw, h - hh, 2 * hw, 2 * hh); fill: highContrast ? palette.face : palette.recess;
+                   stroke: highContrast ? palette.ink : palette.edge; strokeWidth: line; }
+            rect { visible: sheet; bounds: rect (x - b, h - b, 2 * b, 2 * b);
+                   fill: isOn && ! isMod ? tone : colors.transparentBlack; stroke: isOn && ! isMod ? colors.transparentBlack : tone; strokeWidth: line; }
+            path { visible: sheet && isMod;
+                   data: isOn ? path ().moveTo (x + b, h - b).lineTo (x + b, h + b).lineTo (x - b, h + b).close ()
+                              : path ().moveTo (x - b, h + b).lineTo (x + b, h - b);
+                   fill: isOn ? tone : colors.transparentBlack; stroke: isOn ? colors.transparentBlack : tone; strokeWidth: line; }
+        }
+
+        // Only for sheets rendered by yup_yui_tool: the app draws its resolved font natively
+        text { visible: showLabel; bounds: rect (13 * z, 0, max (0, w - 15 * z), h); text: label; justification: centerLeft;
+               font: labelFont.withHeight (16 * z); fill: palette.ink; }
+    }
+}

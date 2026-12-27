@@ -125,6 +125,9 @@ public:
     virtual std::optional<BoxTypography> boxTypography() const noexcept { return std::nullopt; }
     virtual void paintSurface (const BiomeFrame&, const CanvasViewport&) const = 0;
     virtual void paintCords (const BiomeFrame&, const CordGeometry&, const CordFeedback&) const = 0;
+    /** Once per ordinary (not High Contrast) frame, after every cord and before the first face: the
+        soft floor shadows of all boxes (geometry in canvas units). Empty unless a biome floats. */
+    virtual void paintBoxShadows (const BiomeFrame&, std::span<const CordGeometry::Box>) const {}
     virtual void paintBox (const BiomeFrame&, const BoxPaintState&) const = 0;
     virtual void paintPorts (const BiomeFrame&, const BoxPaintState&, const BoxPorts&) const = 0;
     virtual void paintKeyCap (const BiomeFrame&, const KeyCapState&) const = 0;

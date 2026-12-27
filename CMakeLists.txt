@@ -192,6 +192,9 @@ if (TUBARIG_BUILD_APP)
         app/ui/yui/mecha_hud.yui
         app/ui/yui/cyberdeck.yui
         app/ui/yui/callout.yui
+        app/ui/yui/black_tide.yui
+        app/ui/yui/jellybean.yui
+        app/ui/yui/ion_kiln.yui
         app/ui/yui/biome_gallery.yui
         app/ui/yui/biome_sheet.yui)
     yup_add_yui_resources (TubaRigYui

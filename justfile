@@ -153,7 +153,7 @@ canvas-fps seconds="5" flags="": build
 # any .yui change, beside just test.
 yui-verify: _configured
     cmake --build --preset default --target TubaRigYuiCheck_verify
-    build/_yup_host_tools/bin/yup_yui_tool lint app/ui/yui/drafting.yui app/ui/yui/underpass.yui app/ui/yui/cut_paper.yui app/ui/yui/night_garden.yui app/ui/yui/loom.yui app/ui/yui/mecha_hud.yui app/ui/yui/cyberdeck.yui app/ui/yui/callout.yui app/ui/yui/biome_sheet.yui app/ui/yui/biome_gallery.yui
+    build/_yup_host_tools/bin/yup_yui_tool lint app/ui/yui/drafting.yui app/ui/yui/underpass.yui app/ui/yui/cut_paper.yui app/ui/yui/night_garden.yui app/ui/yui/loom.yui app/ui/yui/mecha_hud.yui app/ui/yui/cyberdeck.yui app/ui/yui/callout.yui app/ui/yui/black_tide.yui app/ui/yui/jellybean.yui app/ui/yui/ion_kiln.yui app/ui/yui/biome_sheet.yui app/ui/yui/biome_gallery.yui
 
 # Render the biome comparison sheet (every drawing, Light, Dark and High Contrast) with yup_yui_tool
 yui-render out="build/biome-evidence/yui-sheet": yui-verify

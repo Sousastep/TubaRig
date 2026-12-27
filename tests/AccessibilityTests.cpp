@@ -3,6 +3,7 @@
 #include "app/ui/BiomeGalleryLayout.h"
 #include "app/ui/ThemeData.h"
 
+#include <cmath>
 #include <set>
 
 #include <gtest/gtest.h>
@@ -93,7 +94,7 @@ TEST (Biome, Registry)
 {
     std::set<Id> ids;
     std::set<std::string> keys;
-    EXPECT_EQ (descriptors().size(), 9u);
+    EXPECT_EQ (descriptors().size(), 12u);
     EXPECT_EQ (descriptors().front().id, Id::pd);
     for (const auto& d : descriptors())
     {
@@ -106,12 +107,25 @@ TEST (Biome, Registry)
         EXPECT_STRNE (gallery::caption (d.id), "") << d.key;
     }
     EXPECT_EQ (keys, (std::set<std::string> { "pd", "drafting", "underpass", "cut-paper", "night-garden", "loom",
-                                              "mecha-hud", "cyberdeck", "callout" }));
+                                              "mecha-hud", "cyberdeck", "callout", "black-tide", "jellybean", "ion-kiln" }));
+    // The first nine keep their places; the glass biomes are 9, 10 and 11
+    EXPECT_EQ (descriptors()[8].id, Id::callout);
+    EXPECT_EQ (descriptors()[9].id, Id::blackTide);
+    EXPECT_EQ (descriptors()[10].id, Id::jellybean);
+    EXPECT_EQ (descriptors()[11].id, Id::ionKiln);
+    EXPECT_STREQ (descriptors()[9].name, "Black Tide");
+    EXPECT_STREQ (descriptors()[10].name, "Jellybean");
+    EXPECT_STREQ (descriptors()[11].name, "Ion Kiln");
+    EXPECT_STREQ (gallery::caption (Id::blackTide), "Follow light through smoked glass");
+    EXPECT_STREQ (gallery::caption (Id::jellybean), "Swing along candy cords");
+    EXPECT_STREQ (gallery::caption (Id::ionKiln), "Trace hot glass around bends");
+    for (const auto& d : descriptors())
+        EXPECT_EQ (isGlass (d.id), d.id == Id::blackTide || d.id == Id::jellybean || d.id == Id::ionKiln) << d.key;
     EXPECT_EQ (fromString ("other"), Id::pd);
     for (const auto* key : { "pd", "drafting", "underpass", "cut-paper", "night-garden", "loom",
-                             "mecha-hud", "cyberdeck", "callout" })
+                             "mecha-hud", "cyberdeck", "callout", "black-tide", "jellybean", "ion-kiln" })
         EXPECT_TRUE (available (fromString (key))) << key;
-    for (auto id : { Id::loom, Id::mechaHud, Id::cyberdeck, Id::callout })
+    for (auto id : { Id::loom, Id::mechaHud, Id::cyberdeck, Id::callout, Id::blackTide, Id::jellybean, Id::ionKiln })
         EXPECT_EQ (resolveAvailable (id), id);
     EXPECT_FALSE (available (static_cast<Id> (99)));
     EXPECT_EQ (resolveAvailable (static_cast<Id> (99)), Id::pd);
@@ -129,7 +143,7 @@ TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
     EXPECT_EQ (loadSettingsFromDir (dir).id, Id::pd);
     EXPECT_FALSE (file.existsAsFile());
     for (auto id : { Id::drafting, Id::underpass, Id::cutPaper, Id::nightGarden, Id::loom,
-                     Id::mechaHud, Id::cyberdeck, Id::callout, Id::pd })
+                     Id::mechaHud, Id::cyberdeck, Id::callout, Id::blackTide, Id::jellybean, Id::ionKiln, Id::pd })
     {
         EXPECT_TRUE (saveSettingsToDir (dir, { id }));
         EXPECT_EQ (loadSettingsFromDir (dir).id, id);
@@ -177,7 +191,8 @@ TEST (Biome, OrdinaryPalettesReadable)
 {
     // step3-codex-review-and-specs.md §2.1 & step5-codex-hud-specs.md: ink, detail and error
     // >= 4.5:1 on paper and face in Light and Dark (HUD ink >= 7:1), and on Cut Paper's fills
-    for (auto id : { Id::cutPaper, Id::nightGarden, Id::loom, Id::mechaHud, Id::cyberdeck, Id::callout })
+    for (auto id : { Id::cutPaper, Id::nightGarden, Id::loom, Id::mechaHud, Id::cyberdeck, Id::callout,
+                     Id::blackTide, Id::jellybean, Id::ionKiln })
         for (auto mode : { theme::Mode::light, theme::Mode::dark })
         {
             const auto p = paletteFor (id, mode);
@@ -186,7 +201,7 @@ TEST (Biome, OrdinaryPalettesReadable)
             {
                 for (auto fg : { p.ink, p.detail, p.error })
                     EXPECT_GE (theme::contrastRatio (fg, bg), 4.5) << toString (id);
-                if (id == Id::mechaHud || id == Id::cyberdeck || id == Id::callout)
+                if (id == Id::mechaHud || id == Id::cyberdeck || id == Id::callout || isGlass (id))
                     EXPECT_GE (theme::contrastRatio (p.ink, bg), 7.0) << toString (id);
             }
         }
@@ -200,6 +215,59 @@ TEST (Biome, OrdinaryPalettesReadable)
     }
     for (auto cat : { PaperCategory::processor, PaperCategory::source, PaperCategory::target, PaperCategory::modulator, PaperCategory::io })
         EXPECT_EQ (paperCategoryFill (cat, theme::Mode::highContrast), 0xff0b131du);
+}
+
+namespace
+{
+/** The face coat (alpha over a background) in sRGB, per channel, as the GPU blends it. */
+std::uint32_t coatOver (std::uint32_t face, std::uint32_t background, double alpha)
+{
+    std::uint32_t out = 0xff000000u;
+    for (int shift : { 16, 8, 0 })
+    {
+        const double f = static_cast<double> ((face >> shift) & 0xffu), b = static_cast<double> ((background >> shift) & 0xffu);
+        out |= static_cast<std::uint32_t> (std::lround (alpha * f + (1.0 - alpha) * b)) << shift;
+    }
+    return out;
+}
+
+double luminance (std::uint32_t c)
+{
+    const auto lin = [] (double v) { v /= 255.0; return v < 0.04045 ? v / 12.92 : std::pow ((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin (static_cast<double> ((c >> 16) & 0xffu)) + 0.7152 * lin (static_cast<double> ((c >> 8) & 0xffu))
+         + 0.0722 * lin (static_cast<double> (c & 0xffu));
+}
+
+double ratio (double a, double b) { return (std::max (a, b) + 0.05) / (std::min (a, b) + 0.05); }
+} // namespace
+
+TEST (Biome, GlassCoatKeepsLabelsReadable)
+{
+    // step6-codex-glass-specs.md "Transmission and contrast": the coat under the text is 0.84
+    // (Light) or 0.94 (Dark) of the face over whatever lies behind: paper, the brightest cable
+    // (white) or the darkest line or shadow (black). Ink >= 7:1, detail and error >= 4.5:1, focus
+    // is ink; also blended linearly (Y = a Yface + (1 - a) Ybackground) at the adverse extreme.
+    for (auto id : { Id::blackTide, Id::jellybean, Id::ionKiln })
+        for (auto mode : { theme::Mode::light, theme::Mode::dark })
+        {
+            const auto p = paletteFor (id, mode);
+            const double alpha = mode == theme::Mode::light ? 0.84 : 0.94;
+            EXPECT_EQ (p.focus, p.ink) << toString (id);
+            for (auto behind : { p.paper, 0xffffffffu, 0xff000000u })
+            {
+                const auto coat = coatOver (p.face, behind, alpha);
+                EXPECT_GE (theme::contrastRatio (p.ink, coat), 7.0) << toString (id) << std::hex << behind;
+                for (auto fg : { p.detail, p.error })
+                    EXPECT_GE (theme::contrastRatio (fg, coat), 4.5) << toString (id) << std::hex << behind;
+            }
+            const bool light = mode == theme::Mode::light;
+            const double worst = alpha * luminance (p.face) + (1.0 - alpha) * (light ? 0.0 : 1.0);
+            EXPECT_GE (ratio (luminance (p.ink), worst), 7.0) << toString (id);
+            EXPECT_GE (ratio (luminance (p.detail), worst), 4.5) << toString (id);
+            EXPECT_GE (ratio (luminance (p.error), worst), 4.5) << toString (id);
+        }
+    // High Contrast stays opaque: white on the shared #0B131D face is 18.66:1
+    EXPECT_NEAR (theme::contrastRatio (0xffffffffu, 0xff0b131du), 18.66, 0.01);
 }
 
 TEST (Biome, PaperCategoryFromTypeAndPorts)
@@ -226,7 +294,7 @@ namespace tubarig::gallery
 TEST (BiomeGallery, WindowSizeAndResponsiveGrid)
 {
     constexpr int count = static_cast<int> (biome::registry.size());
-    EXPECT_EQ (count, 9);
+    EXPECT_EQ (count, 12);
 
     EXPECT_EQ (windowSizeFor (300, 350), std::make_pair (320, 360));
     EXPECT_EQ (windowSizeFor (900, 720), std::make_pair (852, 672));
@@ -248,21 +316,33 @@ TEST (BiomeGallery, WindowSizeAndResponsiveGrid)
     EXPECT_EQ (l2Max.columns, 2);
     EXPECT_EQ (l3.columns, 3);
 
-    EXPECT_EQ (l1.rows (count), 9);
-    EXPECT_EQ (l2.rows (count), 5);
-    EXPECT_EQ (l3.rows (count), 3);
+    EXPECT_EQ (l1.rows (count), 12);
+    EXPECT_EQ (l2.rows (count), 6);
+    EXPECT_EQ (l3.rows (count), 4);
 
-    // Last card: orphan in column 0 on row 4 for 2 columns, bottom-right for 3 columns.
-    EXPECT_FLOAT_EQ (l2.cardX (count - 1), l2.pad);
-    EXPECT_FLOAT_EQ (l2.cardY (count - 1), l2.pad + 4.0f * (l2.cardHeight + cardGap));
+    // Last card (index 11): column 1 of row 5 in two columns, column 2 of row 3 in three (zero-based)
+    EXPECT_FLOAT_EQ (l2.cardX (count - 1), l2.pad + 1.0f * (l2.cardWidth + cardGap));
+    EXPECT_FLOAT_EQ (l2.cardY (count - 1), l2.pad + 5.0f * (l2.cardHeight + cardGap));
     EXPECT_FLOAT_EQ (l3.cardX (count - 1), l3.pad + 2.0f * (l3.cardWidth + cardGap));
-    EXPECT_FLOAT_EQ (l3.cardY (count - 1), l3.pad + 2.0f * (l3.cardHeight + cardGap));
+    EXPECT_FLOAT_EQ (l3.cardY (count - 1), l3.pad + 3.0f * (l3.cardHeight + cardGap));
 
-    EXPECT_FLOAT_EQ (l1.contentHeight (count), 2.0f * l1.pad + 9.0f * l1.cardHeight + 8.0f * cardGap);
-    EXPECT_FLOAT_EQ (l2.contentHeight (count), 2.0f * l2.pad + 5.0f * l2.cardHeight + 4.0f * cardGap);
-    EXPECT_FLOAT_EQ (l3.contentHeight (count), 2.0f * l3.pad + 3.0f * l3.cardHeight + 2.0f * cardGap);
+    EXPECT_FLOAT_EQ (l1.contentHeight (count), 2.0f * l1.pad + 12.0f * l1.cardHeight + 11.0f * cardGap);
+    EXPECT_FLOAT_EQ (l2.contentHeight (count), 2.0f * l2.pad + 6.0f * l2.cardHeight + 5.0f * cardGap);
+    EXPECT_FLOAT_EQ (l3.contentHeight (count), 2.0f * l3.pad + 4.0f * l3.cardHeight + 3.0f * cardGap);
 
-    // Home, End and non-wrapping directional navigation across 9 cards.
+    // The default 1040 x 760 window: 3 columns of 320 px cards, 246 px tall, rows at 24, 286, 548
+    // and 810 in a 1080 px scroll; the fourth row scrolls into view under the 624 px area
+    const auto def = layoutFor (1040.0f);
+    EXPECT_EQ (def.columns, 3);
+    EXPECT_FLOAT_EQ (def.cardWidth, 320.0f);
+    EXPECT_FLOAT_EQ (def.previewHeight, 186.0f);
+    EXPECT_FLOAT_EQ (def.cardHeight, 246.0f);
+    for (int row = 0; row < 4; ++row)
+        EXPECT_FLOAT_EQ (def.cardY (row * 3), 24.0f + 262.0f * static_cast<float> (row));
+    EXPECT_FLOAT_EQ (def.contentHeight (count), 1080.0f);
+    EXPECT_GT (def.contentHeight (count), 760.0f - headerHeight - footerHeight);
+
+    // Home, End and non-wrapping directional navigation across 12 cards.
     for (int cols : { 1, 2, 3 })
     {
         EXPECT_EQ (navigate (5, Move::home, cols, count), 0);
@@ -273,19 +353,23 @@ TEST (BiomeGallery, WindowSizeAndResponsiveGrid)
         EXPECT_EQ (navigate (count - 1, Move::down, cols, count), count - 1);
     }
 
-    // 3x3 grid: edges never wrap.
+    // 3 x 4 grid: edges never wrap.
     EXPECT_EQ (navigate (2, Move::right, 3, count), 2);
     EXPECT_EQ (navigate (3, Move::left, 3, count), 3);
     EXPECT_EQ (navigate (4, Move::left, 3, count), 3);
     EXPECT_EQ (navigate (4, Move::right, 3, count), 5);
     EXPECT_EQ (navigate (4, Move::up, 3, count), 1);
     EXPECT_EQ (navigate (4, Move::down, 3, count), 7);
+    EXPECT_EQ (navigate (8, Move::down, 3, count), 11);
+    EXPECT_EQ (navigate (11, Move::down, 3, count), 11);
+    EXPECT_EQ (navigate (9, Move::up, 3, count), 6);
 
-    // 2-column grid with orphan card 8 on row 4, col 0.
-    EXPECT_EQ (navigate (7, Move::down, 2, count), 7);
-    EXPECT_EQ (navigate (6, Move::down, 2, count), 8);
-    EXPECT_EQ (navigate (8, Move::left, 2, count), 8);
-    EXPECT_EQ (navigate (8, Move::right, 2, count), 8);
-    EXPECT_EQ (navigate (8, Move::up, 2, count), 6);
+    // 2 columns, 6 full rows: no orphan any more.
+    EXPECT_EQ (navigate (7, Move::down, 2, count), 9);
+    EXPECT_EQ (navigate (8, Move::right, 2, count), 9);
+    EXPECT_EQ (navigate (9, Move::right, 2, count), 9);
+    EXPECT_EQ (navigate (10, Move::down, 2, count), 10);
+    EXPECT_EQ (navigate (11, Move::down, 2, count), 11);
+    EXPECT_EQ (navigate (11, Move::up, 2, count), 9);
 }
 } // namespace tubarig::gallery

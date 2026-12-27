@@ -26,6 +26,9 @@ inline constexpr const char* caption (biome::Id id) noexcept
         case biome::Id::mechaHud: return "Follow cockpit cable banks";
         case biome::Id::cyberdeck: return "Trace cuts through armor";
         case biome::Id::callout: return "Pinpoint signal endpoints";
+        case biome::Id::blackTide: return "Follow light through smoked glass";
+        case biome::Id::jellybean: return "Swing along candy cords";
+        case biome::Id::ionKiln: return "Trace hot glass around bends";
     }
     return "";
 }

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "BlackTideBiome.h"
 #include "CalloutBiome.h"
 #include "CanvasBiome.h"
 #include "CutPaperBiome.h"
 #include "CyberdeckBiome.h"
 #include "DraftingBiome.h"
+#include "IonKilnBiome.h"
+#include "JellybeanBiome.h"
 #include "LoomBiome.h"
 #include "MechaHudBiome.h"
 #include "NightGardenBiome.h"
@@ -24,6 +27,9 @@ std::unique_ptr<CanvasBiome> createCanvasBiome (biome::Id id)
         case biome::Id::mechaHud: return std::make_unique<MechaHudBiome>();
         case biome::Id::cyberdeck: return std::make_unique<CyberdeckBiome>();
         case biome::Id::callout: return std::make_unique<CalloutBiome>();
+        case biome::Id::blackTide: return std::make_unique<BlackTideBiome>();
+        case biome::Id::jellybean: return std::make_unique<JellybeanBiome>();
+        case biome::Id::ionKiln: return std::make_unique<IonKilnBiome>();
         case biome::Id::pd: break;
     }
     return nullptr;  // PD

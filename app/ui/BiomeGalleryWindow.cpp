@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BiomeGalleryWindow.h"
 
+#include "app/canvas/BlackTideBiome.h"
 #include "app/canvas/Canvas.h"
+#include "app/canvas/CurveRouter.h"
+#include "app/canvas/IonKilnBiome.h"
+#include "app/canvas/JellybeanBiome.h"
 #include "app/canvas/YuiStampCache.h"
 #include "app/ui/BiomeGalleryLayout.h"
 #include "app/ui/TextDraw.h"
@@ -152,6 +156,116 @@ constexpr float previewBleed (biome::Id id) noexcept
     }
 }
 
+/** A glass biome's constants (shadow recipes for the fit), else null. */
+const GlassLook* glassLook (biome::Id id) noexcept
+{
+    switch (id)
+    {
+        case biome::Id::blackTide: return &BlackTideBiome::lookOf();
+        case biome::Id::jellybean: return &JellybeanBiome::lookOf();
+        case biome::Id::ionKiln: return &IonKilnBiome::lookOf();
+        default: return nullptr;
+    }
+}
+
+/** The glass biomes' own compact patch (step6-codex-glass-specs.md, Gallery): a stick fanning to
+    three lower inputs under a delay, an LFO whose modulation crosses the fan, a faded audio cord
+    into the output's second inlet and empty paper below for the floating shadows. Widths are
+    measured after the override; gutters are at least 20 u. */
+void setGlassDemoPatch (Canvas& canvas, biome::Id id)
+{
+    std::vector<CanvasBox> boxes;
+    const auto box = [&] (const char* boxId, const char* label, float x, float y, int in, int out, std::vector<bool> modIn = {}, std::vector<bool> modOut = {})
+    {
+        CanvasBox b;
+        b.id = boxId;
+        b.label = label;
+        b.pos = { x, y };
+        b.numInputs = in;
+        b.numOutputs = out;
+        b.modInputs = std::move (modIn);
+        b.modOutputs = std::move (modOut);
+        boxes.push_back (std::move (b));
+    };
+    box ("stick", "Stick", 0.0f, 0.0f, 0, 1);
+    box ("lfo", "LFO JB", 190.0f, 16.0f, 1, 1, {}, { true });  // its inlet stays empty
+    box ("delay", "Delay JB", 72.0f, 72.0f, 1, 1);             // its inlet stays empty
+    box ("gain", "Gain", 0.0f, 146.0f, 1, 1);
+    box ("ota", "Filter OTA", 110.0f, 146.0f, 2, 1, { false, true });
+    box ("out", "Output", 228.0f, 146.0f, 2, 0);
+    const auto width = [&] (std::size_t i) { return canvas.boxBounds (boxes[i]).getWidth(); };
+    constexpr float gutter = 20.0f;
+    boxes[4].pos.setX (std::max (110.0f, width (3) + gutter));
+    boxes[5].pos.setX (std::max (228.0f, boxes[4].pos.getX() + width (4) + gutter));
+    const float fanCentre = 0.5f * (boxes[5].pos.getX() + width (5));
+    boxes[2].pos.setX (std::round (fanCentre - 0.5f * width (2)));
+    boxes[1].pos.setX (std::max (boxes[1].pos.getX(), boxes[0].pos.getX() + width (0) + 2.0f * gutter));
+    if (id == biome::Id::jellybean && width (3) + gutter <= boxes[2].pos.getX())
+    {
+        // A shallower span for the sagging ropes, where the measured clearance permits
+        boxes[3].pos.setY (94.0f);
+        boxes[0].pos.setX (std::min (66.0f, boxes[1].pos.getX() - width (0) - gutter));
+    }
+
+    std::vector<CanvasCord> cords;
+    const auto cord = [&] (const char* from, int fp, const char* to, int tp, CordStyle style, bool faded = false)
+    {
+        CanvasCord c;
+        c.from = from;
+        c.fromPort = fp;
+        c.to = to;
+        c.toPort = tp;
+        c.style = style;
+        c.faded = faded;
+        cords.push_back (std::move (c));
+    };
+    cord ("stick", 0, "gain", 0, CordStyle::control);
+    cord ("stick", 0, "ota", 0, CordStyle::control);
+    cord ("stick", 0, "out", 0, CordStyle::control);
+    cord ("lfo", 0, "ota", 1, CordStyle::mod);
+    cord ("delay", 0, "out", 1, CordStyle::audio, true);
+    canvas.setContent (std::move (boxes), std::move (cords));
+}
+
+/** Fits a glass demo: its boxes, its curved routes (a temporary CurveRouter, as the canvas will
+    route them) with an 8 u margin, and every box's floor shadow (offset, spread, half the feather
+    plus 4 u; at most 64 u below a box). */
+void fitGlassDemo (Canvas& canvas, const GlassLook& look, float w, float h)
+{
+    std::vector<CordGeometry::Box> gb;
+    std::vector<CordGeometry::Cord> gc;
+    for (const auto& b : canvas.getBoxes())
+        gb.push_back (geometryBox (canvas, b));
+    for (const auto& c : canvas.getCords())
+        gc.push_back (geometryCord (c));
+    if (gb.empty())
+        return;
+    std::vector<CordRoute> routes (gc.size());
+    CurveRouter router (look.mode);
+    router.rebuild (gb, gc, routes);
+
+    std::optional<yup::Rectangle<float>> all;
+    const auto add = [&] (yup::Rectangle<float> r) { all = all.has_value() ? all->unionWith (r) : r; };
+    for (const auto& b : gb)
+    {
+        const yup::Rectangle<float> r (b.bounds.x, b.bounds.y, b.bounds.width, b.bounds.height);
+        add (r);
+        for (const auto* layer : { &look.penumbra, &look.cast })
+        {
+            auto fp = (layer == &look.cast ? r.reduced (1.0f) : r.enlarged (3.0f)).translated (layer->dx, layer->dy).enlarged (0.5f * layer->feather + 4.0f);
+            if (fp.getBottom() > r.getBottom() + 64.0f)
+                fp.setHeight (r.getBottom() + 64.0f - fp.getY());
+            add (fp);
+        }
+    }
+    for (const auto& route : routes)
+        if (! route.points.empty())
+            add (yup::Rectangle<float> (route.bounds.x, route.bounds.y, route.bounds.width, route.bounds.height).enlarged (8.0f));
+    const float z = std::clamp (std::min (w / all->getWidth(), h / all->getHeight()), 0.25f, 4.0f);
+    canvas.setZoom (z);
+    canvas.setOffset (yup::Point<float> (w * 0.5f, h * 0.5f) - all->getCenter() * z);
+}
+
 /** The compact demonstration patch every miniature draws (step3 spec §6.4): a source fanning out
     to three destinations from one outlet, a processor, a modulator whose cord crosses the fan, a
     long label that occludes passing cords, unconnected ports and a faded cord. Never the user's
@@ -159,6 +273,8 @@ constexpr float previewBleed (biome::Id id) noexcept
     active preview biome's measured box widths. */
 void setDemoPatch (Canvas& canvas, biome::Id id)
 {
+    if (glassLook (id) != nullptr)
+        return setGlassDemoPatch (canvas, id);
     std::vector<CanvasBox> boxes;
     const auto box = [&] (const char* boxId, const char* label, float x, float y, int in, int out, std::vector<bool> modIn = {}, std::vector<bool> modOut = {})
     {
@@ -226,6 +342,8 @@ void setDemoPatch (Canvas& canvas, biome::Id id)
 /** Fits the demo patch into a w x h preview with a margin. */
 void fitDemo (Canvas& canvas, biome::Id id, float w, float h)
 {
+    if (const auto* look = glassLook (id); look != nullptr)
+        return fitGlassDemo (canvas, *look, w, h);
     std::optional<yup::Rectangle<float>> all;
     for (const auto& b : canvas.getBoxes())
     {

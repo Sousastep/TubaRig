@@ -495,6 +495,34 @@ void Canvas::paintFlashes (yup::Graphics& g) const
     }
 }
 
+void Canvas::paintSolidFlashes (yup::Graphics& g) const
+{
+    // The same steady marked ring as paintFlashes, then, while a flash lasts (same expiry), an
+    // opaque square-corner outline: no fade, no expanding ring
+    for (const auto& id : marked)
+        if (const int i = findBox (id); i >= 0)
+        {
+            const float gap = 3.0f * std::max (1.0f, zoom), width = 2.0f * std::max (1.0f, zoom);
+            g.setStrokeColor (theme::colors.focus);
+            g.setStrokeWidth (width);
+            g.strokeRoundedRect (boxScreenBounds (boxes[static_cast<std::size_t> (i)]).enlarged (gap + width * 0.5f), 3.0f + gap);
+        }
+    const double now = yup::Time::getMillisecondCounterHiRes();
+    const float scale = std::max (1.0f, zoom);
+    for (const auto& [id, start] : flashes)
+    {
+        const int i = findBox (id);
+        if (i < 0 || now - start >= flashSeconds * 1000.0)
+            continue;
+        const auto r = boxScreenBounds (boxes[static_cast<std::size_t> (i)]);
+        const float gap = 7.0f * scale, width = 3.0f * scale;
+        g.setStrokeColor (theme::colors.focus);
+        g.setStrokeWidth (width);
+        g.setStrokeJoin (yup::StrokeJoin::Miter);
+        g.strokeRect (r.enlarged (gap + width * 0.5f));
+    }
+}
+
 void Canvas::paintGlows (yup::Graphics& g) const
 {
     const double now = yup::Time::getMillisecondCounterHiRes();
@@ -1429,7 +1457,10 @@ BoxLayout Canvas::hudBoxLayout (const CanvasBox& box, const BoxTypography& typog
     if (index.has_value())
     {
         if (boxLayouts.size() != boxes.size())
-            boxLayouts.assign (boxes.size(), {});
+        {
+            boxLayouts.clear();
+            boxLayouts.resize (boxes.size());
+        }
         auto& entry = boxLayouts[*index];
         const bool matches = entry.valid
                           && entry.id == box.id
@@ -1452,6 +1483,7 @@ BoxLayout Canvas::hudBoxLayout (const CanvasBox& box, const BoxTypography& typog
             entry.numInputs = box.numInputs;
             entry.numOutputs = box.numOutputs;
             entry.layout = measureHudBoxLayout (box, metrics, rf);
+            entry.shapedZoom = -1.0f;
             return entry.layout;
         }
     }
@@ -1618,12 +1650,63 @@ void Canvas::paintBiomeLabel (yup::Graphics& g, const CanvasBox& box, const biom
             const float textY = r.getY() + layout.metrics.labelDy * zoom;
             const float rightRail = std::max (r.getX(), r.getRight() - layout.metrics.border * zoom);
 
-            const auto drawRun = [&] (const LabelRun& run, float nextX, const yup::Color& colour)
+            const bool isMember = ! boxes.empty()
+                               && std::greater_equal<const CanvasBox*>() (&box, boxes.data())
+                               && std::less<const CanvasBox*>() (&box, boxes.data() + boxes.size());
+            CachedBoxLayout* cached = nullptr;
+            if (isMember)
+            {
+                const auto idx = static_cast<std::size_t> (&box - boxes.data());
+                if (idx < boxLayouts.size() && boxLayouts[idx].valid)
+                    cached = &boxLayouts[idx];
+            }
+
+            if (cached != nullptr)
+            {
+                if (rf.lineHeightZoom != zoom)
+                {
+                    rf.lineHeightZoom = zoom;
+                    rf.lineHeightVal = text::lineHeight (f);
+                }
+                if (cached->shapedZoom != zoom)
+                {
+                    const std::array<const LabelRun*, 3> runs { &layout.primary, &layout.type, &layout.variant };
+                    for (std::size_t k = 0; k < 3; ++k)
+                    {
+                        if (runs[k]->text.isNotEmpty())
+                        {
+                            cached->shapedRuns[k] = text::layout (runs[k]->text, f, -1.0f, yup::Justification::topLeft, false);
+                            cached->shapedHeights[k] = cached->shapedRuns[k].getComputedTextBounds().getHeight();
+                        }
+                        else
+                        {
+                            cached->shapedRuns[k] = {};
+                            cached->shapedHeights[k] = 0.0f;
+                        }
+                    }
+                    cached->shapedZoom = zoom;
+                }
+            }
+
+            const auto drawRun = [&] (std::size_t slot, const LabelRun& run, float nextX, const yup::Color& colour)
             {
                 if (run.text.isEmpty())
                     return;
                 const float x = r.getX() + run.x * zoom;
                 const float w = std::max (0.0f, nextX - x);
+                if (w <= 0.0f)
+                    return;
+                if (cached != nullptr)
+                {
+                    const float total = cached->shapedHeights[slot];
+                    const float shown = std::min (total, rf.lineHeightVal);
+                    const float y = textY + (r.getHeight() - shown) * 0.5f;
+                    const auto saved = g.saveState();
+                    g.setClipPath (yup::Rectangle<float> (x, y, w, shown));
+                    g.setFillColor (colour);
+                    g.fillFittedText (cached->shapedRuns[slot], { x, y, w, total });
+                    return;
+                }
                 g.setFillColor (colour);
                 text::fillLine (g, run.text, f, { x, textY, w, r.getHeight() }, yup::Justification::centerLeft);
             };
@@ -1632,9 +1715,9 @@ void Canvas::paintBiomeLabel (yup::Graphics& g, const CanvasBox& box, const biom
             const float typeNext = layout.variant.text.isNotEmpty() ? r.getX() + layout.variant.x * zoom : rightRail;
             const float primaryNext = layout.type.text.isNotEmpty() ? r.getX() + layout.type.x * zoom : typeNext;
 
-            drawRun (layout.primary, primaryNext, c.ink);
-            drawRun (layout.type, typeNext, c.detail);
-            drawRun (layout.variant, variantNext, c.detail);
+            drawRun (0, layout.primary, primaryNext, c.ink);
+            drawRun (1, layout.type, typeNext, c.detail);
+            drawRun (2, layout.variant, variantNext, c.detail);
 
             if (box.hasVariants && layout.variant.text.isNotEmpty() && layout.variant.width > 0.0f)
             {
@@ -1707,9 +1790,14 @@ void Canvas::paintBiomeContent (yup::Graphics& g)
             dropBox = boxScreenBounds (boxes[static_cast<std::size_t> (dragStart.front().first)]);
     }
     r.paintCords (frame, geometry, CordFeedback { selectedCord, tracedCord, hoverCords, dropCords, dropBox });
+    if (! frame.highContrast)
+        r.paintBoxShadows (frame, geometry.boxes());
 
     // 3. Flash glows under the boxes, 4. faces, terminals, labels, key caps and extras in box order
-    paintGlows (g);
+    // (a glass biome in High Contrast: no translucent glow, solid flashes instead)
+    const bool solidFlashes = frame.highContrast && biome::isGlass (biomeId);
+    if (! solidFlashes)
+        paintGlows (g);
     for (std::size_t i = 0; i < boxes.size(); ++i)
     {
         const auto& box = boxes[i];
@@ -1748,7 +1836,10 @@ void Canvas::paintBiomeContent (yup::Graphics& g)
     }
 
     // 5. Flash foregrounds, 6. drag, wire, band, port and preview feedback, 7. the tooltip
-    paintFlashes (g);
+    if (solidFlashes)
+        paintSolidFlashes (g);
+    else
+        paintFlashes (g);
     OverlayState overlay;
     const int traced = selectedCord >= 0 ? selectedCord : tracedCord;
     if (traced >= 0 && static_cast<std::size_t> (traced) < geometry.runs().size() && geometry.runs()[static_cast<std::size_t> (traced)].length > 0.0f)

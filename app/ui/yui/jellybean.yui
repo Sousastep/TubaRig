@@ -1,0 +1,171 @@
+// TubaRig Biomes, Step 6B: the Jellybean body (build/biome-evidence/step6-codex-glass-specs.md §10).
+// A squat lentil with enormous domed ends (a stadium, r = h / 2) in raspberry jelly or peach milk
+// glass: thin transparent skirts, a protected face coat over the whole text band (y 5 .. h - 4;
+// 0.84 Light / 0.94 Dark), a broad white-to-clear reflection clipped to the top 4 u, one short
+// white oval on the left end (and close up a pinprick, both inside the 18 u pad), a radial apricot
+// foot on the right and a raspberry meniscus 3 u high along the bottom.
+//
+// The app stamps this drawing in three parts (part 1: the left 18 u, 2: an 8 u middle it
+// stretches, 3: the right 18 u; mx / my: the margins around them) with every count, mask and state
+// zeroed, and paints the rim, states, bonded socket ears, candy sockets, text and the floor shadow
+// natively (GlassBiome). part 0 is the whole body, for the comparison sheet: `sheet` adds the
+// illustrative rim, states, ears and sockets the app paints itself.
+//
+// High Contrast: an opaque flat face and a white rim, no gradient, translucency or feather.
+//
+// Colours are custom palette colours set by the host (GlassBiome::paletteFor) and by the palettes
+// of biome_sheet.yui: paper, face, ink, detail, edge, audio, control, mod, selection, focus, error,
+// valid, grid, recess, socket. A misspelt name reads transparent: keep them in step.
+
+drawing JellybeanFace {
+    property z: number = 1;                     // screen px per canvas unit (the zoom bucket)
+    property px: number = 0.5;                  // one physical pixel in screen px (1 / display scale)
+    property part: integer = 0;                 // 0 whole body, 1 left end, 2 stretchable middle, 3 right end
+    property mx: number = 0;                    // parts 1 and 3: the outer margin beside the body
+    property my: number = 0;                    // parts: the margin above and below the body
+    property selected: boolean = false;
+    property error: boolean = false;
+    property marked: boolean = false;
+    property awaitingKey: boolean = false;
+    property highContrast: boolean = false;
+    property nonColor: boolean = false;
+    property visuals: boolean = false;          // Visuals canvas: decoration capped at LOD 1
+    property lod: integer = 1;                  // 0 overview (< 0.75), 1 normal, 2 close-up (>= 1.45)
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;            // bit i set: inlet i is a modulation port
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;           // bit i set: inlet i has a cord
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;        // tool sheets only: the app draws its own text
+    property label: string = "";
+    property labelFont: font = defaultFont;
+    property sheet: boolean = false;            // tool sheets only: rim, states, ears and sockets too
+
+    let sx: part == 0 ? z : (part == 2 ? bounds.width / 8 : (bounds.width - mx) / 18);
+    let w: part == 0 ? bounds.width : 44 * sx;
+    let h: bounds.height - 2 * my;
+    let ox: part == 0 ? 0 : (part == 1 ? mx : (part == 2 ? -18 * sx : -26 * sx));
+    let lit: visuals ? min (lod, 1) : lod;
+    let coat: palette.dark ? 0.94 : 0.84;
+    let skirt: palette.dark ? 0.55 : 0.48;
+    let lift: (coat - skirt) / (1 - skirt);
+    let rad: min (h, w) * 0.5;
+    let band: rect (3 * z, 5 * z, max (0, w - 6 * z), max (0, h - 9 * z));
+    let s: max (1, z);
+    let apricot: palette.dark ? #ffb054 : #f7a15a;
+
+    group {
+        transform: transform.translation (ox, my);
+
+        // ==== High Contrast: opaque and flat
+        rect { visible: highContrast; bounds: rect (0, 0, w, h); cornerRadius: rad;
+               fill: palette.face; }
+        rect { visible: highContrast && sheet; bounds: rect (0, 0, w, h); cornerRadius: rad;
+               fill: none; stroke: palette.ink; strokeWidth: max (1.25, z); strokePosition: inside; }
+        rect { visible: highContrast && sheet && lit >= 1; bounds: rect (2.5 * s, 2.5 * s, w - 5 * s, h - 5 * s); cornerRadius: max (0, rad - 2.5 * s);
+               fill: none; stroke: palette.detail; strokeWidth: 1.25; }
+
+        // ==== Ordinary modes: the gel
+        group {
+            visible: ! highContrast;
+
+            // 1. Thin transparent skirts
+            rect { bounds: rect (0, 0, w, h); cornerRadius: rad; fill: palette.face.withAlpha (skirt); }
+
+            clip {
+                clipPath { rect { bounds: rect (0, 0, w, h); cornerRadius: rad; } }
+
+                // 2. The protected coat over the whole text band
+                rect { bounds: band; fill: palette.face.withAlpha (lift); }
+
+                // 3. The broad reflection, clipped to the top 4 u
+                rect { bounds: rect (0, 0, w, 4 * z);
+                       fillGradient: linearGradient (colors.white.withAlpha (palette.dark ? 0.42 : 0.7), point (0, 0),
+                                                     colors.white.withAlpha (0), point (0, 4 * z)); }
+
+                // 4. The raspberry meniscus along the bottom (3 u, feathered)
+                rect { visible: lit >= 1; bounds: rect (rad, h - 3.5 * z, max (0, w - 2 * rad), 3 * z);
+                       fill: palette.audio.withAlpha (palette.dark ? 0.55 : 0.32); feather: 2.5 * z; }
+
+                // 5. The apricot foot on the right end (kept inside the right 18 u)
+                clip {
+                    bounds: rect (w - 18 * z, 0, 18 * z, h);
+                    rect { visible: lit >= 1; bounds: rect (w - 18 * z, 0, 18 * z, h);
+                           fillGradient: radialGradient (apricot.withAlpha (palette.dark ? 0.45 : 0.32), point (w - 9 * z, h - 4 * z),
+                                                         apricot.withAlpha (0), 11 * z); }
+                }
+
+                // 6. One short white oval on the left end, and close up a pinprick
+                ellipse { bounds: rect (5.6 * z, 6.4 * z, 6 * z, 2.8 * z); fill: colors.white.withAlpha (palette.dark ? 0.75 : 0.9); feather: 0.4 * z; }
+                circle { visible: lit >= 2; center: point (13.7 * z, 5.7 * z); radius: 0.7 * z; fill: colors.white.withAlpha (palette.dark ? 0.75 : 0.9); }
+            }
+
+            // ==== Tool sheet only: the rim the app paints natively
+            rect { visible: sheet; bounds: rect (0, 0, w, h); cornerRadius: rad;
+                   fill: none; stroke: palette.edge; strokeWidth: max (px, 1.5 * z); strokePosition: inside; }
+        }
+
+        // States (sheet)
+        let accent: highContrast ? palette.ink : palette.selection;
+        rect { visible: sheet && selected; bounds: rect (-1.75 * s, -1.75 * s, w + 3.5 * s, h + 3.5 * s); cornerRadius: rad + 1.75 * s;
+               fill: none; stroke: accent; strokeWidth: 1.5 * s; }
+        rect { visible: sheet && selected; bounds: rect (-3.25 * s, -4.75 * s, 4 * s, 1.5 * s); fill: accent; }
+        rect { visible: sheet && selected; bounds: rect (w + 3.25 * s - 4 * s, h + 3.25 * s, 4 * s, 1.5 * s); fill: accent; }
+        rect { visible: sheet && marked; bounds: rect (5 * z, 0.34 * h, max (1, z), 0.32 * h); fill: accent; }
+        rect { visible: sheet && marked; bounds: rect (8 * z, 0.34 * h, max (1, z), 0.32 * h); fill: accent; }
+        path { visible: sheet && error;
+               data: path ().moveTo (w - 5 * z, h * 0.5 - 4 * z).lineTo (w - 0.6 * z, h * 0.5 + 3.6 * z).lineTo (w - 9.4 * z, h * 0.5 + 3.6 * z).close ();
+               fill: highContrast ? palette.ink : palette.error; }
+        rect { visible: sheet && error; bounds: rect (w - 5.56 * z, h * 0.5 - 1.76 * z, 1.12 * z, 2.88 * z); fill: highContrast ? palette.face : palette.paper; }
+        rect { visible: sheet && error; bounds: rect (w - 5.56 * z, h * 0.5 + 1.76 * z, 1.12 * z, 1.12 * z); fill: highContrast ? palette.face : palette.paper; }
+
+        // Sockets (sheet): a bonded ear r 4.5 u where the terminal lies beyond the dome, a candy
+        // centre r 2.4 u (connected) or an open bore, a four-point star for modulation
+        let span: w - 9 * z;
+        let line: highContrast ? 1.25 : max (px, min (1, 0.6 * z));
+        let earFill: highContrast ? palette.face : palette.face.withAlpha (coat);
+        repeat i in 0 .. numInputs {
+            let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+            let pitch: numInputs <= 1 ? 1000000 : span / (numInputs - 1.0);
+            let ear: max (px, min (4.5 * z, (pitch - px) * 0.5));
+            let r: max (px, min (2.4 * z, 0.55 * ear));
+            let dx: x < rad ? rad - x : (x > w - rad ? x - (w - rad) : 0);
+            let drop: rad - sqrt (max (0, rad * rad - dx * dx)) + 0.75 * z;
+            let isMod: int (modInMask / pow (2, i)) % 2 == 1;
+            let isOn: int (connInMask / pow (2, i)) % 2 == 1;
+            rect { visible: sheet && dx > 0; bounds: rect (x - min (1.5 * z, 0.7 * ear), 0, min (3 * z, 1.4 * ear), drop); fill: earFill; }
+            circle { visible: sheet && dx > 0; center: point (x, 0); radius: ear; fill: earFill; stroke: highContrast ? palette.ink : palette.edge; strokeWidth: line; }
+            circle { visible: sheet && ! isMod; center: point (x, 0); radius: r;
+                     fill: isOn ? (highContrast ? palette.ink : palette.socket) : (highContrast ? palette.face : palette.recess);
+                     stroke: isOn ? colors.transparentBlack : (highContrast ? palette.ink : palette.socket); strokeWidth: line; }
+            circle { visible: sheet && ! isMod && isOn && ! highContrast; center: point (x - 0.35 * r, -0.45 * r); radius: 0.22 * r; fill: colors.white.withAlpha (0.85); }
+            star { visible: sheet && isMod; center: point (x, 0); points: 4; innerRadius: 0.5 * r; outerRadius: 1.35 * r;
+                   fill: isOn ? (highContrast ? palette.ink : palette.mod) : (highContrast ? palette.face : palette.recess);
+                   stroke: isOn ? colors.transparentBlack : (highContrast ? palette.ink : palette.mod); strokeWidth: line; }
+        }
+        repeat i in 0 .. numOutputs {
+            let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+            let pitch: numOutputs <= 1 ? 1000000 : span / (numOutputs - 1.0);
+            let ear: max (px, min (4.5 * z, (pitch - px) * 0.5));
+            let r: max (px, min (2.4 * z, 0.55 * ear));
+            let dx: x < rad ? rad - x : (x > w - rad ? x - (w - rad) : 0);
+            let drop: rad - sqrt (max (0, rad * rad - dx * dx)) + 0.75 * z;
+            let isMod: int (modOutMask / pow (2, i)) % 2 == 1;
+            let isOn: int (connOutMask / pow (2, i)) % 2 == 1;
+            rect { visible: sheet && dx > 0; bounds: rect (x - min (1.5 * z, 0.7 * ear), h - drop, min (3 * z, 1.4 * ear), drop); fill: earFill; }
+            circle { visible: sheet && dx > 0; center: point (x, h); radius: ear; fill: earFill; stroke: highContrast ? palette.ink : palette.edge; strokeWidth: line; }
+            circle { visible: sheet && ! isMod; center: point (x, h); radius: r;
+                     fill: isOn ? (highContrast ? palette.ink : palette.socket) : (highContrast ? palette.face : palette.recess);
+                     stroke: isOn ? colors.transparentBlack : (highContrast ? palette.ink : palette.socket); strokeWidth: line; }
+            circle { visible: sheet && ! isMod && isOn && ! highContrast; center: point (x - 0.35 * r, h - 0.45 * r); radius: 0.22 * r; fill: colors.white.withAlpha (0.85); }
+            star { visible: sheet && isMod; center: point (x, h); points: 4; innerRadius: 0.5 * r; outerRadius: 1.35 * r;
+                   fill: isOn ? (highContrast ? palette.ink : palette.mod) : (highContrast ? palette.face : palette.recess);
+                   stroke: isOn ? colors.transparentBlack : (highContrast ? palette.ink : palette.mod); strokeWidth: line; }
+        }
+
+        // Only for sheets rendered by yup_yui_tool: the app draws its resolved font natively
+        text { visible: showLabel; bounds: rect (18 * z, 0.5 * z, max (0, w - 20 * z), h); text: label; justification: centerLeft;
+               font: labelFont.withHeight (15 * z); fill: palette.ink; }
+    }
+}

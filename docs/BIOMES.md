@@ -15,7 +15,7 @@ You can switch biomes from any of three places:
 - **Toolbar:** click the **Biome** button (or open the toolbar overflow menu on narrow windows).
 - **Keyboard:** press `Cmd+B` to open the **Biome** menu.
 - **Biome Gallery:** choose **Biome Gallery…** from the **Biome** menu to open an owned preview
-  window showing all nine biomes side-by-side (3×3 on wide windows) with live miniature patches.
+  window showing all twelve biomes side-by-side (3 columns × 4 rows on wide windows; scroll for the fourth row) with live miniature patches.
   - Responsive grid: 3 columns on wide windows, 2 columns on medium windows, 1 column on narrow
     windows.
   - Pointer or keyboard: arrow keys, `Home`, and `End` move across cards; click or press
@@ -39,7 +39,7 @@ In **High Contrast**, every non-PD biome collapses decorative fills, grids, and 
 the high-contrast paper and face colors, keeps primary box labels opaque white (≥ 7:1 AAA contrast),
 and uses crisp geometry and strokes to distinguish roles and crossings.
 
-### The nine biomes
+### The twelve biomes
 
 | Biome | Key | What it does |
 | --- | --- | --- |
@@ -52,9 +52,20 @@ and uses crisp geometry and strokes to distinguish roles and crossings.
 | **Mecha HUD** | `mecha-hud` | Cockpit telemetry frames (`30 u` tall, `DIN Condensed Bold`) with floating sight brackets, vernier ticks, clipped jack saddles, and `LoomRouter` harness routing. |
 | **Cyberdeck** | `cyberdeck` | Heavy asymmetric armor cartridges (`28 u` tall, `Menlo Bold`) with unequal chamfers, stepped left spine, transverse status slots, recessed jacks, and straight armored traces. |
 | **Callout** | `callout` | Sculpted sci-fi annotation cards (`32 u` tall, `Futura Medium`) with raised double-stepped header tabs, target-lock socket rings, and straight precision leaders. |
+| **Black Tide** | `black-tide` | Smoked optical glass slides (`30 u` tall, `Optima Bold`) floating over midnight water, with a cyan rim, a violet crescent, round bezels with a hollow iris, and liquid-glass S-curve cables. |
+| **Jellybean** | `jellybean` | Glossy raspberry-gel and peach milk-glass lentils (`34 u` tall, `Avenir Next Demi Bold`) with bonded socket ears, candy centres, and gravity-sagging candy ropes. |
+| **Ion Kiln** | `ion-kiln` | Chamfered borosilicate bus bars (`32 u` tall, `DIN Alternate Bold`) with a molten amber furnace line, square-bore collars, and rounded industrial neon pipes. |
 
 In **Loom** and **Mecha HUD**, clicking near a shared socket opens a keyboard- and pointer-friendly
 **strand chooser** menu so you can pick an individual cord inside a bundled ribbon.
+
+The three **glass** biomes float about a centimetre above the floor: every box casts a soft shadow
+on the cables beneath it, and a cable passing under a box shows through the glass as a dim
+continuation (in High Contrast it is hidden, and faces are flat and opaque). The text band of every
+glass face keeps a nearly opaque coat (84 % Light, 94 % Dark), so labels stay at least 7:1 whatever
+passes underneath. Their cables curve (Black Tide's cubic S-curves, Jellybean's sagging ropes, Ion
+Kiln's rounded pipes); the routes you click, insert onto and drag are exactly the ones drawn. In High
+Contrast a flash in a glass biome is a solid square outline instead of a fading glow.
 
 The three HUD/FUI biomes use thicker borders, custom fonts, and taller boxes (`28–32 u` vs. the
 classic `20 u`). Switching biomes never rewrites your saved model coordinates—if a dense patch
@@ -65,7 +76,7 @@ becomes snug under a taller HUD biome, you can space boxes out without affecting
 Launch flags override preferences for the current process only without saving to disk:
 
 ```text
-TubaRig --biome pd|drafting|underpass|cut-paper|night-garden|loom|mecha-hud|cyberdeck|callout
+TubaRig --biome pd|drafting|underpass|cut-paper|night-garden|loom|mecha-hud|cyberdeck|callout|black-tide|jellybean|ion-kiln
         --theme light|dark|hc
         --split
         --zoom <factor>
@@ -80,7 +91,7 @@ skips CoreAudio, captures a 2× PNG, and quits.
 
 ---
 
-## Developer Guide: Adding a 10th Biome
+## Developer Guide: Adding a 13th Biome
 
 The engine (`engine/`), shared layer (`shared/`), CLI tools (`tubarig-render`, `tubarig-player`,
 `tubarig-mcp`), and `tubarig-tests` must stay free of `yup_gui` and `yup_gui_markup`.
@@ -128,6 +139,14 @@ and continuous zoom sweeps.
   legacy `20 u` / `0.6 em` JetBrains Mono path when `boxTypography()` is `std::nullopt`.
   If the biome uses taller boxes or bleed, add its miniature spacing/bleed entry in
   `app/ui/BiomeGalleryWindow.cpp`.
+- A floating biome overrides `paintBoxShadows()` (one call per ordinary frame, after all cords and
+  before the first face): batch every box's footprint into one feathered fill per layer, culled to
+  the viewport, so shadows cost no stamp bytes. The glass biomes share `app/canvas/GlassBiome.{h,cpp}`
+  (a `GlassLook` of constants plus a few shape hooks): `CurveRouter` routes, dim continuations under
+  glass, crossing glints, sliding latency ticks, and bodies stamped in three parts (18 u ends and a
+  stretched 8 u middle, raster bucket capped at sqrt 2 up to zoom 1.8), so a whole zoom sweep needs
+  three stamps per bucket, LOD and Visuals whatever the box widths. Rim, states, sockets and text are
+  native. `biome::isGlass()` switches Canvas to solid (alpha-free) flashes in High Contrast.
 - Register the new class in `createCanvasBiome()` inside `app/canvas/CanvasBiome.cpp`.
 - Leave PD's `nullptr` fast path in `app/canvas/Canvas.{h,cpp}` untouched.
 

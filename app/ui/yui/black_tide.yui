@@ -1,0 +1,191 @@
+// TubaRig Biomes, Step 6B: the Black Tide body (build/biome-evidence/step6-codex-glass-specs.md §9).
+// A long smoked optical slide with two diagonally opposed soft corners (top-left and bottom-right
+// 9 u, the others 2 u): thin transparent skirts, a protected face coat over the whole text band
+// (y 5 .. h - 4, x 3 .. w - 3; 0.84 Light / 0.94 Dark, never a highlight over it), a 3 u bevel, a
+// cool sheen above the band, a short feathered glint, the audio-coloured bounce under the belly
+// and, close up, a narrow violet crescent on the right edge.
+//
+// The app stamps this drawing in three parts (part 1: the left 18 u, 2: an 8 u middle it
+// stretches, 3: the right 18 u; mx / my: the margins around them) with every count, mask and state
+// zeroed, and paints the rim, the top-rim gradient, states, bezels, text and the floor shadow
+// natively (GlassBiome). part 0 is the whole body, for the comparison sheet: `sheet` adds the
+// illustrative rim, states and sockets the app paints itself. Decoration stays within 18 u of the
+// ends or is uniform across the middle, so the parts meet seamlessly.
+//
+// High Contrast: an opaque flat face and a white rim, no gradient, translucency or feather.
+//
+// Colours are custom palette colours set by the host (GlassBiome::paletteFor) and by the palettes
+// of biome_sheet.yui: paper, face, ink, detail, edge, audio, control, mod, selection, focus, error,
+// valid, grid, recess, socket. A misspelt name reads transparent: keep them in step.
+
+drawing BlackTideFace {
+    property z: number = 1;                     // screen px per canvas unit (the zoom bucket)
+    property px: number = 0.5;                  // one physical pixel in screen px (1 / display scale)
+    property part: integer = 0;                 // 0 whole body, 1 left end, 2 stretchable middle, 3 right end
+    property mx: number = 0;                    // parts 1 and 3: the outer margin beside the body
+    property my: number = 0;                    // parts: the margin above and below the body
+    property selected: boolean = false;
+    property error: boolean = false;
+    property marked: boolean = false;
+    property awaitingKey: boolean = false;
+    property highContrast: boolean = false;
+    property nonColor: boolean = false;
+    property visuals: boolean = false;          // Visuals canvas: decoration capped at LOD 1
+    property lod: integer = 1;                  // 0 overview (< 0.75), 1 normal, 2 close-up (>= 1.45)
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;            // bit i set: inlet i is a modulation port
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;           // bit i set: inlet i has a cord
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;        // tool sheets only: the app draws its own text
+    property label: string = "";
+    property labelFont: font = defaultFont;
+    property sheet: boolean = false;            // tool sheets only: rim, states and sockets too
+
+    // The body in its own frame: the whole component (part 0) or a 44 u virtual body whose slice
+    // this part is (18 u ends at the bucket zoom, an 8 u middle)
+    let sx: part == 0 ? z : (part == 2 ? bounds.width / 8 : (bounds.width - mx) / 18);
+    let w: part == 0 ? bounds.width : 44 * sx;
+    let h: bounds.height - 2 * my;
+    let ox: part == 0 ? 0 : (part == 1 ? mx : (part == 2 ? -18 * sx : -26 * sx));
+    let lit: visuals ? min (lod, 1) : lod;
+    let coat: palette.dark ? 0.94 : 0.84;
+    let skirt: palette.dark ? 0.55 : 0.48;
+    let lift: (coat - skirt) / (1 - skirt);
+    let big: min (9 * z, h * 0.5);
+    let small: min (2 * z, h * 0.5);
+    let band: rect (3 * z, 5 * z, max (0, w - 6 * z), max (0, h - 9 * z));
+    let s: max (1, z);
+
+    group {
+        transform: transform.translation (ox, my);
+
+        // ==== High Contrast: opaque and flat
+        rect { visible: highContrast; bounds: rect (0, 0, w, h);
+               topLeftRadius: big; topRightRadius: small; bottomLeftRadius: small; bottomRightRadius: big;
+               fill: palette.face; }
+        rect { visible: highContrast && sheet; bounds: rect (0, 0, w, h);
+               topLeftRadius: big; topRightRadius: small; bottomLeftRadius: small; bottomRightRadius: big;
+               fill: none; stroke: palette.ink; strokeWidth: max (1.25, z); strokePosition: inside; }
+        rect { visible: highContrast && sheet && lit >= 1; bounds: rect (2.5 * s, 2.5 * s, w - 5 * s, h - 5 * s);
+               topLeftRadius: max (0, big - 2.5 * s); topRightRadius: max (0, small - 2.5 * s);
+               bottomLeftRadius: max (0, small - 2.5 * s); bottomRightRadius: max (0, big - 2.5 * s);
+               fill: none; stroke: palette.detail; strokeWidth: 1.25; }
+
+        // ==== Ordinary modes: the optical body
+        group {
+            visible: ! highContrast;
+
+            // 1. Thin transparent skirts over the whole silhouette
+            rect { bounds: rect (0, 0, w, h);
+                   topLeftRadius: big; topRightRadius: small; bottomLeftRadius: small; bottomRightRadius: big;
+                   fill: palette.face.withAlpha (skirt); }
+
+            clip {
+                clipPath { rect { bounds: rect (0, 0, w, h);
+                                  topLeftRadius: big; topRightRadius: small; bottomLeftRadius: small; bottomRightRadius: big; } }
+
+                // 2. The protected coat: skirt + lift = coat over the whole text band
+                rect { bounds: band; fill: palette.face.withAlpha (lift); }
+
+                // 3. A cool sheen above the band (outside the glyphs)
+                rect { bounds: rect (0, 0, w, 5 * z);
+                       fillGradient: linearGradient (colors.white.withAlpha (palette.dark ? 0.16 : 0.42), point (0, 0),
+                                                     colors.white.withAlpha (0), point (0, 5 * z)); }
+
+                // 4. The bounce: a thin luminous strip just inside the lower rim
+                rect { visible: lit >= 1; bounds: rect (9 * z, h - 3 * z, max (0, w - 18 * z), 2 * z);
+                       fill: palette.audio.withAlpha (palette.dark ? 0.42 : 0.27); feather: 2 * z; }
+
+                // 5. One short specular streak at the upper left
+                ellipse { bounds: rect (9 * z, 1.6 * z, 9 * z, 1.8 * z);
+                          fill: colors.white.withAlpha (palette.dark ? 0.55 : 0.8); feather: 1.2 * z; }
+
+                // 6. Close up: the second reflection, a narrow violet crescent on the right edge
+                path { visible: lit >= 2;
+                       data: path ().moveTo (w - 1.4 * z, 7 * z)
+                                    .quadTo (w - 1.4 * z, h - 9 * z, w - 3.8 * z, (h - 2 * z) * 0.5)
+                                    .quadTo (w - 1.4 * z, 7 * z, w - 2.4 * z, (h - 2 * z) * 0.5);
+                       fill: palette.mod.withAlpha (palette.dark ? 0.6 : 0.45); }
+            }
+
+            // 7. The 3 u translucent bevel inside the rim (clear of the band)
+            rect { visible: lit >= 1; bounds: rect (0, 0, w, h);
+                   topLeftRadius: big; topRightRadius: small; bottomLeftRadius: small; bottomRightRadius: big;
+                   fill: none; strokeWidth: 3 * z; strokePosition: inside;
+                   strokeGradient: linearGradient (colors.white.withAlpha (palette.dark ? 0.18 : 0.4), point (0, 0),
+                                                   palette.audio.withAlpha (palette.dark ? 0.14 : 0.1), point (0, h)); }
+
+            // ==== Tool sheet only: what the app paints natively (rim, top rim, states, sockets)
+            rect { visible: sheet; bounds: rect (0, 0, w, h);
+                   topLeftRadius: big; topRightRadius: small; bottomLeftRadius: small; bottomRightRadius: big;
+                   fill: none; stroke: palette.edge; strokeWidth: max (px, z); strokePosition: inside; }
+            path { visible: sheet;
+                   data: path ().moveTo (7 * z, 0.9 * z).lineTo (0.72 * w - 2 * z, 0.9 * z)
+                                .moveTo (0.72 * w + 2 * z, 0.9 * z).lineTo (w - 2 * z, 0.9 * z);
+                   fill: none; strokeWidth: max (1, z); cap: butt;
+                   strokeGradient: linearGradient (colors.white.withAlpha (0.95), point (7 * z, 0), palette.audio, point (w - 2 * z, 0))
+                                       .withStop (colors.white.withAlpha (0.8), 0.35); }
+        }
+
+        // States (sheet): a second 1.5 u contour 1 u out with two 4 u tabs, twin marked strokes, the
+        // warning triangle on the right edge
+        let accent: highContrast ? palette.ink : palette.selection;
+        rect { visible: sheet && selected; bounds: rect (-1.75 * s, -1.75 * s, w + 3.5 * s, h + 3.5 * s);
+               topLeftRadius: big + 1.75 * s; topRightRadius: small + 1.75 * s; bottomLeftRadius: small + 1.75 * s; bottomRightRadius: big + 1.75 * s;
+               fill: none; stroke: accent; strokeWidth: 1.5 * s; }
+        rect { visible: sheet && selected; bounds: rect (-3.25 * s, -4.75 * s, 4 * s, 1.5 * s); fill: accent; }
+        rect { visible: sheet && selected; bounds: rect (w + 3.25 * s - 4 * s, h + 3.25 * s, 4 * s, 1.5 * s); fill: accent; }
+        rect { visible: sheet && marked; bounds: rect (5 * z, 0.34 * h, max (1, z), 0.32 * h); fill: accent; }
+        rect { visible: sheet && marked; bounds: rect (8 * z, 0.34 * h, max (1, z), 0.32 * h); fill: accent; }
+        path { visible: sheet && error;
+               data: path ().moveTo (w - 5 * z, h * 0.5 - 4 * z).lineTo (w - 0.6 * z, h * 0.5 + 3.6 * z).lineTo (w - 9.4 * z, h * 0.5 + 3.6 * z).close ();
+               fill: highContrast ? palette.ink : palette.error; }
+        rect { visible: sheet && error; bounds: rect (w - 5.56 * z, h * 0.5 - 1.76 * z, 1.12 * z, 2.88 * z); fill: highContrast ? palette.face : palette.paper; }
+        rect { visible: sheet && error; bounds: rect (w - 5.56 * z, h * 0.5 + 1.76 * z, 1.12 * z, 1.12 * z); fill: highContrast ? palette.face : palette.paper; }
+
+        // Sockets (sheet): a round 3.5 u bezel with a hollow 2 u iris, filled when connected; a
+        // diamond cut for modulation. x = 4.5 + i (w - 9) / (n - 1) in u
+        let span: w - 9 * z;
+        let line: highContrast ? 1.25 : max (px, min (1, 0.6 * z));
+        repeat i in 0 .. numInputs {
+            let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+            let pitch: numInputs <= 1 ? 1000000 : span / (numInputs - 1.0);
+            let r: max (px, min (3.5 * z, (pitch - px) * 0.5));
+            let iris: max (px, 0.57 * r);
+            let isMod: int (modInMask / pow (2, i)) % 2 == 1;
+            let isOn: int (connInMask / pow (2, i)) % 2 == 1;
+            circle { visible: sheet; center: point (x, 0); radius: r; fill: highContrast ? palette.face : palette.recess;
+                     stroke: highContrast ? palette.ink : palette.edge; strokeWidth: line; }
+            circle { visible: sheet && ! isMod; center: point (x, 0); radius: iris;
+                     fill: isOn ? (highContrast ? palette.ink : palette.socket) : colors.transparentBlack;
+                     stroke: isOn ? colors.transparentBlack : (highContrast ? palette.ink : palette.socket); strokeWidth: line; }
+            path { visible: sheet && isMod;
+                   data: path ().moveTo (x, -1.2 * iris).lineTo (x + 1.2 * iris, 0).lineTo (x, 1.2 * iris).lineTo (x - 1.2 * iris, 0).close ();
+                   fill: isOn ? (highContrast ? palette.ink : palette.mod) : colors.transparentBlack;
+                   stroke: isOn ? colors.transparentBlack : (highContrast ? palette.ink : palette.mod); strokeWidth: line; }
+        }
+        repeat i in 0 .. numOutputs {
+            let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+            let pitch: numOutputs <= 1 ? 1000000 : span / (numOutputs - 1.0);
+            let r: max (px, min (3.5 * z, (pitch - px) * 0.5));
+            let iris: max (px, 0.57 * r);
+            let isMod: int (modOutMask / pow (2, i)) % 2 == 1;
+            let isOn: int (connOutMask / pow (2, i)) % 2 == 1;
+            circle { visible: sheet; center: point (x, h); radius: r; fill: highContrast ? palette.face : palette.recess;
+                     stroke: highContrast ? palette.ink : palette.edge; strokeWidth: line; }
+            circle { visible: sheet && ! isMod; center: point (x, h); radius: iris;
+                     fill: isOn ? (highContrast ? palette.ink : palette.socket) : colors.transparentBlack;
+                     stroke: isOn ? colors.transparentBlack : (highContrast ? palette.ink : palette.socket); strokeWidth: line; }
+            path { visible: sheet && isMod;
+                   data: path ().moveTo (x, h - 1.2 * iris).lineTo (x + 1.2 * iris, h).lineTo (x, h + 1.2 * iris).lineTo (x - 1.2 * iris, h).close ();
+                   fill: isOn ? (highContrast ? palette.ink : palette.mod) : colors.transparentBlack;
+                   stroke: isOn ? colors.transparentBlack : (highContrast ? palette.ink : palette.mod); strokeWidth: line; }
+        }
+
+        // Only for sheets rendered by yup_yui_tool: the app draws its resolved font natively
+        text { visible: showLabel; bounds: rect (12 * z, 0, max (0, w - 14 * z), h); text: label; justification: centerLeft;
+               font: labelFont.withHeight (15 * z); fill: palette.ink; }
+    }
+}

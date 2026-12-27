@@ -6,6 +6,7 @@
 
 #include <yup_gui_widgets/yup_gui_widgets.h>
 
+#include <array>
 #include <functional>
 #include <map>
 #include <optional>
@@ -284,6 +285,8 @@ private:
         std::string family, style, alternateFamily, alternateStyle;
         float height = 0.0f;
         bool monoFallback = false;
+        mutable float lineHeightZoom = -1.0f;
+        mutable float lineHeightVal = 0.0f;
     };
     struct CachedBoxLayout
     {
@@ -293,6 +296,9 @@ private:
         bool nameSaysType = false;
         int numInputs = 0, numOutputs = 0;
         BoxLayout layout;
+        float shapedZoom = -1.0f;
+        std::array<yup::StyledText, 3> shapedRuns {};
+        std::array<float, 3> shapedHeights { 0.0f, 0.0f, 0.0f };
     };
     std::unique_ptr<CanvasBiome> biomeRenderer;
     biome::Id biomeId = biome::Id::pd;
@@ -345,6 +351,9 @@ private:
     void paintKeyCap (yup::Graphics& g, const CanvasBox& box) const;
     void paintFlashes (yup::Graphics& g) const;
     void paintGlows (yup::Graphics& g) const;  // a flash's part under the boxes
+    /** High Contrast in a glass biome (biome::isGlass): paintFlashes without alpha, the steady
+        marked ring and an opaque square-corner focus outline while a flash lasts. */
+    void paintSolidFlashes (yup::Graphics& g) const;
     void paintPortHighlight (yup::Graphics& g, const PortHit& port, const yup::Color& colour) const;
     void tickFlashes();
     // Last: repaints the flash every frame while one runs, then lets the window idle
