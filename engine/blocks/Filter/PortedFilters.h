@@ -27,6 +27,9 @@ namespace tubarig
     freq_offset_st is the cutoff param itself. Controls are computed once per base-rate sample
     and held for both oversampled samples.
 
+    Pitch track, Track offset, Glide and the env and pitch inlets are lowpass::CutoffSource
+    (LowpassShaping.h), as in JB LPF.
+
     Bass suck and Res comp (from JB LPF, engine/blocks/Filter/LowpassShaping.h): Bass suck
     scales the resonance down as the cutoff falls from 400 to 100 Hz (default 0 %: off). Res
     comp is the output gain from the filter's linear loop: 0 % = the passband back at unity,
@@ -36,7 +39,7 @@ namespace tubarig
 class PortedFilterBlock : public EffectNode
 {
 public:
-    enum Param { cutoffHz, resonance, drive, envAmount, modDepth, mix, width, bassSuck, resComp, compSource, firstExtra };
+    enum Param { cutoffHz, pitchTrack, trackOffset, glideMs, resonance, drive, envAmount, modDepth, mix, width, bassSuck, resComp, compSource, firstExtra };
     static constexpr int oversampling = 2;
     static constexpr float defaultResCompPct = 25.0f;
     /** Res comp never cuts more than this (the peak runs to infinity at self-oscillation). */
@@ -79,10 +82,11 @@ private:
     std::vector<Control> controls;
     std::array<std::vector<float>, maxPortChannels> dryRing;
     double sr = 48000.0, osRate = 96000.0, cutoffLog = 0.0, cutoffCoeff = 0.0, resCoeff = 0.0;
-    double resSm = 0.0, extraSm = 0.0, lastEnv = 0.0;
+    double resSm = 0.0, extraSm = 0.0;
     int latency = 0, ringPos = 0;
     LinearSmoother driveSmooth, envSmooth, modSmooth, mixSmooth, widthSmooth, suckSmooth, compSmooth, preSmooth;
     lowpass::CornerRounder preRound;
+    lowpass::CutoffSource source;
 };
 
 /** Filter Dual-SVF: Octave CAT style 24 dB/oct lowpass, two TPT SVF sections inside one

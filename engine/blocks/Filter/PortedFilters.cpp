@@ -129,7 +129,7 @@ BlockInfo PortedFilterBlock::info() const
     BlockInfo b;
     b.type = "Filter";
     b.variant = variantName();
-    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("cutoff") };
+    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("cutoff"), PortSpec::envelopeInput(), PortSpec::pitchInput() };
     b.outputs = { { "out", 2 } };
     const auto lin = SmoothMode::linear, mul = SmoothMode::multiplicative;
     b.params = {
@@ -144,6 +144,7 @@ BlockInfo PortedFilterBlock::info() const
         { "res_comp", "Res comp", 0.0f, 100.0f, defaultResCompPct, Taper::linear, "%", lin, 20.0f, "res_comp" },
         { "comp_source", "Comp source", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "comp_source" },
     };
+    lowpass::addTrackingParams (b.params);
     for (auto& p : extraParams())
         b.params.push_back (p);
     b.tailPolicy = TailPolicy::crossfade;
@@ -164,6 +165,7 @@ void PortedFilterBlock::prepare (double sampleRate, int maxBlockSize)
     cutoffCoeff = onePole (20.0, sr);
     resCoeff = onePole (5.0, sr);  // the sources smooth in4 over 5 ms
     preRound.prepare (sr, 5.0);
+    source.prepare (sr);
     for (auto* s : { &driveSmooth, &envSmooth, &modSmooth, &mixSmooth, &widthSmooth, &suckSmooth, &compSmooth, &preSmooth })
         s->prepare (sr, 20.0f);
     reset();
@@ -187,7 +189,7 @@ void PortedFilterBlock::reset() noexcept
     compSmooth.reset (getParam (resComp) * 0.01f);
     preSmooth.reset (getParam (compSource) * 0.01f);
     preRound.reset (static_cast<double> (getParam (compSource)) * 0.01);
-    lastEnv = 0.0;
+    source.reset (getParam (pitchTrack), getParam (trackOffset));
     resetCore();
 }
 
@@ -211,7 +213,8 @@ void PortedFilterBlock::process (AudioPorts& audio, ControlPorts& control, int n
     preSmooth.setTarget (getParam (compSource) * 0.01f);
 
     const double env = envNorm (static_cast<double> (control.analysis->envelope));
-    const double envStep = (env - lastEnv) / static_cast<double> (std::max (1, n));
+    const float* envIn = audio.numInputs > 2 && audio.connected[2] ? audio.inputs[2]->channel (0) : nullptr;
+    source.begin (getParam (pitchTrack), getParam (trackOffset), getParam (glideMs), control.analysis->pitchHz, env, envIn, n);
     const double maxHz = 0.45 * sr;
 
     // Controls per base-rate sample
@@ -220,10 +223,10 @@ void PortedFilterBlock::process (AudioPorts& audio, ControlPorts& control, int n
         cutoffLog += (cutoffTarget - cutoffLog) * cutoffCoeff;
         resSm += (resTarget - resSm) * resCoeff;
         extraSm += (extraTarget - extraSm) * resCoeff;
-        const double e = lastEnv + envStep * static_cast<double> (i + 1);
+        const double e = source.envelopeAt (i);
         const double mv = mod != nullptr ? static_cast<double> (std::clamp (mod[i], 0.0f, 1.0f)) : 0.0;
         const double octaves = static_cast<double> (envSmooth.next()) * e + static_cast<double> (modSmooth.next()) * mv;
-        const double fc = std::clamp (std::exp (cutoffLog) * std::exp2 (octaves), 20.0, maxHz);
+        const double fc = std::clamp (std::exp (source.nextLog (cutoffLog)) * std::exp2 (octaves), 20.0, maxHz);
         auto& c = controls[static_cast<std::size_t> (i)];
         c.width = static_cast<double> (widthSmooth.next());
         c.g = std::tan (pi * fc / osRate);
@@ -235,7 +238,7 @@ void PortedFilterBlock::process (AudioPorts& audio, ControlPorts& control, int n
         c.drive = std::pow (10.0, 0.05 * static_cast<double> (driveSmooth.next()));
         c.extra = extraSm;
     }
-    lastEnv = env;
+    source.end();
 
     // The filter, oversampled: L and R in place, the side copy on their mono sum
     const float* ins[2] = { in.channel (0), in.channel (1) };  // a mono buffer maps 1 -> 0

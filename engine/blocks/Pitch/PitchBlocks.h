@@ -57,6 +57,7 @@ public:
 protected:
     int dryParam() const override { return dryDb; }
     const char* variantName() const override { return "Sub"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;
     void beginBlock() noexcept override;
@@ -88,6 +89,7 @@ public:
 protected:
     int dryParam() const override { return dryDb; }
     const char* variantName() const override { return "Sideband growl"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;
     void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept override;
@@ -118,6 +120,7 @@ public:
 protected:
     int dryParam() const override { return dryDb; }
     const char* variantName() const override { return "Octave-up fuzz"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;
     void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept override;
@@ -174,6 +177,7 @@ public:
 protected:
     const char* familyName() const override { return "Pitch Shifter"; }
     const char* variantName() const override { return "Microshift"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void prepareCore() override { engine.prepare(); }
     void resetCore() noexcept override;
@@ -198,6 +202,7 @@ public:
 protected:
     const char* familyName() const override { return "Pitch Shifter"; }
     const char* variantName() const override { return "Interval"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void prepareCore() override { engine.prepare(); }
     void resetCore() noexcept override;
@@ -223,6 +228,7 @@ public:
 protected:
     const char* familyName() const override { return "Pitch Shifter"; }
     const char* variantName() const override { return "Scale harmonizer"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void prepareCore() override { engine.prepare(); }
     void resetCore() noexcept override;
@@ -249,6 +255,7 @@ public:
 protected:
     const char* familyName() const override { return "Pitch Shifter"; }
     const char* variantName() const override { return "Two-tap"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void prepareCore() override;
     void resetCore() noexcept override;
@@ -275,6 +282,7 @@ public:
 protected:
     const char* familyName() const override { return "Freq Shifter"; }
     const char* variantName() const override { return "Bode SSB"; }
+    bool followsPitch() const override { return true; }
     const char* modInletName() const override { return "shift"; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;
@@ -299,6 +307,7 @@ public:
 protected:
     const char* familyName() const override { return "Freq Shifter"; }
     const char* variantName() const override { return "Space shift"; }
+    bool followsPitch() const override { return true; }
     const char* modInletName() const override { return "shift"; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;

@@ -180,6 +180,7 @@ public:
 
 protected:
     const char* variantName() const override { return "Heterodyne inverter"; }
+    bool followsPitch() const override { return true; }
     bool latencyMeasurable() const override { return false; }
     ParamSpec driveSpec() const override;
     float mixDefault() const override { return 85.0f; }

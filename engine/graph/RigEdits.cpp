@@ -45,6 +45,12 @@ const std::vector<CatalogEntry>& blockCatalog()
                                                     [] (const ParamSpec& p) { return std::strcmp (p.id, "trim_in") == 0; }),
                                     entry.params.end());
 
+            // A pitch outlet ignores Out trim (it would transpose the note)
+            if (modOut && info.outputs[0].pitch)
+                entry.params.erase (std::remove_if (entry.params.begin(), entry.params.end(),
+                                                    [] (const ParamSpec& p) { return std::strcmp (p.id, "trim_out") == 0; }),
+                                    entry.params.end());
+
             // A block whose own toggle replaces bypass (Metronome's Active) doesn't show it
             if (! info.hasBypass)
             {
@@ -526,9 +532,39 @@ void setFaded (RigModel& model, int cordIndex, bool on)
 void setVariant (RigModel& model, const std::string& id, const std::string& variant)
 {
     auto node = model.findNode (yup::String (id));
-    if (! node.isValid() || findCatalogEntry (str (node, ids::type), variant) == nullptr || str (node, ids::variant) == variant)
+    const auto* next = node.isValid() ? findCatalogEntry (str (node, ids::type), variant) : nullptr;
+    if (next == nullptr || str (node, ids::variant) == variant)
         return;
+    const auto* previous = entryFor (model, id);
     yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Change variant");
+
+    // Cords into an inlet the new variant has elsewhere follow it by name; into one it doesn't
+    // have (only some variants follow the pitch), they go: the rig wouldn't compile with them
+    for (auto cord : cords (model))
+    {
+        const auto c = cordOf (cord);
+        if (previous == nullptr || c.to != id || c.toPort < 0 || c.toPort >= previous->numInputs)
+            continue;
+        const auto& name = previous->inputNames[static_cast<std::size_t> (c.toPort)];
+        const auto& names = next->inputNames;
+        const auto at = std::find (names.begin(), names.end(), name);
+        const bool same = c.toPort < next->numInputs && next->inputKinds[static_cast<std::size_t> (c.toPort)] == previous->inputKinds[static_cast<std::size_t> (c.toPort)];
+        if (at != names.end())
+        {
+            if (const int port = static_cast<int> (at - names.begin()); port != c.toPort)
+            {
+                auto tx = cord.beginTransaction (&model.getUndoManager());
+                tx.setProperty (ids::toPort, port);
+            }
+        }
+        else if (! same || name == "pitch" || names[static_cast<std::size_t> (c.toPort)] == "pitch")
+        {
+            auto tree = model.getTree();
+            auto tx = tree.beginTransaction (&model.getUndoManager());
+            tx.removeChild (cord);
+        }
+    }
+
     auto tx = node.beginTransaction (&model.getUndoManager());
     tx.setProperty (ids::variant, yup::String (variant));
 }

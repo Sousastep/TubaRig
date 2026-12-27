@@ -79,6 +79,7 @@ public:
 protected:
     const char* familyName() const override { return "Wavefolder"; }
     const char* variantName() const override { return "Liquid"; }
+    bool followsPitch() const override { return true; }
     const char* modInletName() const override { return "fold"; }
     ParamSpec driveSpec() const override;
     std::vector<ParamSpec> extraParams() const override;
@@ -109,6 +110,7 @@ public:
 protected:
     const char* familyName() const override { return "Bitcrusher"; }
     const char* variantName() const override { return "Pitch-hold"; }
+    bool followsPitch() const override { return true; }
     const char* modInletName() const override { return "crush"; }
     int oversampling() const override { return 1; }
     int coreLatency() const override { return 1; }

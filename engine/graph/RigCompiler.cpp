@@ -552,7 +552,10 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
             continue;  // cords at a new node ride on the node's own fade
 
         const auto old = std::find_if (state.cords.begin(), state.cords.end(), [&c] (const auto& oc) { return sameCord (oc.cord, c); });
-        const bool sidechain = infoOf (e.to).inputs[static_cast<std::size_t> (e.toPort)].sidechain;
+        const auto& inlet = infoOf (e.to).inputs[static_cast<std::size_t> (e.toPort)];
+        if (inlet.pitch)
+            continue;  // a fade would read as a glide from another note
+        const bool sidechain = inlet.sidechain;
         if (old == state.cords.end())
         {
             // Only a detector hears a sidechain inlet: a fade would read as a level change
@@ -643,16 +646,24 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
             RenderPlan::InputPort port;
             port.mix.allocate (inChannels[uv][p], maxBlock);
             port.firstSource = static_cast<int> (plan->sources.size());
+            const auto& inlet = infoOf (v).inputs[p];
+            port.pitch = inlet.pitch;
 
             for (const auto& e : edges)
             {
                 if (e.to != v || e.toPort != static_cast<int> (p))
                     continue;
+                if (inlet.pitch && ! isGhost && e.kind != Kind::graph)
+                    continue;  // a cord going away takes its note with it
 
                 RenderPlan::Source src;
                 src.buffer = firstOutputOf[static_cast<std::size_t> (e.from)] + e.fromPort;
                 src.env = e.env;
-                track (e.env);
+                if (inlet.pitch)
+                    src.env = swapping && e.from < numNodes && isNew[static_cast<std::size_t> (e.from)]
+                                ? fadeFor (incomingPolicy[static_cast<std::size_t> (e.from)], true, sampleRate, planClock)
+                                : SwapEnvelope {};
+                track (src.env);
                 if (e.delay != nullptr)
                 {
                     src.delay = static_cast<int> (plan->delays.size());
@@ -660,7 +671,7 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
                 }
                 plan->sources.push_back (src);
                 ++port.numSources;
-                port.connected = port.connected || e.kind != Kind::removed;
+                port.connected = port.connected || e.kind == Kind::graph || (e.kind == Kind::ghost && (isGhost || ! inlet.replacesEngine));
             }
 
             if (! isGhost && std::any_of (edges.begin(), edges.end(), [&] (const Edge& e)

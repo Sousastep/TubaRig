@@ -8,12 +8,11 @@ namespace tubarig::descriptions
 void addPitch (std::vector<Block>& b)
 {
     b.push_back ({ "Pitch Tracker", "",
-                   "Shows the note you are playing (with cents and Hz), how sure it is, your level, and a square that flashes "
-                   "on each tongued note. Needs no cords.",
+                   "Finds the note you play and sends it out as an orange signal for any pitch inlet. Shows the note, how sure "
+                   "it is, your level, and a square that flashes on each tongued note.",
                    "Port of tuba_freq_tracker_v3 from sousa_fx_generator pitch_lab (rated 5): a lag-adaptive sliding NSDF "
                    "(after McLeod & Wyvill).",
-                   { { "trim_out", "Does nothing: the tracker has no sound output." },
-                     { "bypass", "Does nothing: the tracker only displays." } } });
+                   {} });
 
     // Octaver
     b.push_back ({ "Octaver", "",

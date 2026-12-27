@@ -75,6 +75,7 @@ public:
 protected:
     const char* familyName() const override { return "Flanger"; }
     const char* variantName() const override { return "Barberpole"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void prepareCore() override;
     void resetCore() noexcept override;
@@ -124,6 +125,7 @@ public:
 protected:
     const char* familyName() const override { return "Phaser"; }
     const char* variantName() const override { return "Harmonic-tracked"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;
     void tick (double xl, double xr, double mod, double& yl, double& yr) noexcept override;
@@ -148,6 +150,7 @@ public:
 protected:
     const char* familyName() const override { return "Phaser"; }
     const char* variantName() const override { return "Barberpole comb"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     TailPolicy tailPolicy() const override { return TailPolicy::ringOut; }
     float tailEstimateSeconds() const override;

@@ -123,6 +123,22 @@ void RenderPlan::process (DeviceIO& device, int n, const AnalysisContext& analys
             {
                 const auto& src = sources[static_cast<std::size_t> (port.firstSource + k)];
                 const auto& buffer = outputBuffers[static_cast<std::size_t> (src.buffer)];
+                if (port.pitch)
+                {
+                    // The last note on any cord. Its env is the source's own fade-in: until that
+                    // is over the cord has no note (the block holds its last one)
+                    auto& note = scratch[0];
+                    note.clear (n);
+                    if (src.delay < 0)
+                        mixInto (buffer, note, n);
+                    else
+                        delays[static_cast<std::size_t> (src.delay)]->process (buffer, note, n);
+                    if (! src.env.active() || src.env.done())
+                        for (int i = 0; i < n; ++i)
+                            if (note.channel (0)[i] > 0.0f)
+                                port.mix.channel (0)[i] = note.channel (0)[i];
+                    continue;
+                }
                 const bool faded = src.env.active() && ! src.env.done();
                 const bool silenced = src.env.active() && src.env.done() && ! src.env.fadesIn();
 
@@ -149,7 +165,8 @@ void RenderPlan::process (DeviceIO& device, int n, const AnalysisContext& analys
                 }
             }
 
-            applyEnvelope (step.inEnv, port.mix, g, n);
+            if (! port.pitch)
+                applyEnvelope (step.inEnv, port.mix, g, n);
             if (step.numOutputs == 0)
                 applyEnvelope (step.outEnv, port.mix, g, n);
 

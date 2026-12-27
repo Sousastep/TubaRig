@@ -75,6 +75,7 @@ public:
 protected:
     const char* familyName() const override { return "Tremolo"; }
     const char* variantName() const override { return "Harmonic 2-band"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     bool latencyMeasurable() const override { return true; }
     void resetCore() noexcept override;
@@ -100,6 +101,7 @@ public:
 protected:
     const char* familyName() const override { return "Tremolo"; }
     const char* variantName() const override { return "Harmonic 3-band"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;
     void beginBlock() noexcept override { lfo.begin (getParam (sync), getParam (subdiv), beats, beat); }

@@ -38,6 +38,9 @@ protected:
     virtual const char* variantName() const = 0;
     /** The mod inlet's name, or nullptr for none. */
     virtual const char* modInletName() const = 0;
+    /** True if the block follows the note: it gets a `pitch` inlet, its last one (unwired, the
+        engine\'s tracker feeds it; EffectNode puts either in the analysis). */
+    virtual bool followsPitch() const { return false; }
     virtual std::vector<ParamSpec> paramSpecs() const = 0;
     virtual int mixIndex() const = 0;
     virtual int oversampling() const { return 1; }
@@ -184,6 +187,7 @@ public:
 protected:
     const char* familyName() const override { return "Formant"; }
     const char* variantName() const override { return "Wah"; }
+    bool followsPitch() const override { return true; }
     const char* modInletName() const override { return "vowel"; }
     bool latencyMeasurable() const override { return false; }
     std::vector<ParamSpec> paramSpecs() const override;
@@ -346,6 +350,7 @@ public:
 protected:
     const char* familyName() const override { return "Comb"; }
     const char* variantName() const override { return "Pitch-tracked"; }
+    bool followsPitch() const override { return true; }
     const char* modInletName() const override { return "tune"; }
     std::vector<ParamSpec> paramSpecs() const override;
     int mixIndex() const override { return mix; }

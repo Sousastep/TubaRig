@@ -19,6 +19,8 @@ namespace tubarig
     - Cutoff 6 Hz .. 9.7 kHz, moved in octaves by env_amount x tuba envelope + mod_depth x mod
       (as Multimode Filter). The source's raw 0..1 knob, pow (1.93, 10 (x - 1)) x 9694 + 6, is a
       9.5-octave exponential sweep: the log-tapered Hz param gives the same feel.
+    - Pitch track, Track offset, Glide and the env and pitch inlets: lowpass::CutoffSource
+      (LowpassShaping.h), shared with the other Filter variants.
     - Resonance 0..100 % -> Q = 0.7071 x (6 / 0.7071)^(res^2.2), fitted so its resonant peak
       over the passband follows the other Filter variants (the source went to Q 20.5).
     - Bass suck: as the cutoff falls from 400 to 100 Hz the resonance eases down to Butterworth
@@ -33,7 +35,7 @@ namespace tubarig
 class JbLpfFilter final : public EffectNode
 {
 public:
-    enum Param { cutoffHz, resonance, envAmount, modDepth, mix, bassSuck, resComp, compSource };
+    enum Param { cutoffHz, pitchTrack, trackOffset, glideMs, resonance, envAmount, modDepth, mix, bassSuck, resComp, compSource };
 
     static constexpr double qMin = 0.70710678118654752440;
     static constexpr double qMax = 6.0;
@@ -62,10 +64,11 @@ private:
         Stage a, b;
     };
 
-    double sr = 48000.0, cutoffLog = 0.0, cutoffCoeff = 0.0, resCoeff = 0.0, resSm = 0.0, lastEnv = 0.0;
+    double sr = 48000.0, cutoffLog = 0.0, cutoffCoeff = 0.0, resCoeff = 0.0, resSm = 0.0;
     std::array<Channel, maxPortChannels> channels {};
     LinearSmoother envSmooth, modSmooth, mixSmooth, suckSmooth, compSmooth, preSmooth;
     lowpass::CornerRounder preRound;
+    lowpass::CutoffSource source;
 };
 
 } // namespace tubarig

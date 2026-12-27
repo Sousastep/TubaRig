@@ -50,6 +50,7 @@ rtsan:
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/gain_chain.tubarig.json --in tests/fixtures/tuba_low_chromatic.wav --out build-rtsan/render-gain-chain.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/eq_overdrive.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-eq-overdrive.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/pitch_tracker.tubarig.json --in tests/fixtures/tuba_low_chromatic.wav --out build-rtsan/render-pitch-tracker.wav --block 64
+    ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/pitch_tracking.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-pitch-tracking.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/modulators.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-modulators.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/filters.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-filters.wav --block 64
     ./build-rtsan/tubarig-render --rig tests/fixtures/rigs/dynamics.tubarig.json --in tests/fixtures/tuba_fmaj_scale_2oct.wav --out build-rtsan/render-dynamics.wav --block 64

@@ -99,6 +99,8 @@ std::string portText (const std::string& type, const std::string& variant, bool 
     if (! variant.empty())
         if (const auto* t = paramIn (findPort (type, ""), key))
             return t;
+    if (mod && input && name == "pitch")
+        return "The note to follow (orange): wire a Pitch Tracker here. Unwired, it follows the tuba's note by itself.";
     if (mod && input)
         return "Modulation in (0 to 1): wire an LFO, Env Follower or another orange outlet here to move " + name
              + ". Mod depth sets how far.";

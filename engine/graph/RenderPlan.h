@@ -44,6 +44,7 @@ struct RenderPlan
         ChannelBuffer mix;
         int firstSource = 0, numSources = 0;
         bool connected = false;  // fed by a cord of the rig (or a ghost link), not only one fading away
+        bool pitch = false;      // carries a note (PortSpec::pitch): not summed, not faded
     };
 
     struct Step

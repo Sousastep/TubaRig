@@ -39,7 +39,7 @@ BlockInfo JbLpfFilter::info() const
     BlockInfo b;
     b.type = "Filter";
     b.variant = "JB LPF";
-    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("cutoff") };
+    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("cutoff"), PortSpec::envelopeInput(), PortSpec::pitchInput() };
     b.outputs = { { "out", PortSpec::autoChannels } };
     const auto lin = SmoothMode::linear, mul = SmoothMode::multiplicative;
     b.params = {
@@ -52,6 +52,7 @@ BlockInfo JbLpfFilter::info() const
         { "res_comp", "Res comp", 0.0f, 100.0f, 100.0f, Taper::linear, "%", lin, 20.0f, "res_comp" },
         { "comp_source", "Comp source", 0.0f, 100.0f, 0.0f, Taper::linear, "%", lin, 20.0f, "comp_source" },
     };
+    lowpass::addTrackingParams (b.params);
     b.tailPolicy = TailPolicy::crossfade;
     // A 4-pole lowpass at the 9.7 kHz cap still lags ~4.5 samples at 96 kHz (group delay,
     // not latency); mix 0 and bypass are exactly the undelayed dry.
@@ -65,6 +66,7 @@ void JbLpfFilter::prepare (double sampleRate, int)
     cutoffCoeff = onePole (20.0, sr);
     resCoeff = onePole (5.0, sr);
     preRound.prepare (sr, 5.0);
+    source.prepare (sr);
     for (auto* s : { &envSmooth, &modSmooth, &mixSmooth, &suckSmooth, &compSmooth, &preSmooth })
         s->prepare (sr, 20.0f);
     reset();
@@ -83,7 +85,7 @@ void JbLpfFilter::reset() noexcept
     compSmooth.reset (getParam (resComp) * 0.01f);
     preSmooth.reset (getParam (compSource) * 0.01f);
     preRound.reset (static_cast<double> (getParam (compSource)) * 0.01);
-    lastEnv = 0.0;
+    source.reset (getParam (pitchTrack), getParam (trackOffset));
 }
 
 void JbLpfFilter::process (AudioPorts& audio, ControlPorts& control, int n) noexcept
@@ -104,17 +106,18 @@ void JbLpfFilter::process (AudioPorts& audio, ControlPorts& control, int n) noex
 
     // The analysis envelope is per block: glide across it
     const double env = envNorm (static_cast<double> (control.analysis->envelope));
-    const double envStep = (env - lastEnv) / static_cast<double> (std::max (1, n));
+    const float* envIn = audio.numInputs > 2 && audio.connected[2] ? audio.inputs[2]->channel (0) : nullptr;
+    source.begin (getParam (pitchTrack), getParam (trackOffset), getParam (glideMs), control.analysis->pitchHz, env, envIn, n);
     const double maxHz = std::min (cutoffMax, 0.499 * sr);
 
     for (int i = 0; i < n; ++i)
     {
         cutoffLog += (cutoffTarget - cutoffLog) * cutoffCoeff;
         resSm += (resTarget - resSm) * resCoeff;
-        const double e = lastEnv + envStep * static_cast<double> (i + 1);
+        const double e = source.envelopeAt (i);
         const double mv = mod != nullptr ? static_cast<double> (std::clamp (mod[i], 0.0f, 1.0f)) : 0.0;
         const double octaves = static_cast<double> (envSmooth.next()) * e + static_cast<double> (modSmooth.next()) * mv;
-        const double fc = std::clamp (std::exp (cutoffLog) * std::exp2 (octaves), cutoffMin, maxHz);
+        const double fc = std::clamp (std::exp (source.nextLog (cutoffLog)) * std::exp2 (octaves), cutoffMin, maxHz);
         const double qUser = resonanceToQ (resSm);
         const double q = effectiveQ (fc, qUser, static_cast<double> (suckSmooth.next()));
 
@@ -148,7 +151,7 @@ void JbLpfFilter::process (AudioPorts& audio, ControlPorts& control, int n) noex
             out.channel (ch)[i] = static_cast<float> (dry + (y - dry) * wet);
         }
     }
-    lastEnv = env;
+    source.end();
 }
 
 } // namespace tubarig

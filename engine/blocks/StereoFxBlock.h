@@ -34,6 +34,9 @@ protected:
     virtual const char* familyName() const = 0;
     virtual const char* variantName() const = 0;
     virtual const char* modInletName() const { return nullptr; }
+    /** True if the block follows the note: it gets a `pitch` inlet, its last one (unwired, the
+        engine\'s tracker feeds it; EffectNode puts either in the analysis). */
+    virtual bool followsPitch() const { return false; }
     virtual std::vector<ParamSpec> paramSpecs() const = 0;
     virtual TailPolicy tailPolicy() const { return TailPolicy::crossfade; }
     virtual bool latencyMeasurable() const { return false; }

@@ -14,6 +14,8 @@ BlockInfo StereoFxBlock::info() const
     b.inputs = { { "in", PortSpec::autoChannels } };
     if (modInletName() != nullptr)
         b.inputs.push_back (PortSpec::modulation (modInletName()));
+    if (followsPitch())
+        b.inputs.push_back (PortSpec::pitchInput());
     if (dryWetOutputs())
         b.outputs = { { "dry", PortSpec::autoChannels }, { "wet", 2 } };
     else
@@ -57,7 +59,7 @@ void StereoFxBlock::process (AudioPorts& audio, ControlPorts& control, int n) no
     const int inCh = in.getNumChannels();
     const float* l = in.channel (0);
     const float* r = in.channel (std::min (1, inCh - 1));
-    const float* mod = audio.numInputs > 1 ? audio.inputs[1]->channel (0) : nullptr;
+    const float* mod = audio.numInputs > 1 && modInletName() != nullptr ? audio.inputs[1]->channel (0) : nullptr;
     const int count = std::min (numBlockParams(), static_cast<int> (smooth.size()));
     for (int i = 0; i < count; ++i)
         smooth[static_cast<std::size_t> (i)].setTarget (getParam (i));

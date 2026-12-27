@@ -1,0 +1,213 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Pitch tracking"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 60.0,
+          "y": 40.0
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "channel",
+              "value": 0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "tracker",
+          "type": "Pitch Tracker",
+          "x": 340.0,
+          "y": 100.0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "follower",
+          "type": "Env Follower",
+          "x": 340.0,
+          "y": 200.0,
+          "variant": "Follower"
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "source",
+              "value": 1.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "lpf",
+          "type": "Filter",
+          "variant": "JB LPF",
+          "x": 60.0,
+          "y": 300.0
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "cutoff_hz",
+              "value": 200.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "pitch_track",
+              "value": 100.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "track_offset",
+              "value": 1.58
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "glide_ms",
+              "value": 60.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "resonance",
+              "value": 60.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "env_amount",
+              "value": 1.5
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "comb",
+          "type": "Comb",
+          "variant": "Pitch-tracked",
+          "x": 60.0,
+          "y": 400.0
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "mix",
+              "value": 30.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 60.0,
+          "y": 500.0
+        },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "lpf",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lpf",
+          "fromPort": 0,
+          "to": "comb",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "comb",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "tracker",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "follower",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "follower",
+          "fromPort": 0,
+          "to": "lpf",
+          "toPort": 2
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "tracker",
+          "fromPort": 0,
+          "to": "lpf",
+          "toPort": 3
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "tracker",
+          "fromPort": 0,
+          "to": "comb",
+          "toPort": 2
+        }
+      }
+    ]
+  }
+}

@@ -26,6 +26,8 @@ BlockInfo ResonatorBlock::info() const
     b.inputs = { { "in", PortSpec::autoChannels } };
     if (modInletName() != nullptr)
         b.inputs.push_back (PortSpec::modulation (modInletName()));
+    if (followsPitch())
+        b.inputs.push_back (PortSpec::pitchInput());
     b.outputs = { { "out", 2 } };
     b.params = paramSpecs();
     b.tailPolicy = TailPolicy::crossfade;
@@ -73,7 +75,7 @@ void ResonatorBlock::process (AudioPorts& audio, ControlPorts& control, int n) n
     auto& out = *audio.outputs[0];
     const int inCh = in.getNumChannels();
     const bool mono = inCh < 2;
-    const float* mod = audio.numInputs > 1 ? audio.inputs[1]->channel (0) : nullptr;
+    const float* mod = audio.numInputs > 1 && modInletName() != nullptr ? audio.inputs[1]->channel (0) : nullptr;
     analysis = control.analysis;
     mixSmooth.setTarget (getParam (mixIndex()) * 0.01f);
 

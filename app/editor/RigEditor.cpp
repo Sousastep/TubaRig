@@ -509,16 +509,20 @@ bool RigEditor::handleKey (const yup::KeyPress& key)
     return true;
 }
 
-void RigEditor::paintAnalysis (yup::Graphics& g, yup::Rectangle<float> r)
+void RigEditor::paintAnalysis (yup::Graphics& g, const std::string& id, yup::Rectangle<float> r)
 {
     // Under the Pitch Tracker box: note and cents, Hz, confidence, envelope, playing/onset
-    const auto a = engine.getAnalysis();
-    const auto onsets = engine.getOnsetCount();
+    // (of the sound wired into it, else the engine's analysis of the tuba)
+    auto a = engine.getAnalysis();
+    auto onsets = engine.getOnsetCount();
+    if (const auto* m = meters.find (id); m != nullptr && m->node != nullptr)
+        m->node->readAnalysis (a, onsets);
+    auto& flash = onsetFlashes[id];
     const double now = yup::Time::getMillisecondCounterHiRes();
-    if (onsets != shownOnsets)
+    if (onsets != flash.count)
     {
-        shownOnsets = onsets;
-        onsetFlashUntil = now + 150.0;
+        flash.count = onsets;
+        flash.until = now + 150.0;
     }
 
     yup::String text = "-";
@@ -548,7 +552,7 @@ void RigEditor::paintAnalysis (yup::Graphics& g, yup::Rectangle<float> r)
     g.setStrokeColor (ink);
     g.setStrokeWidth (1.0f);
     g.strokeRect (dot);
-    if (now < onsetFlashUntil)
+    if (now < flash.until)
     {
         g.setFillColor (ink);
         g.fillRect (dot);
@@ -560,7 +564,7 @@ void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectan
     if (preview != nullptr)
         return;  // a candidate isn't playing
     if (box.label == "Pitch Tracker")
-        paintAnalysis (g, r);
+        paintAnalysis (g, box.id, r);
     const auto* m = meters.find (box.id);
     if (m == nullptr)
         return;

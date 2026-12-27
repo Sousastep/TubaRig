@@ -37,10 +37,17 @@ void addFilters (std::vector<Block>& b)
     b.push_back ({ "Filter", "",
                    "", "",
                    { { "cutoff_hz", "Where the filter starts cutting, in Hz. Sweep it to hear the classic wah-like filter move." },
+                     { "pitch_track", "Blends the cutoff from the Cutoff knob (0 %) to the note you play plus Track offset (100 %), so "
+                                      "every note gets the same tone. Between: it follows partly, e.g. 50 % = half as far." },
+                     { "track_offset", "With Pitch track up: how far above (+) or below (-) your note the cutoff sits, in octaves. "
+                                       "0 = on the note, 1 = the 2nd harmonic, 1.58 = the 3rd, 2 = the 4th." },
+                     { "glide_ms", "With Pitch track up: how long the cutoff takes to slide to a new note, in milliseconds. 20 = "
+                                   "quick, 100 and more = a slow acid-bass slide." },
                      { "resonance", "Boosts the sound right at the cutoff, in %: higher = a sharper, whistling, vocal peak." },
                      { "drive_db", "Pushes the sound into the filter harder, in dB, for grit. Quiet notes stay clean." },
-                     { "env_amount", "How far your playing level moves the cutoff, in octaves. + opens it when you play loud." },
-                     { "mod_depth", "How far the orange mod inlet moves the cutoff, in octaves. Wire an LFO there for a wobble." },
+                     { "env_amount", "How far your playing level moves the cutoff, in octaves. + opens it when you play loud. Wire an "
+                                     "Env Follower into the env inlet to use that instead." },
+                     { "mod_depth", "How far the orange cutoff inlet moves the cutoff, in octaves. Wire an LFO there for a wobble." },
                      { "mix", "Blends the filtered sound with the untouched one. 100 % = only filtered." },
                      { "width", "Spreads the filter in stereo (a second copy tuned higher on the sides), in %. Mono stays the "
                                 "plain filter." },

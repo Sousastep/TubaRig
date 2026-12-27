@@ -44,6 +44,13 @@ const std::vector<Block>& portEntries()
         { "VFX Send", "", "", "",
           { { "in:audio", "A sound whose level the light follows (Floor, Top, Attack, Release)." },
             { "in:mod", "A modulation signal (orange, 0 to 1) the light follows as it is." } } },
+        { "Filter", "", "", "",
+          { { "in:env", "Envelope (orange, 0 to 1), e.g. an Env Follower: what Env amount follows. Unwired, it follows the "
+                        "tuba's playing level." } } },
+        { "Pitch Tracker", "", "", "",
+          { { "in:in", "The sound to track: wire the Input here, before any effects. Unwired, it tracks the Input by itself." },
+            { "out:pitch", "The note (orange, 0 to 1 = C0 to C6), held between notes: wire it into a pitch inlet. In another "
+                           "orange inlet, higher notes push further." } } },
         { "LFO", "", "", "", { modOut } },
         { "Env Follower", "", "", "",
           { { "in:side", "Sidechain: a sound to follow instead of your playing. Unwired, it follows the tuba." },

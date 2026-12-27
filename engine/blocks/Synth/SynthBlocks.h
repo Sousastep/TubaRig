@@ -25,6 +25,7 @@ public:
 protected:
     const char* familyName() const override { return "Tuba Synth"; }
     const char* variantName() const override { return "Reese"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;
     void beginBlock() noexcept override;
@@ -52,6 +53,7 @@ public:
 protected:
     const char* familyName() const override { return "Tuba Synth"; }
     const char* variantName() const override { return "VPS orbit"; }
+    bool followsPitch() const override { return true; }
     std::vector<ParamSpec> paramSpecs() const override;
     void resetCore() noexcept override;
     void beginBlock() noexcept override;

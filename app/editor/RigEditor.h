@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include <map>
 #include <set>
 #include <string>
 
@@ -113,7 +114,7 @@ private:
     bool handleKey (const yup::KeyPress& key);
     void paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
 
-    void paintAnalysis (yup::Graphics& g, yup::Rectangle<float> r);
+    void paintAnalysis (yup::Graphics& g, const std::string& id, yup::Rectangle<float> r);
     /** Beside a Looper box (after its meters, from xStart): its state and progress bars. */
     void paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, const LooperStatus& status, float xStart, bool overdub);
 
@@ -130,8 +131,8 @@ private:
     bool panelExternal = false;
     float paletteZoom = 1.0f, panelZoom = 1.0f;
     bool paletteCollapsed = false, panelCollapsed = false;
-    unsigned shownOnsets = 0;
-    double onsetFlashUntil = 0.0;
+    struct OnsetFlash { unsigned count = 0; double until = 0.0; };
+    std::map<std::string, OnsetFlash> onsetFlashes;  // per Pitch Tracker
     Canvas canvas;
     Inspector inspector;
     Palette palette;

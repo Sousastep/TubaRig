@@ -405,3 +405,22 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
 - Taller glass/gel boxes (`30–34 u`) can overlap on tight legacy layouts (saved positions are never rewritten).
 - During continuous zoom sweep on Dense Bindings, Black Tide (`12.17 ms`, `53.6 fps`) and Jellybean (`12.07 ms`, `53.6 fps`) rebuild cached cord/shadow paths per frame in Debug; Release is far faster.
 - Live interactive drag/rewire/strand-menu/audio smoke test remains for the human (`just run`).
+
+## Pitch cords and pitch-tracked lowpasses — 2026-12-27
+
+**Built.**
+- Pitch is now a cord (the human's rule: anything that follows the pitch shows it, but works unwired). `engine/dsp/PitchSignal.h`: 0..1 = C0..C6, evenly in octaves, 0 = no note. `PortSpec::pitchInput()` / `pitchOutput()` / `envelopeInput()`, with the flags `pitch` and `replacesEngine`.
+- **Pitch Tracker** has an `in` inlet (wired: an analyser of its own, shown under its box) and a `pitch` outlet (unwired: passes on the engine's note). It lost its trims and bypass, which did nothing.
+- **Filter** (JB LPF, Dual-SVF, OTA, Sallen-Key): Pitch track (0–100 %), Track offset (−2..+6 oct, default +1), Glide (0–500 ms, 5 ms floor), and `env` and `pitch` inlets. Shared code: `lowpass::CutoffSource` in `LowpassShaping.h`. Pitch track 0 is bit-identical to a filter given no pitch at all.
+- The other 21 variants that follow the pitch have a `pitch` inlet, their last one (`followsPitch()`; `EffectNode::processNode` puts the wired note in the analysis they already read).
+- `edits::setVariant` moves a cord to the inlet of the same name, or removes it if the new variant has none (same undo step).
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (run as parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `tests/PitchTrackingTests.cpp`, fixture `pitch_tracking.tubarig.json`.
+
+**Try.** Load `tests/fixtures/rigs/pitch_tracking.tubarig.json`, or wire Input → Pitch Tracker → the last inlet of a Filter JB LPF, Pitch track 100 %. A scale keeps the same tone on every note instead of getting duller going up; Track offset 1.58 with Resonance up sings the 3rd harmonic; Glide 150 ms slides like an acid bass.
+
+**Gotchas.**
+- A pitch inlet never sums or fades: the last cord wired wins, and no note on it holds the last one.
+- Only the pitch comes from the cord. Playing state, envelope and onsets stay the engine's, so an Octaver's gate still follows the main Input.
+- `AudioPorts::maxPorts` is 4 and Filter now uses all four inlets.
+- Rig fixtures must be schema v1 (a preset test checks), where an Env Follower only keeps its inlet cord with `source` 1 (migration v11 removes it otherwise).

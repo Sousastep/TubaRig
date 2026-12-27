@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "EffectNode.h"
 
+#include "engine/dsp/PitchSignal.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -23,6 +25,10 @@ const ParamSpec commonSpecs[EffectNode::numCommonParams] = {
 void EffectNode::initialise()
 {
     cachedInfo = info();
+    pitchInlet = -1;
+    for (std::size_t p = 0; p < cachedInfo.inputs.size(); ++p)
+        if (cachedInfo.inputs[p].pitch)
+            pitchInlet = static_cast<int> (p);
     specs = cachedInfo.params;
     specs.insert (specs.end(), std::begin (commonSpecs), std::end (commonSpecs));
 
@@ -96,6 +102,7 @@ void EffectNode::prepareNode (double newSampleRate, int maxBlockSize)
     bypassGains.assign (static_cast<std::size_t> (std::max (1, maxBlockSize)), 0.0f);
     dryMod.assign (cachedInfo.modLane ? bypassGains.size() : 0u, 0.0f);
     idle = false;
+    wiredAnalysis = {};
     bypassSilent = 0;
     silenceHold = std::max (1, static_cast<int> (0.1 * sampleRate));
     quietFade = std::max (1, static_cast<int> (0.02 * sampleRate));
@@ -200,8 +207,24 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
         reset();  // coming back from bypass: start clean (it fades in from silence)
     idle = ! run;
 
+    // A wired pitch inlet replaces the engine's pitch. No note on the cord (a tracker that just
+    // started, a delay line filling up): the last one holds, first the engine's
+    const auto* engineAnalysis = control.analysis;
+    if (pitchInlet >= 0)
+    {
+        const float held = wiredAnalysis.pitchHz;
+        wiredAnalysis = *engineAnalysis;
+        if (pitchInlet < audio.numInputs && audio.connected[pitchInlet])
+        {
+            const float hz = pitchsignal::toHz (audio.inputs[pitchInlet]->channel (0)[n - 1]);
+            wiredAnalysis.pitchHz = hz > 0.0f ? hz : held;
+            control.analysis = &wiredAnalysis;
+        }
+    }
+
     if (run)
         process (audio, control, n);
+    control.analysis = engineAnalysis;
 
     if (audio.numOutputs == 0)
         return;
@@ -231,10 +254,11 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
         }
     }
 
+    const bool pitchOut = modOut && cachedInfo.outputs[0].pitch;  // a trim would transpose it
     double tailEnergy = 0.0;
     for (int i = 0; i < n; ++i)
     {
-        const float g = trimOutGain.next();
+        const float g = pitchOut ? 1.0f : trimOutGain.next();
         const float b = bypassActive ? bg[i] : 0.0f;
 
         for (int ch = 0; ch < wetChannels; ++ch)

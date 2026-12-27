@@ -33,7 +33,15 @@ enum class PortKind { audio, mod };
     Audio ports come before mod ports, so port 0 is the audio path when there is one.
     A sidechain inlet is an audio inlet that only a detector hears (the Dynamics blocks'
     key): a cord into it never fades on a swap (a fade would read as a level change), and
-    the block knows whether a cord feeds it (AudioPorts::connected). */
+    the block knows whether a cord feeds it (AudioPorts::connected).
+    A pitch port is a mod port that carries a note (engine/dsp/PitchSignal.h: 0..1 over C0..C6,
+    0 = no note yet), so it can also move any other orange inlet. A cord into a pitch inlet is
+    never faded or summed (either would read as another note): the last one wired wins, and
+    EffectNode hands the block that note as its analysis pitch. Unwired, the block follows the
+    engine's own tracker.
+    `replacesEngine`: a mod inlet that, wired, stands in for something the engine measures (the
+    pitch, the playing level). Only a cord of the rig counts as wired, not a deleted block
+    fading out, so the engine's signal returns at once. */
 struct PortSpec
 {
     static constexpr int autoChannels = 0;
@@ -41,9 +49,14 @@ struct PortSpec
     int channels = autoChannels;
     PortKind kind = PortKind::audio;
     bool sidechain = false;
+    bool pitch = false;
+    bool replacesEngine = false;
 
     static PortSpec modulation (const char* portName) noexcept { return { portName, 1, PortKind::mod }; }
     static PortSpec sidechainInput (const char* portName) noexcept { return { portName, autoChannels, PortKind::audio, true }; }
+    static PortSpec pitchInput() noexcept { return { "pitch", 1, PortKind::mod, false, true, true }; }
+    static PortSpec pitchOutput() noexcept { return { "pitch", 1, PortKind::mod, false, true }; }
+    static PortSpec envelopeInput() noexcept { return { "env", 1, PortKind::mod, false, false, true }; }
 };
 
 /** A file a block loads (a sample), named by a node's `File` child in the Rig (PLAN_TEMPO 8i).
@@ -201,6 +214,15 @@ public:
     /** The reduction a full GR meter shows (dB): 24 dB, or a Gate's range. */
     virtual float gainReductionMeterRangeDb() const noexcept { return 24.0f; }
 
+    /** A block that analyses a sound of its own (a wired Pitch Tracker): what it hears, for its
+        box. False: it shows the engine's analysis. Any thread. */
+    virtual bool readAnalysis (AnalysisContext& shown, unsigned& onsets) const noexcept
+    {
+        (void) shown;
+        (void) onsets;
+        return false;
+    }
+
     //==============================================================================
     /** Called once after construction (by the registry): builds the parameter table. */
     void initialise();
@@ -270,6 +292,8 @@ private:
     std::vector<float> dryDelay[maxPortChannels];
     int dryDelayPos = 0;
     MeterSlot inMeter, outMeter;
+    int pitchInlet = -1;             // the input port that carries a pitch, or -1
+    AnalysisContext wiredAnalysis;  // the engine's analysis with the wired pitch; pitchHz is the last note
     std::atomic<float> costNs { 0.0f };
     std::atomic<double> totalCostNs { 0.0 };
 };
