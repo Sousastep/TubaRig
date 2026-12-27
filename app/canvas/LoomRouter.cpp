@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "LoomRouter.h"
+#include <limits>
+#include <string_view>
+
+namespace tubarig
+{
+namespace
+{
+using Point = CordGeometry::Vec2;
+using Box = CordGeometry::Box;
+using Cord = CordGeometry::Cord;
+using Index = std::size_t;
+using Router = LoomRouter;
+
+void resetRoute (CordRoute& route, Point a)
+{
+    auto points = std::move (route.points);
+    points.clear();
+    route = {};
+    route.points = std::move (points);
+    route.points.push_back ({ a });
+    route.bounds = { a.x, a.y, 0, 0 };
+}
+
+void appendPoint (CordRoute& route, Point p)
+{
+    const auto a = route.points.back().position;
+    const float length = route.length + std::hypot (p.x - a.x, p.y - a.y);
+    if (length <= route.length)
+        return;
+    route.length = length;
+    route.points.push_back ({ p, length });
+    auto& b = route.bounds;
+    const float right = std::max (b.x + b.width, p.x), bottom = std::max (b.y + b.height, p.y);
+    b.x = std::min (b.x, p.x);
+    b.y = std::min (b.y, p.y);
+    b.width = right - b.x;
+    b.height = bottom - b.y;
+}
+
+Point mid (Point a, Point b) { return { (a.x + b.x) / 2, (a.y + b.y) / 2 }; }
+
+// de Casteljau, with a control-polygon flatness test and a hard eight-chord cap.
+void cubic (CordRoute& route, Point a, Point b, Point c, Point d, int depth = 3)
+{
+    const float x = d.x - a.x, y = d.y - a.y;
+    const auto deviation = [&] (Point p) { return std::abs ((p.x - a.x) * y - (p.y - a.y) * x); };
+    if (depth == 0 || std::max (deviation (b), deviation (c)) <= 0.2f * std::hypot (x, y))
+        return appendPoint (route, d);
+    const auto ab = mid (a, b), bc = mid (b, c), cd = mid (c, d);
+    const auto l = mid (ab, bc), r = mid (bc, cd), m = mid (l, r);
+    cubic (route, a, ab, l, m, depth - 1);
+    cubic (route, m, r, cd, d, depth - 1);
+}
+
+void strand (CordRoute& route, Point a, Point b, float x, float spread, float branch)
+{
+    const Point start { a.x, a.y + Router::escape }, lane { x, start.y + spread };
+    appendPoint (route, start);
+    cubic (route, start, { a.x, start.y + spread / 2 }, { x, lane.y - spread / 2 }, lane);
+    const Point turn { x, branch };
+    appendPoint (route, turn);
+    route.branchDistance = route.length;
+
+    // Round the two corners of a vertical / diagonal / vertical run.
+    const float radius = std::min (Router::branchRadius, (b.y - branch) * 0.4f);
+    const Point first { x, branch + radius }, last { b.x, b.y - radius };
+    const float dx = last.x - x, dy = last.y - first.y;
+    const float scale = std::min (0.45f, radius / std::hypot (dx, dy));
+    const Point leave { x + dx * scale, first.y + dy * scale };
+    const Point arrive { b.x - dx * scale, last.y - dy * scale };
+    cubic (route, turn, mid (turn, first), mid (first, leave), leave);
+    appendPoint (route, arrive);
+    const Point end { b.x, b.y - 1 };
+    cubic (route, arrive, mid (arrive, last), mid (last, end), end);
+    appendPoint (route, b);
+}
+
+struct Lane
+{
+    Index wire;
+    Point dest;
+    float x = 0, branch = 0;
+};
+struct Group
+{
+    Point source;
+    int bundle;
+    std::vector<Lane> lanes;
+};
+
+// Sweep banks by ascending commonEnd. Insert each box once as its top
+// enters the sweep. A segment tree over compressed X intervals answers
+// "does any box here extend below the spread?" in O(log V) per lane.
+// Odd slots are exact edges, even slots the open intervals between them.
+class Obstacles
+{
+public:
+    explicit Obstacles (std::span<const Box> boxes)
+    {
+        for (const auto& box : boxes)
+        {
+            const auto r = box.bounds;
+            edges.push_back (r.x);
+            edges.push_back (r.x + r.width);
+            pending.push_back (r);
+        }
+        std::sort (edges.begin(), edges.end());
+        std::sort (pending.begin(), pending.end(), [] (CordRect a, CordRect b) { return a.y > b.y; });
+        base = 2 * edges.size() + 1;
+        bottom.resize (2 * base, std::numeric_limits<float>::lowest());
+    }
+
+    void advance (float end)
+    {
+        while (! pending.empty() && pending.back().y < end)
+        {
+            const auto r = pending.back();
+            pending.pop_back();
+            const auto mark = [&] (Index i) { bottom[i] = std::max (bottom[i], r.y + r.height); };
+            Index l = slot (r.x), h = slot (r.x + r.width) + 1;
+            while (l < h)
+            {
+                if (l % 2)
+                    mark (l++);
+                if (h % 2)
+                    mark (--h);
+                l /= 2;
+                h /= 2;
+            }
+        }
+    }
+
+    bool blocked (float x, float top) const
+    {
+        for (Index i = slot (x); i; i /= 2)
+            if (bottom[i] > top)
+                return true;
+        return false;
+    }
+
+private:
+    Index slot (float x) const
+    {
+        const auto it = std::lower_bound (edges.begin(), edges.end(), x);
+        return base + 2 * Index (it - edges.begin()) + Index (it != edges.end() && *it == x);
+    }
+    Index base;
+    std::vector<float> edges, bottom;
+    std::vector<CordRect> pending;
+};
+
+bool placeBank (const Obstacles& obstacles, std::vector<Group>& groups, float& spread, float commonEnd)
+{
+    float width = -Router::bundleGutter, center = 0;
+    for (const auto& g : groups)
+    {
+        width += Router::bundleGutter + Router::lanePitch * float (g.lanes.size() - 1);
+        center += g.source.x;
+    }
+    float cursor = center / float (groups.size()) - width / 2;
+    for (auto& g : groups)
+    {
+        for (auto& lane : g.lanes)
+        {
+            lane.x = cursor;
+            cursor += Router::lanePitch;
+        }
+        cursor += Router::bundleGutter - Router::lanePitch;
+    }
+
+    const float y = groups.front().source.y + Router::escape;
+    for (float offset : { 0.f, -12.f, 12.f, -24.f, 24.f })
+    {
+        float reach = 0;
+        for (const auto& g : groups)
+            for (const auto& lane : g.lanes)
+                reach = std::max (reach, std::abs (lane.x + offset - g.source.x));
+        const float fan = std::min (std::clamp (0.6f * reach, 18.f, 48.f), commonEnd - y - 12);
+        const float top = y + fan;
+        bool blocked = false;
+        for (const auto& g : groups)
+            for (const auto& lane : g.lanes)
+                blocked |= obstacles.blocked (lane.x + offset, top);
+        if (blocked)
+            continue;
+        spread = fan;
+        for (auto& g : groups)
+            for (auto& lane : g.lanes)
+                lane.x += offset;
+        return true;
+    }
+    return false;
+}
+
+struct Bank
+{
+    Index source;
+    float minimum, commonEnd;
+    std::vector<Group> groups;
+};
+
+void collectBank (std::span<const Box> boxes, std::span<const Cord> wires, Index source,
+                  std::span<const Index> members, std::span<const Index> targets,
+                  std::span<CordRoute> routes, std::vector<Bank>& work)
+{
+    std::map<int, std::vector<Lane>> outlets;
+    for (auto i : members)
+    {
+        const auto& c = wires[i];
+        const Point a = CordGeometry::port (boxes[source], c.fromPort, false);
+        const Point b = CordGeometry::port (boxes[targets[i]], c.toPort, true);
+        resetRoute (routes[i], a);
+        if (b.y - a.y >= 48)
+            outlets[c.fromPort].push_back ({ i, b });
+        else
+            appendPoint (routes[i], b);
+    }
+    std::vector<Group> groups;
+    float minimum = std::numeric_limits<float>::max();
+    for (auto& [port, lanes] : outlets)
+    {
+        if (lanes.size() == 1)
+        {
+            appendPoint (routes[lanes.front().wire], lanes.front().dest);
+            continue;
+        }
+        for (const auto& lane : lanes)
+            minimum = std::min (minimum, lane.dest.y);
+        const int bundle = int (lanes.front().wire);
+        const auto key = [&] (const Lane& l)
+        {
+            const auto& c = wires[l.wire];
+            return std::tie (l.dest.x, l.dest.y, c.to, c.toPort, l.wire);
+        };
+        std::sort (lanes.begin(), lanes.end(), [&] (const Lane& a, const Lane& b) { return key (a) < key (b); });
+        groups.push_back ({ CordGeometry::port (boxes[source], port, false), bundle, std::move (lanes) });
+    }
+    if (groups.empty())
+        return;
+    float commonEnd = std::min (groups.front().source.y + Router::maxTrunk, minimum - 24);
+    work.push_back ({ source, minimum, commonEnd, std::move (groups) });
+}
+
+void routeBank (Bank& bank, const Obstacles& obstacles, std::span<CordRoute> routes)
+{
+    auto& groups = bank.groups;
+    const auto commonEnd = bank.commonEnd, minimum = bank.minimum;
+    float spread = 0;
+    if (! placeBank (obstacles, groups, spread, commonEnd))
+    {
+        for (const auto& g : groups)
+            for (const auto& l : g.lanes)
+                appendPoint (routes[l.wire], l.dest);
+        return;
+    }
+    for (auto& g : groups)
+    {
+        // Work inward from either edge. A nearer inlet takes precedence
+        // over staggering when the two constraints conflict.
+        for (bool left : { true, false })
+        {
+            // First propagate inlet deadlines outward. Otherwise a far outer
+            // lane could still be on the trunk when an inner one has to turn.
+            float deadline = std::numeric_limits<float>::max();
+            for (Index k = 0; k < g.lanes.size(); ++k)
+            {
+                auto& l = g.lanes[left ? g.lanes.size() - 1 - k : k];
+                if ((l.dest.x < l.x) != left)
+                    continue;
+                l.branch = std::max (commonEnd, std::min (l.dest.y - 16, deadline));
+                deadline = l.branch - 4;
+            }
+            float next = commonEnd;
+            for (Index k = 0; k < g.lanes.size(); ++k)
+            {
+                auto& l = g.lanes[left ? k : g.lanes.size() - 1 - k];
+                if ((l.dest.x < l.x) != left)
+                    continue;
+                const float desired = commonEnd + std::min (0.35f * (l.dest.y - minimum), 96.f);
+                l.branch = std::min (l.branch, std::max (desired, next));
+                next = l.branch + 4;
+            }
+        }
+        for (Index k = 0; k < g.lanes.size(); ++k)
+        {
+            const auto& l = g.lanes[k];
+            auto& r = routes[l.wire];
+            r.bundle = g.bundle;
+            r.lane = int (k);
+            r.laneCount = int (g.lanes.size());
+            strand (r, g.source, l.dest, l.x, spread, l.branch);
+        }
+    }
+}
+
+void buildBanks (std::span<const Box> boxes, std::span<const Cord> wires, std::span<CordRoute> routes,
+                 std::span<const int> moved, std::span<const CordRect> previous)
+{
+    std::map<std::string_view, Index> ids;
+    for (Index i = 0; i < boxes.size(); ++i)
+        ids.emplace (boxes[i].id, i);
+    std::vector<char> dirty (boxes.size(), char (previous.size() != boxes.size()));
+    for (int i : moved)
+        dirty[Index (i)] = 1;
+    std::vector<Index> targets (wires.size());
+    std::map<Index, std::vector<Index>> banks;
+    for (Index i = 0; i < wires.size(); ++i)
+    {
+        const auto from = ids.find (wires[i].from), to = ids.find (wires[i].to);
+        if (from == ids.end() || to == ids.end())
+        {
+            routes[i] = {};
+            continue;
+        }
+        banks[from->second].push_back (i);
+        targets[i] = to->second;
+    }
+    std::vector<Bank> work;
+    for (const auto& [source, members] : banks)
+    {
+        bool affected = dirty[source] != 0;
+        for (auto i : members)
+            affected |= dirty[targets[i]] != 0;
+        // A moved label can obstruct a previously clear bank or reveal a
+        // previously shifted/fallback bank. Bound all five candidate offsets.
+        if (! affected && members.size() > 1)
+        {
+            const auto src = boxes[source].bounds;
+            const float pad = 24 + float (members.size()) * Router::bundleGutter / 2;
+            const auto near = [&] (CordRect r)
+            {
+                return r.x <= src.x + src.width + pad && r.x + r.width >= src.x - pad
+                    && r.y < src.y + src.height + Router::maxTrunk && r.y + r.height > src.y + src.height;
+            };
+            for (int i : moved)
+                affected |= near (previous[Index (i)]) || near (boxes[Index (i)].bounds);
+        }
+        if (affected)
+            collectBank (boxes, wires, source, members, targets, routes, work);
+    }
+    if (work.empty())
+        return;
+    std::sort (work.begin(), work.end(), [&] (const Bank& a, const Bank& b)
+    {
+        return std::tie (a.commonEnd, boxes[a.source].id) < std::tie (b.commonEnd, boxes[b.source].id);
+    });
+    Obstacles obstacles (boxes);
+    for (auto& bank : work)
+    {
+        obstacles.advance (bank.commonEnd);
+        routeBank (bank, obstacles, routes);
+    }
+}
+}
+
+void LoomRouter::rebuild (std::span<const Box> boxes, std::span<const Cord> wires, std::span<CordRoute> routes)
+{
+    buildBanks (boxes, wires, routes, {}, {});
+    previous.clear();
+    for (const auto& box : boxes)
+        previous.push_back (box.bounds);
+}
+
+void LoomRouter::updateBoxes (std::span<const Box> boxes, std::span<const Cord> wires,
+                              std::span<const int> moved, std::span<CordRoute> routes)
+{
+    if (previous.size() != boxes.size())
+        return rebuild (boxes, wires, routes);
+    buildBanks (boxes, wires, routes, moved, previous);
+    for (int i : moved)
+        previous[Index (i)] = boxes[Index (i)].bounds;
+}
+
+void LoomRouter::preview (std::span<const Box> boxes, std::span<const Cord> wires,
+                          const PendingWire& pending, CordRoute& result) const
+{
+    const bool snapped = Index (pending.toBox) < boxes.size();
+    if (Index (pending.fromBox) >= boxes.size())
+    {
+        resetRoute (result, pending.fromPos);
+        appendPoint (result, snapped ? CordGeometry::port (boxes[Index (pending.toBox)], pending.toPort, true)
+                                     : pending.toPos);
+        return;
+    }
+    const auto& source = boxes[Index (pending.fromBox)];
+    std::vector<Box> temporary;
+    if (! snapped)
+    {
+        temporary.assign (boxes.begin(), boxes.end());
+        temporary.push_back ({ "", { pending.toPos.x - 4.5f, pending.toPos.y, 9, 0 } });
+        boxes = temporary;
+    }
+    std::vector<Cord> siblings;
+    for (const auto& wire : wires)
+        if (wire.from == source.id)
+            siblings.push_back (wire);
+    siblings.push_back ({ source.id, pending.fromPort, snapped ? boxes[Index (pending.toBox)].id : "",
+                          snapped ? pending.toPort : 0 });
+    std::vector<CordRoute> routes (siblings.size());
+    buildBanks (boxes, siblings, routes, {}, {});
+    result = std::move (routes.back());
+}
+} // namespace tubarig

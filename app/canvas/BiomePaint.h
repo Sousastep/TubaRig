@@ -382,7 +382,20 @@ void paintOverlay (const BiomeFrame& f, const OverlayState& o, const yup::Font& 
         }
         g.setStrokeColor (c.ink);
         g.setStrokeWidth (1.25f);
-        g.strokeLine (o.wire->from, o.wire->to);
+        if (o.wireRoute != nullptr && o.wireRoute->points.size() >= 2)
+        {
+            // A routed biome: the route it would take, outlet to inlet (the pointer stands in for
+            // the end not yet on a port)
+            yup::Path p;
+            p.moveTo (f.project (o.wireRoute->points.front().position));
+            for (std::size_t k = 1; k < o.wireRoute->points.size(); ++k)
+                p.lineTo (f.project (o.wireRoute->points[k].position));
+            g.setStrokeJoin (yup::StrokeJoin::Round);
+            g.strokePath (p);
+            g.setStrokeJoin (yup::StrokeJoin::Miter);
+        }
+        else
+            g.strokeLine (o.wire->from, o.wire->to);
         if (o.wireTarget.has_value())
         {
             const auto area = portArea (o.wireTarget->center, o.wireTarget->isInput, z);

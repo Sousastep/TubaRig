@@ -5,12 +5,13 @@
 //
 // The palettes mirror app/ui/BiomeData.h (paletteFor) and the biomes' palettes: the eight YUP
 // roles plus TubaRig's custom colours (Underpass adds shadow and highlight, Cut Paper its four
-// category fills).
+// category fills; Loom uses Drafting's names).
 
 import "drafting.yui";
 import "underpass.yui";
 import "cut_paper.yui";
 import "night_garden.yui";
+import "loom.yui";
 
 palette DraftingLight {
     colors: "#f4f6f5 #0058b8 #17272e";
@@ -330,6 +331,81 @@ palette NightGardenHighContrast {
     valid: #18c964;
 }
 
+palette LoomLight {
+    colors: "#f2f1f7 #004fb2 #242238";
+    mode: light;
+    background: #f2f1f7;
+    surface: #fdfbff;
+    surfaceRaised: #fdfbff;
+    outline: #605979;
+    text: #242238;
+    textMuted: #504b68;
+    accent: #004fb2;
+    onAccent: #f2f1f7;
+    paper: #f2f1f7;
+    face: #fdfbff;
+    ink: #242238;
+    detail: #504b68;
+    edge: #605979;
+    selection: #004fb2;
+    focus: #242238;
+    error: #a12331;
+    mod: #943c23;
+    socket: #302c4b;
+    recess: #cecbdd;
+    valid: #15673d;
+}
+
+palette LoomDark {
+    colors: "#181725 #74cbff #f7f5ff";
+    mode: dark;
+    background: #181725;
+    surface: #28273c;
+    surfaceRaised: #28273c;
+    outline: #b0aaca;
+    text: #f7f5ff;
+    textMuted: #c8c4e6;
+    accent: #74cbff;
+    onAccent: #181725;
+    paper: #181725;
+    face: #28273c;
+    ink: #f7f5ff;
+    detail: #c8c4e6;
+    edge: #b0aaca;
+    selection: #74cbff;
+    focus: #f7f5ff;
+    error: #ff969c;
+    mod: #ffac77;
+    socket: #f2efff;
+    recess: #11111f;
+    valid: #67d797;
+}
+
+palette LoomHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    face: #0b131d;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    error: #ff3b5c;
+    mod: #c06eff;
+    socket: #ffffff;
+    recess: #070c12;
+    valid: #18c964;
+}
+
 drawing Panel {
     property biomeName: string = "Drafting";
     rect { bounds: bounds; fill: palette.paper; stroke: palette.detail; strokeWidth: 1; }
@@ -352,10 +428,14 @@ style {
     .glight  { palette: NightGardenLight; biomeName: "Night Garden"; }
     .gdark   { palette: NightGardenDark; biomeName: "Night Garden"; }
     .ghc     { palette: NightGardenHighContrast; biomeName: "Night Garden"; highContrast: true; nonColor: true; }
+    .llight  { palette: LoomLight; biomeName: "Loom"; }
+    .ldark   { palette: LoomDark; biomeName: "Loom"; }
+    .lhc     { palette: LoomHighContrast; biomeName: "Loom"; highContrast: true; nonColor: true; }
 
     .face    { drawing: DraftingFace; showLabel: true; z: 2; px: 0.5; preferredHeight: 40; paintMargin: 20; }
     .uface   { drawing: UnderpassFace; showLabel: true; z: 2; px: 0.5; preferredHeight: 40; paintMargin: 20; }
     .cface   { drawing: CutPaperFace; showLabel: true; z: 2; px: 0.5; lod: 2; preferredHeight: 40; paintMargin: 20; }
+    .lface   { drawing: LoomFace; showLabel: true; z: 2; px: 0.5; lod: 2; preferredHeight: 40; paintMargin: 20; }
     .gface   { drawing: NightGardenFace; showLabel: true; z: 2; px: 0.5; lod: 2; preferredHeight: 40; paintMargin: 20; }
     .src     { label: "Stick"; preferredWidth: 140; category: 1; numInputs: 0; numOutputs: 3; connOutMask: 5; }
     .tgt     { label: "Target Delay.feedback"; preferredWidth: 290; category: 2; numInputs: 1; numOutputs: 0; connInMask: 1; }
@@ -379,7 +459,7 @@ style {
 
 Column {
     width: 1500;
-    height: 2800;
+    height: 3500;
     gap: 16;
     padding: 16;
 
@@ -559,6 +639,49 @@ Column {
             Component { class: "gface short normal"; }
             Component { class: "gface short vis"; }
             Component { class: "gface overview lod0"; }
+        }
+    }
+    Row {
+        flexGrow: 1.2; gap: 16;
+
+        Column {
+            class: "panel llight";
+            flexGrow: 1; gap: 22; padding: "40 28 16 28";
+            Component { class: "lface short"; }
+            Component { class: "lface long"; }
+            Component { class: "lface sel"; }
+            Component { class: "lface err"; }
+            Component { class: "lface mod"; }
+            Component { class: "lface crowd"; }
+            Component { class: "lface short normal"; }
+            Component { class: "lface short vis"; }
+            Component { class: "lface overview lod0"; }
+        }
+        Column {
+            class: "panel ldark";
+            flexGrow: 1; gap: 22; padding: "40 28 16 28";
+            Component { class: "lface short"; }
+            Component { class: "lface long"; }
+            Component { class: "lface sel"; }
+            Component { class: "lface err"; nonColor: true; }
+            Component { class: "lface mod"; }
+            Component { class: "lface crowd"; }
+            Component { class: "lface short normal"; }
+            Component { class: "lface short vis"; }
+            Component { class: "lface overview lod0"; }
+        }
+        Column {
+            class: "panel lhc";
+            flexGrow: 1; gap: 22; padding: "40 28 16 28";
+            Component { class: "lface short"; }
+            Component { class: "lface long"; }
+            Component { class: "lface sel"; }
+            Component { class: "lface err"; }
+            Component { class: "lface mod"; }
+            Component { class: "lface crowd"; }
+            Component { class: "lface short normal"; }
+            Component { class: "lface short vis"; }
+            Component { class: "lface overview lod0"; }
         }
     }
 }

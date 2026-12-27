@@ -276,6 +276,24 @@ private:
     int tracedCord = -1;  // any cord under the pointer (non-PD only)
     void syncBiome();
     void syncBiomeGeometry();
+    /** Before a hit test: the biome switched or the content changed since the last paint (a
+        routed biome's hits must use the routes it paints). PD: one comparison, nothing built. */
+    void ensureBiomeGeometry();
+    /** The active biome's router (Loom), else null: straight cords. */
+    CordRouteProvider* routing() const noexcept { return biomeRenderer != nullptr ? biomeRenderer->routeProvider() : nullptr; }
+    /** The routed strand nearest a screen point; strands it can't be told from there go in `tied`. */
+    int routedCordAt (yup::Point<float> screen, std::vector<int>* tied) const;
+    /** Of the strands touched by a drop, the nearest per ribbon (a box over a ribbon covers lanes
+        that are not the one aimed at), plus every unbundled cord. */
+    std::vector<int> oneStrandPerRibbon (std::vector<int> touched) const;
+    /** Several strands coincide under a click (a shared socket's escape): a menu names each, so a
+        selection, disconnect or cord menu never takes the first of a bundle silently. */
+    void chooseStrand (const std::vector<int>& candidates, yup::Point<float> screen, bool forCordMenu);
+    yup::String cordName (int cord) const;  // "SplitAxes [3] -> Target Delay.feedback [1]"
+    void pollStrandMenu();  // traces the strand whose item the menu's highlight is on
+    yup::PopupMenu::Ptr strandMenu;
+    std::vector<int> strandChoices;
+    CordRoute wirePreview;  // the routed cord being dragged (paint scratch)
     void paintBiomeContent (yup::Graphics& g);
     void paintBiomeLabel (yup::Graphics& g, const CanvasBox& box, const biome::BiomeColors& c) const;
     void setTracedCord (int cord);
@@ -294,6 +312,7 @@ private:
     void tickFlashes();
     // Last: repaints the flash every frame while one runs, then lets the window idle
     yup::FrameAttachment flashFrames { *this, [this] (double) { tickFlashes(); }, false };
+    yup::FrameAttachment strandFrames { *this, [this] (double) { pollStrandMenu(); }, false };
 };
 
 } // namespace tubarig

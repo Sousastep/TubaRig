@@ -99,15 +99,16 @@ TEST (Biome, Registry)
         EXPECT_TRUE (keys.insert (d.key).second);
         EXPECT_STREQ (toString (d.id), d.key);
         EXPECT_EQ (fromString (d.key), d.id);
-        EXPECT_EQ (available (d.id), d.id != Id::loom);
+        EXPECT_TRUE (available (d.id)) << d.key;
         EXPECT_EQ (resolveAvailable (d.id), d.available ? d.id : Id::pd);
     }
     EXPECT_EQ (keys, (std::set<std::string> { "pd", "drafting", "underpass", "cut-paper", "night-garden", "loom" }));
     EXPECT_EQ (fromString ("other"), Id::pd);
-    for (const auto* key : { "pd", "drafting", "underpass", "cut-paper", "night-garden" })
+    for (const auto* key : { "pd", "drafting", "underpass", "cut-paper", "night-garden", "loom" })
         EXPECT_TRUE (available (fromString (key))) << key;
-    EXPECT_FALSE (available (Id::loom));
-    EXPECT_EQ (resolveAvailable (Id::loom), Id::pd);
+    EXPECT_EQ (resolveAvailable (Id::loom), Id::loom);
+    EXPECT_FALSE (available (static_cast<Id> (99)));
+    EXPECT_EQ (resolveAvailable (static_cast<Id> (99)), Id::pd);
 }
 
 TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
@@ -121,7 +122,7 @@ TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
     ASSERT_TRUE (prefs.replaceWithText (original));
     EXPECT_EQ (loadSettingsFromDir (dir).id, Id::pd);
     EXPECT_FALSE (file.existsAsFile());
-    for (auto id : { Id::drafting, Id::underpass, Id::cutPaper, Id::nightGarden, Id::pd })
+    for (auto id : { Id::drafting, Id::underpass, Id::cutPaper, Id::nightGarden, Id::loom, Id::pd })
     {
         EXPECT_TRUE (saveSettingsToDir (dir, { id }));
         EXPECT_EQ (loadSettingsFromDir (dir).id, id);
@@ -131,7 +132,8 @@ TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
                              R"({"schemaVersion":1,"biome":"drafting"}{})",
                              R"({"schemaVersion":1,"biome":"drafting",})",
                              R"({"schemaVersion":1,"biome":"unknown"})",
-                             R"({"schemaVersion":1,"biome":"loom"})",
+                             R"({"schemaVersion":1,"biome":"no-such-biome"})",
+                             R"({"schemaVersion":2,"biome":"loom"})",
                              R"({"schemaVersion":2,"biome":"drafting"})",
                              R"({"schemaVersion":"1","biome":"drafting"})",
                              R"({"schemaVersion":true,"biome":"drafting"})" })

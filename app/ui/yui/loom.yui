@@ -1,0 +1,124 @@
+// TubaRig Biomes, Step 3C-2: the Loom object face (build/biome-evidence/step3-codex-review-and-specs.md §5.7).
+// A compact textile shuttle: an opaque rectangular face whose four corners are bevelled 2z (at most
+// a quarter of the height), a single 1s inside outline, and a narrow horizontal end bar at the
+// middle of each side, 1.25z..3.25z in from the edge (clear of the 5z text inset; not at overview).
+// Ports are eyelets: a 9z x 3z slot with two flat sides (flat along the edge, rounded ends),
+// narrowed to the port pitch less one physical pixel; filled when connected, hollow when empty.
+// Modulation eyelets are diamonds, hollow when empty. No woven texture anywhere under the text.
+//
+// Visuals: the same shuttle, no end bars (the bell preview owns the attention). High Contrast:
+// geometry only: the bevels, a 1.25 px white outline, white eyelets and the end bars in detail.
+//
+// The host (app/canvas/LoomBiome.cpp) renders it through YuiStampCache into textures, once per box
+// width, state, LOD, ports and zoom bucket. The component is the box's screen rectangle at the
+// bucket zoom `z`; everything below is in screen pixels. Labels, threads, key caps, hit tests and
+// live overlays stay native C++.
+//
+// Colours are custom palette colours set by the host (LoomBiome::paletteFor, Drafting's list) and
+// by the palettes of biome_sheet.yui: paper, face, ink, detail, edge, selection, focus, error, mod,
+// socket, recess, valid. A misspelt name reads transparent: keep them in step.
+
+drawing LoomFace {
+    property z: number = 1;                     // screen px per canvas unit (the zoom bucket)
+    property px: number = 0.5;                  // one physical pixel in screen px (1 / display scale)
+    property selected: boolean = false;
+    property error: boolean = false;
+    property highContrast: boolean = false;      // geometry only: white outlines and eyelets
+    property nonColor: boolean = false;          // Differentiate Without Color: shapes, not hue
+    property visuals: boolean = false;           // the Visuals canvas: no end bars
+    property lod: integer = 1;                   // 0 overview (< 0.75), 1 normal, 2 close-up (>= 1.45): from the real zoom
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;             // bit i set: inlet i is a modulation port
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;            // bit i set: inlet i has a cord
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;         // tool sheets only: the app draws its own text
+    property label: string = "";
+    property labelFont: font = defaultFont;
+
+    let s: max (1, z);
+    let w: bounds.width;
+    let h: bounds.height;
+    let bv: min (2 * z, h * 0.25);
+    let edgeW: highContrast ? 1.25 : ((selected || error) ? 1.5 : 1);
+    let edgeColor: selected ? palette.selection : (error ? palette.error : palette.edge);
+
+    // ==== The shuttle: opaque, four bevelled corners, a crisp inside outline
+    let shape: path ().moveTo (bv, 0).lineTo (w - bv, 0).lineTo (w, bv).lineTo (w, h - bv).lineTo (w - bv, h)
+                      .lineTo (bv, h).lineTo (0, h - bv).lineTo (0, bv).close ();
+    path { id: face; data: shape; fill: palette.face; }
+    path { id: edge; data: shape; fill: none; stroke: edgeColor; strokeWidth: edgeW; strokePosition: inside; join: miter; }
+
+    // ==== The end bars: one short horizontal bar at the middle of each side, inside the outline and
+    //      clear of the text (which starts 5z in). Finer than the outline; not at overview
+    let bars: lod >= 1 && ! visuals;
+    let barW: highContrast ? 1 : max (0.75, min (1.25, 0.6 * z));
+    line { id: barLeft; visible: bars; from: point (1.25 * z + edgeW * 0.5, h * 0.5); to: point (3.25 * z, h * 0.5);
+           stroke: palette.detail; strokeWidth: barW; cap: butt; }
+    line { id: barRight; visible: bars; from: point (w - 3.25 * z, h * 0.5); to: point (w - 1.25 * z - edgeW * 0.5, h * 0.5);
+           stroke: palette.detail; strokeWidth: barW; cap: butt; }
+
+    // ==== Error: a second inside rim, and a badge in the gutter above the top-left corner
+    let inner: 2.5 * s;
+    rect { id: errorInner; visible: error; bounds: rect (inner + bv * 0.5, inner, w - 2 * inner - bv, h - 2 * inner);
+           fill: none; stroke: palette.error; strokeWidth: highContrast ? 1.25 : 1; }
+    let badge: 7 * s;
+    rect { id: errorBadge; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge - 1.5 * s, -badge - 1.5 * s, badge, badge); fill: palette.error; }
+    rect { id: errorBang; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge * 0.5 - 1.5 * s - 0.75 * s, -badge - 1.5 * s + 1.2 * s, 1.5 * s, badge * 0.38); fill: palette.face; }
+    rect { id: errorDot; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge * 0.5 - 1.5 * s - 0.75 * s, -1.5 * s - 2.4 * s, 1.5 * s, 1.4 * s); fill: palette.face; }
+
+    // ==== Selection: the shuttle's outline again, 2 px outside, in the selection colour
+    let o: 2;
+    let k: bv - o * 0.414;                       // the bevel offset outward by o (tan 22.5 deg)
+    path { id: halo; visible: selected;
+           data: path ().moveTo (k, -o).lineTo (w - k, -o).lineTo (w + o, k).lineTo (w + o, h - k).lineTo (w - k, h + o)
+                        .lineTo (k, h + o).lineTo (-o, h - k).lineTo (-o, k).close ();
+           fill: none; stroke: palette.selection; strokeWidth: 1.5; join: miter; }
+
+    // ==== Eyelets, placed exactly as the canvas places its ports: 9z x 3z inside the edge, narrowed
+    //      to the port pitch less one physical pixel; flat along the edge, rounded ends. Filled
+    //      (socket) when connected, hollow when empty; modulation: a diamond, hollow when empty
+    let span: w - 9 * z;
+    let tabH: 3 * z;
+    let hollowW: highContrast ? 1.25 : max (0.75, min (1, tabH * 0.34));
+
+    repeat i in 0 .. numInputs {
+        let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+        let pitch: numInputs <= 1 ? 9 * z : span / (numInputs - 1.0);
+        let tw: max (px, min (9 * z, pitch - px));
+        let isMod: int (modInMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connInMask / pow (2, i)) % 2 == 1;
+        let half: max (px, min (3 * z, (pitch - px) * 0.5));
+        let er: min (tabH, tw) * 0.5;
+        rect { visible: ! isMod; bounds: rect (x - tw * 0.5, 0, tw, tabH); cornerRadius: er; fill: isOn ? palette.socket : palette.face; }
+        rect { visible: ! isMod && ! isOn; bounds: rect (x - tw * 0.5, 0, tw, tabH).reduced (hollowW * 0.5); cornerRadius: max (0, er - hollowW * 0.5);
+               fill: none; stroke: palette.socket; strokeWidth: hollowW; }
+        path { visible: isMod;
+               data: path ().moveTo (x, 1.5 * z - half).lineTo (x + half, 1.5 * z).lineTo (x, 1.5 * z + half).lineTo (x - half, 1.5 * z).close ();
+               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+    }
+    repeat i in 0 .. numOutputs {
+        let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+        let pitch: numOutputs <= 1 ? 9 * z : span / (numOutputs - 1.0);
+        let tw: max (px, min (9 * z, pitch - px));
+        let isMod: int (modOutMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connOutMask / pow (2, i)) % 2 == 1;
+        let half: max (px, min (3 * z, (pitch - px) * 0.5));
+        let er: min (tabH, tw) * 0.5;
+        let cy: h - 1.5 * z;
+        rect { visible: ! isMod; bounds: rect (x - tw * 0.5, h - tabH, tw, tabH); cornerRadius: er; fill: isOn ? palette.socket : palette.face; }
+        rect { visible: ! isMod && ! isOn; bounds: rect (x - tw * 0.5, h - tabH, tw, tabH).reduced (hollowW * 0.5); cornerRadius: max (0, er - hollowW * 0.5);
+               fill: none; stroke: palette.socket; strokeWidth: hollowW; }
+        path { visible: isMod;
+               data: path ().moveTo (x, cy - half).lineTo (x + half, cy).lineTo (x, cy + half).lineTo (x - half, cy).close ();
+               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+    }
+
+    // ==== Only for sheets rendered by yup_yui_tool: the app draws JetBrains Mono natively
+    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: centerLeft;
+           font: labelFont.withHeight (12 * z); fill: (error && ! highContrast) ? palette.error : palette.ink; }
+}

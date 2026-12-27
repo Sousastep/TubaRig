@@ -2,6 +2,7 @@
 #include "CanvasBiome.h"
 #include "CutPaperBiome.h"
 #include "DraftingBiome.h"
+#include "LoomBiome.h"
 #include "NightGardenBiome.h"
 #include "UnderpassBiome.h"
 
@@ -16,10 +17,10 @@ std::unique_ptr<CanvasBiome> createCanvasBiome (biome::Id id)
         case biome::Id::underpass: return std::make_unique<UnderpassBiome>();
         case biome::Id::cutPaper: return std::make_unique<CutPaperBiome>();
         case biome::Id::nightGarden: return std::make_unique<NightGardenBiome>();
-        case biome::Id::pd:
-        case biome::Id::loom: break;
+        case biome::Id::loom: return std::make_unique<LoomBiome>();
+        case biome::Id::pd: break;
     }
-    return nullptr;  // PD, or not built yet
+    return nullptr;  // PD
 }
 
 } // namespace tubarig

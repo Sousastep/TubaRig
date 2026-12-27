@@ -846,3 +846,20 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 **Gotchas.**
 - YUP `quadTo` takes endpoint before control point (`YUP_UPSTREAM.md`).
 - `CordPass` caches fan/pitch tables on `CordGeometry::rebuildCount()`.
+
+## Biomes Step 3C: Loom and polyline route provider — 2026-12-27
+
+**Built.**
+- Extended `app/canvas/CordGeometry.{h,cpp}` with `CordRouteProvider` polylines (`RoutePoint`, `CordRoute`, `RouteSample`, `PendingWire`), spatial-bucket segment crossings & merged arc-length occlusions, `nearestCord()` (0.35 px tie band + shared-socket tie collection), `cordsTouching()`, and `sampleAtDistance()`. GUI adapters moved to `CanvasGeometry.cpp`.
+- Implemented deterministic `app/canvas/LoomRouter.{h,cpp}` (shared-outlet ribbon bundling, 5/6/6/5 distinct corridors on `dense_bindings` right fan) and `tests/LoomRouterTests.cpp`.
+- Authored `app/ui/yui/loom.yui` (shuttle bevels, end bars, stadium eyelets) + 5th row in `biome_sheet.yui`, and implemented `app/canvas/LoomBiome.{h,cpp}` (continuous arc-length dash phase, mitred doubled rails, low-zoom width cap < lane pitch, local crossings only, perpendicular latency ticks, lifted strand + departure chevron + endpoint rings, routed drag preview, native fallback).
+- Wired `app/canvas/Canvas.{h,cpp}` to sync routed geometry before hit tests, open a keyboard/pointer strand chooser `PopupMenu` on shared-socket clicks (`chooseStrand`), restrict box drops to one nearest strand per ribbon (`oneStrandPerRibbon`), and paint routed wire previews (`OverlayState::wireRoute`). PD fast path untouched. Enabled `loom` in `BiomeData.h` and `CanvasBiome.cpp`; updated `tests/AccessibilityTests.cpp` and `scripts/biome-bench.sh` (all 6 biomes).
+
+**Checked.** `just build`, `just yui-verify`, full `just test`, and `just rtsan` all pass. 66/66 individual strand picks across `z = 0.55/1.0/1.8`; Debug drag rebuild median `1.33 ms` (SplitAxes) / `0.59 ms` (single target). 16/19 PD captures byte-identical to Step 0; `TUBARIG_YUI_BREAK=compile` fallback verified (`60 fps`, `6.41 ms` Dense Bindings). 19 PNGs in `build/biome-evidence/step3c-loom/`.
+- `canvas-fps` (Debug, 5 s, `--no-audio`, 60 fps, 0 misses/evictions across all 48 runs): Rig20 formal gate Loom `1.02 ms`; matrix: Rig20 `1.50 ms`, Dense Rig `4.28 ms` (`1.22 ms` rebuild), Dense Bindings `5.77 ms` (`2.45 ms` rebuild, 28 bundled, 558 segments, 282 crossings), Dense Visuals `3.43 ms`.
+
+**Try.** `just run`, `Cmd+B` → Loom, open Bindings (`Stick right → SplitAxes` fans into 4 parallel ribbons; click near a shared outlet for the strand chooser).
+
+**Gotchas.**
+- Trunk obstacle avoidance does not bend post-departure branches around nearby boxes (cosmetic stub on `edge_cases` Gain → Overdrive behind LFO JB).
+- Live mouse/audio playback checks remain pending human smoke test.

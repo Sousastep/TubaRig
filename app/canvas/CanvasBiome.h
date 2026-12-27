@@ -80,6 +80,9 @@ struct OverlayState
     std::optional<Wire> tracedEnds;            // the selected or pointed cord's two ports
     std::optional<yup::Rectangle<float>> rubberBand, preview;
     const yup::String* previewLabel = nullptr;
+    /** A routed biome's cord being dragged (canvas units, outlet to inlet), in place of `wire`'s
+        straight line. Null without a router. */
+    const CordRoute* wireRoute = nullptr;
 };
 
 // Canvas owns ordering, text, flashes, hit tests, live extras and tooltips.
@@ -88,6 +91,7 @@ class CanvasBiome
 {
 public:
     virtual ~CanvasBiome() = default;
+    virtual CordRouteProvider* routeProvider() noexcept { return nullptr; }
     virtual void paintSurface (const BiomeFrame&, const CanvasViewport&) const = 0;
     virtual void paintCords (const BiomeFrame&, const CordGeometry&, const CordFeedback&) const = 0;
     virtual void paintBox (const BiomeFrame&, const BoxPaintState&) const = 0;

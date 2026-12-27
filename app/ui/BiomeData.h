@@ -24,7 +24,7 @@ inline constexpr std::array registry {
     Descriptor { Id::underpass, "underpass", "Underpass", true },
     Descriptor { Id::cutPaper, "cut-paper", "Cut Paper", true },
     Descriptor { Id::nightGarden, "night-garden", "Night Garden", true },
-    Descriptor { Id::loom, "loom", "Loom", false }
+    Descriptor { Id::loom, "loom", "Loom", true }
 };
 
 inline constexpr const auto& descriptors() noexcept { return registry; }

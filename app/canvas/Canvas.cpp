@@ -226,6 +226,13 @@ yup::Point<float> Canvas::portScreenPos (const PortHit& p) const
 
 int Canvas::cordAt (yup::Point<float> screen) const
 {
+    if (routing() != nullptr)
+    {
+        // The geometry is built lazily (content may have changed since the last paint); building
+        // it doesn't change what the canvas shows, only what it has prepared
+        const_cast<Canvas*> (this)->ensureBiomeGeometry();
+        return routedCordAt (screen, nullptr);
+    }
     int best = -1;
     float bestDist = cordHitDistance;
     for (std::size_t i = 0; i < cords.size(); ++i)
@@ -244,9 +251,36 @@ int Canvas::cordAt (yup::Point<float> screen) const
     return best;
 }
 
+int Canvas::routedCordAt (yup::Point<float> screen, std::vector<int>* tied) const
+{
+    // Nearest visible strand within 5 px; within 0.35 px of it the one already traced (or
+    // selected) stays, so a pointer between two lanes doesn't flicker (step3 spec §5.5)
+    const auto p = screenToCanvas (screen);
+    const int preferred = tracedCord >= 0 ? tracedCord : selectedCord;
+    return geometry.nearestCord ({ p.getX(), p.getY() }, cordHitDistance / zoom, 0.35f / zoom, preferred, tied);
+}
+
+std::vector<int> Canvas::oneStrandPerRibbon (std::vector<int> touched) const
+{
+    std::set<int> bundles;
+    std::erase_if (touched, [&] (int c)
+    {
+        const auto* r = geometry.route (c);
+        return r != nullptr && r->bundle >= 0 && ! bundles.insert (r->bundle).second;
+    });
+    return touched;
+}
+
 std::vector<int> Canvas::cordsTouching (yup::Rectangle<float> screen, const std::string& ignoreBox) const
 {
     const auto area = screen.enlarged (2.0f);
+    if (routing() != nullptr)
+    {
+        // The routed strands themselves, nearest the centre first (the same order as below)
+        const_cast<Canvas*> (this)->ensureBiomeGeometry();
+        const auto tl = screenToCanvas (area.getTopLeft());
+        return oneStrandPerRibbon (geometry.cordsTouching ({ tl.getX(), tl.getY(), area.getWidth() / zoom, area.getHeight() / zoom }, ignoreBox));
+    }
     std::vector<std::pair<float, int>> touched;
     for (std::size_t i = 0; i < cords.size(); ++i)
     {
@@ -519,6 +553,7 @@ std::string Canvas::getPointedBox() const
 
 void Canvas::mouseMove (const yup::MouseEvent& e)
 {
+    ensureBiomeGeometry();
     pointer = e.getPosition();
     setTooltipPort (portAt (e.getPosition()), e.getPosition());
     const int c = boxAt (e.getPosition()) < 0 ? cordAt (e.getPosition()) : -1;
@@ -824,8 +859,12 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
     setTooltipPort (std::nullopt, {});
     if (onActivated)
         onActivated();
+    ensureBiomeGeometry();
     const auto pos = e.getPosition();
     downScreen = lastScreen = pos;
+    // A routed biome: the strand under the click, and any it can't be told from there
+    std::vector<int> tied;
+    const auto strandAt = [&] { return routing() != nullptr ? routedCordAt (pos, &tied) : cordAt (pos); };
 
     if (spaceDown || e.isMiddleButtonDown())
     {
@@ -862,8 +901,13 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
                 onBoxMenu (boxes[static_cast<std::size_t> (i)].id, pos);
             return;
         }
-        if (const int c = cordAt (pos); c >= 0 && onCordMenu)
+        if (const int c = strandAt(); c >= 0 && onCordMenu)
         {
+            if (tied.size() > 1)
+            {
+                chooseStrand (tied, pos, true);
+                return;
+            }
             selectedCord = c;
             selection.clear();
             repaint();
@@ -912,8 +956,13 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
         return;
     }
 
-    if (const int c = cordAt (pos); c >= 0)
+    if (const int c = strandAt(); c >= 0)
     {
+        if (tied.size() > 1)
+        {
+            chooseStrand (tied, pos, false);
+            return;
+        }
         selection.clear();
         selectedCord = c;
         repaint();
@@ -937,6 +986,7 @@ void Canvas::startBoxDrag()
 
 void Canvas::mouseDrag (const yup::MouseEvent& e)
 {
+    ensureBiomeGeometry();
     const auto pos = e.getPosition();
     lastScreen = pos;
 
@@ -980,7 +1030,7 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
                 moved.reserve (dragStart.size());
                 for (const auto& [i, start] : dragStart)
                     moved.push_back (geometryBox (*this, boxes[static_cast<std::size_t> (i)]));
-                geometry.updateBoxes (moved);
+                geometry.updateBoxes (moved, routing());
             }
 
             // A lone box touching cords: each lights blue if mouse-up inserts it there, red if not
@@ -1194,6 +1244,85 @@ void Canvas::syncBiome()
     tracedCord = -1;
 }
 
+void Canvas::ensureBiomeGeometry()
+{
+    if (biome::active() != biomeId)
+        syncBiome();
+    if (biomeRenderer != nullptr)
+        syncBiomeGeometry();
+}
+
+yup::String Canvas::cordName (int cord) const
+{
+    if (cord < 0 || static_cast<std::size_t> (cord) >= cords.size())
+        return {};
+    const auto& c = cords[static_cast<std::size_t> (cord)];
+    const auto end = [this] (const std::string& id, int port)
+    {
+        const int i = findBox (id);
+        if (i < 0)
+            return yup::String (id) + " [" + yup::String (port + 1) + "]";
+        const auto& b = boxes[static_cast<std::size_t> (i)];
+        return b.heading() + (b.variant.isEmpty() ? yup::String() : " " + b.variant) + " [" + yup::String (port + 1) + "]";
+    };
+    return end (c.from, c.fromPort) + " -> " + end (c.to, c.toPort);
+}
+
+void Canvas::chooseStrand (const std::vector<int>& candidates, yup::Point<float> screen, bool forCordMenu)
+{
+    // Kept by identity, not index: the content may change while the menu is open
+    struct Ends { std::string from; int fromPort; std::string to; int toPort; };
+    std::vector<Ends> ends;
+    strandChoices = candidates;
+    strandMenu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withPosition (screen));
+    for (std::size_t k = 0; k < candidates.size(); ++k)
+    {
+        const auto& c = cords[static_cast<std::size_t> (candidates[k])];
+        ends.push_back ({ c.from, c.fromPort, c.to, c.toPort });
+        strandMenu->addItem (cordName (candidates[k]), static_cast<int> (k) + 1);
+    }
+    selection.clear();
+    selectedCord = -1;
+    strandFrames.setActive (true);
+    repaint();
+    strandMenu->show ([this, alive = SafePointer<Canvas> (this), ends, screen, forCordMenu] (int chosen)
+    {
+        if (alive == nullptr)
+            return;
+        strandFrames.setActive (false);
+        strandChoices.clear();
+        tracedCord = -1;
+        if (chosen >= 1 && static_cast<std::size_t> (chosen) <= ends.size())
+        {
+            const auto& e = ends[static_cast<std::size_t> (chosen - 1)];
+            for (std::size_t i = 0; i < cords.size(); ++i)
+                if (cords[i].from == e.from && cords[i].fromPort == e.fromPort && cords[i].to == e.to && cords[i].toPort == e.toPort)
+                {
+                    selectedCord = static_cast<int> (i);
+                    repaint();
+                    if (forCordMenu && onCordMenu)
+                        onCordMenu (selectedCord, screen);
+                    return;
+                }
+        }
+        repaint();
+    });
+}
+
+void Canvas::pollStrandMenu()
+{
+    if (strandMenu == nullptr || ! strandMenu->isBeingShown())
+        return;
+    int k = 0, lit = -1;
+    for (const auto& item : *strandMenu)
+    {
+        if (item != nullptr && item->isHovered && static_cast<std::size_t> (k) < strandChoices.size())
+            lit = strandChoices[static_cast<std::size_t> (k)];
+        ++k;
+    }
+    setTracedCord (lit);
+}
+
 void Canvas::syncBiomeGeometry()
 {
     if (! geometryDirty)
@@ -1207,7 +1336,7 @@ void Canvas::syncBiomeGeometry()
     gc.reserve (cords.size());
     for (const auto& c : cords)
         gc.push_back (geometryCord (c));
-    geometry.rebuild (std::move (gb), std::move (gc));
+    geometry.rebuild (std::move (gb), std::move (gc), 4.0f, routing());
 
     connectedIn.assign (boxes.size(), {});
     connectedOut.assign (boxes.size(), {});
@@ -1344,6 +1473,35 @@ void Canvas::paintBiomeContent (yup::Graphics& g)
     {
         overlay.wire = OverlayState::Wire { portScreenPos (wireFrom), lastScreen };
         overlay.wireSource = OverlayState::PortMark { portScreenPos (wireFrom), wireFrom.isInput };
+        if (auto* router = routing(); router != nullptr && wireFrom.box >= 0 && wireFrom.box < static_cast<int> (boxes.size()))
+        {
+            // The route the cord would take, outlet to inlet whichever end it was dragged from: to
+            // the port it would land on (its siblings' lanes counted), else to the pointer
+            PendingWire pending;
+            const auto end = [&] (const std::optional<PortHit>& hit, bool outlet, int& box, int& port, CordPoint& at)
+            {
+                if (hit.has_value() && hit->isInput != outlet)
+                {
+                    box = hit->box;
+                    port = hit->port;
+                    const auto& b = boxes[static_cast<std::size_t> (hit->box)];
+                    const auto p = outlet ? outletPos (b, hit->port) : inletPos (b, hit->port);
+                    at = { p.getX(), p.getY() };
+                }
+                else
+                {
+                    const auto p = screenToCanvas (lastScreen);
+                    at = { p.getX(), p.getY() };
+                }
+            };
+            const auto target = wireTarget.has_value() && wireAllowed (*wireTarget) ? wireTarget : std::nullopt;
+            pending.draggingFromOutput = ! wireFrom.isInput;
+            end (wireFrom.isInput ? target : std::optional<PortHit> (wireFrom), true, pending.fromBox, pending.fromPort, pending.fromPos);
+            end (wireFrom.isInput ? std::optional<PortHit> (wireFrom) : target, false, pending.toBox, pending.toPort, pending.toPos);
+            router->preview (geometry.boxes(), geometry.cords(), pending, wirePreview);
+            if (! wirePreview.points.empty())
+                overlay.wireRoute = &wirePreview;
+        }
         if (wireTarget.has_value())
         {
             overlay.wireTarget = OverlayState::PortMark { portScreenPos (*wireTarget), wireTarget->isInput };

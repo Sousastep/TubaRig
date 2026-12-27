@@ -6,20 +6,42 @@
 #include <map>
 #include <numeric>
 #include <set>
+#include <span>
+#include <unordered_map>
 #include <string>
 #include <tuple>
 #include <vector>
 
 namespace tubarig
 {
+class CordRouteProvider;
+struct CordPoint { float x, y; };
+struct CordRect { float x, y, width, height; };
+struct RoutePoint { CordPoint position; float distance = 0.0f; };
+struct CordRoute
+{
+    std::vector<RoutePoint> points;
+    CordRect bounds {};
+    float length = 0.0f;
+    int bundle = -1, lane = 0, laneCount = 1;
+    float branchDistance = -1.0f;
+};
+struct RouteSample { CordPoint position, tangent; };
+struct PendingWire
+{
+    int fromBox = -1, fromPort = 0, toBox = -1, toPort = 0;
+    CordPoint fromPos {}, toPos {};
+    bool draggingFromOutput = true;
+};
+
 /** Canvas units throughout. Runs and crossing partners use the original Canvas
     cord indices. Only order() is sorted. Build on content change, never in paint. */
 class CordGeometry
 {
 public:
     using Index = std::size_t;
-    struct Vec2 { float x, y; };
-    struct Rect { float x, y, width, height; };
+    using Vec2 = CordPoint;
+    using Rect = CordRect;
     struct Box
     {
         std::string id;
@@ -77,7 +99,35 @@ public:
             visible.push_back ({ start, 1 });
     }
 
-    void rebuild (std::vector<Box> boxes, std::vector<Cord> cords, float terminalGuard = 4.0f)
+    void rebuild (std::vector<Box> boxes, std::vector<Cord> cords, float terminalGuard = 4.0f,
+                  CordRouteProvider* provider = nullptr)
+    {
+        if (provider)
+            return rebuildRouted (std::move (boxes), std::move (cords), terminalGuard, *provider);
+        if (! routes.empty())
+            clearRoutes();
+        prepare (std::move (boxes), std::move (cords), terminalGuard);
+        for (Index i = 0; i < wires.size(); ++i)
+            insertRun (i);
+        for (auto& path : paths)
+            sortCrossings (path);
+    }
+
+    // Straight geometry has no route storage. Times cover routed rebuilds and drags only.
+    const CordRoute* route (int i) const noexcept
+    {
+        return Index (i) < routes.size() ? &routes[Index (i)] : nullptr;
+    }
+    Index routeSegmentCount() const noexcept;
+    Index crossingCount() const noexcept;
+    double lastRebuildMs() const noexcept { return elapsed; }
+    RouteSample sampleAtDistance (int i, float distance) const noexcept;
+    int nearestCord (Vec2 point, float maxDistanceCanvas, float tieBandCanvas,
+                     int preferredCord = -1, std::vector<int>* tiedOut = nullptr) const;
+    std::vector<int> cordsTouching (Rect rect, const std::string& ignoreBox = {}) const;
+
+private:
+    void prepare (std::vector<Box> boxes, std::vector<Cord> cords, float terminalGuard)
     {
         ++rebuilds;
         nodes = std::move (boxes);
@@ -108,16 +158,16 @@ public:
             paths[sorted[i]].rank = i;
             incident[wires[i].from].insert (i);
             incident[wires[i].to].insert (i);
-            insertRun (i);
         }
-        for (auto& path : paths)
-            sortCrossings (path);
     }
 
+public:
     // Pass only moved boxes, including their current port counts. Topology
     // changes need rebuild(). Remove all old segments before adding any new ones.
-    void updateBoxes (const std::vector<Box>& moved)
+    void updateBoxes (const std::vector<Box>& moved, CordRouteProvider* provider = nullptr)
     {
+        if (provider || ! routes.empty())
+            return updateRouted (moved, provider);
         std::set<Index> changed, reclip, resort;
         for (const auto& box : moved)
         {
@@ -186,6 +236,27 @@ private:
     float guard = 4;
     std::size_t rebuilds = 0;
 
+    struct Handle { Index cord, segment; };
+    struct Segment
+    {
+        Vec2 a, b;
+        float start, end;
+        Index stamp = 0;
+    };
+    std::vector<CordRoute> routes;
+    std::vector<std::vector<Segment>> segments;
+    std::unordered_map<int, std::vector<Handle>> buckets;
+    Index serial = 0;
+    double elapsed = 0;
+    static int keyFor (Cell c) { return c.first * (2 * edge + 1) + c.second; }
+    void clearRoutes();
+    void rebuildRouted (std::vector<Box>, std::vector<Cord>, float, CordRouteProvider&);
+    void updateRouted (const std::vector<Box>&, CordRouteProvider*);
+    void indexRoute (Index);
+    void crossSegments (Handle, Handle);
+    void clipRoute (Index);
+    template<class Fn> void visitSegments (Index, Fn) const;
+
     void prune (Cell cell, const Bucket& bucket)
     {
         if (bucket.boxes.empty() && bucket.cords.empty())
@@ -239,9 +310,13 @@ private:
     template<class Fn>
     static void runCells (const Run& path, Fn visit)
     {
-        if (path.length == 0)
-            return;
-        auto a = path.a, b = path.b;
+        if (path.length != 0)
+            segmentCells (path.a, path.b, visit);
+    }
+
+    template<class Fn>
+    static void segmentCells (Vec2 a, Vec2 b, Fn visit)
+    {
         if (a.x > b.x)
             std::swap (a, b);
         const int first = cellOf (double (a.x)), last = cellOf (double (b.x));
@@ -257,6 +332,7 @@ private:
         }
     }
 
+public:
     static Vec2 port (const Box& box, int index, bool input)
     {
         const auto r = box.bounds;
@@ -265,6 +341,7 @@ private:
         return { r.x + 4.5f + span, input ? r.y : r.y + r.height };
     }
 
+private:
     void insertRun (Index i)
     {
         const auto& wire = wires[i];
@@ -306,6 +383,25 @@ private:
         b.crossings.push_back ({ i, float (u), sine });
     }
 
+    static bool clipSegment (Vec2 a, Vec2 b, Rect r, double& enter, double& exit, bool inclusive = false)
+    {
+        // Liang-Barsky: clip p*t <= q against each half-plane.
+        const auto clip = [&] (double p, double q)
+        {
+            if (p == 0)
+                return q >= 0;
+            if (p < 0)
+                enter = std::max (enter, q / p);
+            else
+                exit = std::min (exit, q / p);
+            return inclusive ? enter <= exit : enter < exit;
+        };
+        const double x = double (a.x), y = double (a.y);
+        const double dx = double (b.x) - x, dy = double (b.y) - y;
+        return clip (-dx, x - double (r.x)) && clip (dx, double (r.x + r.width) - x)
+            && clip (-dy, y - double (r.y)) && clip (dy, double (r.y + r.height) - y);
+    }
+
     void clipRun (Index i)
     {
         auto& path = paths[i];
@@ -321,26 +417,23 @@ private:
             const auto& box = nodes[j];
             if (box.id == wires[i].from || box.id == wires[i].to)
                 continue;
-            const auto r = box.bounds;
             double enter = 0, exit = 1;
-            // Liang-Barsky: clip p*t <= q against each half-plane.
-            const auto clip = [&] (double p, double q)
-            {
-                if (p == 0)
-                    return q >= 0;
-                if (p < 0)
-                    enter = std::max (enter, q / p);
-                else
-                    exit = std::min (exit, q / p);
-                return enter < exit;
-            };
-            const double x = double (path.a.x), y = double (path.a.y);
-            const double dx = double (path.b.x) - x, dy = double (path.b.y) - y;
-            if (clip (-dx, x - double (r.x)) && clip (dx, double (r.x + r.width) - x)
-                && clip (-dy, y - double (r.y)) && clip (dy, double (r.y + r.height) - y))
+            if (clipSegment (path.a, path.b, box.bounds, enter, exit))
                 path.occlusions.push_back ({ float (enter), float (exit) });
         }
         merge (path.occlusions);
     }
+};
+
+class CordRouteProvider
+{
+public:
+    virtual ~CordRouteProvider() = default;
+    virtual void rebuild (std::span<const CordGeometry::Box>, std::span<const CordGeometry::Cord>,
+                          std::span<CordRoute>) = 0;
+    virtual void updateBoxes (std::span<const CordGeometry::Box>, std::span<const CordGeometry::Cord>,
+                              std::span<const int> movedBoxes, std::span<CordRoute>) = 0;
+    virtual void preview (std::span<const CordGeometry::Box>, std::span<const CordGeometry::Cord>,
+                          const PendingWire&, CordRoute&) const = 0;
 };
 } // namespace tubarig
