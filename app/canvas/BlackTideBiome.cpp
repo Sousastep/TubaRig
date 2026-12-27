@@ -14,8 +14,8 @@ const GlassLook& BlackTideBiome::lookOf() noexcept
         BoxMetrics { 30.0f, 12.0f, 0.0f, 1.0f, 5.0f },
         BoxTypography { "Optima", "Bold", "Gill Sans", "SemiBold", 15.0f, false },
         0xff000516u, 0xff193657u,
-        GlassLook::Shadow { 5.0f, 20.0f, 12.0f, 29.0f, 0.26f, 0.13f },
-        GlassLook::Shadow { 12.0f, 34.0f, 8.0f, 18.0f, 0.58f, 0.30f },
+        GlassLook::Shadow { 9.0f, 13.0f, 12.0f, 29.0f, 0.26f, 0.13f },
+        GlassLook::Shadow { 18.0f, 22.0f, 8.0f, 18.0f, 0.58f, 0.30f },
         6.0f, 3.6f, 0.85f, 9.0f, 0.15f,
         0xff03101eu, 0xff12384bu,
         0.62f, 1.0f, 5.0f, 3.0f

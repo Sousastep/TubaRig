@@ -16,8 +16,8 @@ const GlassLook& IonKilnBiome::lookOf() noexcept
         BoxMetrics { 32.0f, 13.0f, 0.0f, 2.0f, 5.0f },
         BoxTypography { "DIN Alternate", "Bold", "Avenir Next Condensed", "Bold", 16.0f, false },
         0xff030907u, 0xff33412cu,
-        GlassLook::Shadow { 9.0f, 18.0f, 7.0f, 25.0f, 0.24f, 0.14f },
-        GlassLook::Shadow { 18.0f, 31.0f, 4.0f, 13.0f, 0.66f, 0.31f },
+        GlassLook::Shadow { 13.0f, 12.0f, 7.0f, 25.0f, 0.24f, 0.14f },
+        GlassLook::Shadow { 24.0f, 20.0f, 4.0f, 13.0f, 0.66f, 0.31f },
         7.0f, 4.5f, 0.8f, 10.0f, 0.13f,
         0xff2a312au, 0xff38433au,
         0.52f, 1.0f, 6.0f, 0.0f

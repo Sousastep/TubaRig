@@ -17,8 +17,8 @@ const GlassLook& JellybeanBiome::lookOf() noexcept
         BoxMetrics { 34.0f, 18.0f, 0.5f, 1.5f, 6.0f },
         BoxTypography { "Avenir Next", "Demi Bold", "Gill Sans", "Bold", 15.0f, false },
         0xff100015u, 0xff702345u,
-        GlassLook::Shadow { 4.0f, 23.0f, 20.0f, 32.0f, 0.29f, 0.14f },
-        GlassLook::Shadow { 8.0f, 38.0f, 16.0f, 22.0f, 0.62f, 0.32f },
+        GlassLook::Shadow { 8.0f, 15.0f, 20.0f, 32.0f, 0.29f, 0.14f },
+        GlassLook::Shadow { 14.0f, 24.0f, 16.0f, 22.0f, 0.62f, 0.32f },
         5.5f, 3.8f, 1.0f, 8.0f, 0.12f,
         0xff4a1840u, 0xff5e1c44u,
         0.58f, 1.15f, 6.0f, 4.0f
