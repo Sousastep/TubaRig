@@ -9,6 +9,7 @@
 // YuiStampCache; a native copy paints them if YUI is unavailable. Cords, shading, sleeves,
 // crossings, ticks, key caps and feedback are native.
 
+#include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
 #include "app/canvas/YuiStampCache.h"
 
@@ -62,10 +63,9 @@ private:
     yup::Font font;
     mutable bool lastStamped = false;
     mutable std::int64_t nativeFaces = 0;
-    mutable std::vector<CordGeometry::Interval> hidden, runsUnder, visible;
+    mutable std::vector<CordGeometry::Interval> hidden, runsUnder, visible, casings;
     mutable std::vector<Span> spans;
-    mutable std::vector<CordGeometry::Index> paintOrder;
-    mutable std::vector<char> lifted;
+    mutable biomepaint::CordPass pass;
     mutable std::array<yup::Path, 4> levels;
     mutable yup::Path strokes;
 };

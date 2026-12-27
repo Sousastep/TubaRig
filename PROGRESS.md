@@ -829,3 +829,20 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 **Gotchas.**
 - Optional recess line under cables left out to preserve Dense Bindings headroom.
 - Live drag/rewire/audio playback manual checks still pending human smoke test.
+
+## Biomes Step 3B: Drafting polish, Cut Paper, and Night Garden — 2026-12-26
+
+**Built.**
+- Applied Codex's Drafting peer-review fixes (shortened crowded-fan stems, local casing over latency ticks, `nearestVisible` faded/drop-check placement, `masksFit()` >30-port native fallback, unified `CordPass` envelopes, suppressed top-left L over inlet tabs).
+- Added Cut Paper, Night Garden, and Loom palettes + `PaperCategory` classifier in `app/ui/BiomeData.h`, and side-effect-free `biome::colorsFor(Id, theme::Mode)` in `app/ui/Biome.{h,cpp}`.
+- Implemented **Cut Paper** (`cut_paper.yui`, `CutPaperBiome.{h,cpp}`: category silhouettes, flat backing, notched slot ports, diamond mod punch, HC lower edge strip, neutral Visuals) and **Night Garden** (`night_garden.yui`, `NightGardenBiome.{h,cpp}`: asymmetric specimen labels, bud & seed sockets, daylight herbarium Light theme, restrained Dark accents, smoothstep tapered stem flares, sparse 192-unit tile, muted Visuals, geometry-only HC).
+- Extended `YuiStampCache::Key` (`Kind` + packed `faceFlags`), `biome_sheet.yui`, `tests/AccessibilityTests.cpp` (5 non-PD HC checks, ordinary palette readability, `PaperCategory`), and logged YUP `quadTo` endpoint-first order in `YUP_UPSTREAM.md`.
+
+**Checked.** `just build`, `just yui-verify`, full `just test`, and `just rtsan` all pass; native fallbacks verified; 19 PNGs each in `build/biome-evidence/step3b-{cut-paper,night-garden,drafting}/`.
+- `canvas-fps` (Debug, 5 s, `--no-audio`, 60 fps): Rig20 formal gate Cut Paper `1.01 ms` / Night Garden `1.10 ms`; Dense Rig `4.26 / 4.34 ms`; Dense Bindings `5.68 / 5.62 ms`; Dense Visuals `3.28 / 3.33 ms`.
+
+**Try.** `just run`, `Cmd+B` → Cut Paper (notice role silhouettes in Bindings) and Night Garden (compare Light herbarium ink vs Dark).
+
+**Gotchas.**
+- YUP `quadTo` takes endpoint before control point (`YUP_UPSTREAM.md`).
+- `CordPass` caches fan/pitch tables on `CordGeometry::rebuildCount()`.

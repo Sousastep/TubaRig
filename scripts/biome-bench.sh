@@ -4,12 +4,12 @@
 # dark theme (process-only), --zoom 1, through the bundle as `just canvas-fps` runs it. Each run
 # gets a fresh scratch CFFIXED_USER_HOME (open --env), so nothing it saves at quit (ui-zoom.txt,
 # view-state.txt, biome.json, ...) can touch the user's real state. The 20-box Rig is generated.
-# Usage: scripts/biome-bench.sh [seconds] [biomes...]   (default: 5 pd drafting underpass)
+# Usage: scripts/biome-bench.sh [seconds] [biomes...]   (default: 5 pd drafting underpass cut-paper night-garden)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 secs="${1:-5}"; shift || true
 biomes=("$@")
-[[ $# -eq 0 ]] && biomes=(pd drafting underpass)
+[[ $# -eq 0 ]] && biomes=(pd drafting underpass cut-paper night-garden)
 fx="$PWD/tests/fixtures/biomes"
 app=build/Debug/TubaRig.app
 printf "biome\tfixture\tmode\tfps\tmean_ms\tmax_ms\tgap_ms\tdetail\n"

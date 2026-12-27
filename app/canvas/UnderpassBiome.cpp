@@ -62,7 +62,6 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
     auto& g = f.g;
     const auto& runs = geo.runs();
     const auto& wires = geo.cords();
-    const std::size_t n = std::min (runs.size(), wires.size());
     const float z = f.zoom, s = strokeScale (z);
     const float clearance = crossingClearance (z, f.highContrast);
     const float liftedClearance = std::max (clearance, 2.0f);
@@ -72,21 +71,13 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
     const float underPad = f.highContrast ? 2.0f : 0.75f;
     const auto& c = f.colors;
 
-    // audio < control < mod (CordGeometry's order), then whatever is selected, pointed or dropped on
-    lifted.assign (n, 0);
-    for (std::size_t i = 0; i < n; ++i)
-        lifted[i] = static_cast<int> (i) == fb.selected || static_cast<int> (i) == fb.traced || contains (fb.hoverCords, i) ? 1 : 0;
-    paintOrder.clear();
-    for (const auto i : geo.order())
-        if (i < n && lifted[i] == 0)
-            paintOrder.push_back (i);
-    for (const auto i : geo.order())
-        if (i < n && lifted[i] != 0)
-            paintOrder.push_back (i);
-    const auto rank = [&] (std::size_t i) { return runs[i].rank + (lifted[i] != 0 ? n : 0); };
+    // audio < control < mod (CordGeometry's order), then whatever is selected, pointed or dropped
+    // on; each cord's width and crossing envelope once, for painting and clearance alike
+    pass.prepare (geo, fb, s, Widths { audioWidth });
+    const std::size_t n = pass.count;
 
     g.setStrokeCap (yup::StrokeCap::Butt);
-    for (const auto i : paintOrder)
+    for (const auto i : pass.order)
     {
         const auto& run = runs[i];
         const auto& wire = wires[i];
@@ -100,17 +91,14 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
         const bool selected = static_cast<int> (i) == fb.selected, traced = static_cast<int> (i) == fb.traced;
         const bool hovered = contains (fb.hoverCords, i), allowed = hovered && contains (fb.dropCords, i);
         const bool strong = selected || traced || hovered;
-        const float bare = cordWidth (wire.style, s, audioWidth);
-        const float width = bare + (selected || traced ? 0.75f : 0.0f) + (hovered ? 1.0f : 0.0f);
-        const float env = envelope (wire.style, s, audioWidth) + (width - bare);
+        const float width = pass.width[i], env = pass.env[i];
         const auto base = wire.style == Style::mod ? c.mod : (wire.style == Style::audio ? c.audio : c.control);
         const auto colour = hovered ? (allowed ? c.selection : c.error)
                           : selected ? c.selection
                           : (wire.faded && ! traced ? c.faded : base);
 
         // The latency ticks' footprint (PD's: min (16z, len/2) before the inlet) is kept whole
-        const float back = std::min (16.0f * z, 0.5f * len), tickHalf = 5.0f * z, tickGap = 2.5f * z;
-        const float tickLo = 1.0f - (back + tickGap + tickHalf) / len, tickHi = 1.0f - (back - tickGap - tickHalf) / len;
+        const auto ticks = ticksOf (len, z);
 
         // 1. Where it runs between faces (occlusions only, merged), and the shade bands at each
         //    end that meets a face: three bands over L = min (8s, run / 4), the same ramp diving
@@ -142,17 +130,26 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
                     spans.push_back ({ q + static_cast<float> (j) * step, q + static_cast<float> (j + 1) * step, j + 1 });
         }
 
-        // 2. Plus the gaps under every cord painted above (a paper casing around the upper one)
+        // 2. Plus the gaps under every cord painted above (a paper casing around the upper one).
+        //    Over a lower cord's latency ticks there is no gap: this cord is cased locally instead.
+        casings.clear();
         for (const auto& cross : run.crossings)
         {
-            if (cross.other >= n || rank (cross.other) <= rank (i) || runs[cross.other].length <= 0.0f)
+            if (cross.other >= n || runs[cross.other].length <= 0.0f)
                 continue;
-            if (wire.uncompensated && cross.t >= tickLo && cross.t <= tickHi)
+            if (pass.rank (geo, cross.other) < pass.rank (geo, i))
+            {
+                if (! strong && crossesTicks (geo, i, cross, z))
+                {
+                    const float half = std::min ((0.5f * pass.env[cross.other] + clearance) / std::max (std::abs (cross.sinAngle), 0.25f), 10.0f) / len;
+                    casings.push_back ({ cross.t - half, cross.t + half });
+                }
+                continue;
+            }
+            if (wire.uncompensated && cross.t >= ticks.lo && cross.t <= ticks.hi)
                 continue;  // the cord above is cased over the ticks instead
-            const auto& other = wires[cross.other];
-            const bool upperLifted = lifted[cross.other] != 0;
-            const float upper = envelope (other.style, s, audioWidth) + (upperLifted ? 0.75f : 0.0f);
-            const float half = CordGeometry::halfGap (upper, env, upperLifted ? liftedClearance : clearance, cross.sinAngle) / len;
+            const bool upperLifted = pass.lifted[cross.other] != 0;
+            const float half = CordGeometry::halfGap (pass.env[cross.other], env, upperLifted ? liftedClearance : clearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
         }
         CordGeometry::visibleSegments (hidden, visible);
@@ -167,6 +164,16 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
                 addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
             g.setStrokeColor (c.paper);
             g.setStrokeWidth (env + 2.0f * liftedClearance);
+            g.strokePath (strokes);
+        }
+        else if (! casings.empty())
+        {
+            strokes.clear();
+            for (const auto k : casings)
+                for (const auto v : visible)
+                    addRun (strokes, a, u, std::max (k.enter, v.enter) * len, std::min (k.exit, v.exit) * len, nullptr, 0);
+            g.setStrokeColor (c.paper);
+            g.setStrokeWidth (env + 2.0f * clearance);
             g.strokePath (strokes);
         }
 
@@ -234,33 +241,35 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
         {
             g.setStrokeColor (colour);
             g.setStrokeWidth (std::max (1.0f, s));
-            for (const float t : { -tickGap, tickGap })
+            for (const float t : { -ticks.gap, ticks.gap })
             {
-                const auto centre = b - u * (back + t);
-                g.strokeLine (centre + normal * tickHalf, centre - normal * tickHalf);
+                const auto centre = b - u * (ticks.back + t);
+                g.strokeLine (centre + normal * ticks.half, centre - normal * ticks.half);
             }
         }
 
         // Faded, without colour: a small hollow marker across long runs
-        if (wire.faded && ! strong && f.nonColor && len > 120.0f && visibleAt (visible, 0.5f))
-        {
-            const auto mid = a + u * (0.5f * len);
-            const float r = 2.5f * s;
-            g.setFillColor (c.paper);
-            g.fillEllipse (mid.getX() - r, mid.getY() - r, 2.0f * r, 2.0f * r);
-            g.setStrokeColor (colour);
-            g.setStrokeWidth (1.0f);
-            g.strokeEllipse (mid.getX() - r, mid.getY() - r, 2.0f * r, 2.0f * r);
-        }
+        const float r = 2.5f * s;
+        if (wire.faded && ! strong && f.nonColor && len > 120.0f)
+            if (const auto at = nearestVisible (visible, len, 0.5f * len, 2.0f * r + 4.0f, r + 2.0f))
+            {
+                const auto mid = a + u * *at;
+                g.setFillColor (c.paper);
+                g.fillEllipse (mid.getX() - r, mid.getY() - r, 2.0f * r, 2.0f * r);
+                g.setStrokeColor (colour);
+                g.setStrokeWidth (1.0f);
+                g.strokeEllipse (mid.getX() - r, mid.getY() - r, 2.0f * r, 2.0f * r);
+            }
 
-        // A box dragged over it: a check where the drop inserts, a cross where it can't
-        if (hovered && visibleAt (visible, 0.5f))
-        {
-            const auto mid = a + u * (0.5f * len) + normal * (7.0f * s);
-            g.setStrokeColor (colour);
-            g.setStrokeWidth (1.5f);
-            paintCheck (g, mid, 3.5f * s, allowed);
-        }
+        // A box dragged over it: a check where the drop inserts, a cross where it can't, on the
+        // visible stretch nearest the dragged box
+        if (hovered)
+            if (const auto at = nearestVisible (visible, len, dropTarget (fb, a, u, len), 4.0f, 5.0f * s))
+            {
+                g.setStrokeColor (colour);
+                g.setStrokeWidth (1.5f);
+                paintCheck (g, a + u * *at + normal * (7.0f * s), 3.5f * s, allowed);
+            }
     }
 }
 
@@ -268,7 +277,7 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
 void UnderpassBiome::paintBox (const BiomeFrame& f, const BoxPaintState& st) const
 {
     lastStamped = false;
-    if (st.ports != nullptr && faces->isReady())
+    if (st.ports != nullptr && masksFit (*st.ports) && faces->isReady())
     {
         const float z = f.zoom, zb = YuiStampCache::bucketFor (z);
         const int kb = YuiStampCache::bucketIndex (z);
@@ -276,15 +285,14 @@ void UnderpassBiome::paintBox (const BiomeFrame& f, const BoxPaintState& st) con
         const float canvasW = st.bounds.getWidth() / z, canvasH = st.bounds.getHeight() / z;
         const int connIn = maskOf (st.ports->inputs, true), connOut = maskOf (st.ports->outputs, true);
         const int modIn = maskOf (st.ports->inputs, false), modOut = maskOf (st.ports->outputs, false);
-        const int flags = (st.selected ? 1 : 0) | (st.box.error ? 2 : 0);
-        const YuiStampCache::Key key { { 1, std::lround (canvasW * 4.0f), std::lround (canvasH * 4.0f), st.box.numInputs, st.box.numOutputs,
-                                         modIn, modOut, connIn, connOut, flags, kb, std::lround (scale * 4.0f) } };
+        const auto key = YuiStampCache::faceKey (canvasW, canvasH, st.box.numInputs, st.box.numOutputs, modIn, modOut, connIn, connOut,
+                                                 YuiStampCache::faceFlags (st.selected, st.box.error), kb, scale);
         // Shadow (<= 2z), collars (2.5z out), brackets and the error badge (8.5 px up-left)
         const float margin = std::ceil (12.0f * std::max (1.0f, zb));
         lastStamped = faces->stamp (f.g, key, { canvasW * zb, canvasH * zb }, margin, st.bounds, [&] (yup::Component& comp)
         {
-            comp.setProperty ("z", zb);
-            comp.setProperty ("px", 1.0f / std::max (0.5f, scale));
+            comp.setProperty ("z", static_cast<double> (zb));
+            comp.setProperty ("px", static_cast<double> (1.0f / std::max (0.5f, scale)));
             comp.setProperty ("selected", st.selected);
             comp.setProperty ("error", st.box.error);
             comp.setProperty ("highContrast", f.highContrast);

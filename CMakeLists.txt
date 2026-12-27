@@ -186,6 +186,8 @@ if (TUBARIG_BUILD_APP)
     set (tubarig_yui_files
         app/ui/yui/drafting.yui
         app/ui/yui/underpass.yui
+        app/ui/yui/cut_paper.yui
+        app/ui/yui/night_garden.yui
         app/ui/yui/biome_sheet.yui)
     yup_add_yui_resources (TubaRigYui
         BASE_DIR "${CMAKE_CURRENT_LIST_DIR}/app/ui/yui"

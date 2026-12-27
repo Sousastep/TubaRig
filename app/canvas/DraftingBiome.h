@@ -7,6 +7,7 @@
 // copy of the same artwork paints them if YUI is unavailable. Cords, crossings, stems, ticks,
 // key caps and feedback are native.
 
+#include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
 #include "app/canvas/YuiStampCache.h"
 
@@ -38,6 +39,13 @@ public:
     {
         return highContrast ? 1.5f : (zoom < 0.75f ? 1.0f : (zoom >= 1.4f ? 1.75f : 1.25f));
     }
+    /** The top-left registration L (2.5s in, 3s arms, s = max (1, z)) meets the first inlet's tab
+        (always at the left, 3z deep): then it is left out, so it never reads as an extra pin. A
+        1 px tolerance counts a near touch. Mirrored in drafting.yui. */
+    static bool topLeftMarkHitsTerminal (int numInputs, float zoom) noexcept
+    {
+        return numInputs > 0 && 2.5f * std::max (1.0f, zoom) < 3.0f * zoom + 1.0f;
+    }
 
 private:
     void syncAppearance (const BiomeFrame&) const;
@@ -48,9 +56,8 @@ private:
     yup::Font font;
     mutable bool lastStamped = false;
     mutable std::int64_t nativeFaces = 0;
-    mutable std::vector<CordGeometry::Interval> hidden, visible;
-    mutable std::vector<CordGeometry::Index> paintOrder;
-    mutable std::vector<char> lifted;
+    mutable std::vector<CordGeometry::Interval> hidden, visible, casings;
+    mutable biomepaint::CordPass pass;
     mutable yup::Path strokes;
 };
 

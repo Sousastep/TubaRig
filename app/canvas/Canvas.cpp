@@ -1280,7 +1280,15 @@ void Canvas::paintBiomeContent (yup::Graphics& g)
 
     // 1. Surface, 2. cords with their crossings, stems and ticks
     r.paintSurface (frame, { getLocalBounds() });
-    r.paintCords (frame, geometry, CordFeedback { selectedCord, tracedCord, hoverCords, dropCords });
+    std::optional<yup::Rectangle<float>> dropBox;
+    if (! hoverCords.empty())
+    {
+        if (previewLabel.has_value())
+            dropBox = previewBounds();
+        else if (interaction == Interaction::draggingBoxes && dragStart.size() == 1)
+            dropBox = boxScreenBounds (boxes[static_cast<std::size_t> (dragStart.front().first)]);
+    }
+    r.paintCords (frame, geometry, CordFeedback { selectedCord, tracedCord, hoverCords, dropCords, dropBox });
 
     // 3. Flash glows under the boxes, 4. faces, terminals, labels, key caps and extras in box order
     paintGlows (g);

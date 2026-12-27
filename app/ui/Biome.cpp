@@ -27,13 +27,14 @@ std::function<void()> onChange;
 Id active() noexcept { return current; }
 Id saved() noexcept { return persisted; }
 const BiomeColors& colors() noexcept { return resolved; }
+BiomeColors colorsFor (Id id, theme::Mode mode) { return fromHex (paletteFor (id, mode)); }
 std::uint64_t appearanceRevision() noexcept { return revision; }
 void setChangeCallback (std::function<void()> cb) { onChange = std::move (cb); }
 void clearChangeCallback() { onChange = {}; }
 
 void themeChanged()
 {
-    resolved = fromHex (paletteFor (current, theme::mode()));
+    resolved = colorsFor (current, theme::mode());
     ++revision;
     if (onChange)
         onChange();

@@ -43,7 +43,9 @@ drawing DraftingFace {
     // ==== Drafting corner marks: two small Ls, top left and bottom right, inside the outline
     let m: 2.5 * s;
     let arm: 3 * s;
-    path { id: markTopLeft; visible: marks;
+    // Left out where it meets the first inlet's tab (DraftingBiome::topLeftMarkHitsTerminal)
+    let markHitsTerminal: numInputs > 0 && m < 3 * z + 1;
+    path { id: markTopLeft; visible: marks && ! markHitsTerminal;
            data: path ().moveTo (m, m + arm).lineTo (m, m).lineTo (m + arm, m);
            fill: none; stroke: palette.detail; strokeWidth: 0.75; }
     path { id: markBottomRight; visible: marks;

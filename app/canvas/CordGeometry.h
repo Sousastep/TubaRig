@@ -51,6 +51,9 @@ public:
     const auto& order() const noexcept { return sorted; }
     const auto& cords() const noexcept { return wires; }
     const auto& boxIndices() const noexcept { return indices; }
+    const auto& boxes() const noexcept { return nodes; }
+    /** Bumped by every rebuild() (cords, ports or box sizes may have changed; updateBoxes only moves). */
+    std::size_t rebuildCount() const noexcept { return rebuilds; }
 
     static float halfGap (float upper, float lower, float clearance, float sinAngle) noexcept
     {
@@ -76,6 +79,7 @@ public:
 
     void rebuild (std::vector<Box> boxes, std::vector<Cord> cords, float terminalGuard = 4.0f)
     {
+        ++rebuilds;
         nodes = std::move (boxes);
         wires = std::move (cords);
         guard = std::max (0.0f, terminalGuard);
@@ -180,6 +184,7 @@ private:
     std::vector<Run> paths;
     std::vector<Index> sorted;
     float guard = 4;
+    std::size_t rebuilds = 0;
 
     void prune (Cell cell, const Bucket& bucket)
     {

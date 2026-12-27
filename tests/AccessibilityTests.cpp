@@ -99,11 +99,15 @@ TEST (Biome, Registry)
         EXPECT_TRUE (keys.insert (d.key).second);
         EXPECT_STREQ (toString (d.id), d.key);
         EXPECT_EQ (fromString (d.key), d.id);
-        EXPECT_EQ (available (d.id), d.id == Id::pd || d.id == Id::drafting || d.id == Id::underpass);
+        EXPECT_EQ (available (d.id), d.id != Id::loom);
         EXPECT_EQ (resolveAvailable (d.id), d.available ? d.id : Id::pd);
     }
     EXPECT_EQ (keys, (std::set<std::string> { "pd", "drafting", "underpass", "cut-paper", "night-garden", "loom" }));
     EXPECT_EQ (fromString ("other"), Id::pd);
+    for (const auto* key : { "pd", "drafting", "underpass", "cut-paper", "night-garden" })
+        EXPECT_TRUE (available (fromString (key))) << key;
+    EXPECT_FALSE (available (Id::loom));
+    EXPECT_EQ (resolveAvailable (Id::loom), Id::pd);
 }
 
 TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
@@ -117,7 +121,7 @@ TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
     ASSERT_TRUE (prefs.replaceWithText (original));
     EXPECT_EQ (loadSettingsFromDir (dir).id, Id::pd);
     EXPECT_FALSE (file.existsAsFile());
-    for (auto id : { Id::drafting, Id::underpass, Id::pd })
+    for (auto id : { Id::drafting, Id::underpass, Id::cutPaper, Id::nightGarden, Id::pd })
     {
         EXPECT_TRUE (saveSettingsToDir (dir, { id }));
         EXPECT_EQ (loadSettingsFromDir (dir).id, id);
@@ -127,7 +131,6 @@ TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
                              R"({"schemaVersion":1,"biome":"drafting"}{})",
                              R"({"schemaVersion":1,"biome":"drafting",})",
                              R"({"schemaVersion":1,"biome":"unknown"})",
-                             R"({"schemaVersion":1,"biome":"cut-paper"})",
                              R"({"schemaVersion":1,"biome":"loom"})",
                              R"({"schemaVersion":2,"biome":"drafting"})",
                              R"({"schemaVersion":"1","biome":"drafting"})",
@@ -143,7 +146,7 @@ TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
 
 TEST (Biome, HighContrastOnPaperAndFace)
 {
-    for (auto id : { Id::drafting, Id::underpass })
+    for (auto id : { Id::drafting, Id::underpass, Id::cutPaper, Id::nightGarden, Id::loom })
     {
         const auto p = paletteFor (id, theme::Mode::highContrast);
         EXPECT_EQ (p.paper, 0xff070c12u);
@@ -159,5 +162,47 @@ TEST (Biome, HighContrastOnPaperAndFace)
             EXPECT_GE (theme::contrastRatio (p.idle, bg), 3.0);
         }
     }
+}
+TEST (Biome, OrdinaryPalettesReadable)
+{
+    // step3-codex-review-and-specs.md §2.1: ink, detail and error >= 4.5:1 on paper and face in
+    // Light and Dark, and on Cut Paper's category fills
+    for (auto id : { Id::cutPaper, Id::nightGarden, Id::loom })
+        for (auto mode : { theme::Mode::light, theme::Mode::dark })
+        {
+            const auto p = paletteFor (id, mode);
+            EXPECT_EQ (p.focus, p.ink);
+            for (auto bg : { p.paper, p.face })
+                for (auto fg : { p.ink, p.detail, p.error })
+                    EXPECT_GE (theme::contrastRatio (fg, bg), 4.5) << toString (id);
+        }
+    for (auto mode : { theme::Mode::light, theme::Mode::dark })
+    {
+        const auto p = paletteFor (Id::cutPaper, mode);
+        EXPECT_EQ (paperCategoryFill (PaperCategory::processor, mode), p.face);
+        for (auto cat : { PaperCategory::source, PaperCategory::target, PaperCategory::modulator, PaperCategory::io })
+            for (auto fg : { p.ink, p.detail, p.error })
+                EXPECT_GE (theme::contrastRatio (fg, paperCategoryFill (cat, mode)), 4.5);
+    }
+    for (auto cat : { PaperCategory::processor, PaperCategory::source, PaperCategory::target, PaperCategory::modulator, PaperCategory::io })
+        EXPECT_EQ (paperCategoryFill (cat, theme::Mode::highContrast), 0xff0b131du);
+}
+
+TEST (Biome, PaperCategoryFromTypeAndPorts)
+{
+    using P = PaperCategory;
+    EXPECT_EQ (paperCategory ("Input", 0, 2, {}), P::io);
+    EXPECT_EQ (paperCategory ("Output", 2, 0, {}), P::io);
+    EXPECT_EQ (paperCategory ("Target", 1, 0, {}), P::target);
+    EXPECT_EQ (paperCategory ("LFO", 0, 2, { true, true }), P::modulator);    // all-mod outputs, no inputs
+    EXPECT_EQ (paperCategory ("LFO", 1, 1, { true }), P::modulator);
+    EXPECT_EQ (paperCategory ("Compressor", 2, 2, { false, true }), P::processor);  // an auxiliary mod outlet
+    EXPECT_EQ (paperCategory ("Stick", 0, 4, {}), P::source);
+    EXPECT_EQ (paperCategory ("Button", 0, 3, { false, false, false }), P::source);
+    EXPECT_EQ (paperCategory ("SplitAxes", 1, 6, {}), P::processor);
+    EXPECT_EQ (paperCategory ("Deadzone", 1, 2, {}), P::processor);
+    EXPECT_EQ (paperCategory ("VFX Send", 2, 0, {}), P::target);
+    EXPECT_EQ (paperCategory ("Mystery", 0, 0, {}), P::processor);
+    EXPECT_EQ (paperCategory ("LFO", 0, 2, { true }), P::source);  // fewer flags than outlets: not all-mod
 }
 } // namespace tubarig::biome

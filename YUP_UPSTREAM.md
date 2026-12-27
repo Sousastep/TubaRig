@@ -281,3 +281,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: a canvas that paints many objects in one `paint()` (no child per object, as AudioGraphComponent and TubaRig's Canvas do) can reuse one proxy Component and its DrawingStyle per object. `DrawingStyle::paint` ends with `filterSources[i].trim (paintSerial)`, so each object's filtered layer replaces the previous one's raster: 14 858 rasters redrawn in 5 s for 50 boxes (one per box per frame), 15.1 ms mean paint against 6.2 ms with one proxy per box. One proxy + style per object keeps one raster each, but costs a Component and its property storage per object, and a continuous zoom still re-evaluates everything every frame.
 - Our workaround: one proxy per box, or rendering faces once into `GpuCanvas` textures keyed by size/state/zoom (the spike's `cached` mode).
 - Suggested message: Would you consider a way to paint a drawing for many instances from one style (keyed evaluation state / rasters, e.g. `paint (g, theme, component, instanceKey)`), or a documented helper that caches a drawing's picture per size and property set?
+
+## Path::quadTo takes the end point first, cubicTo the control points first
+- Kind: bug (API inconsistency, also in YUI `path ().quadTo`)
+- Status: open (Biomes Step 3B)
+- Upstream? yes
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: `Path::quadTo (x, y, x1, y1)` ends at (x, y) with control (x1, y1) (yup_Path.cpp), while `cubicTo (x, y, x1, y1, x2, y2)` takes both controls first and ends at (x2, y2), as SVG and JUCE do for both. The YUI path builder inherits this, so `quadTo (control, end)` written as in SVG draws a different curve without any warning (night_garden.yui's buds were drawn that way at first).
+- Our workaround: night_garden.yui writes quadTo end-first, with a comment.
+- Suggested message: Could `quadTo` take the control point first (like `cubicTo`, SVG's Q and JUCE's `quadraticTo`), or at least name/document the order clearly?

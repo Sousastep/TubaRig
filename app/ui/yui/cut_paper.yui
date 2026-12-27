@@ -1,0 +1,182 @@
+// TubaRig Biomes, Step 3B: the Cut Paper object face (build/biome-evidence/step3-codex-review-and-specs.md §3).
+// A paper collage: warm stock, crisp scissor cuts, two flat layers. Every block category has its
+// own silhouette inside the box's exact bounds, so a monochrome overview still tells them apart:
+// processor square, source with both upper corners clipped, target with both lower corners
+// clipped, modulator with all four clipped, input/output with a step cut into the middle of
+// each side. Corner depth d = min (4z, 0.2 h); I/O steps 2.5z deep and 6z high (>= 2z clear
+// of the 5z text inset). Layers: a flat recess-coloured backing offset (1.5z, 2z), the opaque
+// category face, a 1s inside outline, a 1.25s lower edge strip, and at close-up a fine inner
+// cut line. Ports are slots cut into the stock: a hollow slot when empty, a solid tab with a
+// narrow notch when connected, a diamond punch for modulation. No blur, texture or rotation.
+//
+// Visuals: the silhouettes stay, every category takes the neutral face and the backing goes
+// (the bell preview owns the colour). High Contrast: the HC face for all five, the silhouettes,
+// a 1.25 px white outline and a hard white lower edge 1 px below the face (broken at outlets).
+//
+// The host (app/canvas/CutPaperBiome.cpp) renders it through YuiStampCache into textures, once
+// per box width, state, category, LOD, ports and zoom bucket. The component is the box's screen
+// rectangle at the bucket zoom `z`; everything below is in screen pixels. Labels, cables, key
+// caps, hit tests and live overlays stay native C++.
+//
+// Colours are custom palette colours set by the host (CutPaperBiome::paletteFor) and by the
+// palettes of biome_sheet.yui: paper, face, ink, detail, edge, selection, focus, error, mod,
+// socket, recess, valid, catSource, catTarget, catModulator, catIo. A misspelt name reads
+// transparent: keep them in step.
+
+drawing CutPaperFace {
+    property z: number = 1;                     // screen px per canvas unit (the zoom bucket)
+    property px: number = 0.5;                  // one physical pixel in screen px (1 / display scale)
+    property selected: boolean = false;
+    property error: boolean = false;
+    property highContrast: boolean = false;      // geometry only: flat fills, white edges
+    property nonColor: boolean = false;          // Differentiate Without Color: shapes, not hue
+    property visuals: boolean = false;           // the Visuals canvas: neutral faces, no backing
+    property category: integer = 0;              // 0 processor, 1 source, 2 target, 3 modulator, 4 io
+    property lod: integer = 1;                   // 0 overview (< 0.75), 1 normal, 2 close-up (>= 1.45): from the real zoom
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;             // bit i set: inlet i is a modulation port
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;            // bit i set: inlet i has a cord
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;         // tool sheets only: the app draws its own text
+    property label: string = "";
+    property labelFont: font = defaultFont;
+
+    let s: max (1, z);
+    let w: bounds.width;
+    let h: bounds.height;
+    let soft: ! highContrast;
+
+    // ==== The silhouette: clipped corners per category, the I/O step cut. One polygon whose
+    //      unused corners and steps have zero depth (kept as plain points, no zero-length cuts)
+    let d: min (4 * z, 0.2 * h);
+    let cutTop: category == 1 || category == 3;
+    let cutBottom: category == 2 || category == 3;
+    let io: category == 4;
+    let dt: cutTop ? d : 0;
+    let db: cutBottom ? d : 0;
+    let st: io ? 2.5 * z : 0;
+    let sy0: h * 0.5 - 3 * z;
+    let sy1: h * 0.5 + 3 * z;
+    let squareShape: path ().moveTo (0, 0).lineTo (w, 0).lineTo (w, h).lineTo (0, h).close ();
+    let clippedShape: path ().moveTo (dt, 0).lineTo (w - dt, 0).lineTo (w, dt).lineTo (w, h - db).lineTo (w - db, h).lineTo (db, h).lineTo (0, h - db).lineTo (0, dt).close ();
+    let ioShape: path ().moveTo (0, 0).lineTo (w, 0).lineTo (w, sy0).lineTo (w - st, sy0).lineTo (w - st, sy1).lineTo (w, sy1)
+                        .lineTo (w, h).lineTo (0, h).lineTo (0, sy1).lineTo (st, sy1).lineTo (st, sy0).lineTo (0, sy0).close ();
+
+    let fillColor: (highContrast || visuals || category == 0) ? palette.face
+                 : (category == 1 ? palette.catSource
+                 : (category == 2 ? palette.catTarget
+                 : (category == 3 ? palette.catModulator : palette.catIo)));
+    let edgeColor: selected ? palette.selection : (error ? palette.error : palette.edge);
+    let edgeW: highContrast ? 1.25 : ((selected || error) ? 1.5 : 1);
+
+    // ==== 1. The flat backing layer, offset (1.5z, 2z) right and down (never more than 2z, so the
+    //      editors' meters and readouts stay clear). Not at overview, in HC or on the Visuals canvas.
+    let backing: soft && ! visuals && lod >= 1;
+    let bx: min (1.5 * z, 2 * z);
+    let by: min (2 * z, 2 * z);
+    path { id: backingSquare; visible: backing && ! io && ! cutTop && ! cutBottom; data: squareShape.transformed (transform.translation (bx, by)); fill: palette.recess; }
+    path { id: backingClipped; visible: backing && (cutTop || cutBottom); data: clippedShape.transformed (transform.translation (bx, by)); fill: palette.recess; }
+    path { id: backingIo; visible: backing && io; data: ioShape.transformed (transform.translation (bx, by)); fill: palette.recess; }
+
+    // ==== 2. The opaque category face and 3. its inside outline
+    rect { id: face; visible: ! io && ! cutTop && ! cutBottom; bounds: bounds; fill: palette.face; }
+    rect { id: faceTint; visible: ! io && ! cutTop && ! cutBottom; bounds: bounds; fill: fillColor; }
+    path { id: faceClipped; visible: cutTop || cutBottom; data: clippedShape; fill: fillColor; }
+    path { id: faceIo; visible: io; data: ioShape; fill: fillColor; }
+    rect { id: edge; visible: ! io && ! cutTop && ! cutBottom; bounds: bounds.reduced (edgeW * 0.5); fill: none; stroke: edgeColor; strokeWidth: edgeW; }
+    path { id: edgeClipped; visible: cutTop || cutBottom; data: clippedShape; fill: none; stroke: edgeColor; strokeWidth: edgeW; strokePosition: inside; join: miter; }
+    path { id: edgeIo; visible: io; data: ioShape; fill: none; stroke: edgeColor; strokeWidth: edgeW; strokePosition: inside; join: miter; }
+
+    // ==== 4. The crisp lower edge strip (1.25s) along the bottom between the corners, and at
+    //      close-up a fine inner cut line above the outlets' band, away from the ports
+    let strip: 1.25 * s;
+    rect { id: lowerStrip; visible: soft && lod >= 1; bounds: rect (db + edgeW, h - edgeW - strip, w - 2 * db - 2 * edgeW, strip); fill: palette.edge.withAlpha (0.55); }
+    line { id: innerCut; visible: soft && lod >= 2; from: point (5 * z, h - 3.75 * z); to: point (w - 5 * z, h - 3.75 * z);
+           stroke: palette.edge.withAlpha (0.35); strokeWidth: 0.75; cap: butt; }
+
+    // ==== High Contrast: a hard white lower edge 1 px of paper below the face, broken where an
+    //      outlet's cord leaves so it never merges with one
+    let hcY: h + 1 + 0.625;
+    let span: w - 9 * z;
+    repeat i in 0 .. numOutputs + 1 {
+        let gapHalf: numOutputs <= 1 ? 5.5 * z : min (5.5 * z, span / (numOutputs - 1.0) * 0.5);
+        let xPrev: i == 0 ? db : (numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * (i - 1) / (numOutputs - 1.0)) + gapHalf;
+        let xNext: i == numOutputs ? w - db : (numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0)) - gapHalf;
+        line { visible: highContrast && xNext - xPrev > 1; from: point (xPrev, hcY); to: point (xNext, hcY);
+               stroke: palette.ink; strokeWidth: 1.25; cap: butt; }
+    }
+
+    // ==== Error: a second inside rim, and a badge in the gutter above the top-left corner
+    let inner: 2.5 * s;
+    let ix: max (max (inner, max (dt, db) * 0.6 + inner * 0.5), io ? st + 1.5 * s : 0);
+    rect { id: errorInner; visible: error; bounds: rect (ix, inner, w - 2 * ix, h - 2 * inner);
+           fill: none; stroke: palette.error; strokeWidth: highContrast ? 1.25 : 1; }
+    let badge: 7 * s;
+    rect { id: errorBadge; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge - 1.5 * s, -badge - 1.5 * s, badge, badge); fill: palette.error; }
+    rect { id: errorBang; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge * 0.5 - 1.5 * s - 0.75 * s, -badge - 1.5 * s + 1.2 * s, 1.5 * s, badge * 0.38); fill: palette.face; }
+    rect { id: errorDot; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge * 0.5 - 1.5 * s - 0.75 * s, -1.5 * s - 2.4 * s, 1.5 * s, 1.4 * s); fill: palette.face; }
+
+    // ==== Selection: four 5 px square corner brackets, outside the backing's 2z
+    let o: max (2, 2 * z + 1);
+    let b: 5;
+    let r: w + o;
+    let dd: h + o;
+    path { id: brackets; visible: selected;
+           data: path ()
+               .moveTo (-o, -o + b).lineTo (-o, -o).lineTo (-o + b, -o)
+               .moveTo (r - b, -o).lineTo (r, -o).lineTo (r, -o + b)
+               .moveTo (r, dd - b).lineTo (r, dd).lineTo (r - b, dd)
+               .moveTo (-o + b, dd).lineTo (-o, dd).lineTo (-o, dd - b);
+           fill: none; stroke: palette.selection; strokeWidth: 1.5; cap: square; }
+
+    // ==== Slots, placed exactly as the canvas places its ports: 9z x 3z inside the edge, narrowed
+    //      to the port pitch less one physical pixel. Empty: a hollow slot showing the paper under
+    //      the stock. Connected: a solid tab with a narrow notch in its outer edge (none at
+    //      overview). Modulation: a diamond punch, hollow when empty.
+    let tabH: 3 * z;
+    let hollowW: highContrast ? 1.25 : max (0.75, min (1, tabH * 0.34));
+    let notched: lod >= 1;
+
+    repeat i in 0 .. numInputs {
+        let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+        let pitch: numInputs <= 1 ? 9 * z : span / (numInputs - 1.0);
+        let tw: max (px, min (9 * z, pitch - px));
+        let isMod: int (modInMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connInMask / pow (2, i)) % 2 == 1;
+        let half: max (px, min (3 * z, (pitch - px) * 0.5));
+        let nw: max (px, min (1.2 * z, tw * 0.2));
+        rect { visible: ! isMod; bounds: rect (x - tw * 0.5, 0, tw, tabH); fill: isOn ? palette.socket : palette.paper; }
+        rect { visible: ! isMod && ! isOn; bounds: rect (x - tw * 0.5, 0, tw, tabH).reduced (hollowW * 0.5);
+               fill: none; stroke: palette.socket; strokeWidth: hollowW; }
+        rect { visible: ! isMod && isOn && notched; bounds: rect (x - nw * 0.5, 0, nw, tabH * 0.5); fill: fillColor; }
+        path { visible: isMod;
+               data: path ().moveTo (x, 1.5 * z - half).lineTo (x + half, 1.5 * z).lineTo (x, 1.5 * z + half).lineTo (x - half, 1.5 * z).close ();
+               fill: isOn ? palette.mod : palette.paper; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+    }
+    repeat i in 0 .. numOutputs {
+        let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+        let pitch: numOutputs <= 1 ? 9 * z : span / (numOutputs - 1.0);
+        let tw: max (px, min (9 * z, pitch - px));
+        let isMod: int (modOutMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connOutMask / pow (2, i)) % 2 == 1;
+        let half: max (px, min (3 * z, (pitch - px) * 0.5));
+        let nw: max (px, min (1.2 * z, tw * 0.2));
+        let cy: h - 1.5 * z;
+        rect { visible: ! isMod; bounds: rect (x - tw * 0.5, h - tabH, tw, tabH); fill: isOn ? palette.socket : palette.paper; }
+        rect { visible: ! isMod && ! isOn; bounds: rect (x - tw * 0.5, h - tabH, tw, tabH).reduced (hollowW * 0.5);
+               fill: none; stroke: palette.socket; strokeWidth: hollowW; }
+        rect { visible: ! isMod && isOn && notched; bounds: rect (x - nw * 0.5, h - tabH * 0.5, nw, tabH * 0.5); fill: fillColor; }
+        path { visible: isMod;
+               data: path ().moveTo (x, cy - half).lineTo (x + half, cy).lineTo (x, cy + half).lineTo (x - half, cy).close ();
+               fill: isOn ? palette.mod : palette.paper; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+    }
+
+    // ==== Only for sheets rendered by yup_yui_tool: the app draws JetBrains Mono natively
+    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: centerLeft;
+           font: labelFont.withHeight (12 * z); fill: (error && ! highContrast) ? palette.error : palette.ink; }
+}

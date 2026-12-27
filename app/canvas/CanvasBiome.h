@@ -58,6 +58,9 @@ struct CordFeedback
 {
     int selected = -1, traced = -1;
     std::span<const int> hoverCords {}, dropCords {};
+    /** While hoverCords isn't empty: the screen rectangle of what is dragged over them (a box or a
+        palette preview), so the drop marker can sit on the visible part nearest it. */
+    std::optional<yup::Rectangle<float>> dropBox {};
 };
 
 struct KeyCapState

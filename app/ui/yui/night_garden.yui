@@ -1,0 +1,140 @@
+// TubaRig Biomes, Step 3B: the Night Garden object face (build/biome-evidence/step3-codex-review-and-specs.md §4).
+// A botanical drawing of a signal network: each block a small specimen label, its sockets buds.
+// An opaque face whose upper-left and lower-right corners are rounded 4z and the other two 1.5z
+// (the asymmetry stays at every zoom), a 1s inside outline and, at close-up, a short curved vein
+// in the right margin above the lower-right corner (clear of the text and the ports). Sockets
+// are buds: a rounded body 3z into the face and a tip 1.5z out, at most 6z wide (the port pitch
+// less a physical pixel); opaque face inside when empty, solid when connected. Modulation
+// sockets are pointed four-sided seeds. In Dark a connected socket gets one faint aura of its
+// pigment (12 %); never in Light, High Contrast or on the Visuals canvas, and never a blur.
+// High Contrast keeps the asymmetric contour, the buds and seeds, with 1.25 px white outlines.
+//
+// The host (app/canvas/NightGardenBiome.cpp) renders it through YuiStampCache into textures, once
+// per box width, state, LOD, ports and zoom bucket. The component is the box's screen rectangle
+// at the bucket zoom `z`; everything below is in screen pixels. Labels, stems, flares, key caps,
+// hit tests and live overlays stay native C++.
+//
+// Colours are custom palette colours set by the host (NightGardenBiome::paletteFor) and by the
+// palettes of biome_sheet.yui: paper, face, ink, detail, edge, selection, focus, error, mod,
+// socket, recess, valid. A misspelt name reads transparent: keep them in step.
+// Note: path quadTo takes the END point first, then the control point (YUP's Path::quadTo), while
+// cubicTo takes both control points first and the end last (YUP_UPSTREAM.md).
+
+drawing NightGardenFace {
+    property z: number = 1;                     // screen px per canvas unit (the zoom bucket)
+    property px: number = 0.5;                  // one physical pixel in screen px (1 / display scale)
+    property selected: boolean = false;
+    property error: boolean = false;
+    property highContrast: boolean = false;      // geometry only: no aura, white outlines
+    property nonColor: boolean = false;          // Differentiate Without Color: shapes, not hue
+    property visuals: boolean = false;           // the Visuals canvas: no aura or ornament
+    property lod: integer = 1;                   // 0 overview (< 0.75), 1 normal, 2 close-up (>= 1.45): from the real zoom
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;             // bit i set: inlet i is a modulation port
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;            // bit i set: inlet i has a cord
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;         // tool sheets only: the app draws its own text
+    property label: string = "";
+    property labelFont: font = defaultFont;
+
+    let s: max (1, z);
+    let w: bounds.width;
+    let h: bounds.height;
+    let soft: ! highContrast;
+    let big: min (4 * z, h * 0.5);
+    let small: min (1.5 * z, h * 0.5);
+    let edgeW: highContrast ? 1.25 : ((selected || error) ? 1.5 : 1);
+    let edgeColor: selected ? palette.selection : (error ? palette.error : palette.edge);
+
+    // ==== The specimen label: opaque, asymmetrically rounded, a crisp inside outline
+    rect { id: face; bounds: bounds; topLeftRadius: big; bottomRightRadius: big; topRightRadius: small; bottomLeftRadius: small; fill: palette.face; }
+    rect { id: edge; bounds: bounds.reduced (edgeW * 0.5);
+           topLeftRadius: max (0, big - edgeW * 0.5); bottomRightRadius: max (0, big - edgeW * 0.5);
+           topRightRadius: max (0, small - edgeW * 0.5); bottomLeftRadius: max (0, small - edgeW * 0.5);
+           fill: none; stroke: edgeColor; strokeWidth: edgeW; }
+
+    // ==== Close-up: a short curved vein in the right margin, ending above the lower-right corner
+    path { id: vein; visible: lod >= 2 && ! visuals;
+           data: path ().moveTo (w - 2 * z, h - 11 * z).quadTo (w - 3.4 * z, h - 4.2 * z, w - 1.4 * z, h - 6.5 * z);
+           fill: none; stroke: highContrast ? palette.detail : palette.edge.withAlpha (0.6); strokeWidth: 0.75; cap: round; }
+
+    // ==== Error: a second inside rim, and a badge in the gutter above the top-left corner
+    let inner: 2.5 * s;
+    rect { id: errorInner; visible: error; bounds: bounds.reduced (inner);
+           topLeftRadius: max (0, big - inner); bottomRightRadius: max (0, big - inner); topRightRadius: 0; bottomLeftRadius: 0;
+           fill: none; stroke: palette.error; strokeWidth: highContrast ? 1.25 : 1; }
+    let badge: 7 * s;
+    rect { id: errorBadge; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge - 1.5 * s, -badge - 1.5 * s, badge, badge); cornerRadius: 2 * s; fill: palette.error; }
+    rect { id: errorBang; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge * 0.5 - 1.5 * s - 0.75 * s, -badge - 1.5 * s + 1.2 * s, 1.5 * s, badge * 0.38); fill: palette.face; }
+    rect { id: errorDot; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge * 0.5 - 1.5 * s - 0.75 * s, -1.5 * s - 2.4 * s, 1.5 * s, 1.4 * s); fill: palette.face; }
+
+    // ==== Selection: four 5 px rounded corner brackets 2 px outside the outline (outside the
+    //      buds' 1.5z tips too)
+    let o: max (2, 1.5 * z + 1);
+    let b: 5;
+    let r: w + o;
+    let d: h + o;
+    path { id: brackets; visible: selected;
+           data: path ()
+               .moveTo (-o, -o + b).lineTo (-o, -o).lineTo (-o + b, -o)
+               .moveTo (r - b, -o).lineTo (r, -o).lineTo (r, -o + b)
+               .moveTo (r, d - b).lineTo (r, d).lineTo (r - b, d)
+               .moveTo (-o + b, d).lineTo (-o, d).lineTo (-o, d - b);
+           fill: none; stroke: palette.selection; strokeWidth: 1.5; cap: round; join: round; }
+
+    // ==== Buds and seeds, centred on the canvas's port anchors (the face's top and bottom edge).
+    //      Body 3z into the face, tip 1.5z out; width <= 6z and the pitch less a physical pixel.
+    let span: w - 9 * z;
+    let depth: 3 * z;
+    let tip: 1.5 * z;
+    let rimW: highContrast ? 1.25 : max (0.75, min (1, z * 0.9));
+    let aura: soft && ! visuals && palette.dark && lod >= 1;
+
+    repeat i in 0 .. numInputs {
+        let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+        let pitch: numInputs <= 1 ? 9 * z : span / (numInputs - 1.0);
+        let half: max (px, min (6 * z, pitch - px)) * 0.5;
+        let isMod: int (modInMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connInMask / pow (2, i)) % 2 == 1;
+        let pigment: isMod ? palette.mod : palette.socket;
+        circle { visible: aura && isOn; center: point (x, 0.6 * z); radius: half + 1.4 * z; fill: pigment.withAlpha (0.12); }
+        path { visible: ! isMod;
+               data: path ().moveTo (x, -tip)
+                   .quadTo (x + half, 0.9 * z, x + half, -0.3 * z)
+                   .cubicTo (x + half, 2.3 * z, x + half * 0.55, depth, x, depth)
+                   .cubicTo (x - half * 0.55, depth, x - half, 2.3 * z, x - half, 0.9 * z)
+                   .quadTo (x, -tip, x - half, -0.3 * z).close ();
+               fill: isOn ? palette.socket : palette.face; stroke: palette.socket; strokeWidth: rimW; strokePosition: inside; }
+        path { visible: isMod;
+               data: path ().moveTo (x, -tip).lineTo (x + half * 0.85, 0.75 * z).lineTo (x, depth).lineTo (x - half * 0.85, 0.75 * z).close ();
+               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: rimW; strokePosition: inside; join: miter; }
+    }
+    repeat i in 0 .. numOutputs {
+        let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+        let pitch: numOutputs <= 1 ? 9 * z : span / (numOutputs - 1.0);
+        let half: max (px, min (6 * z, pitch - px)) * 0.5;
+        let isMod: int (modOutMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connOutMask / pow (2, i)) % 2 == 1;
+        let pigment: isMod ? palette.mod : palette.socket;
+        circle { visible: aura && isOn; center: point (x, h - 0.6 * z); radius: half + 1.4 * z; fill: pigment.withAlpha (0.12); }
+        path { visible: ! isMod;
+               data: path ().moveTo (x, h + tip)
+                   .quadTo (x + half, h - 0.9 * z, x + half, h + 0.3 * z)
+                   .cubicTo (x + half, h - 2.3 * z, x + half * 0.55, h - depth, x, h - depth)
+                   .cubicTo (x - half * 0.55, h - depth, x - half, h - 2.3 * z, x - half, h - 0.9 * z)
+                   .quadTo (x, h + tip, x - half, h + 0.3 * z).close ();
+               fill: isOn ? palette.socket : palette.face; stroke: palette.socket; strokeWidth: rimW; strokePosition: inside; }
+        path { visible: isMod;
+               data: path ().moveTo (x, h + tip).lineTo (x + half * 0.85, h - 0.75 * z).lineTo (x, h - depth).lineTo (x - half * 0.85, h - 0.75 * z).close ();
+               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: rimW; strokePosition: inside; join: miter; }
+    }
+
+    // ==== Only for sheets rendered by yup_yui_tool: the app draws JetBrains Mono natively
+    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: centerLeft;
+           font: labelFont.withHeight (12 * z); fill: (error && ! highContrast) ? palette.error : palette.ink; }
+}

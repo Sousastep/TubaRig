@@ -15,6 +15,7 @@
 #include <yup_gui_markup/yup_gui_markup.h>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <list>
@@ -33,6 +34,27 @@ public:
         std::array<std::int64_t, 12> v {};
         bool operator== (const Key& other) const noexcept { return v == other.v; }
     };
+
+    /** v[0] of every key: what kind of stamp it is, so a drawing's faces and the native tiles
+        sharing its cache never collide. A biome adding another kind takes the next number. */
+    enum Kind : std::int64_t { faceKind = 1, tileKind = 2 };
+
+    /** A face's state word (step3-codex-review-and-specs.md §2.2): selected | error << 1 |
+        category << 2 (3 bits) | lod << 5 (2 bits) | visuals << 7. Pick the LOD from the actual
+        zoom (not the bucket) so a bucket spanning a threshold never reuses the wrong artwork. */
+    static constexpr std::int64_t faceFlags (bool selected, bool error, int category = 0, int lod = 0, bool visuals = false) noexcept
+    {
+        return (selected ? 1 : 0) | (error ? 2 : 0) | ((category & 7) << 2) | ((lod & 3) << 5) | ((visuals ? 1 : 0) << 7);
+    }
+
+    /** The key of a box face: its canvas size (quarter units), ports, port masks, faceFlags, the
+        zoom bucket and the device scale (quarters). One layout for every biome's faces. */
+    static Key faceKey (float canvasW, float canvasH, int numInputs, int numOutputs, int modIn, int modOut,
+                        int connIn, int connOut, std::int64_t flags, int bucket, float scale) noexcept
+    {
+        return { { faceKind, std::lround (canvasW * 4.0f), std::lround (canvasH * 4.0f), numInputs, numOutputs,
+                   modIn, modOut, connIn, connOut, flags, bucket, std::lround (scale * 4.0f) } };
+    }
 
     /** The drawing named `drawingName` in the embedded resource `resource` ("drafting.yui"). It
         is loaded and compiled on first use; nothing reads the source tree. */

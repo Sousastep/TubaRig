@@ -20,6 +20,9 @@ struct BiomeColors
 Id active() noexcept;
 Id saved() noexcept;
 const BiomeColors& colors() noexcept;
+/** The palette `id` would have in `mode`, without touching the active biome or its revision (the
+    Gallery's previews). Pure: any id, available or not, gets its own palette. */
+BiomeColors colorsFor (Id, theme::Mode);
 std::uint64_t appearanceRevision() noexcept;
 
 void loadSaved();

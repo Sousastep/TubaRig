@@ -4,10 +4,13 @@
 // `just yui-render` renders it in light and dark.
 //
 // The palettes mirror app/ui/BiomeData.h (paletteFor) and the biomes' palettes: the eight YUP
-// roles plus TubaRig's custom colours (Underpass adds shadow and highlight).
+// roles plus TubaRig's custom colours (Underpass adds shadow and highlight, Cut Paper its four
+// category fills).
 
 import "drafting.yui";
 import "underpass.yui";
+import "cut_paper.yui";
+import "night_garden.yui";
 
 palette DraftingLight {
     colors: "#f4f6f5 #0058b8 #17272e";
@@ -165,6 +168,168 @@ palette UnderpassHighContrast {
     highlight: #ffffff;
 }
 
+palette CutPaperLight {
+    colors: "#f5efe3 #004eaa #282422";
+    mode: light;
+    background: #f5efe3;
+    surface: #fffbf1;
+    surfaceRaised: #fffbf1;
+    outline: #685749;
+    text: #282422;
+    textMuted: #584c45;
+    accent: #004eaa;
+    onAccent: #f5efe3;
+    paper: #f5efe3;
+    face: #fffbf1;
+    ink: #282422;
+    detail: #584c45;
+    edge: #685749;
+    selection: #004eaa;
+    focus: #282422;
+    error: #a12331;
+    mod: #993a1a;
+    socket: #352c28;
+    recess: #c9b99f;
+    valid: #15673d;
+    catSource: #d9eddd;
+    catTarget: #f8dfcf;
+    catModulator: #e5dff4;
+    catIo: #d9e8f3;
+}
+
+palette CutPaperDark {
+    colors: "#211f25 #82ccff #fff8e9";
+    mode: dark;
+    background: #211f25;
+    surface: #343038;
+    surfaceRaised: #343038;
+    outline: #c9b9ac;
+    text: #fff8e9;
+    textMuted: #d9cdc2;
+    accent: #82ccff;
+    onAccent: #211f25;
+    paper: #211f25;
+    face: #343038;
+    ink: #fff8e9;
+    detail: #d9cdc2;
+    edge: #c9b9ac;
+    selection: #82ccff;
+    focus: #fff8e9;
+    error: #ff969c;
+    mod: #ffad73;
+    socket: #fff4dc;
+    recess: #151419;
+    valid: #67d797;
+    catSource: #243e34;
+    catTarget: #45312d;
+    catModulator: #38304b;
+    catIo: #283a49;
+}
+
+palette CutPaperHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    face: #0b131d;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    error: #ff3b5c;
+    mod: #c06eff;
+    socket: #ffffff;
+    recess: #070c12;
+    valid: #18c964;
+    catSource: #0b131d;
+    catTarget: #0b131d;
+    catModulator: #0b131d;
+    catIo: #0b131d;
+}
+
+palette NightGardenLight {
+    colors: "#f2f3e6 #0053ab #152f26";
+    mode: light;
+    background: #f2f3e6;
+    surface: #fcfdf3;
+    surfaceRaised: #fcfdf3;
+    outline: #41624d;
+    text: #152f26;
+    textMuted: #395548;
+    accent: #0053ab;
+    onAccent: #f2f3e6;
+    paper: #f2f3e6;
+    face: #fcfdf3;
+    ink: #152f26;
+    detail: #395548;
+    edge: #41624d;
+    selection: #0053ab;
+    focus: #152f26;
+    error: #a12331;
+    mod: #8f3548;
+    socket: #153f30;
+    recess: #cfdcc6;
+    valid: #15673d;
+}
+
+palette NightGardenDark {
+    colors: "#0d1b1b #8ccfff #eafbf1";
+    mode: dark;
+    background: #0d1b1b;
+    surface: #172e2b;
+    surfaceRaised: #172e2b;
+    outline: #83ab99;
+    text: #eafbf1;
+    textMuted: #b0d0be;
+    accent: #8ccfff;
+    onAccent: #0d1b1b;
+    paper: #0d1b1b;
+    face: #172e2b;
+    ink: #eafbf1;
+    detail: #b0d0be;
+    edge: #83ab99;
+    selection: #8ccfff;
+    focus: #eafbf1;
+    error: #ff969c;
+    mod: #ffc083;
+    socket: #c6f6d7;
+    recess: #102421;
+    valid: #67d797;
+}
+
+palette NightGardenHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    face: #0b131d;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    error: #ff3b5c;
+    mod: #c06eff;
+    socket: #ffffff;
+    recess: #070c12;
+    valid: #18c964;
+}
+
 drawing Panel {
     property biomeName: string = "Drafting";
     rect { bounds: bounds; fill: palette.paper; stroke: palette.detail; strokeWidth: 1; }
@@ -181,9 +346,24 @@ style {
     .ulight  { palette: UnderpassLight; biomeName: "Underpass"; }
     .udark   { palette: UnderpassDark; biomeName: "Underpass"; }
     .uhc     { palette: UnderpassHighContrast; biomeName: "Underpass"; highContrast: true; nonColor: true; }
+    .clight  { palette: CutPaperLight; biomeName: "Cut Paper"; }
+    .cdark   { palette: CutPaperDark; biomeName: "Cut Paper"; }
+    .chc     { palette: CutPaperHighContrast; biomeName: "Cut Paper"; highContrast: true; nonColor: true; }
+    .glight  { palette: NightGardenLight; biomeName: "Night Garden"; }
+    .gdark   { palette: NightGardenDark; biomeName: "Night Garden"; }
+    .ghc     { palette: NightGardenHighContrast; biomeName: "Night Garden"; highContrast: true; nonColor: true; }
 
     .face    { drawing: DraftingFace; showLabel: true; z: 2; px: 0.5; preferredHeight: 40; paintMargin: 20; }
     .uface   { drawing: UnderpassFace; showLabel: true; z: 2; px: 0.5; preferredHeight: 40; paintMargin: 20; }
+    .cface   { drawing: CutPaperFace; showLabel: true; z: 2; px: 0.5; lod: 2; preferredHeight: 40; paintMargin: 20; }
+    .gface   { drawing: NightGardenFace; showLabel: true; z: 2; px: 0.5; lod: 2; preferredHeight: 40; paintMargin: 20; }
+    .src     { label: "Stick"; preferredWidth: 140; category: 1; numInputs: 0; numOutputs: 3; connOutMask: 5; }
+    .tgt     { label: "Target Delay.feedback"; preferredWidth: 290; category: 2; numInputs: 1; numOutputs: 0; connInMask: 1; }
+    .modc    { category: 3; }
+    .io      { label: "Input"; preferredWidth: 130; category: 4; numInputs: 0; numOutputs: 2; connOutMask: 1; }
+    .vis     { visuals: true; lod: 1; }
+    .normal  { lod: 1; }
+    .lod0    { lod: 0; }
     .short   { label: "Gain"; preferredWidth: 120; numInputs: 2; numOutputs: 1; connInMask: 1; connOutMask: 1; modInMask: 2; }
     .long    { label: "Solo Delay JB 1/8 dotted"; preferredWidth: 380; numInputs: 3; numOutputs: 2; modInMask: 4; connInMask: 5; connOutMask: 2; }
     .sel     { label: "Bassline Filter OTA"; preferredWidth: 290; numInputs: 2; numOutputs: 1; selected: true; connInMask: 3; connOutMask: 1; }
@@ -191,11 +371,15 @@ style {
     .mod     { label: "LFO JB"; preferredWidth: 150; numInputs: 1; numOutputs: 2; modOutMask: 3; connOutMask: 1; }
     .crowd   { label: "Mix"; preferredWidth: 100; numInputs: 8; numOutputs: 4; connInMask: 85; modOutMask: 8; connOutMask: 9; }
     .overview { z: 0.6; preferredHeight: 12; preferredWidth: 90; showLabel: false; numInputs: 6; numOutputs: 2; connInMask: 21; modInMask: 32; connOutMask: 1; }
+    .ovsrc   { z: 0.6; preferredHeight: 12; preferredWidth: 60; showLabel: false; lod: 0; category: 1; numInputs: 0; numOutputs: 2; connOutMask: 1; }
+    .ovtgt   { z: 0.6; preferredHeight: 12; preferredWidth: 60; showLabel: false; lod: 0; category: 2; numInputs: 1; numOutputs: 0; connInMask: 1; }
+    .ovmod   { z: 0.6; preferredHeight: 12; preferredWidth: 60; showLabel: false; lod: 0; category: 3; numInputs: 1; numOutputs: 1; modOutMask: 1; connOutMask: 1; }
+    .ovio    { z: 0.6; preferredHeight: 12; preferredWidth: 60; showLabel: false; lod: 0; category: 4; numInputs: 0; numOutputs: 2; connOutMask: 3; }
 }
 
 Column {
     width: 1500;
-    height: 1140;
+    height: 2800;
     gap: 16;
     padding: 16;
 
@@ -271,6 +455,110 @@ Column {
             Component { class: "uface mod"; }
             Component { class: "uface crowd"; }
             Component { class: "uface overview"; }
+        }
+    }
+    Row {
+        flexGrow: 1.75; gap: 16;
+
+        Column {
+            class: "panel clight";
+            flexGrow: 1; gap: 22; padding: "40 28 16 28";
+            Component { class: "cface short"; }
+            Component { class: "cface src"; }
+            Component { class: "cface tgt"; }
+            Component { class: "cface long"; }
+            Component { class: "cface sel"; }
+            Component { class: "cface err"; }
+            Component { class: "cface mod modc"; }
+            Component { class: "cface io"; }
+            Component { class: "cface crowd normal"; }
+            Component { class: "cface short vis"; }
+            Component { class: "cface overview lod0"; }
+            Component { class: "cface ovsrc"; }
+            Component { class: "cface ovtgt"; }
+            Component { class: "cface ovmod"; }
+            Component { class: "cface ovio"; }
+        }
+        Column {
+            class: "panel cdark";
+            flexGrow: 1; gap: 22; padding: "40 28 16 28";
+            Component { class: "cface short"; }
+            Component { class: "cface src"; }
+            Component { class: "cface tgt"; }
+            Component { class: "cface long"; }
+            Component { class: "cface sel"; }
+            Component { class: "cface err"; nonColor: true; }
+            Component { class: "cface mod modc"; }
+            Component { class: "cface io"; }
+            Component { class: "cface crowd normal"; }
+            Component { class: "cface short vis"; }
+            Component { class: "cface overview lod0"; }
+            Component { class: "cface ovsrc"; }
+            Component { class: "cface ovtgt"; }
+            Component { class: "cface ovmod"; }
+            Component { class: "cface ovio"; }
+        }
+        Column {
+            class: "panel chc";
+            flexGrow: 1; gap: 22; padding: "40 28 16 28";
+            Component { class: "cface short"; }
+            Component { class: "cface src"; }
+            Component { class: "cface tgt"; }
+            Component { class: "cface long"; }
+            Component { class: "cface sel"; }
+            Component { class: "cface err"; }
+            Component { class: "cface mod modc"; }
+            Component { class: "cface io"; }
+            Component { class: "cface crowd normal"; }
+            Component { class: "cface short vis"; }
+            Component { class: "cface overview lod0"; }
+            Component { class: "cface ovsrc"; }
+            Component { class: "cface ovtgt"; }
+            Component { class: "cface ovmod"; }
+            Component { class: "cface ovio"; }
+        }
+    }
+    Row {
+        flexGrow: 1.2; gap: 16;
+
+        Column {
+            class: "panel glight";
+            flexGrow: 1; gap: 22; padding: "40 28 16 28";
+            Component { class: "gface short"; }
+            Component { class: "gface long"; }
+            Component { class: "gface sel"; }
+            Component { class: "gface err"; }
+            Component { class: "gface mod"; }
+            Component { class: "gface crowd"; }
+            Component { class: "gface short normal"; }
+            Component { class: "gface short vis"; }
+            Component { class: "gface overview lod0"; }
+        }
+        Column {
+            class: "panel gdark";
+            flexGrow: 1; gap: 22; padding: "40 28 16 28";
+            Component { class: "gface short"; }
+            Component { class: "gface long"; }
+            Component { class: "gface sel"; }
+            Component { class: "gface err"; nonColor: true; }
+            Component { class: "gface mod"; }
+            Component { class: "gface crowd"; }
+            Component { class: "gface short normal"; }
+            Component { class: "gface short vis"; }
+            Component { class: "gface overview lod0"; }
+        }
+        Column {
+            class: "panel ghc";
+            flexGrow: 1; gap: 22; padding: "40 28 16 28";
+            Component { class: "gface short"; }
+            Component { class: "gface long"; }
+            Component { class: "gface sel"; }
+            Component { class: "gface err"; }
+            Component { class: "gface mod"; }
+            Component { class: "gface crowd"; }
+            Component { class: "gface short normal"; }
+            Component { class: "gface short vis"; }
+            Component { class: "gface overview lod0"; }
         }
     }
 }
