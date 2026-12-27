@@ -813,3 +813,19 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 **Gotchas.**
 - Live drag/rewire/audio playback manual checks still pending human smoke test.
 - The first benchmark run before `--zoom 1` was added briefly shifted `ui-zoom.txt` (restored to `1.000`).
+
+## Biomes Step 3A: Underpass — 2026-12-26
+
+**Built.**
+- Enabled `underpass` in `app/ui/BiomeData.h`; authored `app/ui/yui/underpass.yui` and added Underpass row to `biome_sheet.yui`.
+- Implemented `app/canvas/UnderpassBiome.{h,cpp}`: raised bevelled faces, baked directional contact/cast shadows capped at `2z`, machined socket collars with crisp Dark rims, symmetric 3-band Liang–Barsky pass-under cable fades, bright entry/exit plug sleeves, cased crossings, lifted traced paths, geometry-only HC.
+- Factored shared paint helpers into `app/canvas/BiomePaint.h` and `createCanvasBiome` into `app/canvas/CanvasBiome.cpp`. Updated `scripts/biome-bench.sh` to use per-run scratch `CFFIXED_USER_HOME`. Updated `tests/AccessibilityTests.cpp`.
+
+**Checked.** `just build`, `just yui-verify`, full `just test`, and `just rtsan` all pass. Embedded-only and `TUBARIG_YUI_BREAK` native fallbacks verified. 19 Retina PNGs captured in `build/biome-evidence/step3a-underpass/`.
+- `canvas-fps` (Debug, 5 s, `--no-audio`, 60 fps, 0 cache misses incl. continuous zoom sweep): 20-box Rig gate `1.06 ms` (PD `1.16 ms`), Dense Rig `4.32 ms` (PD `4.48 ms`), Dense Bindings `6.00 ms` (`5.80 ms` sweep; PD `5.79 ms`), Dense Visuals `3.33 ms` (PD `4.02 ms`).
+
+**Try.** `just run`, `Cmd+B` → Underpass across Light, Dark, and High Contrast.
+
+**Gotchas.**
+- Optional recess line under cables left out to preserve Dense Bindings headroom.
+- Live drag/rewire/audio playback manual checks still pending human smoke test.

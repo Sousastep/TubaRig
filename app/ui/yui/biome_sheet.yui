@@ -3,10 +3,11 @@
 // (YUP_UPSTREAM.md), so every drawing and every state it has must appear here.
 // `just yui-render` renders it in light and dark.
 //
-// The palettes mirror app/ui/BiomeData.h (paletteFor) and DraftingBiome's palette: the eight
-// YUP roles plus TubaRig's custom colours.
+// The palettes mirror app/ui/BiomeData.h (paletteFor) and the biomes' palettes: the eight YUP
+// roles plus TubaRig's custom colours (Underpass adds shadow and highlight).
 
 import "drafting.yui";
+import "underpass.yui";
 
 palette DraftingLight {
     colors: "#f4f6f5 #0058b8 #17272e";
@@ -83,10 +84,92 @@ palette DraftingHighContrast {
     valid: #18c964;
 }
 
+palette UnderpassLight {
+    colors: "#e2e5e7 #0057c0 #19232d";
+    mode: light;
+    background: #e2e5e7;
+    surface: #f9fafb;
+    surfaceRaised: #f9fafb;
+    outline: #586572;
+    text: #19232d;
+    textMuted: #50606c;
+    accent: #0057c0;
+    onAccent: #e2e5e7;
+    paper: #e2e5e7;
+    face: #f9fafb;
+    ink: #19232d;
+    detail: #50606c;
+    edge: #586572;
+    selection: #0057c0;
+    focus: #19232d;
+    error: #d02020;
+    mod: #a43e13;
+    socket: #183a50;
+    recess: #cdd3d8;
+    valid: #3aa845;
+    shadow: #000000;
+    highlight: #ffffff;
+}
+
+palette UnderpassDark {
+    colors: "#15171b #7bb9ff #f3f5f7";
+    mode: dark;
+    background: #15171b;
+    surface: #30343b;
+    surfaceRaised: #30343b;
+    outline: #adb8c5;
+    text: #f3f5f7;
+    textMuted: #bbc4cf;
+    accent: #7bb9ff;
+    onAccent: #15171b;
+    paper: #15171b;
+    face: #30343b;
+    ink: #f3f5f7;
+    detail: #bbc4cf;
+    edge: #adb8c5;
+    selection: #7bb9ff;
+    focus: #f3f5f7;
+    error: #ff5c5c;
+    mod: #ffac68;
+    socket: #f2f7ff;
+    recess: #20242a;
+    valid: #3cc060;
+    shadow: #000000;
+    highlight: #ffffff;
+}
+
+palette UnderpassHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    face: #0b131d;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    error: #ff3b5c;
+    mod: #c06eff;
+    socket: #ffffff;
+    recess: #070c12;
+    valid: #18c964;
+    shadow: #000000;
+    highlight: #ffffff;
+}
+
 drawing Panel {
+    property biomeName: string = "Drafting";
     rect { bounds: bounds; fill: palette.paper; stroke: palette.detail; strokeWidth: 1; }
     text { bounds: rect (12, 6, bounds.width - 24, 18);
-           text: palette.dark ? (palette.edge == #ffffff ? "Drafting - High Contrast" : "Drafting - Dark") : "Drafting - Light";
+           text: biomeName + (palette.dark ? (palette.edge == #ffffff ? " - High Contrast" : " - Dark") : " - Light");
            justification: centerLeft; font: defaultFont.withHeight (13); fill: palette.detail; }
 }
 
@@ -95,8 +178,12 @@ style {
     .light   { palette: DraftingLight; }
     .dark    { palette: DraftingDark; }
     .hc      { palette: DraftingHighContrast; highContrast: true; nonColor: true; }
+    .ulight  { palette: UnderpassLight; biomeName: "Underpass"; }
+    .udark   { palette: UnderpassDark; biomeName: "Underpass"; }
+    .uhc     { palette: UnderpassHighContrast; biomeName: "Underpass"; highContrast: true; nonColor: true; }
 
     .face    { drawing: DraftingFace; showLabel: true; z: 2; px: 0.5; preferredHeight: 40; paintMargin: 20; }
+    .uface   { drawing: UnderpassFace; showLabel: true; z: 2; px: 0.5; preferredHeight: 40; paintMargin: 20; }
     .short   { label: "Gain"; preferredWidth: 120; numInputs: 2; numOutputs: 1; connInMask: 1; connOutMask: 1; modInMask: 2; }
     .long    { label: "Solo Delay JB 1/8 dotted"; preferredWidth: 380; numInputs: 3; numOutputs: 2; modInMask: 4; connInMask: 5; connOutMask: 2; }
     .sel     { label: "Bassline Filter OTA"; preferredWidth: 290; numInputs: 2; numOutputs: 1; selected: true; connInMask: 3; connOutMask: 1; }
@@ -106,43 +193,84 @@ style {
     .overview { z: 0.6; preferredHeight: 12; preferredWidth: 90; showLabel: false; numInputs: 6; numOutputs: 2; connInMask: 21; modInMask: 32; connOutMask: 1; }
 }
 
-Row {
+Column {
     width: 1500;
-    height: 560;
+    height: 1140;
     gap: 16;
     padding: 16;
 
-    Column {
-        class: "panel light";
-        flexGrow: 1; gap: 26; padding: "40 28 16 28";
-        Component { class: "face short"; }
-        Component { class: "face long"; }
-        Component { class: "face sel"; }
-        Component { class: "face err"; }
-        Component { class: "face mod"; }
-        Component { class: "face crowd"; }
-        Component { class: "face overview"; }
+    Row {
+        flexGrow: 1; gap: 16;
+
+        Column {
+            class: "panel light";
+            flexGrow: 1; gap: 26; padding: "40 28 16 28";
+            Component { class: "face short"; }
+            Component { class: "face long"; }
+            Component { class: "face sel"; }
+            Component { class: "face err"; }
+            Component { class: "face mod"; }
+            Component { class: "face crowd"; }
+            Component { class: "face overview"; }
+        }
+        Column {
+            class: "panel dark";
+            flexGrow: 1; gap: 26; padding: "40 28 16 28";
+            Component { class: "face short"; }
+            Component { class: "face long"; }
+            Component { class: "face sel"; }
+            Component { class: "face err"; nonColor: true; }
+            Component { class: "face mod"; }
+            Component { class: "face crowd"; }
+            Component { class: "face overview"; }
+        }
+        Column {
+            class: "panel hc";
+            flexGrow: 1; gap: 26; padding: "40 28 16 28";
+            Component { class: "face short"; }
+            Component { class: "face long"; }
+            Component { class: "face sel"; }
+            Component { class: "face err"; }
+            Component { class: "face mod"; }
+            Component { class: "face crowd"; }
+            Component { class: "face overview"; }
+        }
     }
-    Column {
-        class: "panel dark";
-        flexGrow: 1; gap: 26; padding: "40 28 16 28";
-        Component { class: "face short"; }
-        Component { class: "face long"; }
-        Component { class: "face sel"; }
-        Component { class: "face err"; nonColor: true; }
-        Component { class: "face mod"; }
-        Component { class: "face crowd"; }
-        Component { class: "face overview"; }
-    }
-    Column {
-        class: "panel hc";
-        flexGrow: 1; gap: 26; padding: "40 28 16 28";
-        Component { class: "face short"; }
-        Component { class: "face long"; }
-        Component { class: "face sel"; }
-        Component { class: "face err"; }
-        Component { class: "face mod"; }
-        Component { class: "face crowd"; }
-        Component { class: "face overview"; }
+    Row {
+        flexGrow: 1; gap: 16;
+
+        Column {
+            class: "panel ulight";
+            flexGrow: 1; gap: 26; padding: "40 28 16 28";
+            Component { class: "uface short"; }
+            Component { class: "uface long"; }
+            Component { class: "uface sel"; }
+            Component { class: "uface err"; }
+            Component { class: "uface mod"; }
+            Component { class: "uface crowd"; }
+            Component { class: "uface overview"; }
+        }
+        Column {
+            class: "panel udark";
+            flexGrow: 1; gap: 26; padding: "40 28 16 28";
+            Component { class: "uface short"; }
+            Component { class: "uface long"; }
+            Component { class: "uface sel"; }
+            Component { class: "uface err"; nonColor: true; }
+            Component { class: "uface mod"; }
+            Component { class: "uface crowd"; }
+            Component { class: "uface overview"; }
+        }
+        Column {
+            class: "panel uhc";
+            flexGrow: 1; gap: 26; padding: "40 28 16 28";
+            Component { class: "uface short"; }
+            Component { class: "uface long"; }
+            Component { class: "uface sel"; }
+            Component { class: "uface err"; }
+            Component { class: "uface mod"; }
+            Component { class: "uface crowd"; }
+            Component { class: "uface overview"; }
+        }
     }
 }

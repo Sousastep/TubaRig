@@ -5,7 +5,7 @@
 //                                   the app (a .tubarig.json / .tubabind.json / .tubavfx.json; default: the last ones)
 //   TubaRig --no-audio              open the UI without starting CoreAudio (never triggers macOS Mic prompt)
 //   TubaRig --view bindings         start in the Binding editor (or --view visuals, --view perform)
-//   TubaRig --theme light|dark|hc [--biome pd|drafting] [--split] [--zoom FACTOR] [--snapshot FILE.png]
+//   TubaRig --theme light|dark|hc [--biome pd|drafting|underpass] [--split] [--zoom FACTOR] [--snapshot FILE.png]
 //                                   process-only appearance, optional 2x content capture and quit
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
 //   TubaRig --canvas-fps [secs] [--zoom-sweep]

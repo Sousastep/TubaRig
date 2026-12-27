@@ -1,0 +1,167 @@
+// TubaRig Biomes, Step 3A: the Underpass object face (build/biome-evidence/step1-codex-study.md §1B).
+// A patchboard seen from straight above: broad opaque faces raised over a recessed wiring plane,
+// lit from the upper left. A rounded face with a 1 px inside outline, a top/left bevel highlight
+// and a bottom bevel, a two-layer cast shadow baked into the stamp (never more than 2z to the
+// right or below, so the editors' meters and readouts stay clear), rounded socket collars on the
+// port edges (a bright jack when connected, an empty dark recess when not), round modulation
+// sockets (a radial notch without colour), selection brackets and a doubled error rim with a badge.
+// High Contrast is geometry only: no shadow, no bevel, hard double rims, solid sockets.
+//
+// The host (app/canvas/UnderpassBiome.cpp) renders it through YuiStampCache into textures, once
+// per box width, state, ports and zoom bucket. The component is the box's screen rectangle at
+// the bucket zoom `z`; everything below is in screen pixels. Labels, cables, sleeves, key caps,
+// hit tests and live overlays stay native C++.
+//
+// Colours are custom palette colours set by the host (UnderpassBiome::paletteFor) and by the
+// palettes of biome_sheet.yui: paper, face, ink, detail, edge, selection, focus, error, mod,
+// socket, recess, valid, shadow, highlight. A misspelt name reads transparent: keep them in step.
+
+drawing UnderpassFace {
+    property z: number = 1;                     // screen px per canvas unit (the zoom bucket)
+    property px: number = 0.5;                  // one physical pixel in screen px (1 / display scale)
+    property selected: boolean = false;
+    property error: boolean = false;
+    property highContrast: boolean = false;      // geometry only: no shadow, bevel or alpha
+    property nonColor: boolean = false;          // Differentiate Without Color: shapes, not hue
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;             // bit i set: inlet i is a modulation port
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;            // bit i set: inlet i has a cord
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;         // tool sheets only: the app draws its own text
+    property label: string = "";
+    property labelFont: font = defaultFont;
+
+    let s: max (1, z);                           // ornament scale, never thinner than 1 px
+    let soft: ! highContrast;
+    let radius: min (3 * z, 4);
+    let w: bounds.width;
+    let h: bounds.height;
+    let edgeW: highContrast ? 1.25 : ((selected || error) ? 1.5 : 1);
+    let edgeColor: selected ? palette.selection : (error ? palette.error : palette.edge);
+    let shadowK: clamp (z, 0.55, 1.4);
+
+    // ==== Cast shadow, light from the upper left: two hard silhouettes. Their right and bottom
+    //      reach is capped at 2z; the expansion never exceeds the offset, so nothing shows at the
+    //      top or left. The cast layer drops at overview.
+    let castX: min (shadowK, 2 * z - 1);
+    let castY: min (2 * shadowK, 2 * z - 1);
+    let castE: max (0, min (1, min (castX, castY)));
+    rect { id: castShadow; visible: soft && z >= 0.75;
+           bounds: rect (castX - castE, castY - castE, w + 2 * castE, h + 2 * castE); cornerRadius: radius + castE;
+           fill: palette.shadow.withAlpha (palette.dark ? 0.20 : 0.09); }
+    let contactX: 0.5 * shadowK;
+    let contactY: min (shadowK, 2 * z - 0.5);
+    let contactE: max (0, min (0.5, min (contactX, contactY)));
+    rect { id: contactShadow; visible: soft;
+           bounds: rect (contactX - contactE, contactY - contactE, w + 2 * contactE, h + 2 * contactE); cornerRadius: radius + contactE;
+           fill: palette.shadow.withAlpha (palette.dark ? 0.30 : 0.16); }
+
+    // ==== Face: rounded, opaque and flat beneath all text
+    rect { id: face; bounds: bounds; cornerRadius: radius; fill: palette.face; }
+
+    // ==== Bevel: 1 px highlight along the top and left, 1 px shade along the bottom, inside the outline
+    let bevel: soft && z >= 0.6;
+    let hi: palette.highlight.withAlpha (palette.dark ? 0.22 : 0.65);
+    line { id: bevelTop; visible: bevel; from: point (max (radius, edgeW), edgeW + 0.5); to: point (w - max (radius, edgeW), edgeW + 0.5);
+           stroke: hi; strokeWidth: 1; cap: butt; }
+    line { id: bevelLeft; visible: bevel; from: point (edgeW + 0.5, max (radius, edgeW)); to: point (edgeW + 0.5, h - max (radius, edgeW));
+           stroke: hi; strokeWidth: 1; cap: butt; }
+    line { id: bevelBottom; visible: bevel; from: point (max (radius, edgeW), h - edgeW - 0.5); to: point (w - max (radius, edgeW), h - edgeW - 0.5);
+           stroke: palette.shadow.withAlpha (0.20); strokeWidth: 1; cap: butt; }
+
+    // ==== Inside outline
+    rect { id: edge; bounds: bounds.reduced (edgeW * 0.5); cornerRadius: max (0, radius - edgeW * 0.5);
+           fill: none; stroke: edgeColor; strokeWidth: edgeW; }
+
+    // ==== High Contrast: a hard second rim inside (the error colour when in error)
+    let inner: 2.5 * s;
+    rect { id: hcRim; visible: highContrast; bounds: bounds.reduced (inner); cornerRadius: max (0, radius - inner);
+           fill: none; stroke: error ? palette.error : palette.detail; strokeWidth: error ? 1.25 : 0.75; }
+
+    // ==== Error: a second inside rim, and a badge in the gutter above the top-left corner
+    rect { id: errorInner; visible: error && soft; bounds: bounds.reduced (inner); cornerRadius: max (0, radius - inner);
+           fill: none; stroke: palette.error; strokeWidth: 1; }
+    let badge: 7 * s;
+    rect { id: errorBadge; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge - 1.5 * s, -badge - 1.5 * s, badge, badge); cornerRadius: 1.5 * s; fill: palette.error; }
+    rect { id: errorBang; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge * 0.5 - 1.5 * s - 0.75 * s, -badge - 1.5 * s + 1.2 * s, 1.5 * s, badge * 0.38); fill: palette.face; }
+    rect { id: errorDot; visible: error && (nonColor || highContrast);
+           bounds: rect (-badge * 0.5 - 1.5 * s - 0.75 * s, -1.5 * s - 2.4 * s, 1.5 * s, 1.4 * s); fill: palette.face; }
+
+    // ==== Selection: four 5 px corner brackets outside the outline (and the shadow's 2z). In
+    //      High Contrast also a separate white focus ring 1 px outside the face.
+    let o: highContrast ? 3 : 2;
+    let b: 5;
+    let r: w + o;
+    let d: h + o;
+    rect { id: focusRing; visible: selected && highContrast; bounds: bounds.enlarged (1); cornerRadius: radius + 1;
+           fill: none; stroke: palette.focus; strokeWidth: 1; }
+    path { id: brackets; visible: selected;
+           data: path ()
+               .moveTo (-o, -o + b).lineTo (-o, -o).lineTo (-o + b, -o)
+               .moveTo (r - b, -o).lineTo (r, -o).lineTo (r, -o + b)
+               .moveTo (r, d - b).lineTo (r, d).lineTo (r - b, d)
+               .moveTo (-o + b, d).lineTo (-o, d).lineTo (-o, d - b);
+           fill: none; stroke: palette.selection; strokeWidth: 1.5; cap: square; }
+
+    // ==== Socket collars, centred on the canvas's port anchors (the face's top and bottom edge):
+    //      8z x 5z, narrowed to the port pitch less one physical pixel; 2.5z reaches into the face
+    //      (inside the 3z port band). A rim, a recess, and a bright jack when a cord is plugged in.
+    //      Modulation sockets are round (6z), with a radial notch pointing out of the face when
+    //      colour can't be relied on.
+    let span: w - 9 * z;
+    let collarH: 5 * z;
+    let rimW: highContrast ? 1.25 : max (px, min (1, z));
+    let rimColor: highContrast ? palette.ink : palette.edge;
+    let well: highContrast ? palette.paper : palette.recess;
+    let hole: highContrast ? palette.paper : palette.shadow.withAlpha (palette.dark ? 0.55 : 0.22);
+    let notched: nonColor || highContrast;
+
+    repeat i in 0 .. numInputs {
+        let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+        let pitch: numInputs <= 1 ? 9 * z : span / (numInputs - 1.0);
+        let cw: max (px, min (8 * z, pitch - px));
+        let dm: max (px, min (6 * z, pitch - px));
+        let isMod: int (modInMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connInMask / pow (2, i)) % 2 == 1;
+        let collar: rect (x - cw * 0.5, -collarH * 0.5, cw, collarH);
+        let jackIn: max (px, min (1.5 * s, cw * 0.25));
+        rect { visible: ! isMod; bounds: collar; cornerRadius: min (1.5 * z, cw * 0.5);
+               fill: well; stroke: rimColor; strokeWidth: rimW; strokePosition: inside; }
+        rect { visible: ! isMod; bounds: collar.reduced (jackIn); cornerRadius: min (z, cw * 0.25);
+               fill: isOn ? palette.socket : hole; }
+        circle { visible: isMod; center: point (x, 0); radius: dm * 0.5;
+                 fill: well; stroke: palette.mod; strokeWidth: rimW; strokePosition: inside; }
+        circle { visible: isMod; center: point (x, 0); radius: max (px, dm * 0.5 - jackIn);
+                 fill: isOn ? palette.mod : hole; }
+        line { visible: isMod && notched; from: point (x, 0); to: point (x, -dm * 0.5);
+               stroke: isOn ? palette.paper : palette.mod; strokeWidth: max (px, 0.3 * dm); cap: butt; }
+    }
+    repeat i in 0 .. numOutputs {
+        let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+        let pitch: numOutputs <= 1 ? 9 * z : span / (numOutputs - 1.0);
+        let cw: max (px, min (8 * z, pitch - px));
+        let dm: max (px, min (6 * z, pitch - px));
+        let isMod: int (modOutMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connOutMask / pow (2, i)) % 2 == 1;
+        let collar: rect (x - cw * 0.5, h - collarH * 0.5, cw, collarH);
+        let jackIn: max (px, min (1.5 * s, cw * 0.25));
+        rect { visible: ! isMod; bounds: collar; cornerRadius: min (1.5 * z, cw * 0.5);
+               fill: well; stroke: rimColor; strokeWidth: rimW; strokePosition: inside; }
+        rect { visible: ! isMod; bounds: collar.reduced (jackIn); cornerRadius: min (z, cw * 0.25);
+               fill: isOn ? palette.socket : hole; }
+        circle { visible: isMod; center: point (x, h); radius: dm * 0.5;
+                 fill: well; stroke: palette.mod; strokeWidth: rimW; strokePosition: inside; }
+        circle { visible: isMod; center: point (x, h); radius: max (px, dm * 0.5 - jackIn);
+                 fill: isOn ? palette.mod : hole; }
+        line { visible: isMod && notched; from: point (x, h); to: point (x, h + dm * 0.5);
+               stroke: isOn ? palette.paper : palette.mod; strokeWidth: max (px, 0.3 * dm); cap: butt; }
+    }
+
+    // ==== Only for sheets rendered by yup_yui_tool: the app draws JetBrains Mono natively
+    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: centerLeft;
+           font: labelFont.withHeight (12 * z); fill: (error && ! highContrast) ? palette.error : palette.ink; }
+}

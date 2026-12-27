@@ -19,7 +19,7 @@ struct Descriptor
 inline constexpr std::array registry {
     Descriptor { Id::pd, "pd", "PD", true },
     Descriptor { Id::drafting, "drafting", "Drafting", true },
-    Descriptor { Id::underpass, "underpass", "Underpass", false },
+    Descriptor { Id::underpass, "underpass", "Underpass", true },
     Descriptor { Id::cutPaper, "cut-paper", "Cut Paper", false },
     Descriptor { Id::nightGarden, "night-garden", "Night Garden", false },
     Descriptor { Id::loom, "loom", "Loom", false }

@@ -185,6 +185,7 @@ if (TUBARIG_BUILD_APP)
     # the source tree. biome_sheet.yui uses every drawing so that verify compiles them.
     set (tubarig_yui_files
         app/ui/yui/drafting.yui
+        app/ui/yui/underpass.yui
         app/ui/yui/biome_sheet.yui)
     yup_add_yui_resources (TubaRigYui
         BASE_DIR "${CMAKE_CURRENT_LIST_DIR}/app/ui/yui"

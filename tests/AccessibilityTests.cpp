@@ -99,7 +99,7 @@ TEST (Biome, Registry)
         EXPECT_TRUE (keys.insert (d.key).second);
         EXPECT_STREQ (toString (d.id), d.key);
         EXPECT_EQ (fromString (d.key), d.id);
-        EXPECT_EQ (available (d.id), d.id == Id::pd || d.id == Id::drafting);
+        EXPECT_EQ (available (d.id), d.id == Id::pd || d.id == Id::drafting || d.id == Id::underpass);
         EXPECT_EQ (resolveAvailable (d.id), d.available ? d.id : Id::pd);
     }
     EXPECT_EQ (keys, (std::set<std::string> { "pd", "drafting", "underpass", "cut-paper", "night-garden", "loom" }));
@@ -117,7 +117,7 @@ TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
     ASSERT_TRUE (prefs.replaceWithText (original));
     EXPECT_EQ (loadSettingsFromDir (dir).id, Id::pd);
     EXPECT_FALSE (file.existsAsFile());
-    for (auto id : { Id::drafting, Id::pd })
+    for (auto id : { Id::drafting, Id::underpass, Id::pd })
     {
         EXPECT_TRUE (saveSettingsToDir (dir, { id }));
         EXPECT_EQ (loadSettingsFromDir (dir).id, id);
@@ -127,7 +127,8 @@ TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
                              R"({"schemaVersion":1,"biome":"drafting"}{})",
                              R"({"schemaVersion":1,"biome":"drafting",})",
                              R"({"schemaVersion":1,"biome":"unknown"})",
-                             R"({"schemaVersion":1,"biome":"underpass"})",
+                             R"({"schemaVersion":1,"biome":"cut-paper"})",
+                             R"({"schemaVersion":1,"biome":"loom"})",
                              R"({"schemaVersion":2,"biome":"drafting"})",
                              R"({"schemaVersion":"1","biome":"drafting"})",
                              R"({"schemaVersion":true,"biome":"drafting"})" })
