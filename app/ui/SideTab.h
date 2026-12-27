@@ -12,17 +12,30 @@ namespace tubarig
 {
 
 /** The strip along a sidebar's canvas side: a click collapses the sidebar or brings it back. An
-    arrow shows which way it goes; collapsed, only the strip stays, with the sidebar's name. */
+    arrow shows which way it goes. Open, the strip takes no room: it lies over the canvas's edge and
+    shows only while pointed at. Collapsed, it stays in the sidebar's place, with its name. */
 class SideTab final : public yup::Component
 {
 public:
-    static constexpr float width = 14.0f;
+    static constexpr float width = 14.0f;      // collapsed
+    static constexpr float openWidth = 10.0f;  // narrower than the margin of what it lies over
 
     SideTab (yup::String sidebarName, bool isLeftSidebar)
         : name (std::move (sidebarName))
         , leftSidebar (isLeftSidebar)
     {
         setMouseCursor (yup::MouseCursor::Hand);
+        setAlwaysOnTop (true);
+    }
+
+    /** Places it along the canvas side of its sidebar, which has already been taken from `area`;
+        collapsed, it takes its own width from `area` too. */
+    void layout (yup::Rectangle<float>& area)
+    {
+        auto over = area;
+        auto& from = collapsed ? area : over;
+        const float w = collapsed ? width : openWidth;
+        setBounds (leftSidebar ? from.removeFromLeft (w) : from.removeFromRight (w));
     }
 
     std::function<void()> onClick;
@@ -43,6 +56,15 @@ public:
     {
         const auto& c = theme::colors;
         const auto r = getLocalBounds();
+        if (! collapsed && ! hovered)
+        {
+            // Only the sidebar's edge
+            const float edge = leftSidebar ? 0.5f : r.getWidth() - 0.5f;
+            g.setStrokeColor (c.ink);
+            g.setStrokeWidth (1.0f);
+            g.strokeLine (edge, 0.0f, edge, r.getHeight());
+            return;
+        }
         g.setFillColor (hovered ? c.blue : c.surface);
         g.fillAll();
         g.setStrokeColor (c.ink);
@@ -74,8 +96,10 @@ public:
     void mouseExit (const yup::MouseEvent&) override { setHovered (false); }
     void mouseDown (const yup::MouseEvent& e) override
     {
-        if (e.isLeftButtonDown() && onClick)
-            onClick();
+        if (! e.isLeftButtonDown() || ! onClick)
+            return;
+        setHovered (false);  // it moves away from the pointer
+        onClick();
     }
 
 private:

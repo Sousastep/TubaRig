@@ -292,14 +292,14 @@ void BindingEditor::resized()
     palette.setVisible (! paletteCollapsed);
     if (! paletteCollapsed)
         zoom::setBounds (palette, area.removeFromLeft (std::round (palette.getPreferredWidth() * paletteZoom)), paletteZoom);
-    paletteTab.setBounds (area.removeFromLeft (SideTab::width));
+    paletteTab.layout (area);
     panelTab.setVisible (! panelExternal);
     if (! panelExternal)
     {
         settings.setVisible (! panelCollapsed);
         if (! panelCollapsed)
             zoom::setBounds (settings, area.removeFromRight (std::round (240.0f * panelZoom)), panelZoom);
-        panelTab.setBounds (area.removeFromRight (SideTab::width));
+        panelTab.layout (area);
     }
     canvas.setBounds (area);
     if (shownRevision < 0)

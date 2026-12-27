@@ -741,7 +741,7 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 ## Collapsible sidebars and quick-focus keys — 2026-12-26
 
 **Built.**
-- **Sidebars:** each has a strip on its canvas side (`app/ui/SideTab.h`); a click collapses it to that strip, or brings it back. Six, each remembered (`view-state.txt`): the three palettes,
+- **Sidebars:** each has a strip on its canvas side (`app/ui/SideTab.h`), shown only while pointed at when the sidebar is open; a click collapses it to that strip, or brings it back. Six, each remembered (`view-state.txt`): the three palettes,
   the side panel (Inspector / settings, shared by the single views), the controller column, and Split view's right column. The boxes stay where they are on the screen.
   Right-clicking a Target and Cmd+R open the side panel again if it is collapsed.
 - **Quick-focus keys** (`engine/graph/FocusKeys.h`): select a block, **Cmd+K** (or right-click it), then a letter but C or T, or a digit; Delete for none, Esc or a click to leave it. The key shows on a
@@ -752,9 +752,10 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 **Checked.** All tests on the Mac (in shards; `Link.*` and the timed ones alone), `canvas-fps`. In a scratch copy of the human's rig, light and dark: all of the above but the Visuals' keys, Delete and T's tempo
 (`--no-audio` always shows 120). Not run: `rtsan`, `swap-test` (no DSP changed). Not on the Pi.
 
-**Try.** `just run`: click the strips. Select your drum looper, Cmd+K, D; go to Perform, press D.
+**Try.** `just run`: point at a sidebar's canvas side and click the strip. Select your drum looper, Cmd+K, D; go to Perform, press D.
 
 **Gotchas.**
+- An open sidebar's strip lies over the canvas's outer 10 px (the Inspector's, for the controller column): a click there collapses it.
 - A build from before today refuses a Rig file with a quick-focus key (its schema knows no `focus_key`); exports for the player leave the Rig's out.
 - `focus_key` is a property of a binding block that is not a setting: code that lists settings skips it (`BindingDescription::fromModel`, ControlHandler).
 - Several blocks with one key (an undo, files loaded one by one): each press goes to the next. A pasted copy has no key.

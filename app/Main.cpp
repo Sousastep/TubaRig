@@ -389,9 +389,9 @@ public:
         // The right column: collapsed, only its strip stays (in Split view it holds the side panel)
         const bool columnShown = ! collapsed[split ? splitColumnBar : columnBar];
         auto right = area.removeFromRight (columnShown ? rightColumn : 0.0f);
-        columnTab.setBounds (area.removeFromRight (SideTab::width));
         columnTab.setName (split ? "Inspector" : "Controller");
         columnTab.setCollapsed (! columnShown);
+        columnTab.layout (area);
         gainStrip.setVisible (view == View::perform || columnShown);
         gamepadView.setVisible (! split && columnShown);
         midiMonitor.setVisible (! split && columnShown);
