@@ -779,3 +779,20 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 **Gotchas.**
 - TubaRig's app target omits YUP's optional `libpng` module (`YUP_IMAGE_FORMAT_PNG` is off), so `--snapshot` falls back to macOS ImageIO.
 - Dense 64-box Bindings is already `6.05 ms mean` in Debug PD: tight budget for per-box rendering cost.
+
+## Biomes Step 1: visual study & YUI trial — 2026-12-26
+
+**Built.** Read-only design spec (`build/biome-evidence/step1-codex-study.md`) for Drafting and Underpass plus the Step 2 C++ contract, and YUI trial preserved on branch `spike/step1-yui` (`3e7fee4`, report in `build/biome-evidence/step1-opus-yui.md`). Four YUP findings logged in `YUP_UPSTREAM.md`.
+
+**Checked.** `yup_gui_markup` embeds cleanly into `TubaRig` only (+3.70 MB Debug). Host `yup_yui_tool` builds in 122 s (incremental verify 2.3 s) → keep as dedicated `just yui-verify`, not in `just build`. Embedded resources load with `app/ui/yui` moved away; missing/parse/compile errors fall back to PD. Default PD captures are byte-identical to Step 0.
+- YUI steady-state `canvas-fps` (Debug, zoom 1.0, mean ms):
+  - PD: `1.03` / `4.29` / `5.86` / `3.98` (Rig20 / DenseRig / DenseBind / DenseVis, all 60 fps)
+  - Shared filtered: `5.10` / `15.08` (50 fps) / `19.48` (39 fps) / `10.72` (raster thrash confirmed)
+  - Per-box vector: `2.01` / `6.14` / `8.70` / `5.42` (all 60 fps)
+  - **Cached YUI textures: `0.89` / `4.00` / `5.54` / `3.72` (all 60 fps — beats PD by 5–14 %)**
+- **Decision:** YUI owns biome identity (faces, sockets, gallery/selector) via a bounded `YuiStampCache` with quantized zoom buckets; C++ owns JetBrains Mono labels, geometry, crossings/occlusion, cables, hit testing, live overlays, and the PD fast path.
+
+**Gotchas.**
+- Blue selected text on `#0B131D` is `6.94:1` (< `7.0:1` AAA): keep HC labels opaque white.
+- `Canvas::mouseDrag()` mutates `boxes[i].pos` directly: cache invalidation must hook drag moves too.
+- `yup_yui_tool verify` skips drawings not used by a document, and misspelled custom palette colors silently read transparent (`YUP_UPSTREAM.md`).

@@ -245,3 +245,39 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: `toKeyPress` in `native/yup_WindowingUtilities_sdl.cpp` passes `static_cast<char32_t> (scancode)` as the KeyPress's text character, so `getTextCharacter()` for the T key is 23 (SDL_SCANCODE_T), not 't'. Our single-letter shortcuts (T, C) compared it with letters and never fired.
 - Our workaround: `MainComponent::characterOf` (`app/Main.cpp`) reads `getKey()`, which is the upper-case letter or the digit.
 - Suggested message: In the SDL windowing code, `toKeyPress` fills KeyPress's text character with the scancode, so `getTextCharacter()` never returns the typed character. Could it use the keycode (with shift applied), or 0 when there is no character?
+
+## yup_yui_tool verify doesn't compile a drawing no component uses
+- Kind: bug (or missing option)
+- Status: open (found in the Biomes Step 1 YUI spike, `build/biome-evidence/step1-opus-yui.md`)
+- Upstream? yes
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: `verify` (and `lint --strict`, and `yup_add_yui_resources (... VERIFY)`) on a file that only declares `drawing PatchFace { ... }` passes with an unknown symbol (`numInptus`) or an unknown method (`palette.rim.noSuchMethod ()`) inside it: only syntax errors are reported. The same file imported by a document whose components use the drawing reports both errors at the right line. Apps that paint a drawing from C++ (`DrawingStyle::create` on their own component) never have such a document, so VERIFY can't protect them.
+- Our workaround: `app/ui/yui/face_sheet.yui` uses the drawing on a few `Component`s and is listed in the same `yup_add_yui_resources` call, so verify compiles it.
+- Suggested message: `yup_yui_tool verify` only compiles drawings some component in the document uses, so a declarations-only file with a broken drawing verifies clean. Could verify compile every declared drawing (on a plain Component, as `render --drawing X --as Component` does)?
+
+## yup_yui_tool render --drawing exits 0 when the drawing fails to compile
+- Kind: bug
+- Status: open (Biomes Step 1 YUI spike)
+- Upstream? yes
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: `yup_yui_tool render broken.yui --drawing PatchFace --as Component --output x.png` prints `error: Component.drawing: ... Unknown symbol 'numInptus'` but writes an (empty) image and exits 0, so a script can't tell a preview failed.
+- Our workaround: render the sheet document instead (its load errors do fail), or grep the tool's stderr.
+- Suggested message: When `render --drawing --as` can't compile the drawing, could it exit 1 like a document that doesn't load?
+
+## A misspelled custom palette colour is silently transparent
+- Kind: missing feature
+- Status: open (Biomes Step 1 YUI spike)
+- Upstream? unsure
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: `palette.sockit` (for `socket`) compiles and paints transparent; neither verify nor `lint --strict` warns, even when every palette the document declares has `socket` and none has `sockit`. With custom colours carrying app semantics (mod, error, focus), a typo makes a state invisible.
+- Our workaround: none; checked by eye in the rendered sheets.
+- Suggested message: Could lint warn on `palette.<name>` when no palette of the document (or none registered by the host) declares that custom colour?
+
+## Stamping one DrawingStyle on many rectangles thrashes its filter rasters
+- Kind: missing feature
+- Status: open (Biomes Step 1 YUI spike; measured)
+- Upstream? yes
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: a canvas that paints many objects in one `paint()` (no child per object, as AudioGraphComponent and TubaRig's Canvas do) can reuse one proxy Component and its DrawingStyle per object. `DrawingStyle::paint` ends with `filterSources[i].trim (paintSerial)`, so each object's filtered layer replaces the previous one's raster: 14 858 rasters redrawn in 5 s for 50 boxes (one per box per frame), 15.1 ms mean paint against 6.2 ms with one proxy per box. One proxy + style per object keeps one raster each, but costs a Component and its property storage per object, and a continuous zoom still re-evaluates everything every frame.
+- Our workaround: one proxy per box, or rendering faces once into `GpuCanvas` textures keyed by size/state/zoom (the spike's `cached` mode).
+- Suggested message: Would you consider a way to paint a drawing for many instances from one style (keyed evaluation state / rasters, e.g. `paint (g, theme, component, instanceKey)`), or a documented helper that caches a drawing's picture per size and property set?
