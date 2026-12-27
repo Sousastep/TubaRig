@@ -116,8 +116,9 @@ BlockInfo SamplerBlock::info() const
     BlockInfo b;
     b.type = "Sampler";
     b.outputs = { { "out", 2 }, PortSpec::modulation ("env") };
-    ParamSpec rolls { "roll", "Roll", 0.0f, 6.0f, 0.0f, Taper::integer, "", SmoothMode::none, 0.0f, "roll" };
-    rolls.choices = "Off|1/4|1/8|1/16|1/32|1/8T|1/16T";
+    ParamSpec rolls { "roll", "Roll", 0.0f, static_cast<float> (rollOff), static_cast<float> (rollOff), Taper::integer, "", SmoothMode::none, 0.0f, "roll" };
+    static const std::string rollChoices = std::string (subdivisionChoices) + "|Off";
+    rolls.choices = rollChoices.c_str();
     ParamSpec modes { "mode", "Mode", 0.0f, 1.0f, 0.0f, Taper::integer, "", SmoothMode::none, 0.0f, "mode" };
     modes.choices = "Retrigger|Overlap";
     b.params = {
@@ -367,7 +368,8 @@ void SamplerBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
         lastHit = start;
     }
     pressed = down;
-    const double step = rollBeats[std::clamp (static_cast<int> (std::lround (getParam (roll))), 0, 6)];
+    const int length = static_cast<int> (std::lround (getParam (roll)));
+    const double step = length >= rollOff ? 0.0 : subdivisionBeats (length, tracker.beatsPerBar());
     if (down && ! bypassed && step > 0.0 && bps > 0.0)
         for (auto k = static_cast<std::int64_t> (std::ceil ((start - 1.0e-9) / step));; ++k)
         {

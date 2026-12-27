@@ -18,6 +18,7 @@ const std::vector<Migration>& rigMigrations()
         { 9, "Crossfade A/B: Fade mode becomes Fade A and Fade B (JB: A Linear, B Equal power)", rigV9ToV10 },
         { 10, "Env Follower: Source goes (a wired inlet is followed, else the tuba); cords one set to Tuba ignored go", rigV10ToV11 },
         { 11, "Drum Sampler becomes four Samplers (the factory samples are gone: the built-in sounds)", rigV11ToV12 },
+        { 12, "Sampler Roll takes the shared note-length table (same lengths; Off is last)", rigV12ToV13 },
     };
     return all;
 }

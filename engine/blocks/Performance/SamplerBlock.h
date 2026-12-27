@@ -3,6 +3,7 @@
 #pragma once
 
 #include "engine/core/EffectNode.h"
+#include "engine/core/Subdivision.h"
 #include "engine/dsp/SampleFile.h"
 #include "engine/dsp/TempoSync.h"
 #include "engine/dsp/Urn.h"
@@ -20,7 +21,8 @@ namespace tubarig
 
     - `pad` is momentary: a press plays the sample at once (at the start of the block it is
       seen in); a Target on it (absolute) plays it from a gamepad button.
-    - `roll` (Off, 1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T): while the pad is held, it also plays on
+    - `roll` (the shared note-length table, so a SubdivMap or Subdivision block drives it as it
+      does a `subdiv` param; then Off, the default): while the pad is held, it also plays on
       every line of that grid of the engine's beat (a roll, at the tempo also while the
       transport is stopped), each hit at its exact fractional sample. A grid line less than half
       a step after the press is skipped.
@@ -49,8 +51,8 @@ public:
     enum VoiceMode { retrigger, overlap };
     enum Builtin { kick, snare, clap, tom, numBuiltins };
 
-    /** Beats per roll step for each `roll` choice (0 = Off). */
-    static constexpr double rollBeats[] = { 0.0, 1.0, 0.5, 0.25, 0.125, 1.0 / 3.0, 1.0 / 6.0 };
+    /** `roll`'s last choice, after the note lengths of engine/core/Subdivision.h. */
+    static constexpr int rollOff = numSubdivisions;
 
     /** Hits sound this many samples after their (fractional) time, so the cubic interpolator's
         lead-in (frames before the sample's first) is played too: each hit's centroid is then

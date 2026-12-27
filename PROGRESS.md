@@ -115,7 +115,7 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
 
 **Presets and files**
 - A new migration: `rig_vN_to_vN+1.cpp`, list it in `RigMigrations.cpp`, bump
-  `RigModel::schemaVersion` (now 12), keep an old-version fixture (the fixtures stay v1 on
+  `RigModel::schemaVersion` (now 13), keep an old-version fixture (the fixtures stay v1 on
   purpose; the factory files v1/v2). Bindings and visuals (schema v2) have theirs in
   `BindingMigrations.cpp`, but none for renamed params: those leave user Targets red.
   Known red after renames: Delay / Granular `mix` (now `delay_send`), Octave-up fuzz `mix` /
@@ -424,3 +424,15 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
 - Only the pitch comes from the cord. Playing state, envelope and onsets stay the engine's, so an Octaver's gate still follows the main Input.
 - `AudioPorts::maxPorts` is 4 and Filter now uses all four inlets.
 - Rig fixtures must be schema v1 (a preset test checks), where an Env Follower only keeps its inlet cord with `source` 1 (migration v11 removes it otherwise).
+
+## Sampler Roll on the shared note lengths — 2026-12-27
+
+**Built.** Sampler's `roll` had a list of its own (Off, 1/4, 1/8, …), so SubdivMap's index picked other lengths there than on every `subdiv`. It now has the 19 lengths of `engine/core/Subdivision.h`, then Off (19, the default): dotted, quintuplet and bar rolls too. Rig v13 (`rig_v12_to_v13.cpp`) converts saved Rolls, same lengths.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards). New: `Sampler.RollPlaysTheLengthASubdivParamWouldAtEveryIndex`, `Sampler.RollMigratesToTheSharedNoteLengths`.
+
+**Try.** DPad → SubdivMap → Targets on a Sampler's roll and a Stutter's subdiv: hold a pad and press D-pad up-left; both play dotted eighths.
+
+**Gotchas.**
+- Bindings aren't migrated: one that sent `roll` 0 for Off, or 1–6 from the old list, needs new numbers (Off is 19). An index from SubdivMap or Subdivision is right as it is.
+- A new param that takes a note length uses `subdivisionChoices` (extra choices go after it), so indices mean the same everywhere.

@@ -219,7 +219,7 @@ TEST (Sampler, RollsLandOnTheGridAtEveryRateAndBlockSize)
         const auto path = writeWav ("impulse", sr, impulse);
         for (const int block : { 1, 7, 64, 333, 2048 })
         {
-            Pad d (sr, block, playing (path), { { "roll", 3.0f } });  // 1/16
+            Pad d (sr, block, playing (path), { { "roll", 6.0f } });  // 1/16
             d.clock.setBpm (137.0);
             const double samplesPerBeat = sr * 60.0 / 137.0;
             const auto releaseAt = static_cast<std::size_t> (3.0 * samplesPerBeat);
@@ -265,7 +265,7 @@ TEST (Sampler, RollSkipsALineTooCloseToThePressAndRunsWhileStopped)
     const auto path = writeWav ("impulse48", 48000.0, impulse);
     // 120 BPM: a beat is 24000 samples, 1/8 = 12000. Press at sample 11000 (under half a step
     // before the 12000 line): that line is skipped, the next ones (24000, 36000) play
-    Pad d (48000.0, 1000, playing (path), { { "roll", 2.0f } });
+    Pad d (48000.0, 1000, playing (path), { { "roll", 5.0f } });
     d.run (40000, [&d] (std::size_t pos) { d.set ("pad", pos >= 11000 ? 1.0f : 0.0f); });
     std::vector<std::size_t> hits;
     for (std::size_t i = 0; i < d.left.size(); ++i)
@@ -275,7 +275,7 @@ TEST (Sampler, RollSkipsALineTooCloseToThePressAndRunsWhileStopped)
 
     // Stopped transport: the roll keeps the tempo (the tracker's beat runs on from the tempo,
     // so lines can land a hair off whole samples: the impulse's peak sample is counted)
-    Pad s (48000.0, 1000, playing (path), { { "roll", 2.0f } });
+    Pad s (48000.0, 1000, playing (path), { { "roll", 5.0f } });
     s.clock.stop();
     s.run (40000, [&s] (std::size_t pos) { s.set ("pad", pos >= 1000 ? 1.0f : 0.0f); });
     hits.clear();
@@ -314,7 +314,7 @@ TEST (Sampler, BypassIgnoresNewHitsAndReleaseStopsTheRoll)
     std::vector<float> impulse (16, 0.0f);
     impulse[0] = 0.5f;
     const auto path = writeWav ("impulse_b", 48000.0, impulse);
-    Pad d (48000.0, 64, playing (path), { { "roll", 1.0f } });
+    Pad d (48000.0, 64, playing (path), { { "roll", 4.0f } });
     d.run (96000, [&d] (std::size_t pos) { d.set ("pad", pos < 40000 ? 1.0f : 0.0f); });
     EXPECT_GT (maxAbs (d.left, 0, 20), 0.4f);
     EXPECT_GT (maxAbs (d.left, 24000, 24020), 0.4f);
@@ -410,7 +410,7 @@ TEST (Sampler, RetriggerChokesTheLastHitOverlapLetsItRing)
     // A 1/16 roll at odd block sizes: each hit chokes the last one from its own (mid-block) sample
     for (const int block : { 1, 7, 333 })
     {
-        Pad roll (48000.0, block, playing (path), { { "roll", 3.0f } });
+        Pad roll (48000.0, block, playing (path), { { "roll", 6.0f } });
         roll.run (36000, [&roll] (std::size_t pos) { roll.set ("pad", pos < 30000 ? 1.0f : 0.0f); });
         EXPECT_LT (*std::max_element (roll.left.begin(), roll.left.end()), 2.01f * unit) << block;  // the new hit over the old one's fade, never more
         EXPECT_NEAR (roll.left[6000 + 2 + 200], unit, 1.0e-5f) << block;  // one voice between hits
@@ -541,7 +541,7 @@ TEST (Sampler, RandomizeLeavesWhatSoundsAndRollsKeepTheSample)
     const auto now = d.sampler().getCurrent();
     EXPECT_EQ (d.sampler().currentFile (0), "hit" + std::to_string (now + 1) + ".wav");
 
-    Pad roll (48000.0, 100, playing (f.path()), { { "roll", 4.0f } });
+    Pad roll (48000.0, 100, playing (f.path()), { { "roll", 7.0f } });
     roll.run (24000, [&roll] (std::size_t pos) { roll.set ("pad", 1.0f); roll.set ("randomize", pos == 0 ? 1.0f : 0.0f); });
     for (std::size_t i = 1500; i < 24000; i += 3000)
         EXPECT_EQ (hitAt (roll, i), hitAt (roll, 1500));
@@ -611,6 +611,62 @@ TEST (Sampler, FileRoundTripsUndoesAndMakesANewInstance)
     EXPECT_NE (engine.getNodes().at (0).node, first);
 }
 
+// The D-pad's SubdivMap sends one index to every synced block: Roll must read it as they do
+TEST (Sampler, RollPlaysTheLengthASubdivParamWouldAtEveryIndex)
+{
+    std::vector<float> impulse (16, 0.0f);
+    impulse[0] = 0.5f;
+    const auto path = writeWav ("impulse", 48000.0, impulse);
+    for (int index = 0; index <= numSubdivisions; ++index)
+    {
+        const bool off = index == numSubdivisions;
+        const double step = off ? 1.0 : subdivisionBeats (index) * 48000.0 * 60.0 / 240.0;
+        Pad d (48000.0, 480, playing (path), { { "roll", static_cast<float> (index) } });
+        d.clock.setBpm (240.0);
+        d.run (off ? 48000 : static_cast<std::size_t> (2.5 * step), [&d] (std::size_t) { d.set ("pad", 1.0f); });
+        std::vector<double> hits;
+        for (std::size_t i = 0; i < d.left.size(); ++i)
+            if (d.left[i] != 0.0f && (hits.empty() || static_cast<double> (i) - hits.back() > 100.0))
+                hits.push_back (static_cast<double> (i));
+        if (off)
+        {
+            EXPECT_EQ (hits.size(), 1u);
+            continue;
+        }
+        ASSERT_GE (hits.size(), 3u) << subdivisions[index].name;
+        EXPECT_NEAR (hits[1] - hits[0], step, 3.0) << subdivisions[index].name;
+        EXPECT_NEAR (hits[2] - hits[0], 2.0 * step, 3.0) << subdivisions[index].name;
+    }
+
+    for (const auto& p : SamplerBlock().info().params)
+        if (std::string (p.id) == "roll")
+        {
+            EXPECT_EQ (std::string (p.choices), std::string (subdivisionChoices) + "|Off");
+            EXPECT_EQ (p.def, static_cast<float> (numSubdivisions));
+        }
+}
+
+// Rig v13: a saved Roll keeps its length; other blocks and an unsaved Roll (Off) are untouched
+TEST (Sampler, RollMigratesToTheSharedNoteLengths)
+{
+    const float expected[] = { 19.0f, 4.0f, 5.0f, 6.0f, 7.0f, 14.0f, 15.0f };
+    for (int old = 0; old <= 6; ++old)
+    {
+        const auto v12 = yup::String (R"({ "schemaVersion": 12, "kind": "rig", "rig": { "type": "Rig", "properties": {}, "children": [
+            { "type": "Node", "properties": { "id": "a", "type": "Sampler" }, "children": [
+                { "type": "Param", "properties": { "id": "tune", "value": 3 } },
+                { "type": "Param", "properties": { "id": "roll", "value": )") + yup::String (old) + R"( } } ] },
+            { "type": "Node", "properties": { "id": "b", "type": "Sampler" }, "children": [] } ] } })";
+        RigModel m;
+        ASSERT_TRUE (RigModel::fromJsonString (v12, m).wasOk());
+        const auto d = RigDescription::fromModel (m);
+        ASSERT_EQ (d.nodes.size(), 2u);
+        const std::vector<std::pair<std::string, float>> want { { "tune", 3.0f }, { "roll", expected[old] } };
+        EXPECT_EQ (d.nodes[0].params, want) << old;
+        EXPECT_TRUE (d.nodes[1].params.empty());
+    }
+}
+
 // Rig v12, bindings v3: the four-pad Drum Sampler became four Samplers
 TEST (Sampler, ADrumSamplerBecomesFourSamplers)
 {
@@ -636,7 +692,7 @@ TEST (Sampler, ADrumSamplerBecomesFourSamplers)
     const char* files[] = { "/mine/boom.wav", "builtin:snare", "builtin:clap", "builtin:tom" };
     using Params = std::vector<std::pair<std::string, float>>;
     const Params params[] = { { { "level_db", -3.0f }, { "trim_out", -2.0f } }, { { "mode", 1.0f }, { "trim_out", -2.0f } },
-                              { { "trim_out", -2.0f }, { "mode", 1.0f } }, { { "roll", 3.0f }, { "trim_out", -2.0f } } };
+                              { { "trim_out", -2.0f }, { "mode", 1.0f } }, { { "roll", 6.0f }, { "trim_out", -2.0f } } };
     for (std::size_t i = 0; i < 4; ++i)
     {
         const auto& n = d.nodes[i + 1];

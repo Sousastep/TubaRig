@@ -210,7 +210,8 @@ void addPerformance (std::vector<Block>& b)
                      { "level_db", "How loud the sample is, in dB. -inf = off." },
                      { "pan", "Where the sample sits left to right." },
                      { "tune", "Tunes the sample up or down, in semitones." },
-                     { "roll", "While the pad is held, plays the sample again on every note of this length, in time." },
+                     { "roll", "While the pad is held, plays the sample again on every note of this length, in time. Off: "
+                               "one hit per press. A D-pad through SubdivMap can pick it." },
                      { "mode", "Retrigger: a new hit cuts off the last one (tight rolls). Overlap: they ring on together, as "
                                "claps do." },
                      { "randomize", "Each press picks another sample of the folder at random: all of them once before any comes "
