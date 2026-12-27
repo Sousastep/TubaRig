@@ -761,3 +761,21 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 - Several blocks with one key (an undo, files loaded one by one): each press goes to the next. A pasted copy has no key.
 - Right-clicking a Target still shows its Rig block: Cmd+K is the way to give a Target a key.
 - New plain-key shortcuts go in `MainComponent::keyDown` through `characterOf`, and must be refused by `focuskeys::normalise`.
+
+## Biomes Step 0: baseline fixtures & capture harness — 2026-12-26
+
+**Built.**
+- Four self-contained fixtures in `tests/fixtures/biomes/`: `dense_rig.tubarig.json` (50 blocks, 74 cords: 4 faded, 8 uncompensated), `dense_bindings.tubabind.json` (64 blocks, 69 wires), `dense_visuals.tubavfx.json` (34 blocks, 44 wires), `edge_cases.tubarig.json` (12 blocks, 13 cords: 1 faded, 2 uncompensated).
+- Transient CLI flags `--theme light|dark|hc`, `--split`, `--zoom`, `--snapshot FILE.png` in `app/Main.cpp` and `theme::setTransientMode` in `app/ui/Theme.{h,cpp}` (never writes `accessibility.json`). Loaded-patch `--canvas-fps` logs `biome=` and `theme=`, keeping the default 20-box Rig gate unchanged.
+- `tests/BiomeFixtureTests.cpp` and executable `scripts/capture-biome-matrix.sh` (isolated `CFFIXED_USER_HOME`, 19 Retina captures). PD canvas rendering untouched.
+
+**Checked.** `just build`, `just test` (all pass, including `BiomeFixtures.*`), `just rtsan` (all tests + 26 renders clean). 19 PD baseline PNGs (`2560x1520`) captured in `build/biome-evidence/step0-pd/`.
+- Baseline `canvas-fps` (5 s, Debug, `--no-audio`, `biome=pd theme=dark`):
+  - 20-box Rig gate (`just canvas-fps 5 --no-audio`): `60.0 fps`, `1.12 ms mean`, `1.18 ms max`, `17.7 ms gap` (PASS)
+  - 50-box Dense Rig: `60.0 fps`, `4.33 ms mean`, `4.46 ms max`, `17.8 ms gap` (PASS)
+  - 64-box Dense Bindings: `60.0 fps`, `6.05 ms mean`, `6.33 ms max`, `17.6 ms gap` (PASS)
+  - 34-box Dense Visuals: `60.0 fps`, `3.99 ms mean`, `4.17 ms max`, `17.7 ms gap` (PASS)
+
+**Gotchas.**
+- TubaRig's app target omits YUP's optional `libpng` module (`YUP_IMAGE_FORMAT_PNG` is off), so `--snapshot` falls back to macOS ImageIO.
+- Dense 64-box Bindings is already `6.05 ms mean` in Debug PD: tight budget for per-box rendering cost.

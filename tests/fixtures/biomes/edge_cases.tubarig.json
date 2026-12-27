@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 12,
+  "kind": "rig",
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Edge Cases"
+    },
+    "children": [
+      {"type": "Node", "properties": {"id": "source", "type": "Input", "x": 20, "y": 0}, "children": []},
+      {"type": "Node", "properties": {"id": "short", "type": "Gain", "x": 20, "y": 34}, "children": []},
+      {"type": "Node", "properties": {"id": "upper", "type": "Gain", "x": 124, "y": 34}, "children": []},
+      {"type": "Node", "properties": {"id": "lower", "type": "EQ", "x": 156, "y": 67}, "children": []},
+      {"type": "Node", "properties": {"id": "label", "type": "Overdrive", "x": 30, "y": 109, "name": "Bassline parallel return", "variant": "Tube Screamer"}, "children": []},
+      {"type": "Node", "properties": {"id": "key", "type": "Noise Gate", "x": 109, "y": 270}, "children": []},
+      {"type": "Node", "properties": {"id": "filter", "type": "Filter", "x": 124, "y": 214, "variant": "JB LPF"}, "children": []},
+      {"type": "Node", "properties": {"id": "lfo", "type": "LFO", "x": 12, "y": 76, "variant": "JB"}, "children": []},
+      {"type": "Node", "properties": {"id": "sum", "type": "Mixer", "x": 136, "y": 350}, "children": []},
+      {"type": "Node", "properties": {"id": "out", "type": "Output", "x": 136, "y": 412}, "children": []},
+      {"type": "Node", "properties": {"id": "overlap", "type": "EQ", "x": 257, "y": 276}, "children": []},
+      {"type": "Node", "properties": {"id": "free", "type": "Pitch Tracker", "x": 280, "y": 288}, "children": []},
+      {"type": "Cord", "properties": {"from": "source", "fromPort": 0, "to": "short", "toPort": 0}, "children": []},
+      {"type": "Cord", "properties": {"from": "source", "fromPort": 0, "to": "upper", "toPort": 0}, "children": []},
+      {"type": "Cord", "properties": {"from": "source", "fromPort": 0, "to": "lower", "toPort": 0}, "children": []},
+      {"type": "Cord", "properties": {"from": "short", "fromPort": 0, "to": "label", "toPort": 0}, "children": []},
+      {"type": "Cord", "properties": {"from": "upper", "fromPort": 0, "to": "filter", "toPort": 0}, "children": []},
+      {"type": "Cord", "properties": {"from": "lower", "fromPort": 0, "to": "key", "toPort": 0}, "children": []},
+      {"type": "Cord", "properties": {"from": "sum", "fromPort": 0, "to": "out", "toPort": 0}, "children": []},
+      {"type": "Cord", "properties": {"from": "upper", "fromPort": 0, "to": "key", "toPort": 1, "faded": true, "compensate": false}, "children": []},
+      {"type": "Cord", "properties": {"from": "lfo", "fromPort": 0, "to": "filter", "toPort": 1, "compensate": false}, "children": []},
+      {"type": "Cord", "properties": {"from": "short", "fromPort": 0, "to": "sum", "toPort": 0}, "children": []},
+      {"type": "Cord", "properties": {"from": "key", "fromPort": 0, "to": "sum", "toPort": 1}, "children": []},
+      {"type": "Cord", "properties": {"from": "filter", "fromPort": 0, "to": "sum", "toPort": 2}, "children": []},
+      {"type": "Cord", "properties": {"from": "label", "fromPort": 0, "to": "sum", "toPort": 3}, "children": []}
+    ]
+  }
+}

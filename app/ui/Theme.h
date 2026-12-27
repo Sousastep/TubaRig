@@ -53,6 +53,9 @@ bool followSystemContrast() noexcept;
 /** Switches to an explicit theme mode and saves to accessibility.json; the caller repaints. */
 void setMode (Mode newMode);
 
+/** Process-only CLI choice. Ignore Increase Contrast and suppress preference writes this run. */
+void setTransientMode (Mode newMode);
+
 /** Cycles Light -> Dark -> High Contrast -> Light and saves; the caller repaints. */
 void cycleMode();
 

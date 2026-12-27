@@ -4,6 +4,8 @@
 #include "app/a11y/SystemPrefs.h"
 #include "app/audio/AudioEngine.h"
 
+#include <optional>
+
 namespace tubarig::theme
 {
 
@@ -35,11 +37,12 @@ Colors fromHex (const PaletteHex& p) noexcept
 
 AccessibilitySettings settings;
 a11y::SystemPrefs systemPrefs;
+std::optional<Mode> transient;
 Mode activeMode = Mode::light;
 
 void apply()
 {
-    activeMode = effectiveMode (settings, systemPrefs.increaseContrast);
+    activeMode = transient.value_or (effectiveMode (settings, systemPrefs.increaseContrast));
     colors = fromHex (paletteFor (activeMode));
 
     // YUP's own widgets (toolbar buttons, menus, the audio settings window) from the same colours
@@ -56,7 +59,8 @@ void apply()
 
 void save()
 {
-    saveSettingsToDir (AudioEngine::getSettingsDirectory(), settings);
+    if (! transient)
+        saveSettingsToDir (AudioEngine::getSettingsDirectory(), settings);
 }
 } // namespace
 
@@ -68,10 +72,12 @@ bool isDark() noexcept { return activeMode != Mode::light; }
 bool isHighContrast() noexcept { return activeMode == Mode::highContrast; }
 bool differentiateWithoutColor() noexcept { return isHighContrast() || systemPrefs.differentiateWithoutColor; }
 bool reduceMotion() noexcept { return systemPrefs.reduceMotion; }
-bool followSystemContrast() noexcept { return settings.followSystemContrast; }
+bool followSystemContrast() noexcept { return ! transient && settings.followSystemContrast; }
 
 void setMode (Mode newMode)
 {
+    if (transient)
+        return setTransientMode (newMode);
     settings.theme = newMode;
     // If the user explicitly chooses light or dark while macOS Increase Contrast is active,
     // stop overriding their explicit choice until they re-enable "Follow system contrast".
@@ -79,6 +85,12 @@ void setMode (Mode newMode)
         settings.followSystemContrast = false;
     apply();
     save();
+}
+
+void setTransientMode (Mode newMode)
+{
+    transient = newMode;
+    apply();
 }
 
 void cycleMode()

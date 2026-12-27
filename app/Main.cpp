@@ -5,8 +5,10 @@
 //                                   the app (a .tubarig.json / .tubabind.json / .tubavfx.json; default: the last ones)
 //   TubaRig --no-audio              open the UI without starting CoreAudio (never triggers macOS Mic prompt)
 //   TubaRig --view bindings         start in the Binding editor (or --view visuals, --view perform)
+//   TubaRig --theme light|dark|hc [--split] [--zoom FACTOR] [--snapshot FILE.png]
+//                                   process-only appearance, optional 2x content capture and quit
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
-//   TubaRig --canvas-fps [secs]     Rig editor frame rate with 20 boxes and meters (just canvas-fps)
+//   TubaRig --canvas-fps [secs]     shown patch, or a 20-box Rig with meters (just canvas-fps)
 //   TubaRig --latency [--device NAME] [--buffer N] [--rate HZ]
 //                                   loopback round-trip latency (just latency)
 
@@ -44,6 +46,10 @@
 #include <yup_gui_dialogs/yup_gui_dialogs.h>
 
 #include <SDL3/SDL.h>
+
+#if YUP_MAC && ! YUP_IMAGE_FORMAT_PNG
+#include <ImageIO/ImageIO.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -186,7 +192,7 @@ class MainComponent final : public yup::Component
     , private yup::Timer
 {
 public:
-    MainComponent (AudioEngine& audioEngine, GamepadInput& gamepadInput, MidiDevices& midiDevices, OscOutput& oscOutput, RigSession& rigSession)
+    MainComponent (AudioEngine& audioEngine, GamepadInput& gamepadInput, MidiDevices& midiDevices, OscOutput& oscOutput, RigSession& rigSession, bool transientLayout)
         : audio (audioEngine)
         , gamepad (gamepadInput)
         , midi (midiDevices)
@@ -355,7 +361,9 @@ public:
         overflowButton.onClick = [this] { showOverflowMenu(); };
         addChildComponent (overflowButton);
 
-        loadZooms();
+        persistZoom = ! transientLayout;
+        if (persistZoom)
+            loadZooms();
 
         gamepad.onActiveChanged = [this] { gamepadView.setControllerName (gamepad.getActiveName()); };
         gamepadView.setControllerName (gamepad.getActiveName());
@@ -368,12 +376,34 @@ public:
     bool isShowingRig() const noexcept { return view == View::rig; }
     void showView (const yup::String& name)
     {
-        if (name == "bindings")
+        if (name == "rig")
+            showView (View::rig);
+        else if (name == "bindings")
             showView (View::bindings);
         else if (name == "visuals")
             showView (View::visuals);
         else if (name == "perform")
             showView (View::perform);
+    }
+
+    void configureCanvases (bool startSplit, std::optional<float> scale, bool captureLayout)
+    {
+        if (startSplit)
+            setSplit (true);
+        if (captureLayout)
+        {
+            // Leave room for the patch at 1280x760, retaining the bell preview.
+            collapsed[rigPaletteBar] = collapsed[bindingPaletteBar] = collapsed[visualsPaletteBar] = collapsed[panelBar] = true;
+            applySidebars();
+        }
+        for (auto* canvas : { &rigEditor.getCanvas(), &bindingEditor.getCanvas(), &visualsEditor.getCanvas() })
+        {
+            if (! canvas->isShowing())
+                continue;
+            if (scale)
+                canvas->setZoom (*scale);  // Canvas clamps to 0.25..4
+            canvas->centreOnBoxes();
+        }
     }
 
     /** Live redraw on or off (off = idle phase of just gamepad-rate). On, the benchmarks
@@ -494,7 +524,7 @@ public:
     {
         const int k = key.getKey();
         if (k >= yup::KeyPress::kp0Key && k <= yup::KeyPress::kp9Key)
-            return static_cast<char32_t> (U'0' + (k - yup::KeyPress::kp0Key));
+            return U'0' + static_cast<char32_t> (k - yup::KeyPress::kp0Key);
         return k > ' ' && k < 127 ? static_cast<char32_t> (k) : U'\0';
     }
 
@@ -781,6 +811,7 @@ private:
     static yup::File zoomFile() { return AudioEngine::getSettingsDirectory().getChildFile ("ui-zoom.txt"); }
     static yup::File viewStateFile() { return AudioEngine::getSettingsDirectory().getChildFile ("view-state.txt"); }
     bool viewStateRestored = false;
+    bool persistZoom = true;
 
     /** "<view> <split|single> <rig x> <rig y> <bindings x> <bindings y> <visuals x> <visuals y> <collapsed 0|1, per Sidebar>" (canvas scroll offsets). */
     void saveViewState()
@@ -814,6 +845,8 @@ private:
 
     void saveZooms() const
     {
+        if (! persistZoom)
+            return;
         yup::String text;
         for (const float z : zooms)
             text << yup::String (z, 3) << " ";
@@ -1902,9 +1935,9 @@ class MainWindow final : public yup::DocumentWindow
                        , private yup::Timer
 {
 public:
-    MainWindow (AudioEngine& audio, GamepadInput& gamepad, MidiDevices& midi, OscOutput& osc, RigSession& rig)
+    MainWindow (AudioEngine& audio, GamepadInput& gamepad, MidiDevices& midi, OscOutput& osc, RigSession& rig, bool transientLayout)
         : yup::DocumentWindow (yup::ComponentNative::Options().withResizableWindow (true), tubarig::theme::colors.paper)
-        , content (audio, gamepad, midi, osc, rig)
+        , content (audio, gamepad, midi, osc, rig, transientLayout)
         , panes (content)
     {
         setTitle ("TubaRig");
@@ -2129,9 +2162,22 @@ private:
 class CanvasFpsRun final : private yup::Timer
 {
 public:
-    CanvasFpsRun (RigSession& rigSession, MainComponent& c, int phaseSeconds)
+    CanvasFpsRun (RigSession& rigSession, MainComponent& c, int phaseSeconds, bool loadedPatch)
         : content (c)
         , seconds (phaseSeconds)
+    {
+        rigSession.setAutoSave (false);
+        if (! loadedPatch)
+            loadChain (rigSession);
+        else
+            std::printf ("canvas-fps: loaded patch; settling...\n");
+        content.setRedrawing (true);
+        std::fflush (stdout);
+        startTimer (1500);
+    }
+
+private:
+    static void loadChain (RigSession& rigSession)
     {
         RigModel m;
         const char* types[] = { "Gain", "EQ", "Overdrive", "Gain", "EQ", "Delay", "Gain", "EQ", "Reverb" };
@@ -2147,15 +2193,10 @@ public:
         for (std::size_t i = 0; i + 1 < chain.size(); ++i)
             edits::connect (m, chain[i], 0, chain[i + 1], 0);
 
-        rigSession.setAutoSave (false);  // never replace the user's current rig
         rigSession.loadJson (m.toJsonString());
-        content.setRedrawing (true);  // the worst case: every frame, whether or not anything moved
-        std::printf ("canvas-fps: %d boxes, %zu cords; settling...\n", static_cast<int> (chain.size()), chain.size() - 1);
-        std::fflush (stdout);
-        startTimer (1500);
+        std::printf ("canvas-fps: %zu boxes, %zu cords; settling...\n", chain.size(), chain.size() - 1);
     }
 
-private:
     void timerCallback() override
     {
         auto& canvas = content.getShownCanvas();
@@ -2173,8 +2214,8 @@ private:
         const double elapsed = (yup::Time::getMillisecondCounterHiRes() - start) / 1000.0;
         const double fps = s.frames / elapsed;
         const double meanMs = s.frames > 0 ? s.totalMs / s.frames : 0.0;
-        std::printf ("canvas-fps: %d boxes on screen, %.1f frames/s over %.1f s (every display frame requested); paint %.2f ms mean, %.2f ms max; longest gap %.1f ms\n",
-                     static_cast<int> (canvas.getBoxes().size()), fps, elapsed, meanMs, s.maxMs, s.maxGapMs);
+        std::printf ("canvas-fps: %d boxes on screen, %.1f frames/s over %.1f s (every display frame requested); paint %.2f ms mean, %.2f ms max; longest gap %.1f ms; biome=pd theme=%s\n",
+                     static_cast<int> (canvas.getBoxes().size()), fps, elapsed, meanMs, s.maxMs, s.maxGapMs, theme::modeToString (theme::mode()));
         const bool pass = (canvas.getBoxes().size() >= 20 || ! content.isShowingRig()) && fps >= 59.0 && meanMs < 8.0;
         std::printf ("canvas-fps: %s\n", pass ? "PASS (>= 59 fps: every display frame painted, paint under half a 60 Hz frame)" : "FAIL");
         std::fflush (stdout);
@@ -2326,6 +2367,34 @@ public:
             return (i >= 0 && i + 1 < args.size()) ? args[i + 1] : yup::String();
         };
 
+        if (args.contains ("--theme"))
+        {
+            const auto name = argValue ("--theme");
+            const auto mode = tubarig::theme::modeFromString (name);
+            if (mode == tubarig::theme::Mode::light && name != "light")
+            {
+                std::fprintf (stderr, "TubaRig: expected --theme light|dark|hc|highContrast\n");
+                setApplicationReturnValue (1);
+                systemRequestedQuit();
+                return;
+            }
+            tubarig::theme::setTransientMode (mode);
+        }
+
+        snapshot = args.contains ("--snapshot");
+        const bool benchmark = args.contains ("--canvas-fps");
+        const bool loadedPatch = args.contains ("--rig") || args.contains ("--bindings") || args.contains ("--visuals");
+        const bool transientLayout = snapshot || args.contains ("--zoom") || args.contains ("--split") || (benchmark && loadedPatch);
+
+        if (snapshot && (! argValue ("--snapshot").endsWithIgnoreCase (".png") || benchmark
+                         || args.contains ("--latency") || args.contains ("--gamepad-rate")))
+        {
+            std::fprintf (stderr, "TubaRig: --snapshot needs a .png path and a separate run from benchmarks\n");
+            setApplicationReturnValue (1);
+            systemRequestedQuit();
+            return;
+        }
+
         if (args.contains ("--latency"))
         {
             audio = std::make_unique<tubarig::AudioEngine> (gamepadQueue);
@@ -2344,11 +2413,23 @@ public:
         osc = std::make_unique<tubarig::OscOutput> (audio->getEngine());
 
         rig = std::make_unique<tubarig::RigSession> (audio->getEngine());
+        if (snapshot || benchmark)
+            rig->setAutoSave (false);
+        const auto loadFailed = [this, benchmark] (const yup::Result& result)
+        {
+            std::printf ("TubaRig: %s\n", result.getErrorMessage().toRawUTF8());
+            if (! snapshot && ! benchmark)
+                return false;
+            setApplicationReturnValue (1);
+            systemRequestedQuit();
+            return true;
+        };
         if (const auto rigPath = argValue ("--rig"); rigPath.isNotEmpty())
         {
             if (auto r = rig->loadFile (yup::File::getCurrentWorkingDirectory().getChildFile (rigPath)); r.failed())
             {
-                std::printf ("TubaRig: %s\n", r.getErrorMessage().toRawUTF8());
+                if (loadFailed (r))
+                    return;
                 rig->loadStartupRig();
             }
         }
@@ -2359,8 +2440,8 @@ public:
 
         if (const auto bindingsPath = argValue ("--bindings"); bindingsPath.isNotEmpty())
         {
-            if (auto r = rig->loadBindingsFile (yup::File::getCurrentWorkingDirectory().getChildFile (bindingsPath)); r.failed())
-                std::printf ("TubaRig: %s\n", r.getErrorMessage().toRawUTF8());
+            if (auto r = rig->loadBindingsFile (yup::File::getCurrentWorkingDirectory().getChildFile (bindingsPath)); r.failed() && loadFailed (r))
+                return;
         }
         else
         {
@@ -2369,12 +2450,13 @@ public:
         rig->loadStartupTempo();
 
         // The LED bell (PLAN_VFX): it runs without audio too
-        visuals = std::make_unique<tubarig::Visuals> (audio->getEngine(), std::make_unique<tubarig::BellPort>());
+        auto port = snapshot || (benchmark && loadedPatch) ? nullptr : std::make_unique<tubarig::BellPort>();
+        visuals = std::make_unique<tubarig::Visuals> (audio->getEngine(), std::move (port));
         rig->setVisuals (visuals.get());
         if (const auto visualsPath = argValue ("--visuals"); visualsPath.isNotEmpty())
         {
-            if (auto r = rig->loadVisualsFile (yup::File::getCurrentWorkingDirectory().getChildFile (visualsPath)); r.failed())
-                std::printf ("TubaRig: %s\n", r.getErrorMessage().toRawUTF8());
+            if (auto r = rig->loadVisualsFile (yup::File::getCurrentWorkingDirectory().getChildFile (visualsPath)); r.failed() && loadFailed (r))
+                return;
         }
         else
         {
@@ -2388,17 +2470,40 @@ public:
                 yup::Logger::outputDebugString ("TubaRig: audio device error: " + error);
         }
 
-        window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *midi, *osc, *rig);
+        window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *midi, *osc, *rig, transientLayout);
         window->centreWithSize ({ tubarig::windowbounds::defaultWidth, tubarig::windowbounds::defaultHeight });
         window->setVisible (true);
         // The benchmark modes keep the default size and never touch the user's saved bounds
-        if (! args.contains ("--canvas-fps") && ! args.contains ("--gamepad-rate"))
+        if (! snapshot && ! benchmark && ! args.contains ("--gamepad-rate"))
         {
             window->restoreBounds();
-            window->getContent().restoreViewState (args.contains ("--rig"), args.contains ("--bindings"), args.contains ("--visuals"));
+            if (! transientLayout)
+                window->getContent().restoreViewState (args.contains ("--rig"), args.contains ("--bindings"), args.contains ("--visuals"));
         }
 
         window->getContent().showView (argValue ("--view"));
+
+        if (transientLayout)
+        {
+            std::optional<float> scale;
+            if (args.contains ("--zoom"))
+                scale = argValue ("--zoom").getFloatValue();
+            window->getContent().configureCanvases (args.contains ("--split"), scale, snapshot || benchmark);
+        }
+
+        if (snapshot)
+        {
+            setApplicationReturnValue (1);  // also fail if closed before capture
+            yup::Timer::callAfterDelay (450, [this, path = argValue ("--snapshot")]
+            {
+                if (writeSnapshot (path))
+                    setApplicationReturnValue (0);
+                else
+                    std::fprintf (stderr, "snapshot: could not write %s\n", path.toRawUTF8());
+                systemRequestedQuit();
+            });
+            return;
+        }
 
         if (args.contains ("--gamepad-rate"))
         {
@@ -2406,10 +2511,10 @@ public:
             rateRun = std::make_unique<tubarig::GamepadRateRun> (*gamepad, window->getContent(), secs >= 2 ? secs : 5);
         }
 
-        if (args.contains ("--canvas-fps"))
+        if (benchmark)
         {
             const auto secs = argValue ("--canvas-fps").getIntValue();
-            fpsRun = std::make_unique<tubarig::CanvasFpsRun> (*rig, window->getContent(), secs >= 2 ? secs : 5);
+            fpsRun = std::make_unique<tubarig::CanvasFpsRun> (*rig, window->getContent(), secs >= 2 ? secs : 5, loadedPatch);
         }
     }
 
@@ -2419,15 +2524,15 @@ public:
         fpsRun.reset();
 
         // Neither a latency run nor --no-audio should overwrite the user's saved device state
-        if (audio != nullptr && latencyRun == nullptr && audio->isStarted())
+        if (! snapshot && audio != nullptr && latencyRun == nullptr && audio->isStarted())
             audio->saveDeviceState();
 
         latencyRun.reset();
 
-        if (rig != nullptr)
+        if (! snapshot && rig != nullptr)
             rig->saveOnQuit();  // auto-save on quit, into the backup ring
 
-        if (window != nullptr)
+        if (! snapshot && window != nullptr)
             window->saveBounds();
         window.reset();
         if (rig != nullptr)
@@ -2441,6 +2546,78 @@ public:
     }
 
 private:
+    bool writeSnapshot (const yup::String& path)
+    {
+        auto& content = window->getContent();
+        auto* native = content.getNativeComponent();
+        auto* context = native != nullptr ? native->getGraphicsContext() : nullptr;
+        if (context == nullptr || path.isEmpty())
+            return false;
+        const auto image = content.snapshotToImage (*context, true, 2.0f);
+        if (! image.isValid())
+            return false;
+
+        const auto file = yup::File::getCurrentWorkingDirectory().getChildFile (path);
+        if (file.getParentDirectory().createDirectory().failed())
+            return false;
+        yup::TemporaryFile temp (file);
+#if YUP_IMAGE_FORMAT_PNG
+        {
+            auto stream = temp.getFile().createOutputStream();
+            if (stream == nullptr)
+                return false;
+            auto* out = stream.get();
+            yup::PngImageFormatWriter writer (stream.release(), image.getPixelFormat());
+            if (! writer.writeImage (image))
+                return false;
+            out->flush();
+            if (out->getStatus().failed())
+                return false;
+        } // close the writer-owned stream before replacing the destination
+#elif YUP_MAC
+        // YUP omits its PNG writer when the app target doesn't include the optional libpng module.
+        if (image.getPixelFormat() != yup::PixelFormat::RGBA)
+            return false;
+        const auto pixels = image.getRawData();
+        const auto width = static_cast<std::size_t> (image.getWidth());
+        const auto height = static_cast<std::size_t> (image.getHeight());
+        auto provider = CGDataProviderCreateWithData (nullptr, pixels.data(), pixels.size(), nullptr);
+        auto space = CGColorSpaceCreateWithName (kCGColorSpaceSRGB);
+        auto bitmap = CGImageCreate (width, height, 8, 32, width * 4, space, kCGImageAlphaLast,
+                                     provider, nullptr, false, kCGRenderingIntentDefault);
+        CGColorSpaceRelease (space);
+        CGDataProviderRelease (provider);
+        if (bitmap == nullptr)
+            return false;
+        const auto name = temp.getFile().getFullPathName();
+        auto url = CFURLCreateFromFileSystemRepresentation (nullptr, reinterpret_cast<const UInt8*> (name.toRawUTF8()),
+                                                           static_cast<CFIndex> (name.getNumBytesAsUTF8()), false);
+        if (url == nullptr)
+        {
+            CGImageRelease (bitmap);
+            return false;
+        }
+        auto dest = CGImageDestinationCreateWithURL (url, CFSTR ("public.png"), 1, nullptr);
+        CFRelease (url);
+        if (dest != nullptr)
+            CGImageDestinationAddImage (dest, bitmap, nullptr);
+        CGImageRelease (bitmap);
+        if (dest == nullptr)
+            return false;
+        const bool encoded = CGImageDestinationFinalize (dest);
+        CFRelease (dest);
+        if (! encoded)
+            return false;
+#else
+        return false;
+#endif
+        if (! temp.overwriteTargetFileWithTemporary())
+            return false;
+        std::printf ("snapshot: wrote %s (%dx%d)\n", file.getFullPathName().toRawUTF8(), image.getWidth(), image.getHeight());
+        return true;
+    }
+
+    bool snapshot = false;
     tubarig::GamepadQueue gamepadQueue;
     tubarig::RumbleQueue rumbleQueue;  // Rumble binding block -> gamepad poll thread
     std::unique_ptr<tubarig::GamepadInput> gamepad;
