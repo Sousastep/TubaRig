@@ -5391,3 +5391,549 @@ canvas-fps not rerun).
   with the render as heard.wav; ~20 MB per minute of dry).
 - The read-only view's rings are computed when shown; live edits meanwhile don't move them.
 - Studio tools ignore `target`; any other tool given a non-live target refuses it.
+
+## UX and effect pass — 2026-12-19
+
+The human's notes after practising; one commit each.
+
+**Built.**
+- Gain Strip: a modulator's meter is its 0..1 value in the solid mod colour (no zones or clip).
+- Rec shows the take's size with one decimal (`yup::String (double, 0)` is full precision).
+- **C** in the main window clears every clip indicator (Gain Strip and box meters), like T taps.
+- Takes window: takes and B renders load on a `Loader` thread (latest wins) with turning dots;
+  right-click (or ctrl-click) the waveform drops the region.
+- Cursor flicker over another window's buttons: YUP's windows each hover the global pointer; the
+  app's input filter drops hover moves for a window another of ours covers
+  (`app/ui/PointerWindow_mac.mm`; YUP_UPSTREAM). Found under lldb (`Desktop::setMouseCursor`).
+- A palette block's help takes the whole Inspector (name, whole description, ports, params).
+- Input: `channel` is a menu of the device's mono inputs; the app switches the chosen ones on
+  (`AudioEngine::requireInputChannels`).
+- Crossfade A/B: Fade A and Fade B (Equal power | Linear each), no JB; rig schema v10.
+- Re-lock (Stutter, LFO JB): 0–50 % never overshoots (zeta 1.5 → 1), 70 % 0.5, 90 % rings, 100 %
+  unstable; for zeta >= 1 the loop never approaches the grid faster than w x err.
+- (12-21) Right-click a Target on the Bindings canvas: its Rig block is selected, revealed and
+  flashed (Split view opens with the Rig side active if the Rig canvas is hidden; a Target whose
+  block is gone flashes a message).
+- (12-21) Split view: pointing at either palette shows its help in the side panel without a click
+  first; the active side doesn't change (`MainComponent::showPaletteHelpFor`), and its panel is
+  back when the pointer leaves. Not while a value is being typed in the other panel.
+- **Auto Gain** (I/O): Calibrate on, play your loudest; from the first note it listens Listen s,
+  then the app sets Gain = Target − loudest 100 ms RMS and turns Calibrate off (one undo step).
+
+- (12-21) **Block names:** click a Rig block's title in the Inspector (or Cmd+R) and type "Drum": the
+  box reads **Drum** Delay JB (type and variant dimmed), Targets `Drum Delay.feedback`, the Gain
+  Strip "Drum". Only a label (`edits::setName`, Node property `name`, no schema bump): ids, cords
+  and bindings don't change. A name that says the type ("Solo delay") doesn't repeat it. The AI
+  reads names and the canvas selection (`get_rig`: `name`, `selected`) and has `set_block_name`.
+- (12-21) The AI's `arrange` is always its own undo step: refused inside a batch (call it after
+  `end_batch`; scope touched still means that batch's blocks), so one Cmd+Z drops a tidy you
+  dislike and keeps the build.
+- (12-21) **Faded cables:** right-click a Rig cable, Faded (50%): drawn at half strength until
+  pointed at or selected; only a look (Cord property `faded`, no schema bump, one undo step).
+  Inserting a block fades both halves; a cord that closes a gap is faded if both sides were.
+- (12-21) With power off (or no audio) bound params stay blue and locked in the Inspector, and
+  Active Bindings lists them, with their saved values: `RigSession::getBoundParams()`.
+- (12-21) BPM, beats per bar and swing survive a relaunch (`tempo.json`, written 1 s after a
+  change and at quit, not during a replay). Link and Play always start off; loading a
+  Performance still sets its own tempo.
+- (12-21) **Hover help on the canvases:** with no block selected, pointing at a Rig or Bindings block
+  shows its palette help in the side panel (either canvas in Split view, if neither has a
+  selection). `Canvas::getPointedBox`, polled by `updateHover` from the main window's timer (not
+  `drawUpdate`: it can switch the side panel).
+- (12-21) **-inf dB:** a level whose minimum is silence is marked `silentAtMin ({...})` (`Params.h`,
+  `ParamSpec::offAtMin`); the Inspector, Active Bindings and the AI show "-inf" there and take it
+  typed. Newly truly silent at the minimum: Gain, Metronome Level, Noise Gate Range (-80), BBD Hiss
+  (-90). Thresholds, trims and Gain's Mod depth stay numbers.
+- (12-21) **Scroll while dragging** (as in Max): hold a block and two-finger scroll or Cmd+scroll, and
+  it stays under the pointer; a cord or selection box being dragged follows too. The usual scroll
+  limits apply (`Canvas::mouseWheel` moves `downScreen` with the canvas, then redoes the drag).
+- (12-21) **Compare** (Bindings, Logic): on while `a` is `>=`, `>`, `==`, `!=`, `<=` or `<` `b`, or the
+  `value` setting while `b` is unwired. `hysteresis` (default 0) keeps a greater / less gate on
+  until `a` is that far back past the limit; `tolerance` (0.0001) is how close `==` / `!=` count as equal.
+- (12-21) **Latch** (Logic): `set` turning on turns it on, `reset` turning on turns it off (together:
+  reset); `reset_when`, if wired, makes a reset wait for it (a new set cancels the wait).
+- (12-21) **MultiTap** (Logic): `tap1`..`tap4` and `hold` Triggers, `count` (kept; `offset`,
+  `default_value` after a hold) and `live`. Each press restarts `window_ms` (300); reaching
+  `max_taps` (3) answers at once; only the first press can be a hold (`hold_ms` 500, 0 = off).
+- (12-21) **Polar** (Gamepad): `magnitude` 0..1 and `angle` 0..1 clockwise from up (0.25 right), kept
+  while the stick is pushed less than `hold_below` (0.05).
+- (12-21) **GateState** (Rig): follows a Noise Gate chosen by `node`: `open` while it is fully open
+  (or bypassed), `closed` while fully closed, both off while its attack or release runs. "Is the
+  tuba playing" with your own threshold, hold and release (`GateSource`, `engine/core/Gate.h`). Its
+  node menu, and LooperState's, list only blocks of the right type (`SettingSpec::choices` of a node).
+
+**Try.** `just run`: hover Loop / Show in Finder in Takes (steady hand); select a long take (dots
+while it loads); right-click its waveform. Put Auto Gain after the Input, click Calibrate, play
+loud for 8 s: a flash says your loudest and the new Gain; nudge the interface knob and calibrate
+again: the level after Auto Gain comes back the same. Stick → Deadzone → SplitAxes `up` → Compare
+(value 0.7, hysteresis 0.1) → a Target: on past 0.7, off again only below 0.6. Stutter at Re-lock 0–50 % glides in
+without passing the beat; 70 % swings past once.
+Bindings: Button `held` → MultiTap, `tap1` / `tap2` / `hold` → three Toggles: a single tap answers
+0.3 s late; with `max_taps` 2 a double tap answers at once. LB `held` → Latch `set`, its release →
+`reset`, Deadzone `inDeadzone` → `reset_when`: on from the press until LB is up and the stick at rest.
+GateState on your gate, `open` in place of an EngineInput `is_playing`: it turns on when you play and
+off as soon as the gate starts to close; `closed` comes on once its release has finished.
+
+**Gotchas.**
+- The Input menu and Auto Gain's flashes were checked by reasoning and tests, not clicked: the
+  automation's clicks were refused (a screen overlay app covers the display); hovers worked.
+- A block can't edit the rig: Auto Gain's result reaches the model through
+  `MainComponent::pollAutoGains` (main window timer), so it calibrates only with the app's
+  window open and the audio running; a calibration during a take isn't replayed.
+- Show a Rig block away from its box with `edits::spokenName`; box widths count the name
+  (`CanvasBox::heading`, `layout::rigLabel`, `bedits::summary (block, rig)`): change them together.
+- To try the app without touching the user's rig: copy the state files to a scratch home and run the
+  binary with `CFFIXED_USER_HOME=<home>` and `--no-audio`.
+- Running test shards with `&` from zsh nices them by 5, which fails `ControlRenderPool.CapAndCancel`.
+- UI code asks `RigSession::getBoundParams()`, not the engine's (empty while off).
+  `boundParamsOf` (`engine/graph/BoundParams.cpp`) mirrors `resolveTarget` in
+  BindingProgram.cpp: change them together.
+- `--no-audio` shows 120 BPM whatever `tempo.json` says: the clock only moves in the callback.
+- A new dB level reaching -60 must be silent there (`dbToGainOrOff`) and marked: the
+  `Levels.MinimumMeansSilenceAndIsMarked` test fails otherwise. Takes recorded before 12-21 with a
+  gate shut or a Gain at -60 dB no longer null on replay (they had a -80 / -60 dB residue).
+- Polar's `angle` jumps between 1 and 0 at up: a Smooth after it sweeps the long way round.
+- Test shards run at once also disturb each other's Link sessions: rerun `Link.*` alone.
+- `Layout.HundredBoxesAreQuick` (< 5 ms) can fail when test shards share the CPU: rerun it alone.
+- Saved Re-lock values keep their numbers but not their feel (40 % no longer overshoots).
+
+## 13a: build and benchmark on the Pi — 2026-12-22
+
+**Built.** Preset `linux-arm64` (Ninja, clang 19, Release, `build-linux/`), `just build-linux`,
+`test-linux`, `bench-linux` (on the Pi), `just push-pi` (from the Mac), and `tubarig-render --bench`
+(`cli/Bench.h`: a take, or a rig / Performance over a WAV; `--realtime` paces it, `--swap ID,ID` changes
+variants every 5 s). Engine, CLI and tests build on the Pi without errors, about 10 min clean; no YUP
+problem to log. The suite passes: 930 tests, as on the Mac, none skipped for needing macOS.
+
+**Numbers.** Share of the deadline, 48 kHz, the human's take, official supply, in the case (it has a fan).
+"Repeats" = worst callback after taking each one's best of the passes, so without the system's interruptions.
+
+| Flat out, 2.4 GHz | Block | Average | 99.9th | Worst | Repeats | M4 average |
+| --- | --- | --- | --- | --- | --- | --- |
+| The take's rig (49 blocks) | 64 | 29.3 % | 38.2 % | 281.6 % (5 over) | 36.0 % | 7.5 % |
+| | 128 | 28.6 % | 34.3 % | 39.3 % | 34.2 % | 7.4 % |
+| | 256 | 28.1 % | 33.2 % | 37.8 % | 32.7 % | 7.3 % |
+| Current rig (51 blocks) | 64 | 32.0 % | 39.7 % | 47.0 % | 40.1 % | 8.0 % |
+| | 128 | 31.2 % | 37.7 % | 43.3 % | 38.0 % | 7.9 % |
+| | 256 | 30.7 % | 36.2 % | 42.3 % | 36.3 % | 7.8 % |
+
+- Factory presets: average 4–11 %, worst 19.4 % (Gain Stage, 64). Peak memory about 240 MB.
+- Current rig paced as a device would, 11.5 min at 64: average 40.6 %, worst 68.7 %, none over. The `ondemand`
+  governor sat at 1.9 GHz. At most 55 °C, `get_throttled` 0x0 throughout (flat out: 64 °C).
+- The same with the clock held at 2.4 GHz (a busy loop on another core), 60 s each: at 128 worst 44.7 %, 49.4 %
+  with reverb and chorus variants changing every 5 s; at 64 worst 96.6 % and 63.9 %.
+- Dearest blocks: Overdrive Simper 2.7 %, Chorus Wide ITD 2.1 %, Overdrive Tube Screamer 2.0 %, Reverb
+  Coupled rooms 1.5 %, each Limiter Clean about 1 %; bindings, analysis and mixing 3.8 %.
+
+**On the V-mount battery** (2026-12-22, about 45 % charge). Zoom AMS-24 streaming silence both ways, Teensy plugged
+in, real-time priority (SCHED_FIFO 80), clock held at 2.4 GHz, current rig, paced:
+
+| Block | Run | Average | 99.9th | Worst | Latest start |
+| --- | --- | --- | --- | --- | --- |
+| 64 | 60 s | 32.9 % | 44.7 % | 51.6 % | 2 % |
+| 64 | 60 s, variants every 5 s | 35.2 % | 53.8 % | 65.0 % | 77 % |
+| 64 | 11.5 min | 34.3 % | 49.1 % | 64.9 % (repeats 40.3 %) | 104 % |
+| 64 | 60 s, all four cores busy | 35.9 % | 47.3 % | 54.4 % | 5.5 % |
+| 128 | 60 s, variants every 5 s | 31.9 % | 44.1 % | 50.6 % | 1.5 % |
+
+- No callback over its deadline, no slowdown, 60 °C at most (67 °C with all cores busy).
+- The battery gives 5 V at 3 A (`/proc/device-tree/chosen/power/max_current`), so USB is limited to 600 mA in all; the
+  Zoom and Teensy stayed connected. `get_throttled` was 0x50000 from the start: one undervoltage about 7 s into the boot,
+  2 s long, none in the tests. The input fell to 4.85 V, 4.78 V with all cores busy (the warning is near 4.63 V).
+- **Outcome:** 13b skipped for now (the human: no need to optimize a lot; anything under RNBO's 256 is welcome). Plan
+  13c on 128 samples; 64 is worth trying there.
+
+**Not measured.** A full set's length on the battery, or a nearly empty one; the LEDs' load (not checked whether they were
+lit); the rig playing through the Zoom, the gamepad (Bluetooth only, the human's plan) and MIDI (13c).
+
+**Gotchas.**
+- The Pi's checkout is `~/TubaRig` (`receive.denyCurrentBranch updateInstead`): `just push-pi` updates its files,
+  and is refused if they were edited there. The take and rig copies are in `~/bench`, results in `~/bench/out`.
+- At normal priority a paced callback often enough starts more than a whole 64-sample block late: 13c needs real-time
+  priority. The `performance` governor resets to `ondemand` at every boot: the player's service must set it.
+- The take's replay on today's Release build fires 2 graph actions near its end that the take didn't.
+- `apt-daily` and `man-db` timers are active on the Pi: turn them off for gigs (13c).
+
+## 13c: the headless player — 2026-12-22
+
+**Built.** `tubarig-player` (`player/`, Linux only, built by `just build-linux`): loads a Performance (or `--rig` +
+`--bindings`), plays it through the interface chosen by name, saves nothing. `scripts/install-player.sh` (sudo, on the
+Pi) makes it a boot service; its rig and settings are in `~/.config/TubaRig/player.conf`.
+- `shared/`: what the app and the player both use, moved out of `app/` (gamepad, MIDI, OSC, AI control, `RigSession`,
+  `MeterBank`), plus `LiveInputs` (the callback's gamepad and MIDI side), `AutoGainPoll`, `ControlStatus`, `LoopbackProbe`.
+- `player/AlsaDuplex` instead of YUP's ALSA device (why: `YUP_UPSTREAM.md`): real-time priority, 2 blocks of output
+  buffered, xruns counted. When the interface goes, it tries again every second, and the rig carries on where it was.
+- The main window's timer work, in `Player::timerCallback`: graph actions, Auto Gain's results, note-offs of deleted or
+  stopped MIDI blocks, freeing old plans. Problems and a load line per minute go to the log (`journalctl -fu tubarig-player`).
+- Both motors rumble for 0.35 s when sound and gamepad are both there (at boot, and after either comes back).
+- AI control is on in the service: `ssh jbaylies@192.168.1.38 TubaRig/build-linux/tubarig-mcp` is an MCP server for the
+  Pi's rig, so no tunnel is needed. Its edits are heard but lost at a restart.
+
+**Measured** (48 kHz, current rig with its outputs sent nowhere, Zoom, wall power, nobody playing, no gamepad).
+
+| Block | Load average | Worst | Xruns |
+| --- | --- | --- | --- |
+| 128, 1 min | 41.4 % | 47.1 % | 0 |
+| 128, 3 min while all four cores compiled | 40 % | 62.3 % | 0 |
+| 64, 1 min | 40.2 % | 45.8 % | 0 |
+
+The 930 tests pass on both the Mac and the Pi.
+
+**Checked with the human** (2026-12-22, service installed, Elite 2 over Bluetooth): metronome on 3-4 only and drums on both
+outs, as wired; every button right, both sticks and triggers full range, both rumble motors; pad off for 10 s and the Zoom
+unplugged for 10 s both came back by themselves, no xruns.
+
+**Round trip** (cable, Zoom, 2 blocks buffered, 10 measurements each, all identical): 64 samples 341 = 7.10 ms, 128 samples
+389 = 8.10 ms, 256 samples 623 = 12.98 ms. No xruns. 64 gains only 1 ms over 128: stay on 128.
+
+**Cold boot:** 21 s from plugging in to the metronome (the human's stopwatch). The player was playing 6.7 s after the Linux
+kernel started, so most of the rest is before it; what takes that time wasn't looked into.
+
+**Playing:** three songs as live, with everything sounding right. The 15 minutes since that boot: average 30-34 %, worst 46.9 %, no
+xruns, at most 56 C, no throttling.
+
+**Still open:** the full hour of playing (the human put it off); the player on the V-mount battery.
+
+**Gotchas.**
+- A Performance written by hand needs `schemaVersion` 2: a v1 file's tempo is reset to 120 by the migration.
+- The interface can only be opened once: stop the service before running the player by hand.
+- Exit code 2 (wrong options, unreadable rig) isn't restarted by the service; everything else is.
+- A Bluetooth pad on Linux reads full left / up on both sticks until its first report: `GamepadInput::hasReported`.
+- Restart the service without sudo: `kill $(systemctl show -p MainPID --value tubarig-player)` (systemd starts it again).
+- Paired from a shell with `bluetoothctl` (`agent`, `scan on`, `pair`, `trust`, `connect`); `tubarig-player --gamepad`
+  names each press and rumbles on A (heavy motor) and B (light), beside the running service.
+- Elite 2 paddles over Bluetooth on Linux: with no profile light lit they come as one unmapped key (0xf0, a bit per paddle) and
+  the rig ignores them; with one light lit they are A/B/X/Y, as on the Mac. The profile button is between View and Menu.
+- The current rig mutes the metronome and the drum pads while its drum looper plays: one press of B with nothing sounding
+  records a silent loop, and the player seems dead. Double-tap B stops it, holding it for 1 s clears it.
+
+## 13d: Export for player — 2026-12-22
+
+**Built.** In the app, **Save > Export for player** makes a folder in `Application Support/TubaRig/exports` (shown in Finder)
+with the rig, bindings, tempo, every sample they use (the factory's too) and the rigs its Graph Actions load. From the Mac,
+`just send-rig` copies the newest one to the Pi and restarts the player with it.
+- `engine/presets/PlayerExport.*`: the export, and which one is newest (by the time written inside, not the file dates). Paths in it are
+  relative; `RigModel::resolveFiles` makes them absolute when a file is loaded, so the Mac app opens an exported performance too.
+- The player's `PERFORMANCE` is now a folder (`~/rigs`): it plays the newest export that loads, and waits for one if there is none. A
+  file or one export still works. It logs `MISSING SAMPLE`, refused newer files ("update this one") and rig channels the interface hasn't got.
+- `~/.config/TubaRig/player.json` on the Pi moves channels: `{ "outputs": { "3": 1, "4": 2 }, "inputs": { "1": 2 } }` (from 1; 0 = nowhere;
+  outputs that meet are summed; `engine/io/ChannelMap.h`). Not needed on the Zoom.
+- `tubarig-render --export-player FOLDER --rig R [--bindings B] [--name N] [--bpm T]` exports from files; `--take DIR --performance P` replays a take
+  with an export.
+- Read-only overlay: left off (PLAN_PI §4).
+
+**Checked.** 937 tests pass on the Mac and the Pi; `just rtsan` passes (`swap-test` not run: no DSP changed). SousaFX exported on the Mac plays on
+the Pi unedited; the human then changed a binding, exported, ran `just send-rig` and played it there: it worked. The human's 115 s take, replayed through an export: identical to the take's own rig on the Mac, and on the Pi
+at most -138 dBFS away from the Mac. On the Pi: a dropped-in export starts by itself, a newer file is refused, a missing sample and unmapped channels are logged.
+
+**Gotchas.**
+- An export takes the tempo showing: with `--no-audio` that is 120 whatever `tempo.json` says.
+- The export's name is the performance's, else the rig's (what the last Load or Save called it).
+- If the newest export is refused, the player plays the one before it: read what `just send-rig` prints.
+- Old exports stay on both computers until someone deletes them (about 0.7 MB each with this rig).
+- A `.tubaperf.json` directly in `~/rigs` isn't an export: it plays only when `PERFORMANCE` names it.
+
+## 14a: signals for the visuals — 2026-12-22
+
+**Built** (`PLAN_VFX.md` §4). Nothing lights up yet: these are the values 14b will send to the bell.
+- **VFX Send** (Rig, I/O): `mod` (0..1 as it is) plus `audio` (its level: Floor, Top, Attack, Release), added up, limited to
+  0..1. No outlet. Its meter is the value it sends. `VisualSource::getVisualValue()` reads it from any thread.
+- **Stutter and both Loopers** carry modulation along with the sound: inlet `mod`, outlets `mod dry` and `mod wet`, read and written at
+  the same positions as the audio (reverse, accel, overdub, undo). The memory is allocated by the compiler when `mod` is first wired (`ModLane`).
+- **Mod Crossfade:** `curve` 1-8 (1 = as before) and a `mute` inlet (from a Noise Gate's `isGating`). **LooperState:** a `finished` trigger.
+- `tubarig-render --take DIR [--rig R --bindings B] --sends OUT.csv` writes what each VFX Send sent, once per callback.
+- The human's rig with it all wired: `build-visuals/SousaFX visuals.tubaperf.json` (not in git; made from the rig as it was at 17:28).
+  A second Env Window ("visuals", no `gating`, Ceiling 100 %) has its own Target on the same control.
+
+**Checked.** All tests pass (956; 958 with RTSan), and `rtsan`, `swap-test` and `replay-test`. Before and after this change, the 30 fixture rigs
+and the human's take on their rig render bit for bit the same; so does the take with the new rig: the sends don't touch the sound.
+In that take, bass follows the wobble while playing and goes on with the loop after it, and drum follows each hit.
+
+**Pi.** The 956 tests pass there. The human's take, flat out at 128 samples (8 runs each, in turns): the current rig 32.0 % of the deadline
+on average before this change and 32.3 % after it, with nothing wired; the new rig 33.2 %, worst 40 %, and 39 MB more memory. Left out
+of those averages: twice, two runs in a row (the new build with the current rig, then with the new one) were about 3 points higher across all blocks,
+worst 45 %. The old build's 8 runs never were; six more runs of the new build weren't either. Not explained.
+
+**Try.** Quit TubaRig, `just run`, view Perform, Load perf..., the file above. In the Rig, watch the meters of the three VFX Sends: *bass* moves with the
+wobble; loop it and stop playing: it goes on with the loop; Stutter on: it chops with the sound. *drum* jumps on each hit. *solo* follows how loud you
+play. The sound should be the same as before.
+
+**Gotchas.**
+- An older build refuses this rig ("uses a port that doesn't exist"). The Pi has the new build since 2026-12-22; the player runs it from its next start.
+- While you play over a loop, both wobbles add up in *bass*, so it sits near full more often. *solo* also shows quiet
+  sounds below the noise gates. Both are wiring, to be judged on the bell (14e).
+- A mute on the bass signal belongs before the Stutter and Looper; at the send it would darken a loop that plays on.
+- A lane wired in the middle of a loop is silent (0) for what was recorded before.
+- `ReplayOptions` / `ReplayResult` edited while a build runs gives a test binary with mixed layouts (nonsense replay failures): touch the header, build again.
+
+## 14b: the visuals engine and the bell — 2026-12-22
+
+**Built** (`PLAN_VFX.md` §3, §6). The app drives the LED bell over USB. There is no canvas yet (14c): visuals are files, `*.tubavfx.json`.
+- `engine/visuals/`: the audio thread puts a snapshot every 128 samples into a queue (`VisualTap`); `VisualPlayer` turns them into 260 frames
+  a second in stream time (no threads or clocks in it: tests and take replay use it directly); `Visuals` is the thread around it. While the
+  audio stands still the show goes on by its own clock: the Rig's signals rest at 0, the Bindings' stay.
+- Blocks: **From Rig** (a VFX Send), **From Bindings** (what the new **To Visuals** block in Bindings sends, by name), **LED Bell** (on, max
+  brightness 66 %, mask, delay up to 500 ms, USB serial number), and the binding blocks that only shape, decide or read the engine (`canvasOf`).
+- **Manual Look** is an addition to the plan: every bell parameter in one block, fixed or driven by a wire. Without it nothing could light up before 14d.
+- `BellPort` finds the Teensy by its USB identity, looks again every second after an unplug, skips a frame when the port is full, names the program
+  that has the port, and makes the bell dark at quit or when switched off. Perform shows its state under the rig's name (red when something is wrong).
+- Never 4 with the angle mask is enforced where the bytes are made (`encodeBell`): 3.5-4.5 divisions become 3 or 5.
+- Performances have schema 3, with the visuals if there are any; loading an older one clears the visuals. Exports carry them. The last ones are
+  in `current.tubavfx.json`, with backups.
+- `Load perf...` also takes a `.tubavfx.json` (only the visuals change); `--visuals FILE` too. `tubarig-render --take DIR --visuals V --bell OUT.csv` writes the frames of a take.
+
+**Checked.** 974 tests pass (976 with RTSan), and `rtsan`, `swap-test` and `replay-test`. The 30 fixture rigs and the human's take render bit for bit as
+before, the take also with visuals running; two replays of it give the same 29 958 frames. On the real Teensy: 1560 frames in 6 s, none skipped, at most
+0.06 ms per frame. Nobody has looked at the LEDs yet, and the replug was tried with a simulated cable only.
+
+**Try.** `just run`, your rig with the three VFX Sends, view Perform, Load perf..., `build-visuals/Bell follows the tuba.tubavfx.json`. The louder you play, the
+further out the bell lights; the wobble makes the three arms wider and narrower; drums make it brighter. Unplug the bell's USB for a few seconds: Perform says so in
+red, and it comes back by itself within about 2 s. Quit: dark. With Max's serial port open first, Perform says that Max has it.
+
+**Gotchas.**
+- A TubaRig from before today refuses a schema 3 Performance or export: the Pi needs the new build.
+- Killed or crashed (not quit), the app leaves the bell lit until something sends a frame.
+- From Rig names a VFX Send by its block id (`vfx send3`), not its name; the canvas will offer a menu.
+- An edit of the visuals' sources recompiles the rig (it sounds the same). A fresh start (Rec, a replay) restarts the show, so a take's show repeats.
+- Test the port only through `BellPort`'s finder argument: `Visuals` with a default `BellPort` lights the real bell.
+
+## 14c: the Visuals canvas and the bell preview — 2026-12-22
+
+**Built** (`PLAN_VFX.md` §5, §8).
+- **View: visuals**, between bindings and perform: a third canvas with its own palette, edited like the Bindings (drag, wire, insert, undo, Tidy,
+  live values, help). **Load vfx... / Save vfx...** there (`*.tubavfx.json`); Perform's Load takes only performances again.
+- One editor for both canvases: `BindingEditor` and its settings panel work on a `BlockDocument` (`app/editor/BlockDocument.h`).
+- From Rig's `node` is a menu of the VFX Sends, From Bindings' `name` a menu of the To Visuals blocks. A block whose source is missing is red. Right-click a
+  From Rig: its VFX Send is shown in the Rig.
+- **Preview** (`app/ui/BellPreview`): beside the canvas, and smaller in Perform once there are visuals. It draws the frames the bell gets, plugged in or not.
+  `engine/visuals/BellRenderer` calculates the LEDs as the firmware does; `tests/fixtures/bell` holds 52 frames made by the firmware's own headers
+  (`scripts/bell-reference.cpp`), and all match bit for bit on the Mac. Not drawn: the firmware's 40 W limit (a very bright bell is dimmer than the preview).
+- LED Bell has `layout` (spiral, spokes), `strips`, `strip_leds`: where the preview puts the LEDs. Spokes always use the angle mask.
+- The settings panel (Bindings too) scrolls, and its names get the room they need: Manual Look has more settings than fit.
+
+**Checked.** 979 tests (981 with RTSan), the 26 RTSan renders, `swap-test`. `replay-test` failed once in 4 runs: *full-chain*'s in-app replay had 1289 dropouts (its
+offline replay was exact); the next 3 runs passed; not explained further. `just canvas-fps`: 60 fps, also with `--view visuals`. By hand in a scratch copy: add, wire,
+undo, menu, typing a value, scrolling. The human compared the preview with the bell: it almost matches, but was seen from
+  behind (turning the other way); since then it is mirrored to the front view.
+
+**Try.** `just run`, view Visuals, Load vfx..., `build-visuals/Bell follows the tuba.tubavfx.json`. Play: the preview should move as the bell does. Click ManualLook, set `divisions` to
+5: both change at once; Cmd+Z takes it back. Set LED Bell's `layout` to spokes: only the preview changes places.
+
+**Gotchas.**
+- `view-state.txt` and `ui-zoom.txt` have more numbers now (visuals canvas last); older files still load.
+- The firmware's LED map is the bell from behind: `BellPreview::paint` mirrors x for both layouts, `BellRenderer` keeps the firmware's coordinates.
+- Split view stays Rig + Bindings; the AI tools don't see or edit the Visuals.
+- `ControlRenderPool.CapAndCancel` fails under `nice` (also `nice just test-linux` on the Pi): run it alone, un-niced.
+- `Visuals::programLock` is taken before `lock`, never after.
+
+## 14d: Look, Scenes, Divisions, Palette — 2026-12-22
+
+**Built** (`PLAN_VFX.md` §5, "As built in 14d"). Four blocks on the Visuals canvas (`engine/visuals/SceneBlocks.cpp`, `DrawRow.*`).
+- **Look:** one picture. Each line has a mode and a value: `fixed 0.5`; `song` or `change` with a range `0.5..1` or a list `0.7, 0.8` (`inward*3` counts
+  three times); `driven`, `mod_1`, `mod_2` with `0 > 1`. A list never gives the same entry twice running.
+- **Scenes:** a table, slots down and looks across; click boxes to tick, a name to rename, `lock` to keep a look, `draw_again` for new ones. Blue = drawn for this song.
+  Changes go through black (100 ms each way), signals glide over 700 ms.
+- **Divisions:** never 4, skips the donut numbers, drifts in time with the bars. **Palette:** the colors. **LED Bell** has an `index_mask` inlet.
+- For the human's rig, not in git: `build-visuals/Scenes for SousaFX.tubavfx.json`, an approximation of SousaVFX (its real rebuild is 14e).
+
+**Checked.** 991 tests pass (993 with RTSan), the 26 RTSan renders and `replay-test` (`swap-test` not run: no DSP changed; 14d not yet on the Pi).
+100 000 songs keep the rules and give all ten combinations; 600 000 random frames of Divisions never send 3.5-4.5 with the angle mask, and the block itself never goes
+between 3 and 5. The human's 115 s take with that file: 18 pictures, each drum hit, bass and solo change as expected; two replays give the same frames. By hand in a scratch
+copy: the menus, ticks, lock, Draw again, undo, and a fifth Look added by dragging, one wire and a tick. The human hasn't seen it on the bell yet.
+
+**Pi.** 14c's build passes there, except `Link.StartStopSync`, which failed once while the Mac may have run its own Link tests; `Link.*` then passed 3 times alone.
+
+**Try.** `just run`, view Perform, Load perf..., `build-visuals/SousaFX visuals.tubaperf.json`; view Visuals, Load vfx..., `build-visuals/Scenes for SousaFX.tubavfx.json`. Drum (while the drum loop isn't playing): the drum's look; hold a
+note: the bass's; with the bass loop running: the solo's; 12 s of nothing: the idle look. When the drum loop finishes, new looks and colors come. A fifth Look: drag Look
+from the palette, name it, wire it to `look_5` of Scenes, click Scenes and tick box 5 for a slot, untick the others there to get it every time that slot shows.
+
+**Gotchas.**
+- A Scenes slot takes part only when its `show` or `drive` is wired. A Look wired straight into the LED Bell is fully driven until its `drive` is wired.
+- Visuals blocks tick under `TUBARIG_NONBLOCKING` too, though on their own thread: no allocation in `tick()` (RTSan found one).
+- A wrong line (`fixed 0..1`) refuses the whole canvas: the old show runs on and the error is shown.
+- Settings of kind `hidden` have no line and must be last in the block's list. New block memory: `BlockConfig::data` (visuals only).
+- `ScenesTests` tick a compiled canvas by hand (`Canvas`): the quickest way to test a visuals block.
+- Don't run `Link.*` on the Mac and the Pi at once: they hear each other.
+
+## Flicker: finer rotation and gradient, in the firmware too — 2026-12-22
+
+**Why.** The human saw LEDs flicker at slow speeds. Rotation and gradient were a byte each and stepped at different moments, so one brightened an LED and the
+other dimmed it again; worst with the divisions pattern and both going the same way at like speeds (about 7 % of an LED's brightness, simulated).
+
+**Built.**
+- **Firmware** (`~/Documents/Max 8/Projects/sousaVFX-teensy/SousaVFX`, `76b1f2f`, pushed): `rotationLo` and `gradientOffsetLo` at the end of
+  `VFXParams` (20 bytes; 18 still work, so Max and the Pi's old sender do too). Palette color, fades and brightness are now multiplied at 16 bits and rounded
+  once: finer steps through FastLED's 8-bit `ColorFromPaletteExtended` still flickered. The divisions pattern no longer uses the frame before's angles.
+- It answers a frame of the single byte `?` with `SousaVFX 20 <longest frame in us>`. `BellPort` asks when it connects and every 10 s; without an answer (old
+  firmware) it sends 18 bytes and says so under the preview.
+- `BellRenderer` does the same math, so the preview shows the new firmware. The fixture was made again from the new headers; all 52 frames match.
+
+**Checked.** 993 tests (995 with RTSan). In the simulation (44 speed pairs, 4 patterns, 2 brightnesses) what is left of the up and down is what a perfect
+picture has. The firmware compiles for the Teensy 3.2 (`arduino-cli`), and the old one on the real bell was recognised as old. The human uploaded it: the flicker is gone (at most 2.7 ms a frame, of 3.8).
+
+**Try.** Upload the firmware (quit TubaRig first), `just run`: under the preview it says "LED bell connected, x ms a frame". It must stay under 3.8 ms, or frames are dropped.
+
+**Gotchas.**
+- Width, radius, curve and the fades are still a byte each: a slow signal on them can still step.
+- A `BellBytes` test frame needs 20 values; `tubarig-render --bell` has two more columns.
+
+## 14e: SousaVFX as a factory file — 2026-12-22
+
+**Built.** `presets/factory/SousaVFX.tubavfx.json` (Load vfx... opens that folder now): the human's patch from Look, Scenes, Divisions and Palette blocks. What the
+blocks lacked is in `PLAN_VFX.md` §5, "Added in 14e". The original patch, run as C++ outside Max (`scripts/sousavfx-reference`), was the reference; what it corrected is in §2.6.
+- Not in git: `build-visuals/SousaVFX.tubaperf.json` (the human's rig as of 21:17, plus a To Visuals block `bass loop stutter` on `scale10`, and these
+  visuals) and `build-visuals/Seam, new and old.tubavfx.json` (5 and 4.98 divisions in turns, 5 s each: with and without the ×256 fix).
+
+**Checked.** Both given 50 made-up songs: same looks per slot, patterns, speeds, ranges, fades and colors. The human's 115 s take: once the drum level isn't smoothed twice
+(README there), all 6 of our look changes come within 0.02 s of the original's; the original has 4 more (2.47 and 3.97 s, where tuba and drums start
+together; 13.59 and 14.71 s, a short drum gap). 995 Debug tests and 997 with RTSan, 7 of each skipped (six `Link.*`: another Link app was on the network);
+26 RTSan renders and `replay-test` pass (`swap-test` not run: no DSP changed). In a scratch copy: the panels and new menus. Not on the Pi. The human hasn't played it yet.
+
+**Try.** `just run`, view Perform, Load perf..., `build-visuals/SousaVFX.tubaperf.json`, and play a set. First the seam: view Visuals, Load vfx..., the seam file.
+
+**Gotchas.**
+- The factory file names the human's blocks (`vfx send`, `looper2` ...). In a rig without them the sources are red, and From Bindings needs a To Visuals named `bass loop stutter`.
+- For no seam at all: LED Bell `mask` index, and delete the wire into `index_mask`.
+- The 14d demo's gradient and rotation numbers are bars per turn used as turns per bar: its colors run up to 16 times too fast.
+- Block settings can't have two wires into one inlet, also triggers: join them with Logic `or` and Edge.
+
+## 14f: the visuals on the Pi — 2026-12-22
+
+**Built.** `tubarig-player` runs a performance's visuals and drives the bell (`oscserial` and RNBO aren't needed). `--no-visuals` leaves them out,
+`--visuals FILE` goes with `--rig`. The log says when the bell comes and goes (trouble once it has lasted 1.5 s), which sources a rig hasn't got, and per minute
+"bell 260.0 of 260.0 frames/s": sent of made. `tubarig-render --export-player` takes `--visuals`. No change to the service, so no sudo.
+- Fixed on the way: on Linux the black frame at the end could be thrown away when the port closed (299 of 300 frames, about 1 in 8 runs of the test; 0 in 100 since).
+
+**Measured** (the human's current rig, 128 samples, Zoom, wall power, nobody playing, a minute each).
+
+| | Load average | Worst | Bell |
+| --- | --- | --- | --- |
+| without visuals | 32.4 % | 46.7 % | |
+| with SousaVFX | 32.1 % | 35.6-44.7 % | 260.0 frames/s |
+| with it, while the test suite kept all four cores busy | 38.7-40.7 % | 80.4 % | 259.9 frames/s |
+
+No xruns in any of them. The visuals thread takes 0.4 % of one core, and no memory to speak of. The Teensy needs 2.8 ms a frame. 995 tests pass on the Mac and the Pi, 997 with RTSan.
+The Pi plays an export of the human's rig, bindings and visuals as they were at 22:19 (`~/rigs/2026-12-22 22.19.02 SousaVFX`).
+
+**Try.** Play an hour with the bell on; once, unplug the Teensy for 10 s and plug it in again. Then `ssh jbaylies@192.168.1.38 journalctl -u tubarig-player -o cat --since today`:
+xruns should stay 0 and the bell near 260. Unplugged, it says so after 1.5 s; plugged in again, "LED bell connected".
+
+**Not checked:** replugging the Teensy, unplugging the Zoom with the bell on, a cold boot with the bell, the V-mount battery, and that hour.
+
+**Gotchas.**
+- A visuals change made on the Mac reaches the Pi only through Export for player and `just send-rig`.
+- `Link.StartStopSync` fails in about half its runs on the Pi (beat 1 comes a fifth of a beat late or not on its sample); it has nothing to do with the visuals. Not looked into.
+
+## Five notes from the human — 2026-12-23
+
+**Built.** One commit each.
+- **Compare** shows its value after the op (`Compare > 0.1`), not while `b` is wired (`SettingSpec::unlessWired`).
+- **Power off** makes the LED bell and its preview dark ("power is off"), frees the bell's port, and the show stands still until power is on.
+- **Hover** no longer goes through other apps' windows (`PointerWindow_mac.mm`: the window a click would hit, of every app; overlays don't count).
+- **EngineInput** lost `is_playing`: use GateState `open`. Old bindings and visuals (now schema v2) get a GateState on the first Noise Gate in the rig, and an Edge
+  if its trigger was wired. The SousaVFX factory file, the human's current bindings and the three files in `build-visuals/` name the "solo" gate (`noise gate3`).
+- **Env Follower** follows its inlet when it is wired, else the tuba; no Source. Rig schema v11: one set to Tuba loses the cords it ignored.
+
+**Checked.** All tests pass on the Mac, also with RTSan, and the 26 RTSan renders, `swap-test` and `replay-test`. In a scratch copy: the Compare boxes, Power off and on, and
+hovering over, beside and under a TextEdit window, and through Lunar's overlay. The real bell wasn't plugged in to the Mac: its going dark was tried with a simulated cable.
+On the Pi all tests pass but `Link.StartStopSync` (as in 14f: passes and fails in turns), and the player runs the new build with last night's export, converted as it loads:
+31.9 % average, no xruns, bell 260 frames/s. Found there: on Linux a port closed by us stayed locked (`TIOCEXCL`) while anything else had it open; fixed.
+
+**Try.** `just run`: your pads should lock while you play as before; very soft notes (below the gate's -36 dB) no longer count as playing. Power: off darkens the bell.
+
+**Gotchas.**
+- In a rig without a Noise Gate, GateState reads closed: "not playing".
+- A build from before today refuses files saved now. Takes whose bindings used `is_playing` no longer replay exactly.
+- The bindings from before the conversion: `backups/before-gatestate-2026-12-23` in the app's folder.
+
+## The takes folder, and the project on the NVMe — 2026-12-26
+
+**Built.**
+- The project lives in `/Volumes/Dev/TubaRig` (moved from `~/Documents`; `build*/` made again there, as CMake keeps absolute paths).
+- **Takes window:** a Folder row with the takes folder, **Change folder...** and **Use default**. Saved as `takes_folder` in `capture.json`
+  (`app/ui/CaptureSettings.h`); Rec, the Rec menu and the AI's `list_takes` follow it at once. Takes already recorded stay where they are.
+- A chosen folder that is missing (its drive unplugged) isn't created or swapped for the default: Rec refuses, says why and opens the Takes window.
+
+**Checked.** All tests on the Mac, also with RTSan (in parallel shards; `Layout.HundredBoxesAreQuick` missed its time limit once under that load, passes alone). In a scratch copy: choosing a
+folder in the panel, the list following it, the saved setting. Not clicked: Use default, and Rec with real audio into a chosen folder.
+
+**Try.** `just run`, right-click Rec, Takes..., Change folder..., pick `/Volumes/Dev/TubaRig_takes`, record a take.
+
+**Gotchas.**
+- macOS may ask once whether TubaRig may use files on a removable volume (`NSRemovableVolumesUsageDescription`).
+- After a CMakeLists.txt change to `PLIST_ENTRIES`, run `just configure`: `just build` alone kept the old Info.plist.
+- The folder panel has no New Folder button (YUP_UPSTREAM): make the folder in Finder first.
+
+## Sampler: one pad, your own samples — 2026-12-26
+
+**Built.** The four-pad Drum Sampler is now **Sampler** (Performance, `SamplerBlock`): one pad playing one sample; use as many as you need.
+- Its **Sample** row: a built-in sound (kick, snare, clap, tom; synthesized), a WAV file, or a folder of WAV files. The outlet `kick` became `env`.
+- **Randomize** (momentary) draws the folder's next sample as RNBO's `urn @norepeat 1 @autoclear 1` (`engine/dsp/Urn.h`): each once per round, and a round never
+  starts with the one that ended the last. The first by name plays until then. In one block the draw comes before the hit, so one button wired to both plays a new
+  sample each press. What sounds rings on; a held roll keeps its sample.
+- A folder is loaded whole (not its subfolders), up to 256 files or 128 MB. The Inspector shows which one plays; "(!)" means some were left out or unreadable (point at the row), and the player logs it.
+- TubaRig ships no samples: the Beat Thang WAVs and `factory:` paths are gone. Export for player copies whole folders.
+- Rig schema v12, bindings v3: an old Drum Sampler becomes four Samplers (Kick, Snare, Clap, Tom) with its settings, cords and Targets.
+- The human's current rig and the two performances in `build-visuals/` name the same four WAVs in `/Volumes/Dev/TubaRig_samples`; as they were: `backups/before-sampler-2026-12-26`.
+
+**Checked.** All tests pass on the Mac, also with RTSan (`Link.StartStopSync` failed once in 3 full runs, then passed 3 times alone), and the 26 RTSan renders, `swap-test`
+and `replay-test`. A 6 s take with Randomize on every beat, on the human's four folders, replays bit for bit. The human's 118 s take of 12-25, its WAVs named: the
+converted rig is within -136 dBFS of the build before. All tests pass on the Pi too (a clean build takes
+19 minutes while the player plays); its player runs the new build from its next start. Not checked: the Sample row and its menus on the screen, nor by ear.
+
+**Try.** `just run`: four Samplers above the drum looper, sounding as before. Click one's Sample row, Folder of WAV files..., `/Volumes/Dev/TubaRig_samples/kick`. Click Randomize, then
+Pad: another kick; 16 presses play all 16. In Bindings, LooperState `finished` into a Target on each Sampler's Randomize gives a new kit with each song.
+
+**Gotchas.**
+- The draw is seeded by the beat of each press, so a take's replay draws the same samples without anything new in the take.
+- Rec, Power off and choosing another file or folder go back to the folder's first sample. Bypass keeps the one drawn.
+- Takes, backups and presets from before today that use the factory samples get the built-in sounds, unless their files name the WAVs (`File` children of the Drum
+  Sampler; a block that never had its samples changed names none).
+- A Target or Graph Action on the old block's bypass or out trim now reaches only the Kick.
+- A build from before today refuses files saved now.
+- An unreadable sample always falls back to the built-in kick, whatever it was.
+
+## Five UX notes: pointing things out, hold to learn, copy text — 2026-12-26
+
+**Built.**
+- **Right-click a Target:** its Rig block is shown as before, and its parameter's row in the Inspector is scrolled to, flashed and then stays filled in
+  (other bound rows are only outlined) until a click in the panel or another block (`Inspector::showParam`).
+- **Flash** (`app/ui/Flash.h`, every `Canvas::flash`): 2.4 s of a wide glow, a thick ring and three rings closing in from 80 px. Pulses at 1.7 a second (keep it under 3:
+  photosensitivity). Reduce Motion: steady, no moving rings.
+- **Hold Option** = Learn while held; the button says so, and it learns gamepad and MIDI controls too. The button still toggles. Only Option alone counts, not while a value is
+  typed or a candidate is shown (`MainComponent::updateLearning`, 60 Hz).
+- **Ports** light blue under the pointer on all three canvases, and so does the one a cord is dragged from.
+- **Cmd+C** also puts the boxes' text on the system clipboard (`Drum Delay JB`), a line per block, from top to bottom. Cmd+V still pastes blocks.
+
+**Checked.** All tests on the Mac (in parallel shards; `Link.*` and the timed ones alone). In a scratch copy of the human's rig, light and dark: each of the five; that Learn goes on and off
+with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-test` (nothing in the engine changed).
+
+**Try.** `just run`, Split view: right-click a Target. Hold Option and click a parameter: a Target drops, Learn is off again when you let go. Select a block, Cmd+C, paste into a text editor.
+
+**Gotchas.**
+- A gamepad control moved while Option is held for something else drops its block (Cmd+Z in Bindings).
+- A scratch copy of the app that includes `current.tubavfx.json` drives the real LED bell when it is plugged in: leave that file out.
+
+## Collapsible sidebars and quick-focus keys — 2026-12-26
+
+**Built.**
+- **Sidebars:** each has a strip on its canvas side (`app/ui/SideTab.h`), shown only while pointed at when the sidebar is open; a click collapses it to that strip, or brings it back. Six, each remembered (`view-state.txt`): the three palettes,
+  the side panel (Inspector / settings, shared by the single views), the controller column, and Split view's right column. The boxes stay where they are on the screen.
+  Right-clicking a Target and Cmd+R open the side panel again if it is collapsed.
+- **Quick-focus keys** (`engine/graph/FocusKeys.h`): select a block, **Cmd+K** (or right-click it), then a letter but C or T, or a digit; Delete for none, Esc or a click to leave it. The key shows on a
+  cap at the box's left. Pressing it, from any view, shows the canvas the block is on, selects it, centres it if it was out of view and flashes it. One block per key over all three canvases.
+  Saved with the block (`focus_key`), so it comes along with the rig, bindings or visuals file.
+- **T (tap) and C (clear clips) work:** they compared `getTextCharacter()`, which is SDL's scancode (YUP_UPSTREAM). Plain keys also work with nothing focused (at launch, after Esc in a text box).
+
+**Checked.** All tests on the Mac (in shards; `Link.*` and the timed ones alone), `canvas-fps`. In a scratch copy of the human's rig, light and dark: all of the above but the Visuals' keys, Delete and T's tempo
+(`--no-audio` always shows 120). Not run: `rtsan`, `swap-test` (no DSP changed). Not on the Pi.
+
+**Try.** `just run`: point at a sidebar's canvas side and click the strip. Select your drum looper, Cmd+K, D; go to Perform, press D.
+
+**Gotchas.**
+- An open sidebar's strip lies over the canvas's outer 10 px (the Inspector's, for the controller column): a click there collapses it.
+- A build from before today refuses a Rig file with a quick-focus key (its schema knows no `focus_key`); exports for the player leave the Rig's out.
+- `focus_key` is a property of a binding block that is not a setting: code that lists settings skips it (`BindingDescription::fromModel`, ControlHandler).
+- Several blocks with one key (an undo, files loaded one by one): each press goes to the next. A pasted copy has no key.
+- Right-clicking a Target still shows its Rig block: Cmd+K is the way to give a Target a key.
+- New plain-key shortcuts go in `MainComponent::keyDown` through `characterOf`, and must be refused by `focuskeys::normalise`.
