@@ -408,5 +408,84 @@ TEST (LoomRouter, ArcLengthCrossingsAndClips)
     EXPECT_EQ (g.nearestCord ({ 150, 50 }, 1, 0), -1);
     checkPoint (g.sampleAtDistance (0, 101).position, { 1, 100 });
 }
+
+TEST (LoomRouter, TallHudBoxes)
+{
+    LoomRouter router;
+    G g;
+    G::Box src { "src", { 0, 0, 120, 30 }, 1, 2 };
+    G::Box a { "a", { -120, 140, 90, 30 }, 1, 1 };
+    G::Box b { "b", { 10, 140, 100, 30 }, 2, 1 };
+    G::Box c { "c", { 140, 140, 95, 30 }, 1, 1 };
+    G::Box d { "d", { 260, 140, 90, 30 }, 1, 0 };
+    G::Box mid { "mid", { -100, 70, 320, 30 }, 0, 0 };
+
+    g.rebuild ({ src, a, b, c, d, mid },
+               { { "src", 0, "a", 0 }, { "src", 0, "b", 0 }, { "src", 0, "c", 0 }, { "src", 1, "b", 1 } },
+               4, &router);
+    checkRoutes (g);
+    compareRebuild (g);
+
+    // 3-way fan from outlet 0 bundles cleanly with 30 u tall boxes and clips behind mid.
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto* r = g.route (i);
+        ASSERT_NE (r, nullptr);
+        EXPECT_GE (r->bundle, 0);
+        EXPECT_EQ (r->laneCount, 3);
+        const auto& run = g.runs()[std::size_t (i)];
+        ASSERT_FALSE (run.occlusions.empty());
+        const auto gap = run.occlusions.front();
+        EXPECT_GT (gap.enter, 0.0f);
+        EXPECT_LT (gap.enter, gap.exit);
+        EXPECT_LT (gap.exit, 1.0f);
+        const auto hidden = g.sampleAtDistance (i, (gap.enter + gap.exit) * 0.5f * r->length).position;
+        EXPECT_EQ (g.nearestCord (hidden, 2.0f, 0.0f), -1);
+    }
+
+    // Incremental updates match full rebuilds when moving occluder, source, or target.
+    mid.bounds.x = 500;
+    g.updateBoxes ({ mid }, &router);
+    checkRoutes (g);
+    compareRebuild (g);
+    for (int i = 0; i < 3; ++i)
+        EXPECT_TRUE (g.runs()[std::size_t (i)].occlusions.empty());
+
+    src.bounds.x = 40;
+    g.updateBoxes ({ src }, &router);
+    checkRoutes (g);
+    compareRebuild (g);
+
+    b.bounds.y = 170;
+    g.updateBoxes ({ b }, &router);
+    checkRoutes (g);
+    compareRebuild (g);
+
+    // Pending wire preview from 30 u source outlet to 30 u target inlet matches committed route.
+    CordRoute preview;
+    PendingWire pending { 0, 0, 4, 0 };
+    router.preview (g.boxes(), g.cords(), pending, preview);
+    EXPECT_EQ (preview.laneCount, 4);
+    checkPoint (preview.points.front().position, { layout::portX (src.bounds.x, src.bounds.width, 0, src.numOutputs), src.bounds.y + 30.0f });
+    checkPoint (preview.points.back().position, { layout::portX (d.bounds.x, d.bounds.width, 0, d.numInputs), d.bounds.y });
+
+    auto wires = g.cords();
+    wires.push_back ({ "src", 0, "d", 0 });
+    g.rebuild (g.boxes(), wires, 4, &router);
+    checkRoutes (g);
+    const auto* committed = g.route (4);
+    ASSERT_NE (committed, nullptr);
+    ASSERT_EQ (preview.points.size(), committed->points.size());
+    for (std::size_t k = 0; k < preview.points.size(); ++k)
+        checkPoint (preview.points[k].position, committed->points[k].position);
+
+    // Free-end pending preview preserves 30 u source outlet y and lands on pointer.
+    pending.toBox = -1;
+    pending.toPos = { 210.0f, 220.0f };
+    router.preview (g.boxes(), g.cords(), pending, preview);
+    EXPECT_EQ (preview.laneCount, 5);
+    checkPoint (preview.points.front().position, { layout::portX (src.bounds.x, src.bounds.width, 0, src.numOutputs), src.bounds.y + 30.0f });
+    checkPoint (preview.points.back().position, pending.toPos);
+}
 }
 }

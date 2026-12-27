@@ -108,6 +108,7 @@ void Canvas::setContent (std::vector<CanvasBox> newBoxes, std::vector<CanvasCord
 
     boxes = std::move (newBoxes);
     cords = std::move (newCords);
+    boxLayouts.clear();
     setTooltipPort (std::nullopt, {});  // it names a box by index
     pointedCord = -1;  // until the pointer moves again, so a cord just faded shows it
     tracedCord = -1;
@@ -138,8 +139,23 @@ void Canvas::clearSelection()
 }
 
 //==============================================================================
+float Canvas::getBoxHeight() const
+{
+    syncBiomeIfNeeded();
+    return biomeRenderer != nullptr ? biomeRenderer->boxMetrics().height : boxHeight;
+}
+
 yup::Rectangle<float> Canvas::boxBounds (const CanvasBox& box) const
 {
+    syncBiomeIfNeeded();
+    if (biomeRenderer != nullptr)
+    {
+        if (const auto typo = biomeRenderer->boxTypography(); typo.has_value())
+        {
+            const auto layout = hudBoxLayout (box, *typo);
+            return { box.pos.getX(), box.pos.getY(), layout.width, layout.metrics.height };
+        }
+    }
     // The tidy layout sizes boxes the same way (engine/graph/Layout.h)
     const auto chars = static_cast<std::size_t> (box.heading().length() + (box.variant.isEmpty() ? 0 : box.variant.length() + 1));
     return { box.pos.getX(), box.pos.getY(), layout::boxWidth (chars, box.numInputs, box.numOutputs), boxHeight };
@@ -150,6 +166,28 @@ yup::Rectangle<float> Canvas::boxScreenBounds (const CanvasBox& box) const
     const auto b = boxBounds (box);
     const auto tl = canvasToScreen (b.getPosition());
     return { tl.getX(), tl.getY(), b.getWidth() * zoom, b.getHeight() * zoom };
+}
+
+yup::Rectangle<float> Canvas::variantBounds (const CanvasBox& box) const
+{
+    syncBiomeIfNeeded();
+    if (! box.hasVariants)
+        return {};
+    const auto r = boxScreenBounds (box);
+    if (biomeRenderer != nullptr)
+    {
+        if (const auto typo = biomeRenderer->boxTypography(); typo.has_value())
+        {
+            const auto layout = hudBoxLayout (box, *typo);
+            if (layout.variant.text.isEmpty() || layout.variant.width <= 0.0f)
+                return {};
+            return { r.getX() + layout.variant.x * zoom, r.getY(), layout.variant.width * zoom, r.getHeight() };
+        }
+    }
+    const float x0 = r.getX() + (5.0f + static_cast<float> (box.heading().length() + 1) * fontHeight * 0.6f) * zoom;
+    if (x0 >= r.getRight())
+        return {};
+    return { x0, r.getY(), r.getRight() - x0, r.getHeight() };
 }
 
 // Pd places ports at the edges, spread evenly: first at the left, last at the right
@@ -935,11 +973,10 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
         // Click on the variant: open the dropdown
         if (box.hasVariants && ! e.getModifiers().isShiftDown() && onVariantClicked)
         {
-            const auto r = boxScreenBounds (box);
-            const float x0 = r.getX() + (5.0f + static_cast<float> (box.heading().length() + 1) * fontHeight * 0.6f) * zoom;
-            if (pos.getX() >= x0)
+            const auto vr = variantBounds (box);
+            if (! vr.isEmpty() && vr.contains (pos))
             {
-                onVariantClicked (box.id, { x0, r.getY(), r.getRight() - x0, r.getHeight() });
+                onVariantClicked (box.id, vr);
                 return;
             }
         }
@@ -1240,8 +1277,204 @@ void Canvas::syncBiome()
 {
     biomeId = shownBiome();
     biomeRenderer = biomeId == biome::Id::pd ? nullptr : createCanvasBiome (biomeId);
+    hudFont.reset();
+    boxLayouts.clear();
     geometryDirty = true;
     tracedCord = -1;
+}
+
+void Canvas::syncBiomeIfNeeded() const
+{
+    if (shownBiome() != biomeId)
+        const_cast<Canvas*> (this)->syncBiome();
+}
+
+const Canvas::ResolvedHudFont& Canvas::resolveHudFont (const BoxTypography& t) const
+{
+    const auto themeGen = yup::ApplicationTheme::getLastGeneration();
+    const std::string fam = t.family != nullptr ? t.family : "";
+    const std::string sty = t.style != nullptr ? t.style : "";
+    const std::string altFam = t.alternateFamily != nullptr ? t.alternateFamily : "";
+    const std::string altSty = t.alternateStyle != nullptr ? t.alternateStyle : "";
+
+    if (hudFont.has_value()
+        && hudFont->themeGeneration == themeGen
+        && hudFont->family == fam
+        && hudFont->style == sty
+        && hudFont->alternateFamily == altFam
+        && hudFont->alternateStyle == altSty
+        && hudFont->height == t.height
+        && hudFont->monoFallback == t.monoFallback)
+    {
+        return *hudFont;
+    }
+
+    // Cache both successes and failures on the GUI thread per (typography, themeGeneration)
+    struct FontLookupKey
+    {
+        std::string family, style, alternateFamily, alternateStyle;
+        bool monoFallback = false;
+        yup::uint32 themeGeneration = 0;
+        auto operator<=> (const FontLookupKey&) const = default;
+    };
+    struct FontLookupResult
+    {
+        yup::Font baseFont;
+        yup::String source;
+    };
+    static std::map<FontLookupKey, FontLookupResult> lookupCache;
+
+    const FontLookupKey key { fam, sty, altFam, altSty, t.monoFallback, themeGen };
+    auto it = lookupCache.find (key);
+    if (it == lookupCache.end())
+    {
+        const auto tryLoad = [] (const std::string& fName, const std::string& sName) -> std::optional<yup::Font>
+        {
+            if (fName.empty())
+                return std::nullopt;
+            if (auto res = yup::Font::loadSystemFont (yup::String (fName), yup::String (sName)); res.wasOk())
+                return res.getValue();
+            return std::nullopt;
+        };
+
+        FontLookupResult entry;
+        if (auto loaded = tryLoad (fam, sty); loaded.has_value())
+        {
+            entry.baseFont = *loaded;
+            entry.source = "primary";
+        }
+        else if (auto alt = tryLoad (altFam, altSty); alt.has_value())
+        {
+            entry.baseFont = *alt;
+            entry.source = "alternate";
+        }
+        else
+        {
+            auto theme = yup::ApplicationTheme::getGlobalTheme();
+            entry.baseFont = t.monoFallback ? theme->getDefaultMonospaceFont() : theme->getDefaultFont();
+            entry.source = t.monoFallback ? "fallback-mono" : "fallback-sans";
+        }
+        it = lookupCache.emplace (key, std::move (entry)).first;
+    }
+
+    ResolvedHudFont rf;
+    rf.font = it->second.baseFont.withHeight (t.height);
+    rf.spaceWidth = std::max (0.0f, text::width ("M M", rf.font) - text::width ("MM", rf.font));
+    const auto actualFamily = rf.font.getFamilyName();
+    const auto actualStyle = rf.font.getStyleName();
+    rf.diagnostic = "font=" + (actualFamily.isNotEmpty() ? actualFamily : yup::String ("theme"));
+    if (actualStyle.isNotEmpty())
+        rf.diagnostic << "/" << actualStyle;
+    rf.diagnostic << " (" << it->second.source << ")";
+    rf.themeGeneration = themeGen;
+    rf.family = fam;
+    rf.style = sty;
+    rf.alternateFamily = altFam;
+    rf.alternateStyle = altSty;
+    rf.height = t.height;
+    rf.monoFallback = t.monoFallback;
+
+    hudFont = std::move (rf);
+    boxLayouts.clear();
+    geometryDirty = true;
+    return *hudFont;
+}
+
+BoxLayout Canvas::measureHudBoxLayout (const CanvasBox& box, const BoxMetrics& metrics, const ResolvedHudFont& rf)
+{
+    BoxLayout layout;
+    layout.metrics = metrics;
+    layout.primary.text = box.name.isNotEmpty() ? box.name : box.label;
+    if (box.name.isNotEmpty() && ! box.nameSaysType)
+        layout.type.text = box.label;
+    layout.variant.text = box.variant;
+
+    float cursor = metrics.padX;
+    bool hasPrev = false;
+    const auto place = [&] (LabelRun& run)
+    {
+        if (run.text.isEmpty())
+            return;
+        if (hasPrev)
+            cursor += rf.spaceWidth;
+        run.x = cursor;
+        run.width = text::width (run.text, rf.font);
+        cursor += run.width;
+        hasPrev = true;
+    };
+    place (layout.primary);
+    place (layout.type);
+    place (layout.variant);
+
+    const float portMin = 15.0f * static_cast<float> (std::max ({ 0, box.numInputs, box.numOutputs }));
+    layout.width = std::ceil (std::max ({ 40.0f, portMin, cursor + metrics.padX + 2.0f }));
+    return layout;
+}
+
+BoxLayout Canvas::hudBoxLayout (const CanvasBox& box, const BoxTypography& typography) const
+{
+    const auto& rf = resolveHudFont (typography);
+    const auto metrics = biomeRenderer->boxMetrics();
+
+    const bool isMember = ! boxes.empty()
+                       && std::greater_equal<const CanvasBox*>() (&box, boxes.data())
+                       && std::less<const CanvasBox*>() (&box, boxes.data() + boxes.size());
+    std::optional<std::size_t> index;
+    if (isMember)
+        index = static_cast<std::size_t> (&box - boxes.data());
+    else if (! box.id.empty())
+        if (const int found = findBox (box.id); found >= 0)
+            index = static_cast<std::size_t> (found);
+
+    if (index.has_value())
+    {
+        if (boxLayouts.size() != boxes.size())
+            boxLayouts.assign (boxes.size(), {});
+        auto& entry = boxLayouts[*index];
+        const bool matches = entry.valid
+                          && entry.id == box.id
+                          && entry.name == box.name
+                          && entry.label == box.label
+                          && entry.variant == box.variant
+                          && entry.nameSaysType == box.nameSaysType
+                          && entry.numInputs == box.numInputs
+                          && entry.numOutputs == box.numOutputs;
+        if (matches)
+            return entry.layout;
+        if (isMember)
+        {
+            entry.valid = true;
+            entry.id = box.id;
+            entry.name = box.name;
+            entry.label = box.label;
+            entry.variant = box.variant;
+            entry.nameSaysType = box.nameSaysType;
+            entry.numInputs = box.numInputs;
+            entry.numOutputs = box.numOutputs;
+            entry.layout = measureHudBoxLayout (box, metrics, rf);
+            return entry.layout;
+        }
+    }
+    return measureHudBoxLayout (box, metrics, rf);
+}
+
+yup::String Canvas::describeBiome() const
+{
+    syncBiomeIfNeeded();
+    if (biomeRenderer == nullptr)
+        return {};
+    auto desc = biomeRenderer->describe();
+    if (const auto typo = biomeRenderer->boxTypography(); typo.has_value())
+    {
+        const auto& rf = resolveHudFont (*typo);
+        if (rf.diagnostic.isNotEmpty())
+        {
+            if (desc.isNotEmpty())
+                desc << " ";
+            desc << rf.diagnostic;
+        }
+    }
+    return desc;
 }
 
 void Canvas::setBiomeOverride (std::optional<biome::Id> id)
@@ -1259,7 +1492,11 @@ void Canvas::ensureBiomeGeometry()
     if (shownBiome() != biomeId)
         syncBiome();
     if (biomeRenderer != nullptr)
+    {
+        if (const auto typo = biomeRenderer->boxTypography(); typo.has_value())
+            resolveHudFont (*typo);
         syncBiomeGeometry();
+    }
 }
 
 yup::String Canvas::cordName (int cord) const
@@ -1370,6 +1607,46 @@ void Canvas::syncBiomeGeometry()
 
 void Canvas::paintBiomeLabel (yup::Graphics& g, const CanvasBox& box, const biome::BiomeColors& c) const
 {
+    if (biomeRenderer != nullptr)
+    {
+        if (const auto typo = biomeRenderer->boxTypography(); typo.has_value())
+        {
+            const auto& rf = resolveHudFont (*typo);
+            const auto layout = hudBoxLayout (box, *typo);
+            const auto r = boxScreenBounds (box);
+            const auto f = rf.font.withHeight (typo->height * zoom);
+            const float textY = r.getY() + layout.metrics.labelDy * zoom;
+            const float rightRail = std::max (r.getX(), r.getRight() - layout.metrics.border * zoom);
+
+            const auto drawRun = [&] (const LabelRun& run, float nextX, const yup::Color& colour)
+            {
+                if (run.text.isEmpty())
+                    return;
+                const float x = r.getX() + run.x * zoom;
+                const float w = std::max (0.0f, nextX - x);
+                g.setFillColor (colour);
+                text::fillLine (g, run.text, f, { x, textY, w, r.getHeight() }, yup::Justification::centerLeft);
+            };
+
+            const float variantNext = rightRail;
+            const float typeNext = layout.variant.text.isNotEmpty() ? r.getX() + layout.variant.x * zoom : rightRail;
+            const float primaryNext = layout.type.text.isNotEmpty() ? r.getX() + layout.type.x * zoom : typeNext;
+
+            drawRun (layout.primary, primaryNext, c.ink);
+            drawRun (layout.type, typeNext, c.detail);
+            drawRun (layout.variant, variantNext, c.detail);
+
+            if (box.hasVariants && layout.variant.text.isNotEmpty() && layout.variant.width > 0.0f)
+            {
+                const float scale = std::max (1.0f, g.getContextScale());
+                const float thickness = std::max (1.0f / scale, zoom);
+                g.setFillColor (c.detail);
+                g.fillRect (r.getX() + layout.variant.x * zoom, r.getBottom() - 5.0f * zoom, layout.variant.width * zoom, thickness);
+            }
+            return;
+        }
+    }
+
     // PD's text layout (the box widths and the variant's click area depend on it), in the biome's
     // opaque colours: ink (the error colour outside High Contrast), Detail for what follows a
     // name and for the variant. No "! " prefix: the face carries the error badge.
@@ -1411,6 +1688,8 @@ void Canvas::paintBiomeLabel (yup::Graphics& g, const CanvasBox& box, const biom
 
 void Canvas::paintBiomeContent (yup::Graphics& g)
 {
+    if (const auto typo = biomeRenderer->boxTypography(); typo.has_value())
+        resolveHudFont (*typo);
     syncBiomeGeometry();
     const auto& colours = previewBiome.has_value() ? previewColours : biome::colors();
     const BiomeFrame frame { g, colours, zoom, g.getContextScale(), theme::isHighContrast(), theme::differentiateWithoutColor(),

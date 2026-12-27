@@ -1,0 +1,335 @@
+// TubaRig Biomes, Step 5B-2: the Callout object face (build/biome-evidence/step5-codex-hud-specs.md).
+// A light-room annotation card (or dark holo-bridge callout) with a raised double-step header tab,
+// an inset second frame, four lock corners, and open 8 u target-ring ports. The silhouette carries
+// the effect without translucency: opaque face, opaque header band, crisp stepped contour.
+//
+// Geometry: 32 u tall, 12 u horizontal text padding, label centered at +2 u below mid-height so the
+// upper 5 u acts as a dedicated header. The tab rises 4 u above the top edge over a 16 u free span,
+// stepping down twice by 2 u with a 3 u horizontal landing on each side. Occupied ends reserve 10 u;
+// between multiple inlets the tab shortens or splits, or falls back to an inset header notch when no
+// span is wide enough. All four state cues (selected, marked, error, awaitingKey) can coexist
+// without changing box dimensions.
+//
+// Visuals keeps a single-step tab and only functional locks. High Contrast is geometry-only: keeps
+// the tab, double step, white/detail shapes and 1.25 logical px minimum contour with no color
+// dependency, gradients, transparency or glow.
+//
+// Colours are custom palette colours set by the host (CalloutBiome::paletteFor) and by the
+// palettes of biome_sheet.yui: paper, face, ink, detail, edge, selection, focus, error, mod,
+// socket, recess, valid. A misspelt name reads transparent: keep them in step.
+
+drawing CalloutFace {
+    property z: number = 1;                     // screen px per canvas unit (the zoom bucket)
+    property px: number = 0.5;                  // one physical pixel in screen px (1 / display scale)
+    property selected: boolean = false;
+    property error: boolean = false;
+    property marked: boolean = false;
+    property awaitingKey: boolean = false;
+    property highContrast: boolean = false;      // geometry only: flat white/detail shapes, 1.25 px min
+    property nonColor: boolean = false;          // Differentiate Without Color: shapes, not hue
+    property visuals: boolean = false;           // Visuals canvas: single step and functional locks
+    property lod: integer = 1;                   // 0 overview (< 0.75), 1 normal, 2 close-up (>= 1.45)
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;             // bit i set: inlet i is a modulation port
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;            // bit i set: inlet i has a cord
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;         // tool sheets only: the app draws its own text
+    property label: string = "";
+    property labelFont: font = defaultFont;
+
+    let s: max (1, z);
+    let w: bounds.width;
+    let h: bounds.height;
+    let span: w - 9 * z;
+    let headerH: 5 * z;
+    let tabRise: 4 * z;
+    let stepH: 2 * z;
+
+    // ==== Tab span calculation along the top edge: leave 10 u at each occupied end; shorten or
+    //      split between jacks; fall back to an inset notch when no span is >= 10 u wide.
+    let pitchIn: numInputs <= 1 ? w : span / (numInputs - 1.0);
+    let gapW: numInputs == 0 ? (w - 8 * z)
+            : (numInputs == 1 ? (w - 14 * z)
+            : (numInputs == 2 ? (w - 20 * z)
+            : (pitchIn - 11 * z)));
+    let hasTab: gapW >= 10 * z;
+    let splitTab: hasTab && numInputs >= 3 && (numInputs % 2 == 1);
+    let singleTab: hasTab && ! splitTab;
+
+    // Single tab (0, 1, 2, or even >= 4 inlets)
+    let cx1: numInputs == 1 ? (10 * z + w - 4 * z) * 0.5 : w * 0.5;
+    let land1: visuals ? 0 : min (3 * z, max (0, (gapW - 4 * z) * 0.5));
+    let plat1: max (4 * z, min (16 * z, gapW - 2 * land1));
+    let tL1: cx1 - plat1 * 0.5;
+    let tR1: cx1 + plat1 * 0.5;
+    let fL1: tL1 - land1;
+    let fR1: tR1 + land1;
+
+    // Split tabs (odd >= 3 inlets, flanking the centre inlet)
+    let cxA: w * 0.5 - pitchIn * 0.5;
+    let cxB: w * 0.5 + pitchIn * 0.5;
+    let landS: visuals ? 0 : min (3 * z, max (0, (gapW - 4 * z) * 0.5));
+    let platS: max (4 * z, min (12 * z, gapW - 2 * landS));
+    let tLA: cxA - platS * 0.5;
+    let tRA: cxA + platS * 0.5;
+    let fLA: tLA - landS;
+    let fRA: tRA + landS;
+    let tLB: cxB - platS * 0.5;
+    let tRB: cxB + platS * 0.5;
+    let fLB: tLB - landS;
+    let fRB: tRB + landS;
+
+    // ==== Silhouette paths (double step normally and in HC; single step in Visuals)
+    let flatShape: path ().moveTo (0, 0).lineTo (w, 0).lineTo (w, h).lineTo (0, h).close ();
+    let singleDoubleShape: path ()
+        .moveTo (0, 0).lineTo (fL1, 0).lineTo (fL1, -stepH).lineTo (tL1, -stepH).lineTo (tL1, -tabRise)
+        .lineTo (tR1, -tabRise).lineTo (tR1, -stepH).lineTo (fR1, -stepH).lineTo (fR1, 0)
+        .lineTo (w, 0).lineTo (w, h).lineTo (0, h).close ();
+    let singleOneStepShape: path ()
+        .moveTo (0, 0).lineTo (tL1, 0).lineTo (tL1, -tabRise).lineTo (tR1, -tabRise).lineTo (tR1, 0)
+        .lineTo (w, 0).lineTo (w, h).lineTo (0, h).close ();
+    let splitDoubleShape: path ()
+        .moveTo (0, 0)
+        .lineTo (fLA, 0).lineTo (fLA, -stepH).lineTo (tLA, -stepH).lineTo (tLA, -tabRise)
+        .lineTo (tRA, -tabRise).lineTo (tRA, -stepH).lineTo (fRA, -stepH).lineTo (fRA, 0)
+        .lineTo (fLB, 0).lineTo (fLB, -stepH).lineTo (tLB, -stepH).lineTo (tLB, -tabRise)
+        .lineTo (tRB, -tabRise).lineTo (tRB, -stepH).lineTo (fRB, -stepH).lineTo (fRB, 0)
+        .lineTo (w, 0).lineTo (w, h).lineTo (0, h).close ();
+    let splitOneStepShape: path ()
+        .moveTo (0, 0)
+        .lineTo (tLA, 0).lineTo (tLA, -tabRise).lineTo (tRA, -tabRise).lineTo (tRA, 0)
+        .lineTo (tLB, 0).lineTo (tLB, -tabRise).lineTo (tRB, -tabRise).lineTo (tRB, 0)
+        .lineTo (w, 0).lineTo (w, h).lineTo (0, h).close ();
+
+    // Header band fill polygons (upper 5 u + raised tab interior, opaque, no translucency)
+    let headerSingleDouble: path ()
+        .moveTo (0, 0).lineTo (fL1, 0).lineTo (fL1, -stepH).lineTo (tL1, -stepH).lineTo (tL1, -tabRise)
+        .lineTo (tR1, -tabRise).lineTo (tR1, -stepH).lineTo (fR1, -stepH).lineTo (fR1, 0)
+        .lineTo (w, 0).lineTo (w, headerH).lineTo (0, headerH).close ();
+    let headerSplitDouble: path ()
+        .moveTo (0, 0)
+        .lineTo (fLA, 0).lineTo (fLA, -stepH).lineTo (tLA, -stepH).lineTo (tLA, -tabRise)
+        .lineTo (tRA, -tabRise).lineTo (tRA, -stepH).lineTo (fRA, -stepH).lineTo (fRA, 0)
+        .lineTo (fLB, 0).lineTo (fLB, -stepH).lineTo (tLB, -stepH).lineTo (tLB, -tabRise)
+        .lineTo (tRB, -tabRise).lineTo (tRB, -stepH).lineTo (fRB, -stepH).lineTo (fRB, 0)
+        .lineTo (w, 0).lineTo (w, headerH).lineTo (0, headerH).close ();
+
+    let outerW: highContrast ? 1.25 : ((selected || error) ? 1.75 : 1.5);
+    let outerColor: highContrast ? palette.ink : (selected ? palette.selection : (error ? palette.error : palette.edge));
+    let thinW: highContrast ? 1.25 : max (px, 0.75);
+
+    // ==== 1. Opaque face
+    path { id: face; visible: ! hasTab; data: flatShape; fill: palette.face; }
+    path { id: faceSingleDouble; visible: singleTab && ! visuals; data: singleDoubleShape; fill: palette.face; }
+    path { id: faceSingleOne; visible: singleTab && visuals; data: singleOneStepShape; fill: palette.face; }
+    path { id: faceSplitDouble; visible: splitTab && ! visuals; data: splitDoubleShape; fill: palette.face; }
+    path { id: faceSplitOne; visible: splitTab && visuals; data: splitOneStepShape; fill: palette.face; }
+
+    // ==== 2. Header band (upper 5 u + raised tab, opaque tint in light/dark, flat rule in HC)
+    let showHeaderFill: ! highContrast && ! visuals;
+    rect { id: headerTab; visible: showHeaderFill && ! hasTab; bounds: rect (0, 0, w, headerH); fill: palette.paper; }
+    path { id: headerTabSingle; visible: showHeaderFill && singleTab; data: headerSingleDouble; fill: palette.paper; }
+    path { id: headerTabSplit; visible: showHeaderFill && splitTab; data: headerSplitDouble; fill: palette.paper; }
+    line { id: headerRule; visible: ! visuals && lod >= 1;
+           from: point (2.5 * z, headerH); to: point (w - 2.5 * z, headerH);
+           stroke: highContrast ? palette.detail : palette.edge; strokeWidth: thinW; cap: butt; }
+
+    // ==== 3. Notch strip: calibration strip inside raised tab(s), or inset notch when no span fits
+    let notchH: max (px, 1 * z);
+    let notchIn1: min (2.5 * z, plat1 * 0.2);
+    rect { id: notchStrip; visible: singleTab && ! visuals && lod >= 1 && (plat1 - 2 * notchIn1) > 2 * px;
+           bounds: rect (tL1 + notchIn1, -tabRise + 1.5 * z, plat1 - 2 * notchIn1, notchH);
+           fill: palette.detail; }
+    let notchInS: min (2 * z, platS * 0.2);
+    rect { id: notchStripA; visible: splitTab && ! visuals && lod >= 1 && (platS - 2 * notchInS) > 2 * px;
+           bounds: rect (tLA + notchInS, -tabRise + 1.5 * z, platS - 2 * notchInS, notchH);
+           fill: palette.detail; }
+    rect { id: notchStripB; visible: splitTab && ! visuals && lod >= 1 && (platS - 2 * notchInS) > 2 * px;
+           bounds: rect (tLB + notchInS, -tabRise + 1.5 * z, platS - 2 * notchInS, notchH);
+           fill: palette.detail; }
+    // Inset notch fallback when ports crowd the entire top edge
+    let insetNotchW: max (6 * z, min (14 * z, w - 20 * z));
+    rect { id: insetNotch; visible: ! hasTab;
+           bounds: rect (w * 0.5 - insetNotchW * 0.5, 1.25 * z, insetNotchW, 2.5 * z);
+           fill: highContrast ? palette.face : palette.recess;
+           stroke: highContrast ? palette.detail : palette.edge; strokeWidth: thinW; strokePosition: inside; }
+
+    // ==== 4. Second stepped inner line (inset 2.5 u; omitted at overview and in Visuals)
+    let insetD: 2.5 * z;
+    rect { id: stepInner; visible: ! visuals && lod >= 1;
+           bounds: rect (insetD, insetD, w - 2 * insetD, h - 2 * insetD);
+           fill: none; stroke: palette.detail; strokeWidth: thinW; }
+
+    // ==== 5. Outer stepped contour
+    path { id: stepOuter; visible: ! hasTab; data: flatShape;
+           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: inside; join: miter; }
+    path { id: stepOuterSingleDouble; visible: singleTab && ! visuals; data: singleDoubleShape;
+           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: inside; join: miter; }
+    path { id: stepOuterSingleOne; visible: singleTab && visuals; data: singleOneStepShape;
+           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: inside; join: miter; }
+    path { id: stepOuterSplitDouble; visible: splitTab && ! visuals; data: splitDoubleShape;
+           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: inside; join: miter; }
+    path { id: stepOuterSplitOne; visible: splitTab && visuals; data: splitOneStepShape;
+           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: inside; join: miter; }
+
+    // ==== 6. Close-zoom registration rule (lod >= 2, not in Visuals): lower-right clear of ports & text
+    let regLen: min (12 * z, max (0, w - 22 * z));
+    let regY: h - 5.5 * z;
+    let regX1: w - 4.5 * z;
+    let regX0: regX1 - regLen;
+    let showReg: lod >= 2 && ! visuals && regLen >= 6 * z;
+    path { id: regRule; visible: showReg;
+           data: path ()
+               .moveTo (regX0, regY).lineTo (regX1, regY)
+               .moveTo (regX0, regY - 1.25 * z).lineTo (regX0, regY + 1.25 * z)
+               .moveTo ((regX0 + regX1) * 0.5, regY - 0.85 * z).lineTo ((regX0 + regX1) * 0.5, regY + 0.85 * z)
+               .moveTo (regX1, regY - 1.25 * z).lineTo (regX1, regY + 1.25 * z);
+           fill: none; stroke: palette.detail; strokeWidth: thinW; cap: butt; }
+
+    // ==== 7. Lock corners: open at rest (dropped in Visuals unless functional), closed when selected.
+    //      Stays within 2 u outside the body so meters and the left key cap remain clear.
+    let o: 2 * z;
+    let arm: min (4.5 * s, min (w, h) * 0.25);
+    let lx0: -o;
+    let ly0: -o;
+    let lx1: w + o;
+    let ly1: h + o;
+    let lockColor: highContrast ? palette.ink : (selected ? palette.selection : palette.detail);
+    let lockW: selected ? 1.5 : (highContrast ? 1.25 : max (px, 1));
+    path { id: lockCorners; visible: ! selected && ! visuals && lod >= 1;
+           data: path ()
+               .moveTo (lx0, ly0 + arm).lineTo (lx0, ly0).lineTo (lx0 + arm, ly0)
+               .moveTo (lx1 - arm, ly0).lineTo (lx1, ly0).lineTo (lx1, ly0 + arm)
+               .moveTo (lx1, ly1 - arm).lineTo (lx1, ly1).lineTo (lx1 - arm, ly1)
+               .moveTo (lx0 + arm, ly1).lineTo (lx0, ly1).lineTo (lx0, ly1 - arm);
+           fill: none; stroke: lockColor; strokeWidth: lockW; cap: square; join: miter; }
+
+    // Selected: close the lock corners around the perimeter (stepping clear of raised tab(s))
+    path { id: lockClosedFlat; visible: selected && ! hasTab;
+           data: path ().moveTo (lx0, ly0).lineTo (lx1, ly0).lineTo (lx1, ly1).lineTo (lx0, ly1).close ();
+           fill: none; stroke: lockColor; strokeWidth: lockW; join: miter; }
+    path { id: lockClosedSingle; visible: selected && singleTab;
+           data: path ()
+               .moveTo (lx0, ly0).lineTo (fL1 - o, ly0).lineTo (fL1 - o, -tabRise - o).lineTo (fR1 + o, -tabRise - o).lineTo (fR1 + o, ly0)
+               .lineTo (lx1, ly0).lineTo (lx1, ly1).lineTo (lx0, ly1).close ();
+           fill: none; stroke: lockColor; strokeWidth: lockW; join: miter; }
+    path { id: lockClosedSplit; visible: selected && splitTab;
+           data: path ()
+               .moveTo (lx0, ly0)
+               .lineTo (fLA - o, ly0).lineTo (fLA - o, -tabRise - o).lineTo (fRA + o, -tabRise - o).lineTo (fRA + o, ly0)
+               .lineTo (fLB - o, ly0).lineTo (fLB - o, -tabRise - o).lineTo (fRB + o, -tabRise - o).lineTo (fRB + o, ly0)
+               .lineTo (lx1, ly0).lineTo (lx1, ly1).lineTo (lx0, ly1).close ();
+           fill: none; stroke: lockColor; strokeWidth: lockW; join: miter; }
+    // HC selection corner pips so closed lock corners are unmistakably distinct in monochrome
+    let pip: 2.5 * s;
+    rect { id: hcSelNW; visible: selected && highContrast; bounds: rect (lx0 - pip * 0.5, ly0 - pip * 0.5, pip, pip); fill: palette.ink; }
+    rect { id: hcSelNE; visible: selected && highContrast; bounds: rect (lx1 - pip * 0.5, ly0 - pip * 0.5, pip, pip); fill: palette.ink; }
+    rect { id: hcSelSE; visible: selected && highContrast; bounds: rect (lx1 - pip * 0.5, ly1 - pip * 0.5, pip, pip); fill: palette.ink; }
+    rect { id: hcSelSW; visible: selected && highContrast; bounds: rect (lx0 - pip * 0.5, ly1 - pip * 0.5, pip, pip); fill: palette.ink; }
+
+    // ==== 8. Marked: pennant flag in the upper 5 u header, clear of left/right port rings
+    let penX0: 10.5 * z;
+    let penX1: min (16.5 * z, w - 10.5 * z);
+    let penY0: 1 * z;
+    let penY1: 4.2 * z;
+    let penMid: (penY0 + penY1) * 0.5;
+    path { id: markedPennant; visible: marked && (penX1 - penX0) >= 3 * z;
+           data: path ().moveTo (penX0, penY0).lineTo (penX1, penY0).lineTo (penX1 - 1.8 * z, penMid).lineTo (penX1, penY1).lineTo (penX0, penY1).close ();
+           fill: highContrast ? palette.ink : palette.selection; }
+
+    // ==== 9. Error: right-rail exclamation inside the right 12 u padding, clear of text and ports
+    let errW: 6 * z;
+    let errH: 12 * z;
+    let errX: w - 9 * z;
+    let errY: 11 * z;
+    rect { id: errorRailBadge; visible: error;
+           bounds: rect (errX, errY, errW, errH);
+           fill: highContrast ? palette.ink : palette.error; }
+    rect { id: errorRailBang; visible: error;
+           bounds: rect (errX + errW * 0.5 - 0.75 * z, errY + 1.75 * z, 1.5 * z, 5.25 * z);
+           fill: palette.face; }
+    rect { id: errorRailDot; visible: error;
+           bounds: rect (errX + errW * 0.5 - 0.75 * z, errY + 8.5 * z, 1.5 * z, 1.75 * z);
+           fill: palette.face; }
+
+    // ==== 10. Awaiting key: open left bracket jaws within 2 u outside left edge, facing the '?' cap
+    let jawColor: highContrast ? palette.ink : palette.selection;
+    path { id: awaitingBracket; visible: awaitingKey;
+           data: path ()
+               .moveTo (2 * z, 7.5 * z).lineTo (-o, 7.5 * z).lineTo (-o, 12.5 * z)
+               .moveTo (-o, 19.5 * z).lineTo (-o, 24.5 * z).lineTo (2 * z, 24.5 * z);
+           fill: none; stroke: jawColor; strokeWidth: 1.5; cap: square; join: miter; }
+
+    // ==== 11. Target-ring ports (8 u open rings centered on top/bottom edges, solid connected hub,
+    //          diamond modulation, and four separated lock arcs at close zoom)
+    let ringW: highContrast ? 1.25 : max (px, min (1.25, 0.9 * z));
+    let arcW: highContrast ? 1.25 : max (px, 0.75);
+    let portColor: highContrast ? palette.ink : palette.socket;
+    let modColor: highContrast ? palette.ink : palette.mod;
+    let showArcs: lod >= 2 && ! visuals;
+
+    repeat i in 0 .. numInputs {
+        let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+        let pitch: numInputs <= 1 ? 9 * z : span / (numInputs - 1.0);
+        let rRing: max (px, min (4 * z, (pitch - px) * 0.5));
+        let rHub: max (px, rRing * 0.45);
+        let rArc: rRing + 1.35 * z;
+        let arcsFit: showArcs && (numInputs <= 1 || pitch >= 10 * z);
+        let isMod: int (modInMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connInMask / pow (2, i)) % 2 == 1;
+
+        // Audio / control: open 8 u target ring + solid connected hub
+        circle { visible: ! isMod; center: point (x, 0); radius: rRing;
+                 fill: palette.face; stroke: portColor; strokeWidth: ringW; strokePosition: inside; }
+        circle { visible: ! isMod && isOn; center: point (x, 0); radius: rHub;
+                 fill: portColor; }
+
+        // Modulation: diamond centered at port (hollow when empty, solid when connected)
+        path { visible: isMod;
+               data: path ().moveTo (x, -rRing).lineTo (x + rRing, 0).lineTo (x, rRing).lineTo (x - rRing, 0).close ();
+               fill: isOn ? modColor : palette.face; stroke: modColor; strokeWidth: isOn ? 0 : ringW; strokePosition: inside; }
+
+        // Four separated lock arcs at close zoom (quadTo takes endX, endY, ctrlX, ctrlY)
+        path { visible: arcsFit;
+               data: path ()
+                   .moveTo (x + 0.342 * rArc, -0.940 * rArc).quadTo (x + 0.940 * rArc, -0.342 * rArc, x + 0.780 * rArc, -0.780 * rArc)
+                   .moveTo (x + 0.940 * rArc, 0.342 * rArc).quadTo (x + 0.342 * rArc, 0.940 * rArc, x + 0.780 * rArc, 0.780 * rArc)
+                   .moveTo (x - 0.342 * rArc, 0.940 * rArc).quadTo (x - 0.940 * rArc, 0.342 * rArc, x - 0.780 * rArc, 0.780 * rArc)
+                   .moveTo (x - 0.940 * rArc, -0.342 * rArc).quadTo (x - 0.342 * rArc, -0.940 * rArc, x - 0.780 * rArc, -0.780 * rArc);
+               fill: none; stroke: isMod ? modColor : (isOn ? portColor : palette.detail); strokeWidth: arcW; cap: butt; }
+    }
+
+    repeat i in 0 .. numOutputs {
+        let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+        let pitch: numOutputs <= 1 ? 9 * z : span / (numOutputs - 1.0);
+        let rRing: max (px, min (4 * z, (pitch - px) * 0.5));
+        let rHub: max (px, rRing * 0.45);
+        let rArc: rRing + 1.35 * z;
+        let arcsFit: showArcs && (numOutputs <= 1 || pitch >= 10 * z);
+        let isMod: int (modOutMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connOutMask / pow (2, i)) % 2 == 1;
+
+        circle { visible: ! isMod; center: point (x, h); radius: rRing;
+                 fill: palette.face; stroke: portColor; strokeWidth: ringW; strokePosition: inside; }
+        circle { visible: ! isMod && isOn; center: point (x, h); radius: rHub;
+                 fill: portColor; }
+
+        path { visible: isMod;
+               data: path ().moveTo (x, h - rRing).lineTo (x + rRing, h).lineTo (x, h + rRing).lineTo (x - rRing, h).close ();
+               fill: isOn ? modColor : palette.face; stroke: modColor; strokeWidth: isOn ? 0 : ringW; strokePosition: inside; }
+
+        path { visible: arcsFit;
+               data: path ()
+                   .moveTo (x + 0.342 * rArc, h - 0.940 * rArc).quadTo (x + 0.940 * rArc, h - 0.342 * rArc, x + 0.780 * rArc, h - 0.780 * rArc)
+                   .moveTo (x + 0.940 * rArc, h + 0.342 * rArc).quadTo (x + 0.342 * rArc, h + 0.940 * rArc, x + 0.780 * rArc, h + 0.780 * rArc)
+                   .moveTo (x - 0.342 * rArc, h + 0.940 * rArc).quadTo (x - 0.940 * rArc, h + 0.342 * rArc, x - 0.780 * rArc, h + 0.780 * rArc)
+                   .moveTo (x - 0.940 * rArc, h - 0.342 * rArc).quadTo (x - 0.342 * rArc, h - 0.940 * rArc, x - 0.780 * rArc, h - 0.780 * rArc);
+               fill: none; stroke: isMod ? modColor : (isOn ? portColor : palette.detail); strokeWidth: arcW; cap: butt; }
+    }
+
+    // ==== Only for sheets rendered by yup_yui_tool: the app draws its resolved HUD font natively
+    text { visible: showLabel; bounds: rect (12 * z, 4 * z, w - 24 * z, h - 4 * z); text: label; justification: centerLeft;
+           font: labelFont.withHeight (14 * z); fill: palette.ink; }
+}

@@ -8,7 +8,7 @@
 
 namespace tubarig::biome
 {
-enum class Id { pd, drafting, underpass, cutPaper, nightGarden, loom };
+enum class Id { pd, drafting, underpass, cutPaper, nightGarden, loom, mechaHud, cyberdeck, callout };
 
 struct Descriptor
 {
@@ -24,7 +24,10 @@ inline constexpr std::array registry {
     Descriptor { Id::underpass, "underpass", "Underpass", true },
     Descriptor { Id::cutPaper, "cut-paper", "Cut Paper", true },
     Descriptor { Id::nightGarden, "night-garden", "Night Garden", true },
-    Descriptor { Id::loom, "loom", "Loom", true }
+    Descriptor { Id::loom, "loom", "Loom", true },
+    Descriptor { Id::mechaHud, "mecha-hud", "Mecha HUD", true },
+    Descriptor { Id::cyberdeck, "cyberdeck", "Cyberdeck", true },
+    Descriptor { Id::callout, "callout", "Callout", true }
 };
 
 inline constexpr const auto& descriptors() noexcept { return registry; }
@@ -174,6 +177,42 @@ inline constexpr PaletteHex paletteFor (Id id, theme::Mode mode) noexcept
                      0xffe2dfffu, 0xffaec8efu, 0xffffac77u, 0xff9996b2u,
                      0xff74cbffu, 0xfff7f5ffu, 0xffff969cu, 0xff67d797u,
                      0xff252336u, 0xff11111fu, 0xfff2efffu, 0xff5a5a5au, 0xff3cc060u, 0xffe0c020u, 0xffeb8a1eu };
+        case Id::mechaHud:
+            if (light)
+                return { 0xffe8eee9u, 0xfff9fcf7u, 0xff112e29u, 0xff35544eu, 0xff41645cu,
+                         0xff164339u, 0xff275873u, 0xff8c4215u, 0xff63766fu,
+                         0xff005d58u, 0xff112e29u, 0xff9c2426u, 0xff11613du,
+                         0xffd3dfd7u, 0xffc1d2cbu, 0xff16372eu, 0xff71847au,
+                         0xff248647u, 0xffc89608u, 0xffc45a12u };
+            return { 0xff0b181bu, 0xff12282au, 0xffe1fff1u, 0xffa2d6c7u, 0xff76b6aau,
+                     0xffc2ffdfu, 0xff88cde9u, 0xffffb068u, 0xff819c97u,
+                     0xff43f8cdu, 0xffe1fff1u, 0xffff9286u, 0xff6eeb95u,
+                     0xff142527u, 0xff071315u, 0xffd5fff2u, 0xff638f87u,
+                     0xff43ce86u, 0xfff2d762u, 0xfff69245u };
+        case Id::cyberdeck:
+            if (light)
+                return { 0xffeeeaf1u, 0xfffffaffu, 0xff24152fu, 0xff574063u, 0xff553565u,
+                         0xff34184bu, 0xff21577cu, 0xff922267u, 0xff786b80u,
+                         0xff6522abu, 0xff24152fu, 0xffa31838u, 0xff166047u,
+                         0xffded6e4u, 0xffcbbdd7u, 0xff301339u, 0xff87788du,
+                         0xff239565u, 0xffd09e10u, 0xffe36c26u };
+            return { 0xff130f1cu, 0xff251b32u, 0xfffff6ebu, 0xffd9b9deu, 0xffb197c0u,
+                     0xffffd474u, 0xff70dbefu, 0xffff84c5u, 0xffa18ea9u,
+                     0xffffe047u, 0xfffff6ebu, 0xffff8d98u, 0xff66edbcu,
+                     0xff21172au, 0xff09070eu, 0xfffff0bdu, 0xff94789du,
+                     0xff55dc9du, 0xffffda41u, 0xffff883fu };
+        case Id::callout:
+            if (light)
+                return { 0xffe9f3fau, 0xffffffffu, 0xff0d2e50u, 0xff335773u, 0xff3c6a8eu,
+                         0xff114975u, 0xff04617eu, 0xff7341a4u, 0xff647c90u,
+                         0xff0050adu, 0xff0d2e50u, 0xffa22738u, 0xff006248u,
+                         0xffd9e9f4u, 0xffc5dfefu, 0xff143858u, 0xff738899u,
+                         0xff188c64u, 0xffd69d1eu, 0xffe4691du };
+            return { 0xff071729u, 0xff102b43u, 0xfff0fbffu, 0xffb4d8f4u, 0xff70bde6u,
+                     0xffc0e8ffu, 0xff63d9ffu, 0xffd3adffu, 0xff809fb7u,
+                     0xff6cefffu, 0xfff0fbffu, 0xffff9da4u, 0xff73f4cbu,
+                     0xff11263cu, 0xff061320u, 0xffe3faffu, 0xff789cb9u,
+                     0xff45ddb2u, 0xffffd558u, 0xffff9258u };
         case Id::pd: break;
     }
     return paletteFor (Id::pd, mode);

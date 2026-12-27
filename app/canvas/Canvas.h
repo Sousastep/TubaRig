@@ -78,12 +78,14 @@ public:
 
     // Geometry (canvas units unless named screen)
     static constexpr float boxHeight = 20.0f, portWidth = 9.0f, portHeight = 3.0f, fontHeight = 12.0f;
+    float getBoxHeight() const;
     yup::Rectangle<float> boxBounds (const CanvasBox& box) const;
     yup::Point<float> inletPos (const CanvasBox& box, int port) const;
     yup::Point<float> outletPos (const CanvasBox& box, int port) const;
     yup::Point<float> canvasToScreen (yup::Point<float> p) const { return p * zoom + offset; }
     yup::Point<float> screenToCanvas (yup::Point<float> p) const { return (p - offset) / zoom; }
     yup::Rectangle<float> boxScreenBounds (const CanvasBox& box) const;
+    yup::Rectangle<float> variantBounds (const CanvasBox& box) const;
     float getZoom() const noexcept { return zoom; }
 
     /** Frame statistics (just canvas-fps): paint() calls and the CPU time spent in them. */
@@ -199,7 +201,7 @@ public:
     void setBiomeOverride (std::optional<biome::Id> id);
 
     /** canvas-fps: what the active biome renderer did ("" for PD). */
-    yup::String describeBiome() const { return biomeRenderer != nullptr ? biomeRenderer->describe() : yup::String(); }
+    yup::String describeBiome() const;
     void resetBiomeStats() { if (biomeRenderer != nullptr) biomeRenderer->resetStats(); }
 
     /** Extra painting per box after it is drawn (meters beside it). */
@@ -273,17 +275,43 @@ private:
     void paintContent (yup::Graphics& g);  // PD, untouched by the biomes
 
     // A non-PD biome (PLAN_BIOMES): null for PD, which never builds any of this
+    struct ResolvedHudFont
+    {
+        yup::Font font;
+        float spaceWidth = 0.0f;
+        yup::String diagnostic;
+        yup::uint32 themeGeneration = 0;
+        std::string family, style, alternateFamily, alternateStyle;
+        float height = 0.0f;
+        bool monoFallback = false;
+    };
+    struct CachedBoxLayout
+    {
+        bool valid = false;
+        std::string id;
+        yup::String name, label, variant;
+        bool nameSaysType = false;
+        int numInputs = 0, numOutputs = 0;
+        BoxLayout layout;
+    };
     std::unique_ptr<CanvasBiome> biomeRenderer;
     biome::Id biomeId = biome::Id::pd;
     std::optional<biome::Id> previewBiome;  // setBiomeOverride
     biome::BiomeColors previewColours {};
     biome::Id shownBiome() const noexcept { return previewBiome.value_or (biome::active()); }
+    mutable std::optional<ResolvedHudFont> hudFont;
+    mutable std::vector<CachedBoxLayout> boxLayouts;
     CordGeometry geometry;
-    bool geometryDirty = true, visualsMode = false;
+    mutable bool geometryDirty = true;
+    bool visualsMode = false;
     std::vector<std::vector<char>> connectedIn, connectedOut;  // per box index, per port
     std::vector<BoxPorts::Port> portScratch;
     int tracedCord = -1;  // any cord under the pointer (non-PD only)
     void syncBiome();
+    void syncBiomeIfNeeded() const;
+    const ResolvedHudFont& resolveHudFont (const BoxTypography& typography) const;
+    BoxLayout hudBoxLayout (const CanvasBox& box, const BoxTypography& typography) const;
+    static BoxLayout measureHudBoxLayout (const CanvasBox& box, const BoxMetrics& metrics, const ResolvedHudFont& rf);
     void syncBiomeGeometry();
     /** Before a hit test: the biome switched or the content changed since the last paint (a
         routed biome's hits must use the routes it paints). PD: one comparison, nothing built. */

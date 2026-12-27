@@ -700,9 +700,10 @@ yup::Point<float> BindingEditor::learnSpot (bool source) const
     }
     // Sources along the top, targets along the bottom, at the first free spot
     const float y = boxes.empty() ? (source ? 0.0f : 200.0f) : (source ? top : bottom + 60.0f);
+    const float spotHeight = canvas.getBoxHeight();
     for (float x = left;; x += 30.0f)
     {
-        const yup::Rectangle<float> spot (x, y, 160.0f, Canvas::boxHeight);
+        const yup::Rectangle<float> spot (x, y, 160.0f, spotHeight);
         if (std::none_of (boxes.begin(), boxes.end(), [&] (const CanvasBox& b) { return canvas.boxBounds (b).enlarged (10.0f).intersects (spot); }))
             return { x, y };
     }

@@ -12,6 +12,9 @@ import "underpass.yui";
 import "cut_paper.yui";
 import "night_garden.yui";
 import "loom.yui";
+import "mecha_hud.yui";
+import "cyberdeck.yui";
+import "callout.yui";
 
 palette DraftingLight {
     colors: "#f4f6f5 #0058b8 #17272e";
@@ -406,6 +409,231 @@ palette LoomHighContrast {
     valid: #18c964;
 }
 
+palette MechaHudLight {
+    colors: "#e8eee9 #005d58 #112e29";
+    mode: light;
+    background: #e8eee9;
+    surface: #f9fcf7;
+    surfaceRaised: #f9fcf7;
+    outline: #41645c;
+    text: #112e29;
+    textMuted: #35544e;
+    accent: #005d58;
+    onAccent: #e8eee9;
+    paper: #e8eee9;
+    face: #f9fcf7;
+    ink: #112e29;
+    detail: #35544e;
+    edge: #41645c;
+    selection: #005d58;
+    focus: #112e29;
+    error: #9c2426;
+    mod: #8c4215;
+    socket: #16372e;
+    recess: #c1d2cb;
+    valid: #11613d;
+}
+
+palette MechaHudDark {
+    colors: "#0b181b #43f8cd #e1fff1";
+    mode: dark;
+    background: #0b181b;
+    surface: #12282a;
+    surfaceRaised: #12282a;
+    outline: #76b6aa;
+    text: #e1fff1;
+    textMuted: #a2d6c7;
+    accent: #43f8cd;
+    onAccent: #0b181b;
+    paper: #0b181b;
+    face: #12282a;
+    ink: #e1fff1;
+    detail: #a2d6c7;
+    edge: #76b6aa;
+    selection: #43f8cd;
+    focus: #e1fff1;
+    error: #ff9286;
+    mod: #ffb068;
+    socket: #d5fff2;
+    recess: #071315;
+    valid: #6eeb95;
+}
+
+palette MechaHudHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    face: #0b131d;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    error: #ff3b5c;
+    mod: #c06eff;
+    socket: #ffffff;
+    recess: #070c12;
+    valid: #18c964;
+}
+
+palette CyberdeckLight {
+    colors: "#eeeaf1 #6522ab #24152f";
+    mode: light;
+    background: #eeeaf1;
+    surface: #fffaff;
+    surfaceRaised: #fffaff;
+    outline: #553565;
+    text: #24152f;
+    textMuted: #574063;
+    accent: #6522ab;
+    onAccent: #eeeaf1;
+    paper: #eeeaf1;
+    face: #fffaff;
+    ink: #24152f;
+    detail: #574063;
+    edge: #553565;
+    selection: #6522ab;
+    focus: #24152f;
+    error: #a31838;
+    mod: #922267;
+    socket: #301339;
+    recess: #cbbdd7;
+    valid: #166047;
+}
+
+palette CyberdeckDark {
+    colors: "#130f1c #ffe047 #fff6eb";
+    mode: dark;
+    background: #130f1c;
+    surface: #251b32;
+    surfaceRaised: #251b32;
+    outline: #b197c0;
+    text: #fff6eb;
+    textMuted: #d9b9de;
+    accent: #ffe047;
+    onAccent: #130f1c;
+    paper: #130f1c;
+    face: #251b32;
+    ink: #fff6eb;
+    detail: #d9b9de;
+    edge: #b197c0;
+    selection: #ffe047;
+    focus: #fff6eb;
+    error: #ff8d98;
+    mod: #ff84c5;
+    socket: #fff0bd;
+    recess: #09070e;
+    valid: #66edbc;
+}
+
+palette CyberdeckHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    face: #0b131d;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    error: #ff3b5c;
+    mod: #c06eff;
+    socket: #ffffff;
+    recess: #070c12;
+    valid: #18c964;
+}
+
+palette CalloutLight {
+    colors: "#e9f3fa #0050ad #0d2e50";
+    mode: light;
+    background: #e9f3fa;
+    surface: #ffffff;
+    surfaceRaised: #ffffff;
+    outline: #3c6a8e;
+    text: #0d2e50;
+    textMuted: #335773;
+    accent: #0050ad;
+    onAccent: #e9f3fa;
+    paper: #e9f3fa;
+    face: #ffffff;
+    ink: #0d2e50;
+    detail: #335773;
+    edge: #3c6a8e;
+    selection: #0050ad;
+    focus: #0d2e50;
+    error: #a22738;
+    mod: #7341a4;
+    socket: #143858;
+    recess: #c5dfef;
+    valid: #006248;
+}
+
+palette CalloutDark {
+    colors: "#071729 #6cefff #f0fbff";
+    mode: dark;
+    background: #071729;
+    surface: #102b43;
+    surfaceRaised: #102b43;
+    outline: #70bde6;
+    text: #f0fbff;
+    textMuted: #b4d8f4;
+    accent: #6cefff;
+    onAccent: #071729;
+    paper: #071729;
+    face: #102b43;
+    ink: #f0fbff;
+    detail: #b4d8f4;
+    edge: #70bde6;
+    selection: #6cefff;
+    focus: #f0fbff;
+    error: #ff9da4;
+    mod: #d3adff;
+    socket: #e3faff;
+    recess: #061320;
+    valid: #73f4cb;
+}
+
+palette CalloutHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    face: #0b131d;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    error: #ff3b5c;
+    mod: #c06eff;
+    socket: #ffffff;
+    recess: #070c12;
+    valid: #18c964;
+}
+
 drawing Panel {
     property biomeName: string = "Drafting";
     rect { bounds: bounds; fill: palette.paper; stroke: palette.detail; strokeWidth: 1; }
@@ -431,12 +659,26 @@ style {
     .llight  { palette: LoomLight; biomeName: "Loom"; }
     .ldark   { palette: LoomDark; biomeName: "Loom"; }
     .lhc     { palette: LoomHighContrast; biomeName: "Loom"; highContrast: true; nonColor: true; }
+    .mlight  { palette: MechaHudLight; biomeName: "Mecha HUD"; }
+    .mdark   { palette: MechaHudDark; biomeName: "Mecha HUD"; }
+    .mhc     { palette: MechaHudHighContrast; biomeName: "Mecha HUD"; highContrast: true; nonColor: true; }
+    .klight  { palette: CyberdeckLight; biomeName: "Cyberdeck"; }
+    .kdark   { palette: CyberdeckDark; biomeName: "Cyberdeck"; }
+    .khc     { palette: CyberdeckHighContrast; biomeName: "Cyberdeck"; highContrast: true; nonColor: true; }
+    .olight  { palette: CalloutLight; biomeName: "Callout"; }
+    .odark   { palette: CalloutDark; biomeName: "Callout"; }
+    .ohc     { palette: CalloutHighContrast; biomeName: "Callout"; highContrast: true; nonColor: true; }
 
     .face    { drawing: DraftingFace; showLabel: true; z: 2; px: 0.5; preferredHeight: 40; paintMargin: 20; }
     .uface   { drawing: UnderpassFace; showLabel: true; z: 2; px: 0.5; preferredHeight: 40; paintMargin: 20; }
     .cface   { drawing: CutPaperFace; showLabel: true; z: 2; px: 0.5; lod: 2; preferredHeight: 40; paintMargin: 20; }
     .lface   { drawing: LoomFace; showLabel: true; z: 2; px: 0.5; lod: 2; preferredHeight: 40; paintMargin: 20; }
     .gface   { drawing: NightGardenFace; showLabel: true; z: 2; px: 0.5; lod: 2; preferredHeight: 40; paintMargin: 20; }
+    .mface   { drawing: MechaHudFace; showLabel: true; z: 2; px: 0.5; lod: 2; preferredHeight: 60; paintMargin: 24; }
+    .kface   { drawing: CyberdeckFace; showLabel: true; z: 2; px: 0.5; lod: 2; preferredHeight: 56; paintMargin: 20; }
+    .oface   { drawing: CalloutFace; showLabel: true; z: 2; px: 0.5; lod: 2; preferredHeight: 64; paintMargin: 28; }
+    .mark    { marked: true; }
+    .await   { awaitingKey: true; }
     .src     { label: "Stick"; preferredWidth: 140; category: 1; numInputs: 0; numOutputs: 3; connOutMask: 5; }
     .tgt     { label: "Target Delay.feedback"; preferredWidth: 290; category: 2; numInputs: 1; numOutputs: 0; connInMask: 1; }
     .modc    { category: 3; }
@@ -459,7 +701,7 @@ style {
 
 Column {
     width: 1500;
-    height: 3500;
+    height: 6000;
     gap: 16;
     padding: 16;
 
@@ -682,6 +924,135 @@ Column {
             Component { class: "lface short normal"; }
             Component { class: "lface short vis"; }
             Component { class: "lface overview lod0"; }
+        }
+    }
+    Row {
+        flexGrow: 1.45; gap: 16;
+
+        Column {
+            class: "panel mlight";
+            flexGrow: 1; gap: 28; padding: "40 28 20 28";
+            Component { class: "mface short"; }
+            Component { class: "mface long"; }
+            Component { class: "mface sel mark"; }
+            Component { class: "mface err await"; }
+            Component { class: "mface mod"; }
+            Component { class: "mface crowd"; }
+            Component { class: "mface short normal"; }
+            Component { class: "mface short vis"; }
+            Component { class: "mface overview lod0"; preferredHeight: 18; }
+        }
+        Column {
+            class: "panel mdark";
+            flexGrow: 1; gap: 28; padding: "40 28 20 28";
+            Component { class: "mface short"; }
+            Component { class: "mface long"; }
+            Component { class: "mface sel mark"; }
+            Component { class: "mface err await"; nonColor: true; }
+            Component { class: "mface mod"; }
+            Component { class: "mface crowd"; }
+            Component { class: "mface short normal"; }
+            Component { class: "mface short vis"; }
+            Component { class: "mface overview lod0"; preferredHeight: 18; }
+        }
+        Column {
+            class: "panel mhc";
+            flexGrow: 1; gap: 28; padding: "40 28 20 28";
+            Component { class: "mface short"; }
+            Component { class: "mface long"; }
+            Component { class: "mface sel mark"; }
+            Component { class: "mface err await"; }
+            Component { class: "mface mod"; }
+            Component { class: "mface crowd"; }
+            Component { class: "mface short normal"; }
+            Component { class: "mface short vis"; }
+            Component { class: "mface overview lod0"; preferredHeight: 18; }
+        }
+    }
+    Row {
+        flexGrow: 1.4; gap: 16;
+
+        Column {
+            class: "panel klight";
+            flexGrow: 1; gap: 26; padding: "40 28 20 28";
+            Component { class: "kface short"; }
+            Component { class: "kface long"; }
+            Component { class: "kface sel mark"; }
+            Component { class: "kface err await"; }
+            Component { class: "kface mod"; }
+            Component { class: "kface crowd"; }
+            Component { class: "kface short normal"; }
+            Component { class: "kface short vis"; }
+            Component { class: "kface overview lod0"; preferredHeight: 17; }
+        }
+        Column {
+            class: "panel kdark";
+            flexGrow: 1; gap: 26; padding: "40 28 20 28";
+            Component { class: "kface short"; }
+            Component { class: "kface long"; }
+            Component { class: "kface sel mark"; }
+            Component { class: "kface err await"; nonColor: true; }
+            Component { class: "kface mod"; }
+            Component { class: "kface crowd"; }
+            Component { class: "kface short normal"; }
+            Component { class: "kface short vis"; }
+            Component { class: "kface overview lod0"; preferredHeight: 17; }
+        }
+        Column {
+            class: "panel khc";
+            flexGrow: 1; gap: 26; padding: "40 28 20 28";
+            Component { class: "kface short"; }
+            Component { class: "kface long"; }
+            Component { class: "kface sel mark"; }
+            Component { class: "kface err await"; }
+            Component { class: "kface mod"; }
+            Component { class: "kface crowd"; }
+            Component { class: "kface short normal"; }
+            Component { class: "kface short vis"; }
+            Component { class: "kface overview lod0"; preferredHeight: 17; }
+        }
+    }
+    Row {
+        flexGrow: 1.55; gap: 16;
+
+        Column {
+            class: "panel olight";
+            flexGrow: 1; gap: 30; padding: "40 28 20 28";
+            Component { class: "oface short"; }
+            Component { class: "oface long"; }
+            Component { class: "oface sel mark"; }
+            Component { class: "oface err await"; }
+            Component { class: "oface mod"; }
+            Component { class: "oface crowd"; }
+            Component { class: "oface short normal"; }
+            Component { class: "oface short vis"; }
+            Component { class: "oface overview lod0"; preferredHeight: 19; }
+        }
+        Column {
+            class: "panel odark";
+            flexGrow: 1; gap: 30; padding: "40 28 20 28";
+            Component { class: "oface short"; }
+            Component { class: "oface long"; }
+            Component { class: "oface sel mark"; }
+            Component { class: "oface err await"; nonColor: true; }
+            Component { class: "oface mod"; }
+            Component { class: "oface crowd"; }
+            Component { class: "oface short normal"; }
+            Component { class: "oface short vis"; }
+            Component { class: "oface overview lod0"; preferredHeight: 19; }
+        }
+        Column {
+            class: "panel ohc";
+            flexGrow: 1; gap: 30; padding: "40 28 20 28";
+            Component { class: "oface short"; }
+            Component { class: "oface long"; }
+            Component { class: "oface sel mark"; }
+            Component { class: "oface err await"; }
+            Component { class: "oface mod"; }
+            Component { class: "oface crowd"; }
+            Component { class: "oface short normal"; }
+            Component { class: "oface short vis"; }
+            Component { class: "oface overview lod0"; preferredHeight: 19; }
         }
     }
 }

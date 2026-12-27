@@ -1,0 +1,246 @@
+// TubaRig Biomes, Step 5B-2: the Cyberdeck object face (build/biome-evidence/step5-codex-hud-specs.md).
+// A heavy asymmetric plug-in cartridge with visual weight on the left: an opaque recessed backing
+// beneath chamfered armor (8 u cut at top right, 4 u cut at bottom left, bridged with jack plates
+// where ports sit over a cut), a 6 u left spine stepping by 3 u at mid-height, three transverse
+// status slots, a lower rail, a top-right diagonal slash and close-zoom grooves.
+//
+// State cues (all coexist, dimensions never change):
+//   - selected: outside parallel chamfered contour + parallel NE cut line
+//   - marked: fills the middle status slot (survives overview and Visuals)
+//   - error: cuts an X into the right rail
+//   - awaitingKey: splits the left spine and opens a left-edge locator (within 2 u)
+//
+// High Contrast is geometry only: white/detail shapes, >= 1.25 logical px contours, unequal cuts
+// preserved, no colored status dependency, gradients, transparency or glow.
+//
+// Colours are custom palette colours set by the host (CyberdeckBiome::paletteFor) and by the
+// palettes of biome_sheet.yui: paper, face, ink, detail, edge, selection, focus, error, mod,
+// socket, recess, valid. Keep this list and CyberdeckBiome::paletteFor in step.
+
+drawing CyberdeckFace {
+    property z: number = 1;                     // screen px per canvas unit (the zoom bucket)
+    property px: number = 0.5;                  // one physical pixel in screen px (1 / display scale)
+    property selected: boolean = false;
+    property error: boolean = false;
+    property marked: boolean = false;
+    property awaitingKey: boolean = false;
+    property highContrast: boolean = false;      // geometry only: white/detail shapes, >= 1.25 px contours
+    property nonColor: boolean = false;          // Differentiate Without Color: shapes, not hue
+    property visuals: boolean = false;           // Visuals canvas: removes grooves and idle slots
+    property lod: integer = 1;                   // 0 overview (< 0.75), 1 normal, 2 close-up (>= 1.45)
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;             // bit i set: inlet i is a modulation port
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;            // bit i set: inlet i has a cord
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;         // tool sheets only: the app draws its own text
+    property label: string = "";
+    property labelFont: font = defaultFont;
+
+    let s: max (1, z);
+    let w: bounds.width;
+    let h: bounds.height;
+    let hc: highContrast;
+    let cutNE: min (8 * z, min (w * 0.3, h * 0.45));
+    let cutSW: min (4 * z, min (w * 0.2, h * 0.35));
+    let borderW: hc ? max (1.25, min (2.5 * z, 3)) : max (1, min (2.5 * z, 3));
+    let thinW: hc ? 1.25 : max (px, min (1.25, z));
+    let edgeColor: hc ? palette.ink : (selected ? palette.selection : (error ? palette.error : palette.edge));
+    let spineColor: hc ? palette.detail : palette.edge;
+    let cueColor: hc ? palette.ink : palette.selection;
+    let errColor: hc ? palette.ink : palette.error;
+    let wellColor: hc ? palette.paper : palette.recess;
+
+    // ==== Opaque recessed backing: keeps corner cuts inside the opaque footprint
+    rect { id: recessBack; bounds: bounds; fill: wellColor; }
+
+    // ==== Armor face: 8 u cut at top right, 4 u cut at bottom left
+    let armor: path ().moveTo (0, 0).lineTo (w - cutNE, 0).lineTo (w, cutNE)
+                      .lineTo (w, h).lineTo (cutSW, h).lineTo (0, h - cutSW).close ();
+    path { id: armorFace; data: armor; fill: palette.face; }
+
+    // ==== Jack bridge plates where ports sit over the top-right or bottom-left corner cuts
+    let bridgeH: 4.5 * z;
+    rect { id: bridgeNE; visible: numInputs >= 2;
+           bounds: rect (w - cutNE - 1 * z, 0, cutNE + 1 * z, bridgeH);
+           fill: palette.face; stroke: edgeColor; strokeWidth: thinW; strokePosition: inside; }
+    rect { id: bridgeSW; visible: numOutputs >= 1;
+           bounds: rect (0, h - bridgeH, cutSW + 5 * z, bridgeH);
+           fill: palette.face; stroke: edgeColor; strokeWidth: thinW; strokePosition: inside; }
+
+    // ==== Armor outer contour (drawn after face so unequal cuts stay crisp)
+    path { id: armorEdge; data: armor; fill: none; stroke: edgeColor; strokeWidth: borderW; strokePosition: inside; join: miter; }
+
+    // ==== Left spine: 6 u wide upper half, stepping in by 3 u at mid-height (3 u wide lower half).
+    //      awaitingKey splits the spine across mid-height and opens a left-edge locator (within 2 u).
+    let spTop: 2.5 * z;
+    let spMid: h * 0.5;
+    let spBot: h - max (cutSW, 2.5 * z);
+    let spW1: 6 * z;
+    let spW2: 3 * z;
+    let splitGap: 2.5 * z;
+
+    path { id: leftSpine; visible: ! awaitingKey;
+           data: path ().moveTo (borderW * 0.5, spTop).lineTo (spW1, spTop).lineTo (spW1, spMid)
+                        .lineTo (spW2, spMid).lineTo (spW2, spBot).lineTo (borderW * 0.5, spBot).close ();
+           fill: spineColor; }
+
+    path { id: leftSpineUpper; visible: awaitingKey;
+           data: path ().moveTo (borderW * 0.5, spTop).lineTo (spW1, spTop)
+                        .lineTo (spW1, spMid - splitGap).lineTo (borderW * 0.5, spMid - splitGap).close ();
+           fill: spineColor; }
+    path { id: leftSpineLower; visible: awaitingKey;
+           data: path ().moveTo (borderW * 0.5, spMid + splitGap).lineTo (spW2, spMid + splitGap)
+                        .lineTo (spW2, spBot).lineTo (borderW * 0.5, spBot).close ();
+           fill: spineColor; }
+    line { id: awaitingSplitBar; visible: awaitingKey;
+           from: point (borderW * 0.5, spMid); to: point (spW1, spMid);
+           stroke: cueColor; strokeWidth: max (1.25, 1.25 * z); cap: butt; }
+    path { id: awaitingLocator; visible: awaitingKey;
+           data: path ().moveTo (-2 * z, spMid - 4 * z).lineTo (-2 * z, spMid - 1.5 * z)
+                        .moveTo (-2 * z, spMid + 1.5 * z).lineTo (-2 * z, spMid + 4 * z);
+           fill: none; stroke: cueColor; strokeWidth: hc ? 1.5 : max (1.25, 1.25 * z); cap: butt; }
+
+    // ==== Status slots: three transverse cuts beside the spine (x = 7.5..11.5 u, clear of 14 u text).
+    //      lod == 0 merges into one block except when marked; visuals removes idle slots.
+    let slX: 7.5 * z;
+    let slW: 4 * z;
+    let slH: 2 * z;
+    let slY0: spMid - 5.5 * z;
+    let slY1: spMid - 1 * z;
+    let slY2: spMid + 3.5 * z;
+    let showSlots: ! visuals && lod >= 1;
+    let showMerged: ! visuals && lod == 0 && ! marked;
+    let slotStroke: hc ? palette.detail : palette.edge;
+
+    rect { id: statusSlotsMerged; visible: showMerged;
+           bounds: rect (slX, slY0, slW, slY2 + slH - slY0);
+           fill: wellColor; stroke: slotStroke; strokeWidth: hc ? 1.25 : px; strokePosition: inside; }
+    rect { id: statusSlotTop; visible: showSlots;
+           bounds: rect (slX, slY0, slW, slH);
+           fill: wellColor; stroke: slotStroke; strokeWidth: hc ? 1 : 0; strokePosition: inside; }
+    rect { id: statusSlotMid; visible: showSlots || marked;
+           bounds: rect (slX, slY1, slW, slH);
+           fill: marked ? cueColor : wellColor; stroke: marked ? cueColor : slotStroke;
+           strokeWidth: (hc && ! marked) ? 1 : 0; strokePosition: inside; }
+    rect { id: statusSlotBot; visible: showSlots;
+           bounds: rect (slX, slY2, slW, slH);
+           fill: wellColor; stroke: slotStroke; strokeWidth: hc ? 1 : 0; strokePosition: inside; }
+
+    // ==== Lower rail: recessed horizontal trim along the lower armor interior
+    let railX0: max (cutSW + 2 * z, 13 * z);
+    let railX1: w - 12 * z;
+    let hasRail: ! visuals && lod >= 1 && railX1 - railX0 >= 6 * z;
+    line { id: lowerRail; visible: hasRail;
+           from: point (railX0, h - 5.5 * z); to: point (railX1, h - 5.5 * z);
+           stroke: palette.detail; strokeWidth: hc ? 1.25 : max (px, 1.1 * z); cap: butt; }
+
+    // ==== Top-right diagonal slash inside the 8 u chamfer (45 degrees parallel to cutNE)
+    let slTopY: numInputs >= 2 ? max (bridgeH + 0.75 * z, 5.25 * z) : 2.25 * z;
+    let slOff: 2.75 * z;
+    let slStartX: w - cutNE - slOff + slTopY;
+    let slEndX: w - slOff;
+    let slEndY: cutNE;
+    line { id: slashNE; visible: lod >= 1 && slEndX > slStartX && slEndY > slTopY;
+           from: point (slStartX, slTopY); to: point (slEndX, slEndY);
+           stroke: palette.detail; strokeWidth: hc ? 1.25 : max (px, 1.2 * z); cap: butt; }
+
+    // ==== Close-zoom detail (lod >= 2, suppressed in Visuals): two short diagonal grooves
+    let showGrooves: lod >= 2 && ! visuals && w >= 44 * z;
+    let gx: w - 10 * z;
+    let gy: h - 5.5 * z;
+    path { id: closeGrooves; visible: showGrooves;
+           data: path ().moveTo (gx, gy).lineTo (gx + 3 * z, gy - 3 * z)
+                        .moveTo (gx + 3.5 * z, gy).lineTo (gx + 6.5 * z, gy - 3 * z);
+           fill: none; stroke: palette.detail; strokeWidth: hc ? 1.25 : max (px, 1); cap: butt; }
+
+    // ==== Error: cuts an X into the right rail (clear of text at w - 14 u)
+    let errR: 3 * z;
+    let errCx: w - 6.5 * z;
+    let errCy: spMid;
+    rect { id: errorWell; visible: error;
+           bounds: rect (errCx - errR - 0.75 * z, errCy - errR - 0.75 * z, 2 * errR + 1.5 * z, 2 * errR + 1.5 * z);
+           fill: wellColor; stroke: errColor; strokeWidth: hc ? 1.25 : max (px, 1); strokePosition: inside; }
+    path { id: errorCutX; visible: error;
+           data: path ().moveTo (errCx - errR + 0.75 * z, errCy - errR + 0.75 * z)
+                        .lineTo (errCx + errR - 0.75 * z, errCy + errR - 0.75 * z)
+                        .moveTo (errCx + errR - 0.75 * z, errCy - errR + 0.75 * z)
+                        .lineTo (errCx - errR + 0.75 * z, errCy + errR - 0.75 * z);
+           fill: none; stroke: errColor; strokeWidth: hc ? 1.5 : max (1.25, 1.35 * z); cap: butt; }
+
+    // ==== Selection: outside chamfered contour + parallel NE cut line (within 8 u bleed)
+    let selO: hc ? 2.5 : 2;
+    let selK: selO * 0.414;
+    let selOuter: path ().moveTo (-selO, -selO).lineTo (w - cutNE + selK, -selO)
+                         .lineTo (w + selO, cutNE - selK).lineTo (w + selO, h + selO)
+                         .lineTo (cutSW - selK, h + selO).lineTo (-selO, h - cutSW + selK).close ();
+    path { id: selectionOutline; visible: selected;
+           data: selOuter; fill: none; stroke: hc ? palette.focus : palette.selection;
+           strokeWidth: 1.5; join: miter; }
+    let cutOff: selO + 2.5 * s;
+    line { id: selectionParallelCut; visible: selected;
+           from: point (w - cutNE + cutOff * 0.414, -cutOff);
+           to: point (w + cutOff, cutNE - cutOff * 0.414);
+           stroke: hc ? palette.detail : palette.selection;
+           strokeWidth: 1.5; cap: butt; }
+
+    // ==== Recessed 9 x 4 u rectangular jacks in dark wells, with hollow/solid square pins and
+    //      diamond modulation pins. Anchored on the canvas's exact port centres.
+    let span: w - 9 * z;
+    let jackH: 4 * z;
+    let jackRimW: hc ? 1.25 : max (px, min (1, z));
+    let pinColor: hc ? palette.ink : palette.socket;
+    let modColor: hc ? palette.ink : palette.mod;
+
+    repeat i in 0 .. numInputs {
+        let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+        let pitch: numInputs <= 1 ? 9 * z : span / (numInputs - 1.0);
+        let jw: max (px, min (9 * z, pitch - px));
+        let isMod: int (modInMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connInMask / pow (2, i)) % 2 == 1;
+        let cy: jackH * 0.5;
+        let pinS: max (px, min (2.4 * z, jw * 0.45));
+        let dh: max (px, min (1.75 * z, (jw - px) * 0.32));
+        let hollowW: hc ? max (1, px) : max (px, min (1, pinS * 0.35));
+
+        rect { bounds: rect (x - jw * 0.5, 0, jw, jackH);
+               fill: wellColor; stroke: isMod ? modColor : edgeColor; strokeWidth: jackRimW; strokePosition: inside; }
+        rect { visible: ! isMod && isOn;
+               bounds: rect (x - pinS * 0.5, cy - pinS * 0.5, pinS, pinS);
+               fill: pinColor; }
+        rect { visible: ! isMod && ! isOn;
+               bounds: rect (x - pinS * 0.5, cy - pinS * 0.5, pinS, pinS);
+               fill: wellColor; stroke: pinColor; strokeWidth: hollowW; strokePosition: inside; }
+        path { visible: isMod;
+               data: path ().moveTo (x, cy - dh).lineTo (x + dh, cy).lineTo (x, cy + dh).lineTo (x - dh, cy).close ();
+               fill: isOn ? modColor : wellColor; stroke: modColor; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+    }
+    repeat i in 0 .. numOutputs {
+        let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+        let pitch: numOutputs <= 1 ? 9 * z : span / (numOutputs - 1.0);
+        let jw: max (px, min (9 * z, pitch - px));
+        let isMod: int (modOutMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connOutMask / pow (2, i)) % 2 == 1;
+        let cy: h - jackH * 0.5;
+        let pinS: max (px, min (2.4 * z, jw * 0.45));
+        let dh: max (px, min (1.75 * z, (jw - px) * 0.32));
+        let hollowW: hc ? max (1, px) : max (px, min (1, pinS * 0.35));
+
+        rect { bounds: rect (x - jw * 0.5, h - jackH, jw, jackH);
+               fill: wellColor; stroke: isMod ? modColor : edgeColor; strokeWidth: jackRimW; strokePosition: inside; }
+        rect { visible: ! isMod && isOn;
+               bounds: rect (x - pinS * 0.5, cy - pinS * 0.5, pinS, pinS);
+               fill: pinColor; }
+        rect { visible: ! isMod && ! isOn;
+               bounds: rect (x - pinS * 0.5, cy - pinS * 0.5, pinS, pinS);
+               fill: wellColor; stroke: pinColor; strokeWidth: hollowW; strokePosition: inside; }
+        path { visible: isMod;
+               data: path ().moveTo (x, cy - dh).lineTo (x + dh, cy).lineTo (x, cy + dh).lineTo (x - dh, cy).close ();
+               fill: isOn ? modColor : wellColor; stroke: modColor; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+    }
+
+    // ==== Tool sheets only: the app draws Menlo Bold / PT Mono / embedded mono natively
+    text { visible: showLabel; bounds: bounds.reduced (14 * z, 0); text: label; justification: centerLeft;
+           font: labelFont.withHeight (12 * z); fill: (error && ! highContrast) ? palette.error : palette.ink; }
+}

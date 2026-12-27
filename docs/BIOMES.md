@@ -15,7 +15,7 @@ You can switch biomes from any of three places:
 - **Toolbar:** click the **Biome** button (or open the toolbar overflow menu on narrow windows).
 - **Keyboard:** press `Cmd+B` to open the **Biome** menu.
 - **Biome Gallery:** choose **Biome Gallery…** from the **Biome** menu to open an owned preview
-  window showing all six biomes side-by-side with live miniature patches.
+  window showing all nine biomes side-by-side (3×3 on wide windows) with live miniature patches.
   - Responsive grid: 3 columns on wide windows, 2 columns on medium windows, 1 column on narrow
     windows.
   - Pointer or keyboard: arrow keys, `Home`, and `End` move across cards; click or press
@@ -39,7 +39,7 @@ In **High Contrast**, every non-PD biome collapses decorative fills, grids, and 
 the high-contrast paper and face colors, keeps primary box labels opaque white (≥ 7:1 AAA contrast),
 and uses crisp geometry and strokes to distinguish roles and crossings.
 
-### The six biomes
+### The nine biomes
 
 | Biome | Key | What it does |
 | --- | --- | --- |
@@ -49,16 +49,23 @@ and uses crisp geometry and strokes to distinguish roles and crossings.
 | **Cut Paper** | `cut-paper` | Collaged cardstock with distinct silhouettes per block role (`processor`, `source`, `target`, `modulator`, `io`), notched slot ports, diamond mod punches, and layered elevation. |
 | **Night Garden** | `night-garden` | Botanical herbarium: daylight ink-on-vellum in Light mode, restrained nocturnal accents in Dark mode, asymmetric specimen labels, bud/seed sockets, and smoothstep tapered stems. |
 | **Loom** | `loom` | Routed woven ribbons that bundle cords leaving shared outlets into parallel multi-strand tracks with mitred doubled rails, local crossing breaks, and perpendicular latency ticks. |
+| **Mecha HUD** | `mecha-hud` | Cockpit telemetry frames (`30 u` tall, `DIN Condensed Bold`) with floating sight brackets, vernier ticks, clipped jack saddles, and `LoomRouter` harness routing. |
+| **Cyberdeck** | `cyberdeck` | Heavy asymmetric armor cartridges (`28 u` tall, `Menlo Bold`) with unequal chamfers, stepped left spine, transverse status slots, recessed jacks, and straight armored traces. |
+| **Callout** | `callout` | Sculpted sci-fi annotation cards (`32 u` tall, `Futura Medium`) with raised double-stepped header tabs, target-lock socket rings, and straight precision leaders. |
 
-In **Loom**, clicking near a shared socket opens a keyboard- and pointer-friendly **strand chooser**
-menu so you can pick an individual cord inside a bundled ribbon.
+In **Loom** and **Mecha HUD**, clicking near a shared socket opens a keyboard- and pointer-friendly
+**strand chooser** menu so you can pick an individual cord inside a bundled ribbon.
+
+The three HUD/FUI biomes use thicker borders, custom fonts, and taller boxes (`28–32 u` vs. the
+classic `20 u`). Switching biomes never rewrites your saved model coordinates—if a dense patch
+becomes snug under a taller HUD biome, you can space boxes out without affecting any other biome.
 
 ### Non-persisting CLI preview flags
 
 Launch flags override preferences for the current process only without saving to disk:
 
 ```text
-TubaRig --biome pd|drafting|underpass|cut-paper|night-garden|loom
+TubaRig --biome pd|drafting|underpass|cut-paper|night-garden|loom|mecha-hud|cyberdeck|callout
         --theme light|dark|hc
         --split
         --zoom <factor>
@@ -73,7 +80,7 @@ skips CoreAudio, captures a 2× PNG, and quits.
 
 ---
 
-## Developer Guide: Adding a 7th Biome
+## Developer Guide: Adding a 10th Biome
 
 The engine (`engine/`), shared layer (`shared/`), CLI tools (`tubarig-render`, `tubarig-player`,
 `tubarig-mcp`), and `tubarig-tests` must stay free of `yup_gui` and `yup_gui_markup`.
@@ -112,8 +119,15 @@ and continuous zoom sweeps.
 
 - Subclass `CanvasBiome` in `app/canvas/<Name>Biome.{h,cpp}`, reusing shared helpers from
   `app/canvas/BiomePaint.h` (`CordPass` caches fan/pitch tables on `CordGeometry::rebuildCount()`).
-- If the biome needs non-straight cord paths (like Loom), implement a `CordRouteProvider` and
-  return it from `routeProvider()`.
+- If the biome needs non-straight cord paths (like Loom or Mecha HUD), implement a
+  `CordRouteProvider` and return it from `routeProvider()`.
+- If the biome uses thicker borders, taller/wider boxes, outer stamp bleed, or custom typography
+  (like Mecha HUD, Cyberdeck, and Callout), override `boxMetrics()` (`BoxMetrics`) and
+  `boxTypography()` (`BoxTypography`) on `CanvasBiome`. `Canvas` resolves system fonts with theme
+  fallbacks, caches per-box measured layouts and `variantBounds()` hit regions, and preserves the
+  legacy `20 u` / `0.6 em` JetBrains Mono path when `boxTypography()` is `std::nullopt`.
+  If the biome uses taller boxes or bleed, add its miniature spacing/bleed entry in
+  `app/ui/BiomeGalleryWindow.cpp`.
 - Register the new class in `createCanvasBiome()` inside `app/canvas/CanvasBiome.cpp`.
 - Leave PD's `nullptr` fast path in `app/canvas/Canvas.{h,cpp}` untouched.
 

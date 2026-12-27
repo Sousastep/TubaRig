@@ -23,6 +23,9 @@ inline constexpr const char* caption (biome::Id id) noexcept
         case biome::Id::cutPaper: return "Shapes reveal block roles";
         case biome::Id::nightGarden: return "Botanical sockets and stems";
         case biome::Id::loom: return "Trace individual cable strands";
+        case biome::Id::mechaHud: return "Follow cockpit cable banks";
+        case biome::Id::cyberdeck: return "Trace cuts through armor";
+        case biome::Id::callout: return "Pinpoint signal endpoints";
     }
     return "";
 }

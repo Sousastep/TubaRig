@@ -1,0 +1,243 @@
+// TubaRig Biomes, Step 5B-2: the Mecha HUD object face (build/biome-evidence/step5-codex-hud-specs.md).
+// Four broken square sights float just outside a second precision frame (`innerFrame`, 1 u hairline
+// inset 3 u). Light is pale instrument enamel with petrol markings and copper modulation; Dark is
+// green phosphor on oxidized steel.
+//
+// Geometry:
+//   - `face`: opaque rectangular instrument body (bleed = 10 u per side).
+//   - `innerFrame`: 1 u hairline inset 3 u from the face edges (broken under jack saddles).
+//   - `sightNW/NE/SW/SE`: 2 u weight, 8 u corner arms floating 1 u outside the face (outer edge
+//     at 2 u, clearing right-side meters and left-side key caps), with horizontal gaps at sockets.
+//   - `datumRail`: top/bottom horizontal rails at lod >= 1 (!visuals), broken under every jack.
+//   - `vernier`: alternating 2/4 u calibration ticks every 6 u on free top segments at lod >= 2
+//     (!visuals), with no invented numbers.
+//   - Jack saddles: clipped 9 x 4 u housings with central bore, solid connected pin, and diamond
+//     modulation insert.
+//   - States (all coexist without changing box dimensions):
+//     * `selected`: closes the four sights into a continuous second ring.
+//     * `marked`: adds a twin vertical index on the right inside the margin.
+//     * `error`: adds an inset warning triangle on the left inside the margin.
+//     * `awaitingKey`: opens the left jaws facing the key cap.
+//   - High Contrast: geometry-only white/detail shapes, >= 1.25 logical px contours, no gradients,
+//     transparency or colour-only status cues.
+//
+// Palette custom colours (keep in step with DraftingBiome::paletteFor / MechaHudBiome::paletteFor):
+// paper, face, ink, detail, edge, selection, focus, error, mod, socket, recess, valid.
+
+drawing MechaHudFace {
+    property z: number = 1;                     // screen px per canvas unit (the zoom bucket)
+    property px: number = 0.5;                  // one physical pixel in screen px (1 / display scale)
+    property selected: boolean = false;
+    property error: boolean = false;
+    property marked: boolean = false;
+    property awaitingKey: boolean = false;
+    property highContrast: boolean = false;      // geometry only: white/detail shapes, >= 1.25 px
+    property nonColor: boolean = false;          // Differentiate Without Color: shapes, not hue
+    property visuals: boolean = false;           // Visuals canvas: removes ticks and datum rail
+    property lod: integer = 1;                   // 0 overview (< 0.75), 1 normal, 2 close-up (>= 1.45)
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;             // bit i set: inlet i is a modulation port
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;            // bit i set: inlet i has a cord
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;         // tool sheets only: the app draws native text
+    property label: string = "";
+    property labelFont: font = defaultFont;
+
+    let w: bounds.width;
+    let h: bounds.height;
+    let span: w - 9 * z;
+    let minContour: highContrast ? 1.25 : px;
+    let innerW: max (minContour, 1 * z);
+    let sightW: highContrast ? max (1.25, 2 * z) : max (1, 2 * z);
+    let railW: max (minContour, 1 * z);
+    let tickW: highContrast ? 1.25 : max (px, 0.85 * z);
+    let sightColor: highContrast ? palette.edge : (selected ? palette.selection : (error ? palette.error : palette.edge));
+    let stateColor: highContrast ? palette.edge : palette.selection;
+    let markColor: highContrast ? palette.edge : palette.focus;
+    let errColor: highContrast ? palette.edge : palette.error;
+
+    // ==== 1. Opaque instrument face
+    rect { id: face; bounds: bounds; fill: palette.face; }
+
+    // ==== 2. Precision inner frame (1 u hairline inset 3 u)
+    let inset: 3 * z;
+    rect { id: innerFrame; bounds: rect (inset, inset, max (0, w - 2 * inset), max (0, h - 2 * inset));
+           fill: none; stroke: palette.detail; strokeWidth: innerW; }
+
+    // ==== 3. Datum rails (top & bottom edges at lod >= 1, !visuals), broken under every jack
+    let showRail: lod >= 1 && ! visuals;
+    let inGapHalf: numInputs <= 1 ? 5.5 * z : min (5.5 * z, span / (numInputs - 1.0) * 0.5);
+    repeat i in 0 .. numInputs + 1 {
+        let xPrev: i == 0 ? 0 : (numInputs <= 1 ? 4.5 * z : 4.5 * z + span * (i - 1) / (numInputs - 1.0)) + inGapHalf;
+        let xNext: i == numInputs ? w : (numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0)) - inGapHalf;
+        line { visible: showRail && xNext - xPrev > px;
+               from: point (xPrev, 0.5 * railW); to: point (xNext, 0.5 * railW);
+               stroke: palette.detail; strokeWidth: railW; cap: butt; }
+    }
+    let outGapHalf: numOutputs <= 1 ? 5.5 * z : min (5.5 * z, span / (numOutputs - 1.0) * 0.5);
+    repeat i in 0 .. numOutputs + 1 {
+        let xPrev: i == 0 ? 0 : (numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * (i - 1) / (numOutputs - 1.0)) + outGapHalf;
+        let xNext: i == numOutputs ? w : (numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0)) - outGapHalf;
+        line { visible: showRail && xNext - xPrev > px;
+               from: point (xPrev, h - 0.5 * railW); to: point (xNext, h - 0.5 * railW);
+               stroke: palette.detail; strokeWidth: railW; cap: butt; }
+    }
+
+    // ==== 4. Calibration vernier ticks (lod >= 2, !visuals): alternating 2/4 u ticks every 6 u
+    //         on free top segments, never inventing numbers
+    let tickCount: (lod >= 2 && ! visuals) ? max (0, int ((w - 20 * z) / (6 * z)) + 1) : 0;
+    let inPitchV: numInputs <= 1 ? w : span / (numInputs - 1.0);
+    repeat k in 0 .. tickCount {
+        let tx: 10 * z + k * 6 * z;
+        let rawIdx: numInputs <= 1 ? 0 : int ((tx - 4.5 * z) / inPitchV + 0.5);
+        let idx: max (0, min (numInputs - 1, rawIdx));
+        let nearX: 4.5 * z + (numInputs <= 1 ? 0 : inPitchV * idx);
+        let dx: tx - nearX;
+        let adx: dx < 0 ? -dx : dx;
+        let free: numInputs == 0 || adx > 6 * z;
+        let tickH: (k % 2 == 0) ? 4 * z : 2 * z;
+        line { visible: free && tx <= w - 10 * z;
+               from: point (tx, 0); to: point (tx, -tickH);
+               stroke: palette.detail; strokeWidth: tickW; cap: butt; }
+    }
+
+    // ==== 5. Four broken square sights floating 1 u outside the face (outer edge at 2 u)
+    //         8 u arms with horizontal gaps where sockets occupy the corner
+    let so: 1 * z;
+    let armH: min (8 * z, w * 0.3);
+    let armV: min (8 * z, h * 0.35);
+    let nwH: numInputs >= 1 ? 0 : armH;
+    let neH: numInputs >= 2 ? 0 : armH;
+    let swH: numOutputs >= 1 ? 0 : armH;
+    let seH: numOutputs >= 2 ? 0 : armH;
+
+    path { id: sightNW;
+           data: path ().moveTo (-so, -so + armV).lineTo (-so, -so).lineTo (-so + nwH, -so);
+           fill: none; stroke: sightColor; strokeWidth: sightW; cap: square; join: miter; }
+    path { id: sightNE;
+           data: path ().moveTo (w + so - neH, -so).lineTo (w + so, -so).lineTo (w + so, -so + armV);
+           fill: none; stroke: sightColor; strokeWidth: sightW; cap: square; join: miter; }
+    path { id: sightSW;
+           data: path ().moveTo (-so, h + so - armV).lineTo (-so, h + so).lineTo (-so + swH, h + so);
+           fill: none; stroke: sightColor; strokeWidth: sightW; cap: square; join: miter; }
+    path { id: sightSE;
+           data: path ().moveTo (w + so - seH, h + so).lineTo (w + so, h + so).lineTo (w + so, h + so - armV);
+           fill: none; stroke: sightColor; strokeWidth: sightW; cap: square; join: miter; }
+
+    // ==== 6. Selected: closes the four sights into a continuous second ring
+    rect { id: selectedRing; visible: selected;
+           bounds: rect (-so, -so, w + 2 * so, h + 2 * so);
+           fill: none; stroke: stateColor; strokeWidth: sightW; }
+
+    // ==== 7. Marked: twin vertical index on the right (inside the 12 u right pad, clear of innerFrame)
+    let idxW: max (minContour, 1.5 * z);
+    let idxH: min (8 * z, h * 0.45);
+    let idxY: (h - idxH) * 0.5;
+    rect { id: markedIndexA; visible: marked;
+           bounds: rect (w - 8.5 * z, idxY, idxW, idxH); fill: markColor; }
+    rect { id: markedIndexB; visible: marked;
+           bounds: rect (w - 5.5 * z, idxY, idxW, idxH); fill: markColor; }
+
+    // ==== 8. Error: inset warning triangle on the left (inside the 12 u left pad, clear of innerFrame)
+    let triCx: 7.5 * z;
+    let triCy: h * 0.5;
+    let triHw: 3.2 * z;
+    let triHh: 3.0 * z;
+    path { id: errorTriangle; visible: error;
+           data: path ().moveTo (triCx, triCy - triHh).lineTo (triCx + triHw, triCy + triHh)
+                        .lineTo (triCx - triHw, triCy + triHh).close ();
+           fill: errColor; }
+    rect { id: errorBang; visible: error;
+           bounds: rect (triCx - 0.55 * z, triCy - 1.1 * z, max (px, 1.1 * z), 2.1 * z);
+           fill: palette.face; }
+    rect { id: errorDot; visible: error;
+           bounds: rect (triCx - 0.55 * z, triCy + 1.45 * z, max (px, 1.1 * z), max (px, 1.0 * z));
+           fill: palette.face; }
+
+    // ==== 9. Awaiting key: open left jaws flanking the midpoint (within 2 u outside the left edge)
+    let jawY: h * 0.5;
+    let jawGap: 2.2 * z;
+    let jawSpan: 4.8 * z;
+    let jawW: highContrast ? 1.5 : max (1.25, 1.5 * z);
+    path { id: awaitingJawTop; visible: awaitingKey;
+           data: path ().moveTo (-2 * z, jawY - jawSpan).lineTo (-so, jawY - jawGap).lineTo (2 * z, jawY - jawGap);
+           fill: none; stroke: stateColor; strokeWidth: jawW; cap: square; join: miter; }
+    path { id: awaitingJawBottom; visible: awaitingKey;
+           data: path ().moveTo (-2 * z, jawY + jawSpan).lineTo (-so, jawY + jawGap).lineTo (2 * z, jawY + jawGap);
+           fill: none; stroke: stateColor; strokeWidth: jawW; cap: square; join: miter; }
+
+    // ==== 10. Clipped 9 x 4 u jack saddles with central bore, solid connected pin, and diamond
+    //          modulation insert. Each saddle masks the innerFrame underneath so rails break cleanly.
+    let sh: 4 * z;
+    let jackStroke: highContrast ? 1.25 : max (px, 0.85 * z);
+    let boreStroke: highContrast ? 1.25 : max (px, 0.8 * z);
+    let saddleFill: highContrast ? palette.face : palette.recess;
+
+    repeat i in 0 .. numInputs {
+        let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+        let pitch: numInputs <= 1 ? 9 * z : span / (numInputs - 1.0);
+        let tw: max (px, min (9 * z, pitch - px));
+        let clip: min (1.5 * z, tw * 0.25);
+        let isMod: int (modInMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connInMask / pow (2, i)) % 2 == 1;
+        let jCol: isMod ? (highContrast ? palette.edge : palette.mod) : (highContrast ? palette.edge : palette.socket);
+        let maskL: max (0, x - tw * 0.5 - 1 * z);
+        let maskR: min (w, x + tw * 0.5 + 1 * z);
+        let cy: sh * 0.5;
+        let br: max (px, min (1.3 * z, tw * 0.22));
+        let dh: max (px, min (1.75 * z, tw * 0.28));
+
+        // Break innerFrame under the jack
+        rect { bounds: rect (maskL, 0, max (0, maskR - maskL), sh + 0.5 * z); fill: palette.face; }
+        // Clipped saddle housing
+        path { data: path ().moveTo (x - tw * 0.5, 0).lineTo (x + tw * 0.5, 0)
+                            .lineTo (x + tw * 0.5, sh - clip).lineTo (x + tw * 0.5 - clip, sh)
+                            .lineTo (x - tw * 0.5 + clip, sh).lineTo (x - tw * 0.5, sh - clip).close ();
+               fill: saddleFill; stroke: jCol; strokeWidth: jackStroke; strokePosition: inside; join: miter; }
+        // Non-mod central bore / solid connected pin
+        circle { visible: ! isMod && isOn; center: point (x, cy); radius: br; fill: jCol; }
+        circle { visible: ! isMod && ! isOn; center: point (x, cy); radius: br;
+                 fill: palette.face; stroke: jCol; strokeWidth: boreStroke; }
+        // Modulation diamond insert
+        path { visible: isMod;
+               data: path ().moveTo (x, cy - dh).lineTo (x + dh, cy).lineTo (x, cy + dh).lineTo (x - dh, cy).close ();
+               fill: isOn ? jCol : palette.face; stroke: jCol; strokeWidth: isOn ? 0 : boreStroke; strokePosition: inside; }
+    }
+
+    repeat i in 0 .. numOutputs {
+        let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+        let pitch: numOutputs <= 1 ? 9 * z : span / (numOutputs - 1.0);
+        let tw: max (px, min (9 * z, pitch - px));
+        let clip: min (1.5 * z, tw * 0.25);
+        let isMod: int (modOutMask / pow (2, i)) % 2 == 1;
+        let isOn: int (connOutMask / pow (2, i)) % 2 == 1;
+        let jCol: isMod ? (highContrast ? palette.edge : palette.mod) : (highContrast ? palette.edge : palette.socket);
+        let maskL: max (0, x - tw * 0.5 - 1 * z);
+        let maskR: min (w, x + tw * 0.5 + 1 * z);
+        let cy: h - sh * 0.5;
+        let br: max (px, min (1.3 * z, tw * 0.22));
+        let dh: max (px, min (1.75 * z, tw * 0.28));
+
+        // Break innerFrame under the jack
+        rect { bounds: rect (maskL, h - sh - 0.5 * z, max (0, maskR - maskL), sh + 0.5 * z); fill: palette.face; }
+        // Clipped saddle housing
+        path { data: path ().moveTo (x - tw * 0.5, h).lineTo (x + tw * 0.5, h)
+                            .lineTo (x + tw * 0.5, h - sh + clip).lineTo (x + tw * 0.5 - clip, h - sh)
+                            .lineTo (x - tw * 0.5 + clip, h - sh).lineTo (x - tw * 0.5, h - sh + clip).close ();
+               fill: saddleFill; stroke: jCol; strokeWidth: jackStroke; strokePosition: inside; join: miter; }
+        // Non-mod central bore / solid connected pin
+        circle { visible: ! isMod && isOn; center: point (x, cy); radius: br; fill: jCol; }
+        circle { visible: ! isMod && ! isOn; center: point (x, cy); radius: br;
+                 fill: palette.face; stroke: jCol; strokeWidth: boreStroke; }
+        // Modulation diamond insert
+        path { visible: isMod;
+               data: path ().moveTo (x, cy - dh).lineTo (x + dh, cy).lineTo (x, cy + dh).lineTo (x - dh, cy).close ();
+               fill: isOn ? jCol : palette.face; stroke: jCol; strokeWidth: isOn ? 0 : boreStroke; strokePosition: inside; }
+    }
+
+    // ==== Tool-only preview label: the app renders native DIN Condensed / fallback typography
+    text { visible: showLabel; bounds: bounds.reduced (12 * z, 0); text: label; justification: centerLeft;
+           font: labelFont.withHeight (16 * z); fill: palette.ink; }
+}

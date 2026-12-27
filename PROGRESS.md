@@ -892,3 +892,22 @@ with Option was read in lldb, not seen on the button. Not run: `rtsan`, `swap-te
 
 **Gotchas.**
 - Independent branches can cross after leaving their bundles on dense patches (3 new post-branch crossings where banks now stay bundled instead of collapsing straight).
+
+## Biomes Step 5B: HUD box-metrics/fonts, Mecha HUD, Cyberdeck, Callout, and 3×3 Gallery — 2026-12-27
+
+**Built.**
+- Extended `app/canvas/CanvasBiome.h` (`BoxMetrics`, `BoxTypography`, `LabelRun`, `BoxLayout`, `boxMetrics()`, `boxTypography()`) and `app/canvas/Canvas.{h,cpp}` (GUI-thread cached system-font resolution with theme fallback, per-content `BoxLayout` cache, `syncBiomeIfNeeded()`, shared `variantBounds()`, HUD `describeBiome()` font diagnostics) while keeping PD and the 5 legacy non-PD biomes on their exact `20 u` / `0.6 em` JetBrains Mono paths. Updated `app/editor/BindingEditor.cpp` `learnSpot()` to use `canvas.getBoxHeight()` and added `LoomRouter.TallHudBoxes` in `tests/LoomRouterTests.cpp`.
+- Added 3 Game/FUI biomes with YUI stamps, full native fallbacks, Light/Dark/HC palettes (HC primary labels `18.66:1`), and rows 6–8 in `app/ui/yui/biome_sheet.yui`:
+  - **Mecha HUD** (`mecha_hud.yui`, `MechaHudBiome.{h,cpp}`): `30 u`, `DIN Condensed Bold`, floating sight brackets, vernier ticks, clipped jack saddles, `LoomRouter` harness routing.
+  - **Cyberdeck** (`cyberdeck.yui`, `CyberdeckBiome.{h,cpp}`): `28 u`, `Menlo Bold`, unequal chamfers, stepped left spine, status slots, recessed jacks, straight armored crossings.
+  - **Callout** (`callout.yui`, `CalloutBiome.{h,cpp}`): `32 u`, `Futura Medium`, raised double-stepped header tabs, target-lock socket rings, straight precision leaders.
+- Expanded `app/ui/BiomeData.h`, `app/ui/BiomeGalleryLayout.h`, `app/ui/BiomeGalleryWindow.cpp` (HUD-aware miniature spacing + `setBiomeOverride` before `fitDemo`, 3×3 grid), `app/Main.cpp`, `CMakeLists.txt`, `justfile`, `scripts/biome-bench.sh`, `tests/AccessibilityTests.cpp`, and `docs/BIOMES.md`.
+
+**Checked.** `just build`, `just yui-verify` (10 `.yui` files), `just yui-render`, `just canvas-fps 5 --no-audio` (`60.0 fps`, `1.03 ms` mean, Loom), `just rtsan` (`100%` pass + all 26 renders), and full `just test` (only transient UDP `Link.StartStopSync` flake, passed immediately on re-run). PD byte-identity: `16/19` deterministic PNGs match Step 0 (`diff_non_vfx=0`). All 30 preview/gallery PNGs captured with `YUP Assertion count: 0` and visually inspected; primary fonts resolved (`DIN Condensed/Bold`, `Menlo/Bold`, `Futura/Medium`).
+- 72-run 9-biome benchmark (`build/biome-evidence/step5b-bench.tsv`, `2 s/run`, `--no-audio`): `59.9–60.4 fps`, `0` evictions, `Rig20 < 2.0 ms` throughout. `5 s/run` confirmation (`step5b-bench-confirm.tsv`) for `underpass`/`cyberdeck`/`callout`: `60.0–60.1 fps`, `0` evictions, `23/24` with `0` misses (`callout rig20 sweep`: `1` `0.2 ms` miss).
+
+**Try.** `just run`, `Cmd+B` → `Biome Gallery…` (3×3 grid of all 9 biomes), try **Mecha HUD**, **Cyberdeck**, and **Callout** across Light, Dark, and High Contrast (plus `Mecha HUD` in dense Bindings for bundled harness routing).
+
+**Gotchas.**
+- Taller HUD boxes (`28–32 u`) preserve saved model coordinates; dense patches may look tighter until the user spaces boxes out.
+- Live interactive drag/rewire/audio playback smoke test remains for the human (`just run`).

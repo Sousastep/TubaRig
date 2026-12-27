@@ -136,17 +136,34 @@ const yup::Font& uiFont()
     return f;
 }
 
+constexpr bool isHudBiome (biome::Id id) noexcept
+{
+    return id == biome::Id::mechaHud || id == biome::Id::cyberdeck || id == biome::Id::callout;
+}
+
+constexpr float previewBleed (biome::Id id) noexcept
+{
+    switch (id)
+    {
+        case biome::Id::mechaHud: return 10.0f;
+        case biome::Id::cyberdeck: return 8.0f;
+        case biome::Id::callout: return 12.0f;
+        default: return 0.0f;
+    }
+}
+
 /** The compact demonstration patch every miniature draws (step3 spec §6.4): a source fanning out
     to three destinations from one outlet, a processor, a modulator whose cord crosses the fan, a
     long label that occludes passing cords, unconnected ports and a faded cord. Never the user's
-    document; never the engine. */
-void setDemoPatch (Canvas& canvas)
+    document; never the engine. For the 3 HUD biomes, derives a fresh spaced layout using the
+    active preview biome's measured box widths. */
+void setDemoPatch (Canvas& canvas, biome::Id id)
 {
     std::vector<CanvasBox> boxes;
-    const auto box = [&] (const char* id, const char* label, float x, float y, int in, int out, std::vector<bool> modIn = {}, std::vector<bool> modOut = {})
+    const auto box = [&] (const char* boxId, const char* label, float x, float y, int in, int out, std::vector<bool> modIn = {}, std::vector<bool> modOut = {})
     {
         CanvasBox b;
-        b.id = id;
+        b.id = boxId;
         b.label = label;
         b.pos = { x, y };
         b.numInputs = in;
@@ -162,6 +179,28 @@ void setDemoPatch (Canvas& canvas)
     box ("filter", "Filter OTA", 150.0f, 116.0f, 2, 1, { false, true });
     box ("gain", "Target Gain.level", 272.0f, 116.0f, 1, 0);
     box ("out", "Output", 150.0f, 176.0f, 2, 0);
+
+    if (isHudBiome (id))
+    {
+        // Row origins: 0, 64, 144, 224 u. Space the 3 target boxes by measured width + 24 u,
+        // center the long occluder across the fan, keep Stick/LFO on row 0 and Output under Filter.
+        const float delayX = -6.0f;
+        const float delayW = canvas.boxBounds (boxes[3]).getWidth();
+        const float filterX = delayX + delayW + 24.0f;
+        const float filterW = canvas.boxBounds (boxes[4]).getWidth();
+        const float gainX = filterX + filterW + 24.0f;
+        const float gainW = canvas.boxBounds (boxes[5]).getWidth();
+        const float fanCenter = 0.5f * (delayX + gainX + gainW);
+        const float longW = canvas.boxBounds (boxes[2]).getWidth();
+
+        boxes[0].pos = { 0.0f, 0.0f };
+        boxes[1].pos = { gainX, 0.0f };
+        boxes[2].pos = { std::round (fanCenter - longW * 0.5f), 64.0f };
+        boxes[3].pos = { delayX, 144.0f };
+        boxes[4].pos = { filterX, 144.0f };
+        boxes[5].pos = { gainX, 144.0f };
+        boxes[6].pos = { filterX, 224.0f };
+    }
 
     std::vector<CanvasCord> cords;
     const auto cord = [&] (const char* from, int fp, const char* to, int tp, CordStyle style, bool faded = false)
@@ -185,7 +224,7 @@ void setDemoPatch (Canvas& canvas)
 }
 
 /** Fits the demo patch into a w x h preview with a margin. */
-void fitDemo (Canvas& canvas, float w, float h)
+void fitDemo (Canvas& canvas, biome::Id id, float w, float h)
 {
     std::optional<yup::Rectangle<float>> all;
     for (const auto& b : canvas.getBoxes())
@@ -195,7 +234,9 @@ void fitDemo (Canvas& canvas, float w, float h)
     }
     if (! all.has_value())
         return;
-    const auto area = all->enlarged (10.0f, 8.0f);
+    const auto area = isHudBiome (id)
+        ? all->enlarged (previewBleed (id) + 4.0f)
+        : all->enlarged (10.0f, 8.0f);
     const float z = std::clamp (std::min (w / area.getWidth(), h / area.getHeight()), 0.25f, 4.0f);
     canvas.setZoom (z);
     canvas.setOffset (yup::Point<float> (w * 0.5f, h * 0.5f) - area.getCenter() * z);
@@ -225,8 +266,8 @@ public:
         addAndMakeVisible (*returnButton);
         addAndMakeVisible (*closeButton);
         addAndMakeVisible (*crossButton);
-        setDemoPatch (preview);
         preview.setBiomeOverride (biome::Id::pd);  // never follows the active biome
+        setDemoPatch (preview, biome::Id::pd);
         makeStyles();
         refresh();
     }
@@ -669,8 +710,9 @@ public:
                 // Private stamp caches: made with the renderer and gone with it below
                 YuiStampCache::PrivateScope scope;
                 preview.setSize ({ well.getWidth(), well.getHeight() });
-                fitDemo (preview, well.getWidth(), well.getHeight());
                 preview.setBiomeOverride (id);
+                setDemoPatch (preview, id);
+                fitDemo (preview, id, well.getWidth(), well.getHeight());
                 auto& cg = canvas->beginDraw ({}, scale);
                 preview.paint (cg);
                 t.texture = canvas->asTexture();

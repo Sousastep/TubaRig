@@ -189,6 +189,9 @@ if (TUBARIG_BUILD_APP)
         app/ui/yui/cut_paper.yui
         app/ui/yui/night_garden.yui
         app/ui/yui/loom.yui
+        app/ui/yui/mecha_hud.yui
+        app/ui/yui/cyberdeck.yui
+        app/ui/yui/callout.yui
         app/ui/yui/biome_gallery.yui
         app/ui/yui/biome_sheet.yui)
     yup_add_yui_resources (TubaRigYui

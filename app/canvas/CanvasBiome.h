@@ -17,6 +17,35 @@ struct CanvasCord;
 CordGeometry::Box geometryBox (const Canvas&, const CanvasBox&);
 CordGeometry::Cord geometryCord (const CanvasCord&);
 
+struct BoxMetrics
+{
+    float height = 20.0f, padX = 5.0f, labelDy = 0.0f;
+    float border = 1.0f, bleed = 0.0f;
+};
+
+struct BoxTypography
+{
+    const char* family;
+    const char* style;
+    const char* alternateFamily;
+    const char* alternateStyle;
+    float height;
+    bool monoFallback;
+};
+
+struct LabelRun
+{
+    yup::String text;
+    float x = 0.0f, width = 0.0f;
+};
+
+struct BoxLayout
+{
+    BoxMetrics metrics;
+    float width = 0.0f;
+    LabelRun primary, type, variant;
+};
+
 // Borrowed for one paint only. Geometry is in canvas units. All paint bounds,
 // feedback and port centers are in logical screen pixels.
 struct BiomeFrame
@@ -92,6 +121,8 @@ class CanvasBiome
 public:
     virtual ~CanvasBiome() = default;
     virtual CordRouteProvider* routeProvider() noexcept { return nullptr; }
+    virtual BoxMetrics boxMetrics() const noexcept { return {}; }
+    virtual std::optional<BoxTypography> boxTypography() const noexcept { return std::nullopt; }
     virtual void paintSurface (const BiomeFrame&, const CanvasViewport&) const = 0;
     virtual void paintCords (const BiomeFrame&, const CordGeometry&, const CordFeedback&) const = 0;
     virtual void paintBox (const BiomeFrame&, const BoxPaintState&) const = 0;
