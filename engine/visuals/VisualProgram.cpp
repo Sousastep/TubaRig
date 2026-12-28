@@ -151,6 +151,30 @@ std::vector<std::string> blocksNamed (const BindingModel& model, const std::stri
     return found;
 }
 
+std::vector<std::string> fromRigReading (const VisualModel& visualModel, const RigModel& rig, const std::string& node)
+{
+    std::string firstSend;
+    const auto& nodes = rig.getTree();
+    for (int n = 0; n < nodes.getNumChildren() && firstSend.empty(); ++n)
+        if (const auto child = nodes.getChild (n); child.getType() == ids::Node && text (child, "type") == "VFX Send")
+            firstSend = text (child, "id");
+
+    std::vector<std::string> found;
+    const auto& tree = visualModel.getTree();
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+    {
+        const auto block = tree.getChild (i);
+        if (block.getType() != bids::Block || text (block, "type") != "FromRig")
+            continue;
+        auto reads = text (block, "node");
+        if (! rig.findNode (yup::String (reads)).isValid() && text (block, "node_type") == "VFX Send")
+            reads = firstSend;
+        if (! reads.empty() && reads == node)
+            found.push_back (text (block, "id"));
+    }
+    return found;
+}
+
 std::vector<std::string> unresolved (const VisualModel& visualModel, const RigModel& rig, const BindingModel& bindings)
 {
     std::vector<std::string> missing;

@@ -65,6 +65,10 @@ std::string pairedType (const std::string& type);
 /** The blocks (ids) of this type with this `name`, on either canvas. */
 std::vector<std::string> blocksNamed (const BindingModel& model, const std::string& type, const std::string& name);
 
+/** The From Rig blocks (ids) that read this Rig block: by its id, or, if the block theirs names is
+    gone, the rig's first VFX Send (the engine then takes the first in processing order). */
+std::vector<std::string> fromRigReading (const VisualModel& visuals, const RigModel& rig, const std::string& node);
+
 /** The blocks (ids) that read a Rig block or a To Visuals block that isn't there. As the engine
     finds them: a Rig block by its id, else the first of its type. */
 std::vector<std::string> unresolved (const VisualModel& visuals, const RigModel& rig, const BindingModel& bindings);

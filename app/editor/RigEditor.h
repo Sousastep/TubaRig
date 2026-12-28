@@ -24,7 +24,7 @@ namespace tubarig
     unconnected box onto a cord to insert it; drag from an outlet to an inlet to connect;
     click a cord or box and press Delete (deleting a box closes the gap); click a box's
     underlined variant for the variant dropdown (a hot-swap). Right-click the background
-    for an Add menu. The inspector on the right edits the selected block's parameters.
+    for an Add menu, a VFX Send for the FromRig blocks that read it (on the Visuals canvas). The inspector on the right edits the selected block's parameters.
     cmd+Z / shift+cmd+Z undo and redo; cmd+C, cmd+X, cmd+V copy, cut and paste blocks; cmd+Y
     aligns the selected blocks, cmd+R names the selected one (as clicking its title in the inspector), cmd+K gives it a quick-focus key, shift+opt+cmd+H / V distributes them (as in Max). Every edit goes through edits:: (engine/graph/RigEdits.h) and
     RigSession::commit(), so the engine crossfades it while playing. Thin in/out meter
@@ -79,6 +79,10 @@ public:
     /** A sidebar's strip was clicked. */
     std::function<void()> onTogglePalette, onTogglePanel;
 
+    /** Right-click on a VFX Send: shows the FromRig blocks that read it on the Visuals canvas. False if
+        there are none: the box's menu opens and says so. */
+    std::function<bool (const std::string& id)> onShowFromRig;
+
     /** Asks for a quick-focus key for this block (Cmd+K, the block's menu); the main window reads it. */
     std::function<void (const std::string& id)> onAskFocusKey;
     /** The blocks shown with this quick-focus key. */
@@ -109,7 +113,7 @@ private:
     void dropFromPalette (const std::string& type, const std::string& variant, yup::Point<float> canvasScreen);
     void showVariantMenu (const std::string& id, yup::Rectangle<float> area);
     void showCordMenu (int cordIndex, yup::Point<float> screen);
-    void showBoxMenu (const std::string& id, yup::Point<float> screen);
+    void showBoxMenu (const std::string& id, yup::Point<float> screen, const yup::String& note = {});
     void showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen);
     bool handleKey (const yup::KeyPress& key);
     void paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);

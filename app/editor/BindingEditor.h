@@ -61,6 +61,8 @@ public:
     /** Shows the blocks of this type and name: selects, brings into view and flashes them. False
         if there are none. */
     bool focusNamed (const std::string& type, const std::string& name);
+    /** Selects these blocks, brings them into view and flashes them. False if there are none. */
+    bool focusAll (const std::vector<std::string>& ids);
     /** Right-click on a named ToVisuals or FromBindings: the type it is paired with on the other
         canvas, and the name they share. False if there is no such block: the box's menu opens
         and says so. */

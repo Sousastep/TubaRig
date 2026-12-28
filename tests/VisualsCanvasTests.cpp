@@ -216,6 +216,30 @@ TEST (VisualsCanvas, ToVisualsAndFromBindingsFindEachOtherByName)
     EXPECT_TRUE (visuals::blocksNamed (bindings, "ToVisuals", "drop").empty());
 }
 
+TEST (VisualsCanvas, AVfxSendFindsTheFromRigsThatReadIt)
+{
+    RigModel rig;
+    VisualModel m;
+    const auto gain = edits::addBlock (rig, "Gain", {}, 0, 0);
+    const auto first = edits::addBlock (rig, "VFX Send", {}, 0, 50), second = edits::addBlock (rig, "VFX Send", {}, 0, 100);
+    for (const char* id : { "a", "b", "c", "unset" })
+        m.addBlock (id, "FromRig");
+    m.addBlock ("loop", "LooperState");
+    m.set ("a", "node", yup::String (first));
+    m.set ("b", "node", yup::String (second));
+    m.set ("c", "node", yup::String (second));
+    m.set ("loop", "node", yup::String (second));
+
+    using Ids = std::vector<std::string>;
+    EXPECT_EQ (visuals::fromRigReading (m, rig, first), Ids { "a" });
+    EXPECT_EQ (visuals::fromRigReading (m, rig, second), (Ids { "b", "c" }));
+    EXPECT_TRUE (visuals::fromRigReading (m, rig, gain).empty());
+
+    m.set ("b", "node", "gone");
+    m.set ("b", "node_type", "VFX Send");
+    EXPECT_EQ (visuals::fromRigReading (m, rig, first), (Ids { "a", "b" })) << "its send is gone: the first one stands in";
+}
+
 TEST (VisualsCanvas, LiveValuesWhileProgramsChange)
 {
     Engine engine;

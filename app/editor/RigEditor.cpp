@@ -140,7 +140,16 @@ RigEditor::RigEditor (RigSession& s, Engine& e, MeterBank& m)
     };
     canvas.onVariantClicked = [this] (const std::string& id, yup::Rectangle<float> area) { showVariantMenu (id, area); };
     canvas.onBackgroundMenu = [this] (yup::Point<float> pos, yup::Point<float> screen) { showAddMenu (pos, screen); };
-    canvas.onBoxMenu = [this] (const std::string& id, yup::Point<float> screen) { showBoxMenu (id, screen); };
+    canvas.onBoxMenu = [this] (const std::string& id, yup::Point<float> screen)
+    {
+        if (onShowFromRig && prop (shown().findNode (yup::String (id)), ids::type) == "VFX Send")
+        {
+            if (! onShowFromRig (id))
+                showBoxMenu (id, screen, "No FromRig in Visuals reads this");
+        }
+        else
+            showBoxMenu (id, screen);
+    };
     canvas.onCordMenu = [this] (int cord, yup::Point<float> screen) { showCordMenu (cord, screen); };
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintMeters (g, box, r); };
     canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
@@ -205,13 +214,18 @@ void RigEditor::focus (const std::string& id)
     canvas.takeKeyboardFocus();
 }
 
-void RigEditor::showBoxMenu (const std::string& id, yup::Point<float> screen)
+void RigEditor::showBoxMenu (const std::string& id, yup::Point<float> screen, const yup::String& note)
 {
     const auto block = shown().findNode (yup::String (id));
     if (! block.isValid())
         return;
     const char key = focuskeys::keyOf (block);
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
+    if (note.isNotEmpty())
+    {
+        menu->addItem (note, 3, false);
+        menu->addSeparator();
+    }
     menu->addItem (key != 0 ? "Quick-focus key (" + yup::String (std::string (1, key)) + ")..." : yup::String ("Quick-focus key..."), 1);
     if (key != 0)
         menu->addItem ("Remove quick-focus key", 2);

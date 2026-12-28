@@ -614,3 +614,14 @@ Start of rebuilding SousaFX's bindings and effects from `~/Documents/SousaFX-rnb
 - Freeze alone isn't a hold: with the feedback back at 0 the echoes are gone in seconds, and turning Freeze off doesn't unlatch the Delay. The held feedback keeps it going, and dropping it is the release.
 - The held amount counts: at half stick each echo is still about 6 dB quieter.
 - The hold stays on after the echoes have died (SousaFX ended it by itself): until Select+X the stick moves no Delay's feedback.
+
+## VFX Send jumps to its FromRig — 2026-12-28
+
+**Built.** Right-clicking a VFX Send on the Rig canvas shows the FromRig block(s) that read it on the Visuals canvas, selected and flashing (`visuals::fromRigReading`, `RigEditor::onShowFromRig`). Without one, the box's menu says so.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards), except 6 Link tests, skipped because another Link app was on the network. New: `VisualsCanvas.AVfxSendFindsTheFromRigsThatReadIt`. The click itself wasn't tried by hand.
+
+**Try.** Right-click a VFX Send, then its FromRig to come back.
+
+**Gotchas.**
+- As with ToVisuals, a VFX Send that has a reader no longer opens its menu: its quick-focus key is on Cmd+K.

@@ -241,7 +241,11 @@ void BindingEditor::focus (const std::string& id)
 
 bool BindingEditor::focusNamed (const std::string& type, const std::string& name)
 {
-    const auto ids = visuals::blocksNamed (shown(), type, name);
+    return focusAll (visuals::blocksNamed (shown(), type, name));
+}
+
+bool BindingEditor::focusAll (const std::vector<std::string>& ids)
+{
     if (ids.empty())
         return false;
     if (ids.size() == 1)

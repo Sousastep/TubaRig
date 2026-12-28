@@ -304,6 +304,21 @@ public:
         };
         bindingEditor.onShowPaired = [showPaired] (const std::string& type, const std::string& name) { return showPaired (View::visuals, type, name); };
         visualsEditor.onShowPaired = [showPaired] (const std::string& type, const std::string& name) { return showPaired (View::bindings, type, name); };
+        // VFX Send -> the FromRig blocks that read it (a right-click there comes back)
+        rigEditor.onShowFromRig = [this] (const std::string& id)
+        {
+            const auto readers = visuals::fromRigReading (rig.getVisuals(), rig.getModel(), id);
+            if (readers.empty())
+                return false;
+            yup::MessageManager::callAsync ([safe = yup::Component::SafePointer<MainComponent> (this), readers]
+            {
+                if (safe == nullptr)
+                    return;
+                safe->showView (View::visuals);
+                safe->visualsEditor.focusAll (readers);
+            });
+            return true;
+        };
         rigEditor.onNeedPanel = [this] { openSidePanel(); };
         rigEditor.onTogglePalette = [this] { toggleSidebar (rigPaletteBar); };
         bindingEditor.onTogglePalette = [this] { toggleSidebar (bindingPaletteBar); };
