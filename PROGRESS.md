@@ -496,3 +496,25 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
 - Idle animated canvases repaint at ~30 Hz (~30% of one core in Debug); pauses automatically when hidden, in Reduce Motion, or in High Contrast.
 - Never append rows to `app/ui/yui/biome_sheet.yui` (`3000×15760`, near Metal's 16,384 px limit); use `biome_sheet_living.yui` for new sheets.
 - Optional future polish noted by Codex: chunkier moss silhouette, richer mid-zoom landscape depth, and bluer violet for Sporeglow modulation.
+
+## Biomes Step 7B: living ecology — generative ornaments, lifecycles, space-aware vine leaves & critters — 2026-12-27
+
+**Built.**
+- **YUI gating & spec** (Codex `gpt-6.3-astra` high): moved fixed corner leaves/toadstools/teardrops in `app/ui/yui/{mossgrove,sporeglow,clearwater}.yui` behind `sheet == true` (keeping live bark/moss/crust/meniscus intact; `biome_sheet_living.yui` unchanged and pixel-identical across all 117 instances), plus `build/biome-evidence/step7b-ecology/step7b-codex-ecology-spec.md`.
+- **Ecology engine** (Claude Opus): `app/canvas/LivingEcology.{h,cpp}` (zero `yup_gui`, pure deterministic functions of patch + view + clock, seamless mod-3600 periods, `t = 0` rest pose):
+  - `generateBoxSites`: stratified-jittered full-width `[7, W - 7]` placement per box (`box.id` seed), scaling count with width, clearing ports (`>= 6 u`), siblings (`>= 11 u`), text band `y ∈ [5, 30]`, selection tabs, and Mossgrove root curls.
+  - Lifecycles: **Clearwater** condensation → calm convex bead (`~80%`) → brief necking (`5.1%`, `[0.80, 0.85)`) → falling drop → 2-ring splash ripple (all lower drops calm at `t = 0`, obstacle-shortened/gated falls); **Sporeglow** pin → grow → mature glow (perchable) → lean → downward tumble + 8-spore puff; **Mossgrove** bud → unfurl → sway → warm/loosen → fluttering S-sway drift down toward the bottom of the visible canvas.
+  - Critters (`updateCritter`, 12-slot particle ring, Koi spine history): **Woodland Squirrel** (Mossgrove — scampers along clear vines, chases fallen leaves + pollen burst), **Bioluminescent Luna Moth** (Sporeglow — swoops around hyphae, perches on mature caps / circles tumbling ones + spore sparkles), **Sunlit Koi Fish** (Clearwater — undulating S-wave glide avoiding boxes, darts to boop condensation ripples + rising bubbles).
+- **Renderers & cable foliage** (Claude Opus): `app/canvas/LivingBiome.{h,cpp}` (`Sprout::clearance` capped at 54 u, widened 28 u culling, `paintBackgroundLife` before cords, `paintBoxOrnaments` before states/ports), `app/canvas/{Mossgrove,Sporeglow,Clearwater}Biome.{h,cpp}` (all ornament variants, close/macro details, critters, and Mossgrove cable leaves gated to `z >= 1.35` scaling `5.5 u → 16–22 u` with open clearance, companion sprays at `clearance >= 24 u && z >= 1.8`, veins at `z >= 2.2`). HC omits all ecology; Visuals keeps quiet attached `F1` rest forms only.
+- **Tests & docs** (Claude Sonnet): `tests/LivingEcologyTests.cpp` (6 headless tests including width/port clearance, 5% necking, tumble/flutter, 15-min critter sim, empty/NaN views) and new Ecology section in `docs/BIOMES.md`.
+
+**Checked.** `just configure`, `just build` (zero warnings), `just yui-verify`, `just yui-render`, `just canvas-fps 5 --no-audio`, full `just test` (100% pass incl. `LivingEcology.*` in ~170 ms), and `just rtsan` (100% pass + all 27 renders). All 3 `TUBARIG_YUI_BREAK=compile` fallbacks clean (zero assertions, no doubled corner ornaments). Dark/Light/HC, `1.8`/`2.6` close-ups, `dense_bindings`, `visuals`, and 3×5 Gallery captures inspected and peer-reviewed by Codex (`SHIP`, zero blockers) in `build/biome-evidence/step7b-ecology/`.
+- Benchmark (`build/biome-evidence/step7b-ecology/bench.tsv`, Debug, `3 s/run`, `--no-audio`, `0` evictions, `0.01–0.19 MB` stamps): Rig20 holds `60.0 / 60.0 / 59.9 fps` (`3.46 / 3.09 / 2.98 ms`); Dense Rig `59.2 / 54.8 / 60.0 fps`; Dense Bindings `47.8 / 42.7 / 56.5 fps` (zoom 1) / `42.7 / 41.3 / 47.9 fps` (sweep); PD `60.0 fps` across all runs.
+
+**Try.** `just run`, switch to **Mossgrove**, **Sporeglow**, or **Clearwater**, watch each box's unique ornaments grow, detach, drip, or flutter down while the Squirrel, Luna Moth, or Koi explores around your patch; zoom past `1.35` and `2.2` in Mossgrove to watch cable leaves expand into open space.
+
+**Gotchas.**
+- Panning while a leaf chase is underway can jump the squirrel if the visible bottom shifts by ≥32 u and triggers a plan rebuild.
+- On very sparse 4-box patches, moth perch targets can sit beyond its detour reach from home.
+- Codex noted the Gallery miniature's squirrel sits partly under a cable (minor future nudge).
+- Richer per-box native ecology lowers Debug `dense_bindings` FPS (`42.7–56.5 fps`); Release builds are substantially faster.

@@ -73,7 +73,7 @@ drawing SporeglowFace {
                                 circle { visible: lit >= 2; center: point (cx, h - cy); radius: 0.75; fill: k % 2 == 0 ? cyan : pearl; }
                             }
                             group {
-                                visible: lit >= 1;
+                                visible: sheet && lit >= 1;
                                 // Stout, curved stem. Use a smaller cap on the far side.
                                 transform: transform.translation (12, 0);
                                 group {

@@ -4,7 +4,10 @@
 // Clearwater (step7-codex-living-specs.md): sunlit turquoise shallows, a white waterline over a
 // translucent body and two hanging drops, above a moving net of caustics. Cables are currents: a
 // deep channel, a bright upper caustic and lenses of foam; a covered one shows through the water.
-// Faces: `ClearwaterFace` in app/ui/yui/clearwater.yui.
+// Step 7B (step7b-codex-ecology-spec.md): along the lower film of every body condensation gathers into
+// calm beads that only now and then neck, drip and ring the water below; a tiny sunlit koi glides
+// through the open shallows and darts to boop the ripples. Faces: `ClearwaterFace` in
+// app/ui/yui/clearwater.yui.
 
 #include "app/canvas/LivingBiome.h"
 
@@ -24,6 +27,9 @@ protected:
     void paintEdgeAccents (const BiomeFrame&, const BoxPaintState&, float h, const living::Clock&, const living::Tiers&) const override;
     void paintSocketGlint (const BiomeFrame&, yup::Point<float> centre, bool input, float h, const living::Clock&, const living::Tiers&) const override;
     void buildSprouts (const BiomeFrame&, const Strand&, const living::Tiers&) const override;
+    ecology::World world() const noexcept override { return ecology::World::clearwater; }
+    void paintBackgroundLife (const BiomeFrame&, const CordGeometry&, const living::Field&, const living::Clock&, const living::Tiers&) const override;
+    void paintBoxOrnaments (const BiomeFrame&, const BoxPaintState&, const living::Clock&, const living::Tiers&) const override;
 };
 
 } // namespace tubarig

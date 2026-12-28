@@ -124,6 +124,51 @@ void addTurnedEllipse (yup::Path& p, yup::Point<float> c, float a, float b, yup:
     p.closeSubPath();
 }
 
+ecology::Affine toScreen (const BiomeFrame& f, CordPoint world) noexcept
+{
+    const auto at = f.project (world);
+    return ecology::Affine::translation (at.getX(), at.getY()) * ecology::Affine::scaling (f.zoom);
+}
+
+ecology::Affine basis (yup::Point<float> origin, yup::Point<float> x, yup::Point<float> y) noexcept
+{
+    return { x.getX(), x.getY(), y.getX(), y.getY(), origin.getX(), origin.getY() };
+}
+
+void addShape (yup::Path& p, const ecology::Shape& shape, const ecology::Affine& m)
+{
+    std::size_t k = 0;
+    for (const auto op : shape.ops)
+    {
+        switch (op)
+        {
+            case ecology::Shape::Op::move: p.moveTo (point (m (shape.points[k++]))); break;
+            case ecology::Shape::Op::line: p.lineTo (point (m (shape.points[k++]))); break;
+            case ecology::Shape::Op::cubic:
+            {
+                const auto c0 = m (shape.points[k]), c1 = m (shape.points[k + 1]), end = m (shape.points[k + 2]);
+                p.cubicTo (c0.x, c0.y, c1.x, c1.y, end.x, end.y);
+                k += 3;
+                break;
+            }
+            case ecology::Shape::Op::close: p.closeSubPath(); break;
+        }
+    }
+}
+
+void addCircle (yup::Path& p, const ecology::Affine& m)
+{
+    constexpr float k = 0.5522848f;
+    const auto at = [&] (float x, float y) { return point (m (x, y)); };
+    const auto arc = [&] (yup::Point<float> c0, yup::Point<float> c1, yup::Point<float> end) { p.cubicTo (c0, c1.getX(), c1.getY(), end.getX(), end.getY()); };
+    p.moveTo (at (1.0f, 0.0f));
+    arc (at (1.0f, k), at (k, 1.0f), at (0.0f, 1.0f));
+    arc (at (-k, 1.0f), at (-1.0f, k), at (-1.0f, 0.0f));
+    arc (at (-1.0f, -k), at (-k, -1.0f), at (0.0f, -1.0f));
+    arc (at (k, -1.0f), at (1.0f, -k), at (1.0f, 0.0f));
+    p.closeSubPath();
+}
+
 Field::Field (const BiomeFrame& frame, yup::Rectangle<float> screenIn) noexcept
     : f (frame)
     , screen (screenIn)
@@ -362,6 +407,51 @@ void addCheck (yup::Path& p, Pt c, float size, bool ok)
     }
 }
 
+/** How much room (canvas units, capped) an ornament rooted at `root` has toward `out`: the nearest
+    box (with its socket guards) or other cable casing ahead of it. Its own cable counts only away
+    from where it is attached. */
+float sproutClearance (const CordGeometry& geo, int cord, CordPoint root, CordPoint out, float distance)
+{
+    constexpr float cap = 54.0f, otherCasing = 3.0f, ownSpan = 30.0f;
+    float room = cap;
+    const auto ahead = [&] (CordPoint q) { return (q.x - root.x) * out.x + (q.y - root.y) * out.y > -1.0f; };
+    for (const auto& b : geo.boxes())
+    {
+        const auto r = ecology::inflate (b.bounds, 4.0f);
+        const float d = ecology::rectDistance (root, r);
+        if (d >= room)
+            continue;
+        const CordPoint q { std::clamp (root.x, r.x, r.x + r.width), std::clamp (root.y, r.y, r.y + r.height) };
+        if (d <= 0.0f || ahead (q))
+            room = d;
+    }
+    const auto& wires = geo.cords();
+    for (std::size_t i = 0; i < wires.size(); ++i)
+    {
+        const auto* route = geo.route (static_cast<int> (i));
+        if (route == nullptr || route->points.size() < 2 || ecology::rectDistance (root, route->bounds) >= room + otherCasing)
+            continue;
+        const bool own = static_cast<int> (i) == cord;
+        for (std::size_t k = 0; k + 1 < route->points.size(); ++k)
+        {
+            const auto& pa = route->points[k];
+            const auto& pb = route->points[k + 1];
+            if (own && std::abs (pa.distance - distance) < ownSpan && std::abs (pb.distance - distance) < ownSpan)
+                continue;
+            const CordPoint a = pa.position, b = pb.position;
+            const float ax = b.x - a.x, ay = b.y - a.y, l2 = ax * ax + ay * ay;
+            const float t = l2 > 0.0f ? std::clamp (((root.x - a.x) * ax + (root.y - a.y) * ay) / l2, 0.0f, 1.0f) : 0.0f;
+            const CordPoint q { a.x + ax * t, a.y + ay * t };
+            if (own && std::abs (std::lerp (pa.distance, pb.distance, t) - distance) < ownSpan)
+                continue;
+            const float d = std::hypot (q.x - root.x, q.y - root.y) - (own ? 0.0f : otherCasing);
+            if (d < room && ahead (q))
+                room = std::max (0.0f, d);
+        }
+    }
+    return room;
+}
+
 /** A cable's stable name: its ends and ports. */
 std::string wireId (const CordGeometry::Cord& w)
 {
@@ -525,6 +615,12 @@ void LivingBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, cons
     crossings = geo.crossingCount();
     rebuildMs = geo.lastRebuildMs();
     const auto tiers = Tiers::of (f);
+    siteTable.sync (world(), geo);
+    if (siteTable.signature() != clearanceSignature)
+    {
+        clearanceSignature = siteTable.signature();
+        clearances.clear();
+    }
 
     // The static layers of a steady picture are replayed; the time isn't part of what they depend on
     Signature sig;
@@ -555,6 +651,15 @@ void LivingBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, cons
         strands.clear();
         buildCordOps (f, geo, fb, tiers);
         ++cordBuilds;
+    }
+    // The animal and everything shed lives under the cables and the boxes
+    if (! f.highContrast && ! f.visuals && ! viewport.isEmpty())
+    {
+        const auto saved = g.saveState();
+        g.setClipPath (viewport);
+        const living::Field field (f, viewport);
+        paintBackgroundLife (f, geo, field, Clock (f), tiers);
+        g.setFeather (0.0f);
     }
     g.setStrokeJoin (yup::StrokeJoin::Round);
     for (const auto& op : ops)
@@ -641,10 +746,31 @@ void LivingBiome::growSprouts (const BiomeFrame& f, const CordGeometry& geo, int
             return s.position.x > b.x - ornamentMargin && s.position.x < b.x + b.width + ornamentMargin
                 && s.position.y > b.y - ornamentMargin && s.position.y < b.y + b.height + ornamentMargin;
         });
+        if (boxed)
+            continue;
+        // The room it has to grow into, measured before culling so it never depends on the view
+        const float side = n % 2 == 0 ? strand.sun : -strand.sun;
+        const auto key = (static_cast<std::uint64_t> (static_cast<std::uint32_t> (cord)) << 20) | static_cast<std::uint64_t> (static_cast<std::uint32_t> (n) & 0xfffffu);
+        float room = 16.0f;
+        if (const auto found = clearances.find (key); found != clearances.end())
+        {
+            room = found->second;
+        }
+        else
+        {
+            const CordPoint out { -s.tangent.y * side, s.tangent.x * side };
+            const float lift = 0.42f * strand.casing / std::max (0.05f, f.zoom);
+            room = sproutClearance (geo, cord, { s.position.x + out.x * lift, s.position.y + out.y * lift }, out, d);
+            clearances.emplace (key, room);
+        }
         // An ornament off screen costs as much as one on it
         const auto at = f.project (s.position);
-        if (! boxed && viewport.enlarged (10.0f * f.zoom).contains (at))
-            strand.sprouts.push_back ({ s.position, s.tangent, d, n % 2 == 0 ? strand.sun : -strand.sun, n });
+        if (viewport.enlarged (28.0f * f.zoom).contains (at))
+        {
+            Sprout sprout { s.position, s.tangent, d, side, n };
+            sprout.clearance = room;
+            strand.sprouts.push_back (sprout);
+        }
     }
 }
 
@@ -675,7 +801,7 @@ void LivingBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, co
         if (route == nullptr || route->points.size() < 2 || L <= 0.0f || len < 0.5f)
             continue;
         const auto& rb = route->bounds;
-        const float around = 10.0f * z + (cable.casing + 3.0f) * s;  // side branches and the halo
+        const float around = 28.0f * z + (cable.casing + 3.0f) * s;  // side branches, leaves and the halo
         const yup::Rectangle<float> screenBounds (rb.x * z + f.offset.getX() - around, rb.y * z + f.offset.getY() - around,
                                                   rb.width * z + 2.0f * around, rb.height * z + 2.0f * around);
         if (! screenBounds.intersects (viewport))
@@ -1013,7 +1139,7 @@ bool LivingBiome::stampBody (const BiomeFrame& f, yup::Rectangle<float> r, int l
     return true;
 }
 
-void LivingBiome::paintBodyNative (const BiomeFrame& f, yup::Rectangle<float> r) const
+void LivingBiome::paintBodyNative (const BiomeFrame& f, yup::Rectangle<float> r, bool withOrnament) const
 {
     auto& g = f.g;
     const float z = f.zoom;
@@ -1034,7 +1160,9 @@ void LivingBiome::paintBodyNative (const BiomeFrame& f, yup::Rectangle<float> r)
         g.setFillColor (f.colors.face.withAlpha ((coat - skirt) / (1.0f - skirt)));
         g.fillRect (r.getX() + 4.0f * z, r.getY() + 5.0f * z, std::max (0.0f, r.getWidth() - 8.0f * z), std::max (0.0f, r.getHeight() - 9.0f * z));
     }
-    paintFallbackOrnament (f, r);
+    // Once the generated ornaments show, the fallback's fixed one would double them
+    if (withOrnament)
+        paintFallbackOrnament (f, r);
 }
 
 void LivingBiome::paintBox (const BiomeFrame& f, const BoxPaintState& st) const
@@ -1089,17 +1217,66 @@ void LivingBiome::paintBox (const BiomeFrame& f, const BoxPaintState& st) const
     if (! stamped)
     {
         ++nativeFaces;
-        paintBodyNative (f, r);
+        paintBodyNative (f, r, tiers.f1 <= 0.0f);
     }
     g.setStrokeColor (c.outline);
     g.setStrokeWidth (std::max (pixel (f), look.metrics.border * z));
     g.setStrokePosition (yup::StrokePosition::Inside);
     g.strokePath (shape);
     g.setStrokePosition (yup::StrokePosition::Center);
-    // They light the stamped leaves, caps and drops, so the plain fallback body has none
-    if (stamped && tiers.f1 > 0.0f)
-        paintEdgeAccents (f, st, living::unitHash (st.box.id), Clock (f), tiers);
+    // Sheen on the stamped material (curl dew, the waterline), then what grows on this body; states,
+    // sockets and labels always paint over both
+    if (tiers.f1 > 0.0f)
+    {
+        const Clock clock (f);
+        if (stamped)
+            paintEdgeAccents (f, st, living::unitHash (st.box.id), clock, tiers);
+        const auto saved = g.saveState();
+        paintBoxOrnaments (f, st, clock, tiers);
+        g.setFeather (0.0f);
+    }
     paintStates (f, st);
+}
+
+const ecology::SiteTable::Entry* LivingBiome::ecologyEntry (const BoxPaintState& st) const
+{
+    if (siteTable.geometry() == nullptr)
+        return nullptr;
+    return siteTable.find (st.box.id);
+}
+
+bool LivingBiome::clearOfSockets (const BiomeFrame& f, const BoxPaintState& st, const ecology::Site& site) const
+{
+    if (st.ports == nullptr)
+        return true;
+    const float z = std::max (1.0e-3f, f.zoom);
+    for (const auto& list : { st.ports->inputs, st.ports->outputs })
+        for (const auto& p : list)
+        {
+            const CordPoint local { (p.center.getX() - st.bounds.getX()) / z, (p.center.getY() - st.bounds.getY()) / z };
+            if (ecology::rectDistance (local, site.ink) < ecology::portExclusion - 0.25f)
+                return false;
+        }
+    return true;
+}
+
+const ecology::CritterPose* LivingBiome::stepCritter (const BiomeFrame& f, const CordGeometry& geo, const living::Field& field, ecology::CritterKind kind, const Tiers& tiers) const
+{
+    ecology::CritterInput in;
+    in.kind = kind;
+    in.t = f.timeSeconds;
+    in.view = { field.x0, field.y0, field.x1 - field.x0, field.y1 - field.y0 };
+    in.zoom = f.zoom;
+    in.geo = &geo;
+    in.signature = siteTable.signature();
+    in.ornaments = tiers.f1 > 0.0f;
+    const float bottom = field.y1, motion = Clock (f).motion;
+    const auto w = world();
+    ecology::updateCritter (critterState, in, [this, w, bottom, motion] (double from, double to, CordRect region, std::vector<ecology::WorldEvent>& out)
+    {
+        ecology::collectEvents (w, siteTable, from, to, region, bottom, motion, out);
+    });
+    return critterState.pose.visible ? &critterState.pose : nullptr;
 }
 
 float LivingBiome::accentRoom (const BiomeFrame& f, const BoxPaintState& st, float x, float y, float halfW, float halfH) const

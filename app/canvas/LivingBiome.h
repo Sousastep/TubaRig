@@ -19,10 +19,12 @@
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
 #include "app/canvas/CurveRouter.h"
+#include "app/canvas/LivingEcology.h"
 #include "app/canvas/YuiStampCache.h"
 
 #include <cstdint>
 #include <span>
+#include <unordered_map>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -94,6 +96,17 @@ void pool (yup::Graphics&, yup::Point<float> c, float r, yup::Color colour);
 
 /** An ellipse of half axes a, b turned to the unit direction `along`. */
 void addTurnedEllipse (yup::Path&, yup::Point<float> c, float a, float b, yup::Point<float> along);
+
+inline yup::Point<float> point (CordPoint p) noexcept { return { p.x, p.y }; }
+inline CordPoint cord (yup::Point<float> p) noexcept { return { p.getX(), p.getY() }; }
+/** Canvas units at `world` (and around it) to screen px. */
+ecology::Affine toScreen (const BiomeFrame&, CordPoint world) noexcept;
+/** A frame whose x axis is `x` and y axis `y` (screen px per unit), at `origin`. */
+ecology::Affine basis (yup::Point<float> origin, yup::Point<float> x, yup::Point<float> y) noexcept;
+/** Adds a parsed drawing under m (to screen px). */
+void addShape (yup::Path&, const ecology::Shape&, const ecology::Affine& m);
+/** Adds the unit circle under m (an ellipse once m scales it). */
+void addCircle (yup::Path&, const ecology::Affine& m);
 
 /** The visible part of the canvas-wide field a floor is drawn in: positions are canvas units, so
     motifs stay put while the view pans. */
@@ -201,6 +214,7 @@ protected:
         float distance;         // from the outlet
         float side;             // +1 or -1: alternating along the cable
         int index;
+        float clearance = 16.0f; // free room (canvas units, <= 54) from its root out into the sector it grows in
     };
     /** What a cable needs from frame to frame besides its static paths. */
     struct Strand
@@ -236,6 +250,30 @@ protected:
     /** The part that does, for every cable at once. */
     virtual void paintSprouts (const BiomeFrame&, std::span<const Strand>, const living::Clock&, const living::Tiers&) const {}
 
+    /** Which ecology grows here (seats, lifecycles, the animal). */
+    virtual ecology::World world() const noexcept = 0;
+    /** The animal, what was shed, puffs and ripples: behind every cable and box. Called from
+        paintCords() before any cable, outside High Contrast and Visuals, clipped to the view. */
+    virtual void paintBackgroundLife (const BiomeFrame&, const CordGeometry&, const living::Field&, const living::Clock&, const living::Tiers&) const {}
+    /** What grows on a body: after its face and rim, before states, sockets and labels. Called
+        outside High Contrast once tier 1 shows (in Visuals too, where it rests). */
+    virtual void paintBoxOrnaments (const BiomeFrame&, const BoxPaintState&, const living::Clock&, const living::Tiers&) const {}
+
+    /** The seats of every box, synced to the same CordGeometry the cables were painted from. */
+    const ecology::SiteTable& ecologySites() const noexcept { return siteTable; }
+    /** A painted box's geometry and seats (null when it isn't in the geometry). */
+    const ecology::SiteTable::Entry* ecologyEntry (const BoxPaintState&) const;
+    /** False when a seat's ink would come within 6 u of one of the box's actual sockets. */
+    bool clearOfSockets (const BiomeFrame&, const BoxPaintState&, const ecology::Site&) const;
+    /** Moves this world's animal to the frame's time; its pose, or null when it isn't out. */
+    const ecology::CritterPose* stepCritter (const BiomeFrame&, const CordGeometry&, const living::Field&, ecology::CritterKind, const living::Tiers&) const;
+    std::span<const ecology::CritterParticle> critterParticles() const noexcept
+    {
+        return { critterState.particles.data(), static_cast<std::size_t> (critterState.particleCount) };
+    }
+    /** The animals' zoom fade, S (.55, .75, z). */
+    static float critterFade (const BiomeFrame& f) noexcept { return living::smoothstep (0.55f, 0.75f, f.zoom); }
+
     /** Adds a finished path to the cached cable paths (moved out; `p` is left empty). */
     void emit (yup::Path& p, yup::Color colour, float width, yup::StrokeCap cap, bool fill = false) const;
 
@@ -261,7 +299,7 @@ private:
     void syncAppearance (const BiomeFrame&) const;
     void paintFreeMotes (const living::Field&, const living::Clock&, const living::Tiers&) const;
     bool stampBody (const BiomeFrame&, yup::Rectangle<float> body, int lod, float opacity) const;
-    void paintBodyNative (const BiomeFrame&, yup::Rectangle<float> body) const;
+    void paintBodyNative (const BiomeFrame&, yup::Rectangle<float> body, bool withOrnament) const;
     void paintStates (const BiomeFrame&, const BoxPaintState&) const;
     void buildCordOps (const BiomeFrame&, const CordGeometry&, const CordFeedback&, const living::Tiers&) const;
     void growSprouts (const BiomeFrame&, const CordGeometry&, int cord, bool crowded, Strand&) const;
@@ -280,6 +318,10 @@ private:
     mutable yup::Path shadowPath;          // kept while the boxes and the view stay put
     mutable std::uint64_t shadowSignature = 0;
     mutable int shadowCount = 0;
+    mutable ecology::SiteTable siteTable;
+    mutable ecology::CritterState critterState;
+    mutable std::unordered_map<std::uint64_t, float> clearances;  // per cable and seat, kept with the geometry
+    mutable std::uint64_t clearanceSignature = 0;
     mutable std::int64_t nativeFaces = 0, stampedParts = 0, shadowShapes = 0, cordBuilds = 0;
     mutable std::size_t segments = 0, crossings = 0;
     mutable double rebuildMs = 0.0;

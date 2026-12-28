@@ -1,0 +1,388 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The headless target globs tests only. LoomRouterTests already supplies CordGeometry.cpp.
+#include "app/canvas/LivingEcology.cpp"
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <set>
+#include <string>
+
+namespace tubarig
+{
+namespace
+{
+using namespace ecology;
+using G = CordGeometry;
+
+G::Box box (const std::string& id, float x, float y, float w, float h = 34.0f, int in = 1, int out = 1)
+{
+    return { id, { x, y, w, h }, in, out };
+}
+
+bool insideBox (CordPoint p, const G::Box& b)
+{
+    return p.x > b.bounds.x && p.x < b.bounds.x + b.bounds.width && p.y > b.bounds.y && p.y < b.bounds.y + b.bounds.height;
+}
+
+// Mossgrove's bottom root curls sit at the box's lower corners (the two tabs of generateBoxSites).
+bool touchesRootCurls (const Site& s, const G::Box& b)
+{
+    const float W = b.bounds.width, H = b.bounds.height;
+    const CordRect tabs[] { { -4.0f, -4.0f, 5.0f, 2.0f }, { W - 1.0f, H + 2.0f, 5.0f, 2.0f } };
+    const auto ink = siteEnvelope (World::mossgrove, s, H);
+    for (const auto& t : tabs)
+        if (rectsOverlap (ink, t))
+            return true;
+    return false;
+}
+
+constexpr World worlds[] { World::mossgrove, World::sporeglow, World::clearwater };
+} // namespace
+
+TEST (LivingEcology, SitesSpanWidthAndClearPorts)
+{
+    const struct { float w; int lo, hi; } classes[] { { 40.0f, 1, 2 }, { 45.0f, 1, 2 }, { 120.0f, 2, 4 }, { 220.0f, 4, 7 }, { 240.0f, 4, 7 } };
+    for (const auto world : worlds)
+    {
+        std::set<std::string> layouts;
+        for (const auto& c : classes)
+        {
+            EXPECT_GE (siteBudget (c.w), c.lo);
+            EXPECT_LE (siteBudget (c.w), c.hi);
+            for (int i = 0; i < 6; ++i)
+            {
+                const auto b = box ("box-" + std::to_string (i), 10.0f, 20.0f, c.w, 34.0f, 1 + i % 2, 1 + i % 3);
+                const auto sites = generateBoxSites (world, b);
+                const auto again = generateBoxSites (world, b);
+                ASSERT_EQ (sites.size(), again.size());   // stable for an id and size
+                EXPECT_LE (static_cast<int> (sites.size()), 2 * siteBudget (c.w));
+                std::string key;
+                for (std::size_t k = 0; k < sites.size(); ++k)
+                {
+                    const auto& s = sites[k];
+                    EXPECT_EQ (s.x, again[k].x);
+                    EXPECT_GE (s.x, 7.0f - 0.01f);
+                    EXPECT_LE (s.x, c.w - 7.0f + 0.01f);
+                    EXPECT_TRUE (std::isfinite (s.scale) && std::isfinite (s.period) && s.period > 0.0 && 3600.0 / s.period == std::round (3600.0 / s.period));
+                    EXPECT_TRUE (clearOfPorts (siteEnvelope (world, s, b.bounds.height), b));
+                    if (world == World::mossgrove)
+                        EXPECT_FALSE (touchesRootCurls (s, b));
+                    for (std::size_t j = k + 1; j < sites.size(); ++j)
+                        if (sites[j].edge == s.edge)
+                            EXPECT_GE (std::abs (sites[j].x - s.x), 11.0f - 0.01f);   // siblings
+                    key += std::to_string (static_cast<int> (s.x)) + ",";
+                }
+                layouts.insert (key);
+                if (c.w >= 220.0f && sites.size() >= 3)
+                {
+                    float lo = 1.0e9f, hi = -1.0e9f;
+                    for (const auto& s : sites) { lo = std::min (lo, s.x); hi = std::max (hi, s.x); }
+                    EXPECT_LT (lo, c.w * 0.4f);          // something on the left,
+                    EXPECT_GT (hi, c.w * 0.6f);          // something on the right.
+                    EXPECT_GT (hi - lo, c.w * 0.4f);
+                }
+            }
+        }
+        EXPECT_GE (layouts.size(), 5u);   // individual layouts, not one stamped pattern
+    }
+    EXPECT_TRUE (generateBoxSites (World::mossgrove, box ("tiny", 0, 0, 6.0f)).empty());
+}
+
+TEST (LivingEcology, ClearwaterCondensationRareBriefDrip)
+{
+    Site s;
+    s.edge = Edge::bottom;
+    s.variant = variant::drop;
+    s.period = 20.0;
+    s.phase = 0.0f;
+    s.fallRoom = 34.0f;
+    s.scale = 1.0f;
+    const float H = 34.0f;
+    const int n = 400;
+    int calm = 0, neck = 0, fall = 0, splash = 0;
+    float prevFall = -1.0f;
+    float prevRing = -1.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = s.period * (static_cast<double> (i) + 0.5) / n;
+        const auto d = evalDroplet (s, H, t, false);
+        using P = DropState::Phase;
+        switch (d.phase)
+        {
+            case P::condense: case P::bead: ++calm; break;
+            case P::neck: ++neck; break;
+            case P::fall:
+                ++fall;
+                EXPECT_GE (d.fall, prevFall);   // monotonic downward
+                EXPECT_LE (d.fall, 34.0f + 0.001f);
+                prevFall = d.fall;
+                break;
+            case P::splash:
+                ++splash;
+                EXPECT_GE (d.ringRadius[0], prevRing);   // expands
+                prevRing = d.ringRadius[0];
+                EXPECT_LE (d.ringAlpha[0], 0.85f);
+                break;
+        }
+    }
+    EXPECT_GT (calm, n * 0.75);
+    EXPECT_GT (neck, 0);
+    EXPECT_LE (neck, n * 6 / 100);
+    EXPECT_GT (fall, 0);
+    EXPECT_GT (splash, 0);
+    // The rings are gone at the wrap
+    const auto wrapEnd = evalDroplet (s, H, s.period - 0.001, false);
+    EXPECT_NEAR (wrapEnd.ringAlpha[0], 0.0f, 0.01f);
+    EXPECT_NEAR (wrapEnd.ringAlpha[1], 0.0f, 0.02f);
+    const auto wrapStart = evalDroplet (s, H, s.period, false);
+    EXPECT_EQ (wrapStart.ringAlpha[0], 0.0f);
+    EXPECT_EQ (wrapStart.ringAlpha[1], 0.0f);
+
+    // At t = 0 every generated lower drop is calm, never mid-drip
+    for (int i = 0; i < 24; ++i)
+    {
+        const auto b = box ("w" + std::to_string (i), 0, 0, 120.0f + 4.0f * static_cast<float> (i));
+        for (const auto& site : generateBoxSites (World::clearwater, b))
+        {
+            const auto d = evalDroplet (site, b.bounds.height, 0.0, false);
+            EXPECT_TRUE (d.phase == DropState::Phase::condense || d.phase == DropState::Phase::bead) << "box " << i;
+        }
+    }
+    // Reduce Motion / Visuals: a still bead
+    EXPECT_EQ (evalDroplet (s, H, 17.0, true).phase, DropState::Phase::bead);
+}
+
+TEST (LivingEcology, SporeglowGrowthAndTumble)
+{
+    Site s;
+    s.variant = variant::dome;
+    s.period = 20.0;
+    s.phase = 0.0f;
+    s.seed = 0.5f;
+    s.sign = 1.0f;
+    const float H = 34.0f;
+    const auto sprout = evalMushroom (s, 0.5, false);
+    const auto mature = evalMushroom (s, 10.0, false);
+    EXPECT_LT (sprout.grow, 1.0f);
+    EXPECT_NEAR (mature.grow, 1.0f, 1e-6f);
+    EXPECT_FALSE (mature.released);
+    EXPECT_LT (evalMushroom (s, 0.0, false).grow, 0.01f);
+    // senesce: leaning, then detach
+    EXPECT_GT (evalMushroom (s, 15.8, false).lean, 0.0f);
+    EXPECT_FALSE (evalMushroom (s, 15.8, false).released);
+
+    float prevY = -1.0e9f, prevAlpha = 2.0f;
+    bool sawPuff = false, sawTumble = false;
+    const CordPoint origin { 100.0f, 50.0f };
+    for (int i = 0; i < 400; ++i)
+    {
+        const double t = 20.0 * i / 400.0;
+        Affine cap;
+        CapState life;
+        std::array<Spore, 8> sp {};
+        if (tumblingCap (s, origin, H, t, 1.0f, cap, life))
+        {
+            sawTumble = true;
+            if (life.q > 0.3f)
+                EXPECT_GE (life.offset.y, prevY - 0.001f);   // downward (after its small initial hop)
+            EXPECT_LE (life.alpha, prevAlpha + 0.001f);  // fading
+            prevY = life.offset.y;
+            prevAlpha = life.alpha;
+        }
+        if (sporePuff (s, origin, H, t, 1.0f, sp) > 0)
+            sawPuff = true;
+    }
+    EXPECT_TRUE (sawTumble);
+    EXPECT_TRUE (sawPuff);
+    EXPECT_GT (prevY, 50.0f);   // reached well down into the background
+    EXPECT_LT (prevAlpha, 0.2f);
+    // nothing tumbles once faded, and the stub of a released cap is no longer attached
+    Affine cap; CapState life;
+    EXPECT_FALSE (tumblingCap (s, origin, H, 19.99, 1.0f, cap, life));
+    EXPECT_FALSE (tumblingCap (s, origin, H, 5.0, 1.0f, cap, life));
+    // still mode never releases
+    EXPECT_FALSE (evalMushroom (s, 17.0, true).released);
+}
+
+TEST (LivingEcology, MossgroveGrowthAndFlutterDrift)
+{
+    Site s;
+    s.variant = variant::broad;
+    s.period = 20.0;
+    s.phase = 0.0f;
+    s.seed = 0.5f;
+    s.sign = 1.0f;
+    const float H = 34.0f;
+    const CordPoint origin { 100.0f, 50.0f };
+    const float canvasBottom = 600.0f;
+    const float fallTo = leafFallDistance (origin.y, canvasBottom);
+    EXPECT_GE (fallTo, 160.0f);
+    EXPECT_LE (fallTo, 500.0f);
+    EXPECT_EQ (leafFallDistance (std::nanf (""), 0.0f), 160.0f);
+
+    EXPECT_LT (evalLeaf (s, 0.5, fallTo, false).grow, 1.0f);       // bud / unfurl
+    EXPECT_NEAR (evalLeaf (s, 10.0, fallTo, false).grow, 1.0f, 1e-6f);   // mature
+    EXPECT_EQ (evalLeaf (s, 10.0, fallTo, false).warm, 0.0f);
+    const auto warming = evalLeaf (s, 15.7, fallTo, false);        // warm / loosen
+    EXPECT_GT (warming.warm, 0.0f);
+    EXPECT_FALSE (warming.released);
+    EXPECT_FALSE (evalLeaf (s, 10.0, fallTo, true).released);
+
+    float minX = 1.0e9f, maxX = -1.0e9f, startX = 0.0f, prevAlpha = 2.0f, lastY = 0.0f;
+    bool first = true, sawFlight = false;
+    int yReversals = 0;
+    for (int i = 0; i < 800; ++i)
+    {
+        const double t = 20.0 * i / 800.0;
+        Affine blade;
+        LeafState life;
+        if (! flyingLeaf (s, origin, H, t, 1.0f, canvasBottom, blade, life))
+            continue;
+        sawFlight = true;
+        const float x = life.drift.x, y = life.drift.y;
+        ASSERT_TRUE (std::isfinite (blade.tx) && std::isfinite (blade.ty));
+        if (first)
+        {
+            startX = x;
+            first = false;
+        }
+        minX = std::min (minX, x);
+        maxX = std::max (maxX, x);
+        if (y < lastY - 0.5f)
+            ++yReversals;
+        lastY = y;
+        EXPECT_LE (life.alpha, prevAlpha + 0.001f);
+        prevAlpha = life.alpha;
+    }
+    ASSERT_TRUE (sawFlight);
+    EXPECT_LT (minX, startX);    // flutters both ways of where it started
+    EXPECT_GT (maxX, startX);
+    EXPECT_EQ (yReversals, 0);
+    EXPECT_GT (lastY, fallTo * 0.5f);   // drifts down toward the bottom
+    EXPECT_LT (prevAlpha, 0.2f);        // and fades out
+    Affine b; LeafState l;
+    EXPECT_FALSE (flyingLeaf (s, origin, H, 5.0, 1.0f, canvasBottom, b, l));
+    EXPECT_FALSE (flyingLeaf (s, origin, H, 19.999999, 1.0f, canvasBottom, b, l) && l.alpha > 0.01f);
+}
+
+TEST (LivingEcology, CrittersNavigateAndInteract)
+{
+    std::vector<G::Box> boxes;
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+            boxes.push_back (box ("b" + std::to_string (r * 4 + c), 40.0f + 190.0f * static_cast<float> (c), 40.0f + 120.0f * static_cast<float> (r), 140.0f));
+    std::vector<G::Cord> cords;
+    for (int i = 0; i < 15; ++i)
+        cords.push_back ({ "b" + std::to_string (i), 0, "b" + std::to_string (i + 1), 0 });
+    G geo;
+    geo.rebuild (boxes, cords);
+    const CordRect view { 0.0f, 0.0f, 900.0f, 560.0f };
+
+    for (const auto world : { World::mossgrove, World::sporeglow, World::clearwater })
+    {
+        SiteTable table;
+        table.sync (world, geo);
+        const EventSource source = [&] (double from, double to, CordRect region, std::vector<WorldEvent>& out)
+        {
+            collectEvents (world, table, from, to, region, view.y + view.height, 1.0f, out);
+        };
+        const CritterKind kinds[] { CritterKind::squirrel, CritterKind::moth, CritterKind::koi };
+        for (const auto kind : kinds)
+        {
+            CritterInput in;
+            in.kind = kind;
+            in.view = view;
+            in.geo = &geo;
+            in.signature = geometrySignature (geo);
+
+            // Time 0: deterministic, in an open spot
+            CritterState a, b;
+            in.t = 0.0;
+            updateCritter (a, in, source);
+            updateCritter (b, in, source);
+            ASSERT_TRUE (a.pose.visible);
+            EXPECT_EQ (a.pose.at.x, b.pose.at.x);
+            EXPECT_EQ (a.pose.at.y, b.pose.at.y);
+            for (const auto& bx : boxes)
+                EXPECT_FALSE (insideBox (a.pose.at, bx));
+
+            // Minutes of strolling in 0.25 s ticks (every 20th: keep it quick)
+            int moved = 0;
+            CordPoint first = a.pose.at;
+            for (int i = 0; i <= 720; ++i)
+            {
+                in.t = 0.25 * i * 5.0;   // ~15 minutes
+                updateCritter (a, in, source);
+                const auto& p = a.pose;
+                ASSERT_TRUE (std::isfinite (p.at.x) && std::isfinite (p.at.y)) << "t=" << in.t;
+                EXPECT_TRUE (std::isfinite (p.alpha) && std::isfinite (p.heading) && std::isfinite (p.speed));
+                if (p.visible)
+                {
+                    for (const auto& bx : boxes)
+                        EXPECT_FALSE (insideBox (p.at, bx)) << "kind " << int (kind) << " t=" << in.t;
+                    if (std::hypot (p.at.x - first.x, p.at.y - first.y) > 5.0f)
+                        ++moved;
+                }
+                for (int k = 0; k < a.particleCount; ++k)
+                    EXPECT_TRUE (finite (a.particles[static_cast<std::size_t> (k)].at));
+            }
+            EXPECT_GT (moved, 0);   // it does explore
+
+            // Rewinding to 0 returns the resting pose of a fresh animal
+            in.t = 0.0;
+            CritterState c;
+            updateCritter (c, in, source);
+            EXPECT_EQ (c.pose.at.x, b.pose.at.x);
+            EXPECT_EQ (c.pose.at.y, b.pose.at.y);
+
+            // No ornaments (Visuals / far zoom), and no event source at all
+            in.ornaments = false;
+            in.t = 61.0;
+            CritterState d;
+            updateCritter (d, in, {});
+            EXPECT_TRUE (finite (d.pose.at));
+        }
+    }
+}
+
+TEST (LivingEcology, CrittersHandleEmptyAndDegenerateViews)
+{
+    G empty;
+    empty.rebuild ({}, {});
+    const EventSource none = [] (double, double, CordRect, std::vector<WorldEvent>&) {};
+    for (const auto kind : { CritterKind::squirrel, CritterKind::moth, CritterKind::koi })
+    {
+        CritterInput in;
+        in.kind = kind;
+        in.geo = &empty;
+        in.view = { 0.0f, 0.0f, 800.0f, 600.0f };
+        for (const double t : { 0.0, 1.0, 75.0, 3599.0 })
+        {
+            CritterState st;
+            in.t = t;
+            updateCritter (st, in, none);
+            EXPECT_TRUE (st.pose.visible);
+            EXPECT_TRUE (finite (st.pose.at));
+        }
+        const float nan = std::nanf ("");
+        const CordRect bad[] { { 0, 0, 0.5f, 0.5f }, { nan, 0, 100, 100 }, { 0, 0, -5, 100 }, { 0, 0, std::numeric_limits<float>::infinity(), 100 } };
+        for (const auto& v : bad)
+        {
+            CritterState st;
+            in.view = v;
+            in.t = 3.0;
+            updateCritter (st, in, none);
+            EXPECT_FALSE (st.pose.visible);
+        }
+        CritterState st;
+        in.view = { 0.0f, 0.0f, 800.0f, 600.0f };
+        in.zoom = nan;
+        updateCritter (st, in, none);
+        EXPECT_FALSE (st.pose.visible);
+        in.zoom = 1.0f;
+        in.t = std::numeric_limits<double>::quiet_NaN();
+        updateCritter (st, in, none);
+        EXPECT_TRUE (finite (st.pose.at));
+    }
+}
+} // namespace tubarig

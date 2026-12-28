@@ -58,6 +58,222 @@ void addTips (yup::Path& p, const Fork& k)
     p.lineTo (k.joint);
     p.lineTo (k.tipB);
 }
+
+using ecology::Affine;
+
+/** The toadstools' and the moth's colours (Light / Dark). */
+struct FungusColours
+{
+    std::uint32_t crown, rose, rim, stalkLight, stalkFoot, outline, lip, sporePink, sporeCyan;
+    std::uint32_t mothCyan, mothRose, lavender, mothContour;
+    float glow, aura;
+};
+FungusColours fungusColours (bool dark) noexcept
+{
+    if (dark)
+        return { 0xffd8ebu, 0xff4caeu, 0xac1686u, 0xfff7e6u, 0xdb69c2u, 0xa62b78u, 0xfff4fdu, 0xff98dcu, 0x6efff2u,
+                 0x5bfff7u, 0xff61cau, 0xebc6ffu, 0xffb9edu, 0.36f, 0.28f };
+    return { 0xffe0f5u, 0xea328du, 0x8d176eu, 0xfff0dcu, 0xaa3d91u, 0x78175fu, 0xfff6e3u, 0xc02287u, 0x007f92u,
+             0x007d91u, 0xc22886u, 0xad7bd3u, 0x532066u, 0.18f, 0.14f };
+}
+
+struct CapDraw
+{
+    Affine m;      // the lip centre C frame, screen px
+    float half;    // a
+    bool bell;
+    float alpha;
+};
+
+/** Underside, gills, dome, lip and spots of one cap. `spotCount`: how many of the four (the tumble keeps two). */
+void paintCap (const BiomeFrame& f, const CapDraw& cap, const FungusColours& c, const Tiers& tiers, int spotCount)
+{
+    auto& g = f.g;
+    const auto& book = ecology::shapes();
+    const auto& m = cap.m;
+    const float unit = m.unit(), a = cap.half;
+    if (unit < 0.02f)
+        return;
+    using Stop = yup::ColorGradient::ColorStop;
+    // The luminous underside: cream at the centre to rose at the rim
+    yup::Path under;
+    addCircle (under, m * Affine::scaling (a, 1.65f));
+    const auto centre = m (0.0f, 0.0f);
+    g.setFillColorGradient (yup::ColorGradient (rgb (c.lip), centre.x, centre.y, rgb (c.rose), centre.x + a * unit, centre.y, yup::ColorGradient::Radial));
+    g.fillPath (under);
+    if (tiers.f3 > 0.0f)
+    {
+        yup::Path gills;
+        for (const float k : { -0.83f, -0.50f, -0.18f, 0.18f, 0.50f, 0.83f })
+        {
+            gills.moveTo (point (m (0.0f, -0.55f)));
+            gills.lineTo (point (m (a * k, 1.65f * std::sqrt (1.0f - k * k))));
+        }
+        g.setStrokeColor (rgb (c.outline, 0.8f * tiers.f3));
+        g.setStrokeWidth (0.30f * unit);
+        g.strokePath (gills);
+    }
+    // The dome, lit from its crown
+    yup::Path dome, lip;
+    addShape (dome, cap.bell ? book.bell : book.dome, m);
+    addShape (lip, cap.bell ? book.bellLip : book.domeLip, m);
+    const auto crown = m (-1.8f, -4.6f);
+    const float r = 7.6f * unit;
+    g.setFillColorGradient (yup::ColorGradient (yup::ColorGradient::Radial, { Stop (rgb (c.crown), crown.x, crown.y, 0.0f), Stop (rgb (c.rose), crown.x + 0.58f * r, crown.y, 0.58f),
+                                                                             Stop (rgb (c.rim), crown.x + r, crown.y, 1.0f) }));
+    g.fillPath (dome);
+    g.setStrokeColor (rgb (c.outline));
+    g.setStrokeWidth (std::max (0.5f / std::max (0.5f, f.displayScale), 0.4f * unit));
+    g.strokePath (dome);
+    g.setStrokeCap (yup::StrokeCap::Round);
+    g.setStrokeColor (rgb (c.lip, 0.95f));
+    g.setStrokeWidth (0.55f * unit);
+    g.strokePath (lip);
+    g.setStrokeCap (yup::StrokeCap::Butt);
+    if (tiers.f2 > 0.0f)
+    {
+        static constexpr std::array<std::array<float, 3>, 4> spots { { { -2.8f, -3.1f, 0.8f }, { 0.3f, -4.7f, 0.7f }, { 2.2f, -2.8f, 0.66f }, { 0.0f, -2.0f, 0.38f } } };
+        yup::Path dots;
+        const float sx = cap.bell ? 0.57f : 1.0f, sr = cap.bell ? 0.75f : 1.0f;
+        for (std::size_t k = 0; k < spots.size() && static_cast<int> (k) < spotCount; ++k)
+            addCircle (dots, m * Affine::translation (spots[k][0] * sx, spots[k][1]) * Affine::scaling (spots[k][2] * sr));
+        g.setFillColor (rgb (c.lip, 0.92f * tiers.f2));
+        g.fillPath (dots);
+    }
+}
+
+/** The tiny luna moth: head up, wings mirrored about x = 0. */
+void paintMoth (const BiomeFrame& f, const Field& field, const ecology::CritterPose& pose, std::span<const ecology::CritterParticle> sparks,
+                const Tiers& tiers, const FungusColours& c, float fade)
+{
+    auto& g = f.g;
+    const float alpha = fade * pose.alpha;
+    if (alpha <= 0.0f)
+        return;
+    const float k = pose.scale;
+    if (field.sees (pose.at.x, pose.at.y, 14.0f * k))
+    {
+        const auto& book = ecology::shapes();
+        const Affine M = toScreen (f, pose.at) * Affine::rotation (pose.bank) * Affine::scaling (k);
+        const float unit = k * f.zoom, line = std::max (0.5f / std::max (0.5f, f.displayScale), 0.55f * f.zoom);
+        const auto saved = g.saveState();
+        g.setOpacity (g.getOpacity() * alpha);
+        const auto thorax = M (0.0f, 0.0f);
+        pool (g, point (thorax), 13.0f * unit, rgb (c.mothCyan, c.aura));
+
+        struct Wing
+        {
+            Affine m;
+            bool fore;
+        };
+        const std::array<Wing, 4> wings { { { M * Affine::scaling (pose.hind, 1.0f), false }, { M * Affine::scaling (-pose.hind, 1.0f), false },
+                                            { M * Affine::scaling (pose.fore, 1.0f), true }, { M * Affine::scaling (-pose.fore, 1.0f), true } } };
+        yup::Path body, tufts, headPath;
+        addCircle (body, M * Affine::translation (0.0f, 1.2f) * Affine::scaling (0.94f, 3.35f));
+        for (const auto t : { CordPoint { 0.0f, -1.0f }, CordPoint { 0.45f, -0.45f }, CordPoint { -0.45f, -0.45f } })
+            addCircle (tufts, M * Affine::translation (t.x, t.y) * Affine::scaling (0.95f));
+        addCircle (headPath, M * Affine::translation (0.0f, -2.45f) * Affine::scaling (1.24f));
+
+        // Silhouette under everything
+        g.setStrokeJoin (yup::StrokeJoin::Round);
+        g.setStrokeColor (rgb (c.mothContour));
+        g.setStrokeWidth (2.0f * line);
+        for (const auto& w : wings)
+        {
+            yup::Path p;
+            addShape (p, w.fore ? book.fore : book.hind, w.m);
+            g.strokePath (p);
+        }
+        g.strokePath (body);
+        g.strokePath (headPath);
+        // Hind pair then fore pair: cyan to rose outward, reversed on the hind wings
+        for (const auto& w : wings)
+        {
+            yup::Path p;
+            addShape (p, w.fore ? book.fore : book.hind, w.m);
+            const auto a = w.m (0.7f, 0.0f), b = w.fore ? w.m (10.0f, -5.0f) : w.m (5.0f, 9.0f);
+            g.setFillColorGradient (yup::ColorGradient (rgb (w.fore ? c.mothCyan : c.mothRose), a.x, a.y, rgb (w.fore ? c.mothRose : c.mothCyan), b.x, b.y));
+            g.fillPath (p);
+            if (tiers.f2 > 0.0f && w.fore)
+            {
+                yup::Path spot, centre;
+                addCircle (spot, w.m * Affine::translation (5.9f, -2.2f) * Affine::scaling (1.1f));
+                addCircle (centre, w.m * Affine::translation (5.9f, -2.2f) * Affine::scaling (0.56f));
+                g.setFillColor (rgb (0x492054u, tiers.f2));
+                g.fillPath (spot);
+                g.setFillColor (rgb (c.lip, tiers.f2));
+                g.fillPath (centre);
+            }
+            if (tiers.f3 > 0.0f)
+            {
+                if (w.fore)
+                {
+                    yup::Path crescent;
+                    crescent.moveTo (point (w.m (4.4f, -3.4f)));
+                    const auto c0 = w.m (5.2f, -4.4f), c1 = w.m (6.8f, -4.3f), end = w.m (7.4f, -3.0f);
+                    crescent.cubicTo (c0.x, c0.y, c1.x, c1.y, end.x, end.y);
+                    g.setStrokeColor (rgb (c.mothCyan, tiers.f3));
+                    g.setStrokeWidth (0.34f * unit);
+                    g.strokePath (crescent);
+                }
+                else
+                {
+                    yup::Path ring;
+                    addCircle (ring, w.m * Affine::translation (3.8f, 2.5f) * Affine::scaling (0.69f));
+                    g.setFillColor (rgb (c.lip, 0.9f * tiers.f3));
+                    g.fillPath (ring);
+                    g.setStrokeColor (rgb (c.mothRose, tiers.f3));
+                    g.setStrokeWidth (0.3f * unit);
+                    g.strokePath (ring);
+                }
+            }
+        }
+        // Fuzzy lavender body, round head, plum eyes, feathery antennae
+        g.setFillColor (rgb (c.lavender));
+        g.fillPath (body);
+        g.fillPath (tufts);
+        g.fillPath (headPath);
+        g.setFillColor (rgb (0x492054u));
+        for (const float side : { -1.0f, 1.0f })
+        {
+            const auto e = M (0.72f * side, -2.8f);
+            g.fillEllipse (e.x - 0.42f * unit, e.y - 0.42f * unit, 0.84f * unit, 0.84f * unit);
+        }
+        yup::Path feelers;
+        for (const float side : { -1.0f, 1.0f })
+        {
+            const Affine m = M * Affine::scaling (side, 1.0f);
+            addShape (feelers, book.feeler, m);
+            const RouteCurve curve { { 0.45f, -3.0f }, { 1.0f, -4.0f }, { 2.5f, -5.0f }, { 3.0f, -5.6f } };
+            for (const float t : { 0.38f, 0.62f, 0.86f })
+            {
+                const auto p = curve.at (t), d = curve.direction (t);
+                for (const float across : { -1.0f, 1.0f })
+                {
+                    feelers.moveTo (point (m (p)));
+                    feelers.lineTo (point (m (p.x + (d.y * across - d.x * 0.3f) * 0.7f, p.y + (-d.x * across - d.y * 0.3f) * 0.7f)));
+                }
+            }
+        }
+        g.setStrokeCap (yup::StrokeCap::Round);
+        g.setStrokeColor (rgb (c.mothContour));
+        g.setStrokeWidth (std::max (0.5f / std::max (0.5f, f.displayScale), 0.34f * unit));
+        g.strokePath (feelers);
+        g.setStrokeCap (yup::StrokeCap::Butt);
+        g.setStrokeJoin (yup::StrokeJoin::Miter);
+    }
+    // Takeoff sparks, pink and cyan by turns
+    std::array<AlphaBatch, 2> dots;
+    for (const auto& p : sparks)
+        if (auto* path = dots[p.tone % 2].at (p.alpha * alpha))
+        {
+            const auto at = f.project (p.at);
+            const float r = p.radius * f.zoom;
+            path->addCenteredEllipse (at, r, r);
+        }
+    dots[0].fill (g, c.sporePink);
+    dots[1].fill (g, c.sporeCyan);
+}
 } // namespace
 
 void SporeglowBiome::paintFloor (const Field& field, const Clock& clock, const Tiers& tiers) const
@@ -198,25 +414,113 @@ void SporeglowBiome::paintFallbackOrnament (const BiomeFrame& f, yup::Rectangle<
     g.fillPath (cap);
 }
 
-void SporeglowBiome::paintEdgeAccents (const BiomeFrame& f, const BoxPaintState& st, float h, const Clock& clock, const Tiers& tiers) const
+void SporeglowBiome::paintEdgeAccents (const BiomeFrame&, const BoxPaintState&, float, const Clock&, const Tiers&) const
 {
-    // Light welling out from under the two unequal caps
+    // The fixed caps' pools of light are gone with the caps: each generated toadstool carries its own glow
+}
+
+void SporeglowBiome::paintBoxOrnaments (const BiomeFrame& f, const BoxPaintState& st, const Clock& clock, const Tiers& tiers) const
+{
+    const auto* entry = ecologyEntry (st);
+    if (entry == nullptr || entry->sites->empty())
+        return;
     auto& g = f.g;
-    const float z = f.zoom, W = st.bounds.getWidth() / z;
-    for (const bool left : { true, false })
+    const auto& box = *entry->box;
+    const float z = f.zoom, H = box.bounds.height;
+    const auto screen = toScreen (f, { box.bounds.x, box.bounds.y });
+    const auto c = fungusColours (isDark());
+    const auto& book = ecology::shapes();
+    g.setOpacity (g.getOpacity() * tiers.f1);
+
+    yup::Path stalks;
+    std::array<CapDraw, 16> caps {};
+    std::size_t capCount = 0;
+    for (const auto& site : *entry->sites)
     {
-        const float p = left ? h : h + 0.43f, x = left ? 12.0f : W - 12.0f, y = left ? -8.0f : -6.0f;
-        const float room = accentRoom (f, st, x, y, 1.0f, 1.0f);
-        pool (g, st.bounds.getTopLeft() + Pt (x, y) * z, 5.6f * z, rgb (0xff64beu, (0.22f + 0.09f * clock.wave (8.0, p)) * clock.glow * tiers.f1 * room));
-        if (tiers.f3 > 0.0f)
+        if (! clearOfSockets (f, st, site))
+            continue;
+        const auto pose = ecology::poseSpore (site, H, clock.t, clock.motion, f.visuals);
+        if (pose.life.grow < 0.02f)
+            continue;
+        // Glow first: a breathing rose pool under the cap
+        const float breathe = 0.84f + 0.16f * std::sin (tau * static_cast<float> (std::fmod (clock.t / 8.0 + static_cast<double> (site.phase), 1.0)));
+        const auto glowAt = screen (pose.glow);
+        pool (g, point (glowAt), pose.glowRadius * z, rgb (c.rose, c.glow * breathe * clock.glow));
+        addShape (stalks, pose.bell ? book.bellStalk : book.stalk, screen * pose.stalk);
+        if (pose.baby)
+            addShape (stalks, book.stalk, screen * pose.babyStalk);
+        if (pose.capAttached && capCount < caps.size())
+            caps[capCount++] = { screen * pose.cap, pose.half, pose.bell, 1.0f };
+        if (pose.baby && capCount < caps.size())
+            caps[capCount++] = { screen * pose.babyCap, 5.4f, false, 1.0f };
+    }
+    if (! stalks.isEmpty())
+    {
+        const float x = st.bounds.getCenterX(), top = screen (0.0f, -10.0f).y, foot = screen (0.0f, 0.5f).y;
+        g.setFillColorGradient (yup::ColorGradient (rgb (c.stalkLight), x, top, rgb (c.stalkFoot), x, foot));
+        g.fillPath (stalks);
+        g.setStrokeColor (rgb (c.outline, 0.8f));
+        g.setStrokeWidth (std::max (0.5f / std::max (0.5f, f.displayScale), 0.3f * z));
+        g.strokePath (stalks);
+    }
+    for (std::size_t i = 0; i < capCount; ++i)
+        paintCap (f, caps[i], c, tiers, 4);
+}
+
+void SporeglowBiome::paintBackgroundLife (const BiomeFrame& f, const CordGeometry& geo, const Field& field, const Clock& clock, const Tiers& tiers) const
+{
+    auto& g = f.g;
+    const auto c = fungusColours (isDark());
+    // The moth, its takeoff sparks, then caps tumbling to the floor and their spores
+    if (const auto* pose = stepCritter (f, geo, field, ecology::CritterKind::moth, tiers))
+        paintMoth (f, field, *pose, critterParticles(), tiers, c, critterFade (f));
+    if (tiers.f1 <= 0.0f)
+        return;
+    const auto canvas = toScreen (f, { 0.0f, 0.0f });
+    std::array<AlphaBatch, 2> spores;
+    for (const auto& e : ecologySites().entries())
+    {
+        const auto& r = e.box->bounds;
+        if (r.x + r.width < field.x0 - 60.0f || r.x > field.x1 + 60.0f || r.y - 20.0f > field.y1 || r.y + 160.0f < field.y0)
+            continue;
+        for (const auto& site : *e.sites)
         {
-            // The gills' reflection on the stalk, 3 u wide; the right cap is smaller
-            const float size = left ? 1.0f : 0.74f, under = -5.4f * size;
-            const float alpha = (0.22f + 0.12f * clock.wave (8.0, p + 0.5f)) * tiers.f3 * accentRoom (f, st, x, under, 1.5f * size, 0.45f * size);
-            g.setFillColor (rgb (0xffe4eeu, alpha));
-            g.fillEllipse (st.bounds.getX() + (x - 1.5f * size) * z, st.bounds.getY() + (under - 0.45f * size) * z, 3.0f * size * z, 0.9f * size * z);
+            ecology::Affine cap;
+            ecology::CapState life;
+            if (ecology::tumblingCap (site, { r.x, r.y }, r.height, clock.t, clock.motion, cap, life))
+            {
+                const auto centre = cap (0.0f, -3.0f);
+                if (field.sees (centre.x, centre.y, 12.0f))
+                {
+                    const auto m = canvas * cap;
+                    const auto saved = g.saveState();
+                    g.setOpacity (g.getOpacity() * life.alpha * tiers.f1);
+                    pool (g, point (m (0.0f, 0.9f)), 5.0f * f.zoom * site.scale, rgb (c.rose, c.glow * clock.glow));
+                    yup::Path stub;
+                    addShape (stub, ecology::shapes().stub, m);
+                    g.setFillColor (rgb (c.stalkLight));
+                    g.fillPath (stub);
+                    paintCap (f, { m, site.variant == ecology::variant::bell ? 4.5f : 5.4f, site.variant == ecology::variant::bell, 1.0f }, c, tiers, 2);
+                }
+            }
+            std::array<ecology::Spore, 8> puff {};
+            const int n = ecology::sporePuff (site, { r.x, r.y }, r.height, clock.t, clock.motion, puff);
+            for (int k = 0; k < n; ++k)
+            {
+                const auto& sp = puff[static_cast<std::size_t> (k)];
+                if (! field.sees (sp.at.x, sp.at.y, 2.0f))
+                    continue;
+                if (auto* p = spores[sp.cyan ? 1 : 0].at (sp.alpha * tiers.f1))
+                {
+                    const auto at = f.project (sp.at);
+                    const float rr = sp.radius * f.zoom;
+                    p->addCenteredEllipse (at, rr, rr);
+                }
+            }
         }
     }
+    spores[0].fill (g, c.sporePink);
+    spores[1].fill (g, c.sporeCyan);
 }
 
 void SporeglowBiome::paintSocketGlint (const BiomeFrame& f, Pt c, bool, float h, const Clock& clock, const Tiers& tiers) const

@@ -2,8 +2,11 @@
 #pragma once
 
 // Mossgrove (step7-codex-living-specs.md): split chestnut logs under cushion moss in a warm, uneven
-// canopy of light. Cables are climbing vines: dark bark, a sunlit strand, and from close up pairs of
-// leaves that slowly open and close. Faces: `MossgroveFace` in app/ui/yui/mossgrove.yui.
+// canopy of light. Cables are climbing vines: dark bark, a sunlit strand, and from close up leaves
+// sized to the room around them. Step 7B (step7b-codex-ecology-spec.md): broad leaves, paired shoots
+// and hanging fronds grow along both edges of every body, warm and flutter down to the bottom of the
+// view; a tiny woodland squirrel explores the floor and chases them. Faces: `MossgroveFace` in
+// app/ui/yui/mossgrove.yui.
 
 #include "app/canvas/LivingBiome.h"
 
@@ -23,6 +26,9 @@ protected:
     void paintEdgeAccents (const BiomeFrame&, const BoxPaintState&, float h, const living::Clock&, const living::Tiers&) const override;
     void paintSocketGlint (const BiomeFrame&, yup::Point<float> centre, bool input, float h, const living::Clock&, const living::Tiers&) const override;
     void paintSprouts (const BiomeFrame&, std::span<const Strand>, const living::Clock&, const living::Tiers&) const override;
+    ecology::World world() const noexcept override { return ecology::World::mossgrove; }
+    void paintBackgroundLife (const BiomeFrame&, const CordGeometry&, const living::Field&, const living::Clock&, const living::Tiers&) const override;
+    void paintBoxOrnaments (const BiomeFrame&, const BoxPaintState&, const living::Clock&, const living::Tiers&) const override;
 };
 
 } // namespace tubarig

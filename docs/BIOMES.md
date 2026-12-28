@@ -85,6 +85,32 @@ first growth and motes; from 1.35 finer texture and travelling glints; from 2.2 
 microbubbles. Endpoints, labels, states and cable styles never fade. In **High Contrast** they are
 flat and opaque, and a flash is a solid square outline.
 
+#### Ecology: ornaments that live and let go
+
+Each living box grows its own ornaments across its **full width** (not a fixed row at one end):
+narrow boxes (`40-45 u`) get one or two, medium (`120 u`) two to four, wide (`220-240 u`) four to
+seven, left, middle and right. Every box id gets its own individual layout, always clear of ports,
+of each other and (Mossgrove) of the bottom root curls. Layouts are generated from the box id, size
+and port counts only, so they never change between runs.
+
+- **Clearwater** condenses calmly: microbeads gather and coalesce into a hanging bead that swells
+  for most of its cycle (about 80 %). Only rarely, for about 5 % of the cycle, does a bead neck and
+  drip; the drop falls (never farther than the clear space beneath it), splashes in two expanding
+  rings that fade out before the cycle wraps. At `t = 0` every lower droplet is calm.
+- **Sporeglow** toadstools pin and grow, mature, then senesce and lean; the cap detaches, tumbles
+  down into the background while fading, and releases a small puff of spores. The stalk shrinks back.
+- **Mossgrove** leaves bud and unfurl, mature, then warm to autumn and loosen. The largest blade lets
+  go and flutters side to side while drifting down toward the bottom of the visible canvas, fading
+  as it goes. From zoom `1.35`, cable vines also carry leaves that scale up with the open
+  clearance around them (space-aware: crowded cables stay bare).
+
+Three small animals roam the open floor of the three worlds, each exploring on its own and
+sometimes visiting what the ornaments shed: the **Woodland Squirrel** (Mossgrove), the
+**Bioluminescent Luna Moth** (Sporeglow) and the **Sunlit Koi Fish** (Clearwater). They keep clear
+of box interiors and route around them, and are hidden in **High Contrast** and on the Visuals
+canvas. At `t = 0.0` (the resting picture, **Reduce Motion**, snapshots) each stands in an
+unoccluded open spot, deterministically.
+
 The three HUD/FUI biomes use thicker borders, custom fonts, and taller boxes (`28–32 u` vs. the
 classic `20 u`). Switching biomes never rewrites your saved model coordinates—if a dense patch
 becomes snug under a taller HUD biome, you can space boxes out without affecting any other biome.
