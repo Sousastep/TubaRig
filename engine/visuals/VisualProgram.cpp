@@ -135,6 +135,22 @@ std::vector<std::string> toVisualsNames (const BindingModel& bindings)
     return names;
 }
 
+std::string pairedType (const std::string& type)
+{
+    return type == "ToVisuals" ? "FromBindings" : type == "FromBindings" ? "ToVisuals" : "";
+}
+
+std::vector<std::string> blocksNamed (const BindingModel& model, const std::string& type, const std::string& name)
+{
+    std::vector<std::string> found;
+    const auto& tree = model.getTree();
+    for (int i = 0; i < tree.getNumChildren(); ++i)
+        if (const auto block = tree.getChild (i);
+            block.getType() == bids::Block && text (block, "type") == type && text (block, "name") == name)
+            found.push_back (text (block, "id"));
+    return found;
+}
+
 std::vector<std::string> unresolved (const VisualModel& visualModel, const RigModel& rig, const BindingModel& bindings)
 {
     std::vector<std::string> missing;

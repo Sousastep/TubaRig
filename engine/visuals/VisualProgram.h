@@ -60,6 +60,11 @@ Compiled compile (const BindingDescription& description, std::uint64_t seed, Bin
 /** The names of the To Visuals blocks, for From Bindings' menu. */
 std::vector<std::string> toVisualsNames (const BindingModel& bindings);
 
+/** ToVisuals for FromBindings and the other way round: they meet by `name`. "" for other types. */
+std::string pairedType (const std::string& type);
+/** The blocks (ids) of this type with this `name`, on either canvas. */
+std::vector<std::string> blocksNamed (const BindingModel& model, const std::string& type, const std::string& name);
+
 /** The blocks (ids) that read a Rig block or a To Visuals block that isn't there. As the engine
     finds them: a Rig block by its id, else the first of its type. */
 std::vector<std::string> unresolved (const VisualModel& visuals, const RigModel& rig, const BindingModel& bindings);

@@ -193,6 +193,29 @@ TEST (VisualsCanvas, BlocksThatReadNothingAreRed)
     EXPECT_EQ (visuals::unresolved (m, rig, bindings), (Ids { "rig", "loop" }));
 }
 
+TEST (VisualsCanvas, ToVisualsAndFromBindingsFindEachOtherByName)
+{
+    BindingModel bindings;
+    VisualModel m;
+    bindings.addBlock ("t", "ToVisuals");
+    bindings.set ("t", "name", "solo");
+    bindings.addBlock ("t2", "ToVisuals");
+    m.addBlock ("a", "FromBindings");
+    m.set ("a", "name", "solo");
+    m.addBlock ("b", "FromBindings");
+    m.set ("b", "name", "solo");
+    m.addBlock ("c", "FromBindings");
+    m.set ("c", "name", "drop");
+
+    EXPECT_EQ (visuals::pairedType ("ToVisuals"), "FromBindings");
+    EXPECT_EQ (visuals::pairedType ("FromBindings"), "ToVisuals");
+    EXPECT_EQ (visuals::pairedType ("Scale"), "");
+    using Ids = std::vector<std::string>;
+    EXPECT_EQ (visuals::blocksNamed (m, "FromBindings", "solo"), (Ids { "a", "b" }));
+    EXPECT_EQ (visuals::blocksNamed (bindings, "ToVisuals", "solo"), Ids { "t" });
+    EXPECT_TRUE (visuals::blocksNamed (bindings, "ToVisuals", "drop").empty());
+}
+
 TEST (VisualsCanvas, LiveValuesWhileProgramsChange)
 {
     Engine engine;

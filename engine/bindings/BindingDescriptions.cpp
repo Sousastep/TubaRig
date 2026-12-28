@@ -349,7 +349,8 @@ const std::vector<Block>& all()
             { "in:program", "Which program, as an index: 0 is program 1." } } },
         { "ToVisuals", "Hands a value, a gate or a trigger to the visuals (the LED bell): there it comes out of the From Bindings "
                        "block with the same name. Nothing in the sound changes.",
-          { { "name", "What the visuals call it, e.g. solo. Give each To Visuals block its own name." },
+          { { "name", "What the visuals call it, e.g. solo. Give each To Visuals block its own name. Right-click this "
+                      "block to find its FromBindings block in the Visuals." },
             { "in:value", "A value to pass on, usually 0 to 1." },
             { "in:gate", "On or off, passed on as a gate." },
             { "in:trigger", "Each firing is passed on once." } } },
@@ -362,7 +363,7 @@ const std::vector<Block>& all()
             { "out:value", "The VFX Send's value, 0 to 1. It rests at 0 while the audio is off." } } },
         { "FromBindings", "What a ToVisuals block on the Bindings canvas passes on, e.g. a button or a stick. The buttons "
                           "themselves are wired there.",
-          { { "name", "Which ToVisuals block, by its name." },
+          { { "name", "Which ToVisuals block, by its name. Right-click this block to find it in the Bindings." },
             { "out:value", "Its value." },
             { "out:gate", "On while its gate is on (at least one frame, however short the press)." },
             { "out:trigger", "Fires once for each of its triggers." } } },

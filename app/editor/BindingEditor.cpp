@@ -8,6 +8,7 @@
 #include "engine/graph/Arrange.h"
 #include "engine/graph/LayoutModels.h"
 #include "engine/graph/RigEdits.h"
+#include "engine/visuals/VisualProgram.h"
 
 #include <algorithm>
 #include <cmath>
@@ -169,6 +170,12 @@ BindingEditor::BindingEditor (RigSession& s, BlockDocument& d)
         const auto node = block.getProperty ("node").toString().toStdString();
         if ((prop (block, bids::type) == "Target" || document.isVisuals()) && onShowRigBlock && ! node.empty())
             onShowRigBlock (node, block.getProperty ("param").toString().toStdString());
+        else if (const auto paired = visuals::pairedType (prop (block, bids::type)), name = prop (block, bids::name);
+                 ! paired.empty() && ! name.empty() && onShowPaired)
+        {
+            if (! onShowPaired (paired, name))
+                showBoxMenu (id, screen, "No " + yup::String (paired) + " named " + yup::String (name));
+        }
         else
             showBoxMenu (id, screen);
     };
@@ -233,13 +240,35 @@ void BindingEditor::focus (const std::string& id)
     canvas.takeKeyboardFocus();
 }
 
-void BindingEditor::showBoxMenu (const std::string& id, yup::Point<float> screen)
+bool BindingEditor::focusNamed (const std::string& type, const std::string& name)
+{
+    const auto ids = visuals::blocksNamed (shown(), type, name);
+    if (ids.empty())
+        return false;
+    if (ids.size() == 1)
+    {
+        focus (ids.front());
+        return true;
+    }
+    const std::set<std::string> all (ids.begin(), ids.end());
+    highlight (all);  // rebuilds a stale canvas first
+    canvas.setSelection (all);
+    canvas.takeKeyboardFocus();
+    return true;
+}
+
+void BindingEditor::showBoxMenu (const std::string& id, yup::Point<float> screen, const yup::String& note)
 {
     const auto block = shown().findBlock (yup::String (id));
     if (! block.isValid())
         return;
     const char key = focuskeys::keyOf (block);
     menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
+    if (note.isNotEmpty())
+    {
+        menu->addItem (note, 3, false);
+        menu->addSeparator();
+    }
     menu->addItem (key != 0 ? "Quick-focus key (" + yup::String (std::string (1, key)) + ")..." : yup::String ("Quick-focus key..."), 1);
     if (key != 0)
         menu->addItem ("Remove quick-focus key", 2);

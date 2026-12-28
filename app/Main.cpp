@@ -273,6 +273,24 @@ public:
         };
         bindingEditor.onShowRigBlock = showRigBlock;
         visualsEditor.onShowRigBlock = showRigBlock;
+        // ToVisuals <-> FromBindings: the other canvas, with the blocks of that name. After the
+        // click, as leaving Split view reparents the side panels.
+        const auto showPaired = [this] (View where, const std::string& type, const std::string& name)
+        {
+            const auto& model = where == View::visuals ? static_cast<const BindingModel&> (rig.getVisuals()) : rig.getBindings();
+            if (visuals::blocksNamed (model, type, name).empty())
+                return false;
+            yup::MessageManager::callAsync ([safe = yup::Component::SafePointer<MainComponent> (this), where, type, name]
+            {
+                if (safe == nullptr)
+                    return;
+                safe->showView (where);
+                (where == View::visuals ? safe->visualsEditor : safe->bindingEditor).focusNamed (type, name);
+            });
+            return true;
+        };
+        bindingEditor.onShowPaired = [showPaired] (const std::string& type, const std::string& name) { return showPaired (View::visuals, type, name); };
+        visualsEditor.onShowPaired = [showPaired] (const std::string& type, const std::string& name) { return showPaired (View::bindings, type, name); };
         rigEditor.onNeedPanel = [this] { openSidePanel(); };
         rigEditor.onTogglePalette = [this] { toggleSidebar (rigPaletteBar); };
         bindingEditor.onTogglePalette = [this] { toggleSidebar (bindingPaletteBar); };

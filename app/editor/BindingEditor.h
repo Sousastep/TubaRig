@@ -26,7 +26,8 @@ namespace tubarig
     Cmd+K gives the selected block a quick-focus key.
 
     The Visuals canvas (PLAN_VFX 14c) is a second one of these, on a VisualsDocument: its own palette, no
-    Learn, and right-clicking a block that reads the Rig selects what it reads. */
+    Learn, and right-clicking a block that reads the Rig selects what it reads. Right-clicking a
+    ToVisuals or a FromBindings shows the blocks of the same name on the other canvas. */
 class BindingEditor final : public yup::Component
 {
 public:
@@ -57,6 +58,13 @@ public:
     void highlight (const std::set<std::string>& ids);
     /** A quick-focus key: selects this block, centres it if it is out of view, and flashes it. */
     void focus (const std::string& id);
+    /** Shows the blocks of this type and name: selects, brings into view and flashes them. False
+        if there are none. */
+    bool focusNamed (const std::string& type, const std::string& name);
+    /** Right-click on a named ToVisuals or FromBindings: the type it is paired with on the other
+        canvas, and the name they share. False if there is no such block: the box's menu opens
+        and says so. */
+    std::function<bool (const std::string& type, const std::string& name)> onShowPaired;
     /** Called after a Learn drop (e.g. to show a status line). */
     std::function<void (const yup::String& what)> onLearned;
     /** Right-click on a Target, or on what reads the Rig on the Visuals canvas: that Rig block (its
@@ -110,7 +118,7 @@ private:
     void commit();
     bool handleKey (const yup::KeyPress& key);
     void paintValues (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
-    void showBoxMenu (const std::string& id, yup::Point<float> screen);
+    void showBoxMenu (const std::string& id, yup::Point<float> screen, const yup::String& note = {});  // note: a dimmed first line
     void showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen);
     yup::Point<float> learnSpot (bool source) const;
     /** learnt: dropped by Learn, so it is revealed and flashed. */
