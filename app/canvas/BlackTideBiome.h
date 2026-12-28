@@ -3,7 +3,8 @@
 
 // Black Tide (build/biome-evidence/step6-codex-glass-specs.md §9): smoked optical slides with two
 // soft diagonal corners over midnight water, a cyan rim and a violet crescent, round bezels with
-// a hollow iris, and liquid-glass cubic cables. Faces: `BlackTideFace` in app/ui/yui/black_tide.yui.
+// a hollow iris, and cables that hang like a medusa's tentacles: stiff at the bell, swaying together in
+// the middle, tapering to the inlet, with drifting gossamer strands and glow beads. Faces: `BlackTideFace` in app/ui/yui/black_tide.yui.
 
 #include "app/canvas/GlassBiome.h"
 
@@ -23,6 +24,8 @@ protected:
     void paintLiveOptics (const BiomeFrame&, yup::Rectangle<float>, int) const override;
     void addSocket (const BiomeFrame&, const BoxPorts::Port&, bool input, float limit, SocketPaths&) const override;
     yup::Path keyCapShape (yup::Rectangle<float> r) const override;
+    void paintCableDetail (const BiomeFrame&, const CordGeometry&, int, const std::vector<CordGeometry::Interval>&,
+                           float, float, float, yup::Color) const override;
 };
 
 } // namespace tubarig

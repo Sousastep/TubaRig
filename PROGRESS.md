@@ -453,3 +453,21 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
 - A drag that begins in an edge zone scrolls only once it goes nearer that edge.
 - The toolbar's status text is hidden when the window is narrow (1280): don't rely on `flash (text)` alone for an answer to a click.
 - A scratch home with no `view-state.txt` opened with the Rig's boxes out of view (not investigated): write one (`rig single 60 60 60 60 60 60 0 0 0 0 0 0`).
+
+## Biome arrows, smooth cables and glass polish — 2026-12-27
+
+**Built.**
+- The Biome button steps like View: left third previous, right third next, middle the menu (`StepButton` in `app/Main.cpp`, shared with View; `biome::neighbour`).
+- Cables of the three glass biomes are drawn as true curves: `RoutePoint::tangent` and `app/canvas/RouteCurve.h` give one cubic per chord. Chords (up to 40, within 0.3 u) are still what clicks, crossings and occlusions use.
+- **Black Tide:** `filament` routes after medusa tentacles (vertical ends, a sway taken from a canvas-wide current, siblings hanging at different lengths), tapered cores, fine strands beside long audio cables, small glow beads, marine-snow floor, softer glass. **Jellybean:** curved gloss, softer foot, candy stripes only close up. **Ion Kiln:** pipes of one socket run side by side, furnace glow, highlight inside the rim.
+- Cables sharing a socket no longer cut gaps into each other next to it.
+
+**Checked.** `just build`, `just yui-verify`, every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards), canvas-fps passes. Arrows clicked by hand in a scratch copy, in both directions and round the ends. PD Bindings captures match Step 0; the Rig ones differ only by the later pitch inlets and tracker values. Debug paint (ms: Rig20 / Dense Rig / Bindings / Visuals): Black Tide `1.79 / 4.94 / 6.75 / 3.29`, Jellybean `1.68 / 4.27 / 5.73 / 3.17`, Ion Kiln `1.41 / 3.24 / 4.59 / 2.62`, all about 60 fps.
+
+**Try.** `just run` in a wide window: click `<` and `>` on the Biome button. In Black Tide, zoom in on a long cable (no corners), then drag a box: its cables sway as it moves.
+
+**Gotchas.**
+- Continuous zoom on the 64-box Bindings is slower than in Step 6 in Debug: Black Tide `42 fps` (was 53.6), Jellybean `46.7` (was 53.6). Cord paths are rebuilt each zoom frame; fewer chords barely helped, and label shaping costs about as much.
+- `Path::cubicTo` takes its controls first, `quadTo` its end first: swapped, curves look faceted.
+- The Biome button still moves into `>>` in windows narrower than about 1750, where there are no arrows.
+- One arrow click of the first run seemed to be skipped; 21 more, some in quick succession, all counted. Not explained.

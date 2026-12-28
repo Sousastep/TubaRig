@@ -12,7 +12,9 @@ touching audio DSP, patch files, or compilation.
 
 You can switch biomes from any of three places:
 
-- **Toolbar:** click the **Biome** button (or open the toolbar overflow menu on narrow windows).
+- **Toolbar:** click the left or right side of the **Biome** button (`<` and `>`) for the previous or
+  next biome, or its middle for the menu (on narrow windows, the button moves to the toolbar overflow
+  menu).
 - **Keyboard:** press `Cmd+B` to open the **Biome** menu.
 - **Biome Gallery:** choose **Biome Gallery…** from the **Biome** menu to open an owned preview
   window showing all twelve biomes side-by-side (3 columns × 4 rows on wide windows; scroll for the fourth row) with live miniature patches.
@@ -52,9 +54,9 @@ and uses crisp geometry and strokes to distinguish roles and crossings.
 | **Mecha HUD** | `mecha-hud` | Cockpit telemetry frames (`30 u` tall, `DIN Condensed Bold`) with floating sight brackets, vernier ticks, clipped jack saddles, and `LoomRouter` harness routing. |
 | **Cyberdeck** | `cyberdeck` | Heavy asymmetric armor cartridges (`28 u` tall, `Menlo Bold`) with unequal chamfers, stepped left spine, transverse status slots, recessed jacks, and straight armored traces. |
 | **Callout** | `callout` | Sculpted sci-fi annotation cards (`32 u` tall, `Futura Medium`) with raised double-stepped header tabs, target-lock socket rings, and straight precision leaders. |
-| **Black Tide** | `black-tide` | Smoked optical glass slides (`30 u` tall, `Optima Bold`) floating over midnight water, with a cyan rim, a violet crescent, round bezels with a hollow iris, and liquid-glass S-curve cables. |
-| **Jellybean** | `jellybean` | Glossy raspberry-gel and peach milk-glass lentils (`34 u` tall, `Avenir Next Demi Bold`) with bonded socket ears, candy centres, and gravity-sagging candy ropes. |
-| **Ion Kiln** | `ion-kiln` | Chamfered borosilicate bus bars (`32 u` tall, `DIN Alternate Bold`) with a molten amber furnace line, square-bore collars, and rounded industrial neon pipes. |
+| **Black Tide** | `black-tide` | Smoked optical glass slides (`30 u` tall, `Optima Bold`) floating over midnight water, with a cyan rim, a violet crescent, round bezels with a hollow iris, and tapering cables that sway like medusa filaments, with fine strands beside the long audio ones. |
+| **Jellybean** | `jellybean` | Glossy raspberry-gel and peach milk-glass lentils (`34 u` tall, `Avenir Next Demi Bold`) with a curved gloss on the left dome, bonded socket ears, candy centres, and gravity-sagging candy ropes (striped close up). |
+| **Ion Kiln** | `ion-kiln` | Chamfered borosilicate bus bars (`32 u` tall, `DIN Alternate Bold`) with an amber furnace glow along the bottom, square-bore collars, and rounded industrial neon pipes. |
 
 In **Loom** and **Mecha HUD**, clicking near a shared socket opens a keyboard- and pointer-friendly
 **strand chooser** menu so you can pick an individual cord inside a bundled ribbon.
@@ -63,7 +65,7 @@ The three **glass** biomes float about a centimetre above the floor: every box c
 on the cables beneath it, and a cable passing under a box shows through the glass as a dim
 continuation (in High Contrast it is hidden, and faces are flat and opaque). The text band of every
 glass face keeps a nearly opaque coat (84 % Light, 94 % Dark), so labels stay at least 7:1 whatever
-passes underneath. Their cables curve (Black Tide's cubic S-curves, Jellybean's sagging ropes, Ion
+passes underneath. Their cables are true curves, drawn without corners at any zoom (Black Tide's filaments, Jellybean's sagging ropes, Ion
 Kiln's rounded pipes); the routes you click, insert onto and drag are exactly the ones drawn. In High
 Contrast a flash in a glass biome is a solid square outline instead of a fading glow.
 

@@ -19,6 +19,7 @@
 #include "app/canvas/YuiStampCache.h"
 
 #include <array>
+#include <functional>
 #include <vector>
 
 namespace tubarig
@@ -45,6 +46,8 @@ struct GlassLook
     float underAlpha, underWidth;                 // the core under glass: opacity and width factor
     float glintLength;                            // the crossing highlight on the upper cable
     float keyRadius;                              // overlay port-area corner radius (px)
+    float taper;                                  // solid cores: this much wider at the outlet, narrower at the inlet
+    int detailLod;                                // paintCableDetail from this LOD on
 };
 
 class GlassBiome : public CanvasBiome
@@ -105,9 +108,13 @@ protected:
         pitch allows. */
     virtual void addSocket (const BiomeFrame&, const BoxPorts::Port&, bool input, float limit, SocketPaths&) const = 0;
     virtual yup::Path keyCapShape (yup::Rectangle<float> r) const = 0;
-    /** Close-up cable detail on exposed solid audio (winding marks, ferrules). */
+    /** Cable detail on exposed solid audio from look.detailLod on (glow beads, winding marks, ferrules). */
     virtual void paintCableDetail (const BiomeFrame&, const CordGeometry&, int, const std::vector<CordGeometry::Interval>&,
-                                   float, float, float) const {}
+                                   float, float, float, yup::Color) const {}
+    /** Paints a repeating floor tile of `period` canvas units over the view, through the stamp cache.
+        `paint` draws one tile at the scale it is given (screen px per canvas unit). */
+    void paintTiles (const BiomeFrame&, const CanvasViewport&, float period, yup::Color colour,
+                     const std::function<void (yup::Graphics&, float)>& paint) const;
 
     /** Adds a finished path to this frame's cable ops (moved out; `p` is left empty). Painting
         hooks called while the ops are built (paintCableDetail) emit instead of drawing. */
@@ -116,9 +123,6 @@ protected:
     /** True when a cable stretch [t0, t1] (normalized) can carry a cosmetic: away from both ends and
         from the latency ticks of an uncompensated cable. */
     static bool clearOfTicks (const CordGeometry& geo, int cord, float t, float zoom, float halfSpan);
-
-    /** The drawing's stamp cache, for a world's floor tiles (tileKind keys never meet faces). */
-    YuiStampCache* tiles() const noexcept { return faces.get(); }
 
     const GlassLook& look;
     yup::Font font;
@@ -146,7 +150,7 @@ private:
     mutable SocketPaths socketPaths;
     mutable std::vector<CordGeometry::Interval> hidden, visible, exposed, covered;
     mutable biomepaint::CordPass pass;
-    mutable std::vector<yup::Point<float>> normals, offsets;
+    mutable std::vector<yup::Point<float>> normals, offsets, leans;
     mutable std::vector<CordOp> ops;              // the last built cable frame, replayed while unchanged
     mutable std::uint64_t opsSignature = 0;
     mutable std::int64_t cordBuilds = 0;

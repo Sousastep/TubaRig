@@ -131,6 +131,28 @@ TEST (Biome, Registry)
     EXPECT_EQ (resolveAvailable (static_cast<Id> (99)), Id::pd);
 }
 
+TEST (Biome, NeighbourVisitsEveryAvailableBiomeAndWraps)
+{
+    using namespace biome;
+    int available = 0;
+    for (const auto& d : descriptors())
+        available += d.available ? 1 : 0;
+    for (const int step : { 1, -1 })
+    {
+        std::set<Id> seen;
+        auto id = Id::pd;
+        for (int i = 0; i < available; ++i)
+        {
+            EXPECT_EQ (neighbour (neighbour (id, step), -step), id);
+            id = neighbour (id, step);
+            seen.insert (id);
+        }
+        EXPECT_EQ (id, Id::pd);
+        EXPECT_EQ (static_cast<int> (seen.size()), available);
+    }
+    EXPECT_EQ (neighbour (Id::ionKiln, 1), Id::pd);
+}
+
 TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
 {
     const auto dir = yup::File::getSpecialLocation (yup::File::tempDirectory)

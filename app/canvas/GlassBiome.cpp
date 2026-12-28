@@ -17,75 +17,100 @@ namespace
 using Pt = yup::Point<float>;
 using Interval = CordGeometry::Interval;
 
-/** Averaged unit normals (canvas units) at each vertex of a route; the offset grows through a bend
-    at most 2x, so rails stay parallel without spiking on tight fillets. */
+/** Unit normals at each vertex of a route, square to the painted curve. */
 void vertexNormals (const CordRoute& r, std::vector<Pt>& out)
 {
-    const auto n = r.points.size();
-    out.assign (n, Pt {});
-    const auto segNormal = [&] (std::size_t k)
-    {
-        const auto a = r.points[k].position, b = r.points[k + 1].position;
-        const float dx = b.x - a.x, dy = b.y - a.y, len = std::hypot (dx, dy);
-        return len > 0.0f ? Pt (-dy / len, dx / len) : Pt {};
-    };
-    for (std::size_t j = 0; j < n; ++j)
-    {
-        const Pt before = j > 0 ? segNormal (j - 1) : Pt {}, after = j + 1 < n ? segNormal (j) : Pt {};
-        Pt sum = before + after;
-        const float len = std::hypot (sum.getX(), sum.getY());
-        if (len <= 1.0e-6f)
-        {
-            out[j] = j + 1 < n ? after : before;
-            continue;
-        }
-        sum = sum / len;
-        const auto ref = j + 1 < n ? after : before;
-        const float cosHalf = sum.getX() * ref.getX() + sum.getY() * ref.getY();
-        out[j] = sum * (1.0f / std::max (0.5f, cosHalf));
-    }
+    out.clear();
+    for (const auto& p : r.points)
+        out.push_back (Pt (-p.tangent.y, p.tangent.x));
+}
+
+/** Adds a curve to a path that is already at its start. */
+void addCurve (yup::Path& p, const RouteCurve& c)
+{
+    if (c.isStraight (0.001f))
+        p.lineTo (c.b.x, c.b.y);
+    else
+        p.cubicTo (c.c0.x, c.c0.y, c.c1.x, c.c1.y, c.b.x, c.b.y);
 }
 
 /** Walks a route by arc length (canvas units from the outlet) and adds screen-space subpaths along
     it, each vertex moved by its screen offset (none: the centreline). One continuous subpath per
-    stretch, through the route's own vertices (never a separately smoothed curve). */
+    stretch: the cubics of RouteCurve.h, so there are no corners at any zoom. An offset that varies
+    along the route passes the directions it leans to as well. */
 struct Walk
 {
     const CordRoute& r;
     const BiomeFrame& f;
     const std::vector<Pt>* offs = nullptr;
+    const std::vector<Pt>* dirs = nullptr;
 
-    std::size_t segmentAt (float d) const
-    {
-        const auto& pts = r.points;
-        const auto it = std::upper_bound (pts.begin(), pts.end(), d, [] (float v, const RoutePoint& p) { return v < p.distance; });
-        const auto k = static_cast<std::size_t> (std::max<std::ptrdiff_t> (0, (it - pts.begin()) - 1));
-        return std::min (k, pts.size() - 2);
-    }
-    Pt vertex (std::size_t k) const
+    CordPoint vertex (std::size_t k) const
     {
         const auto p = f.project (r.points[k].position);
-        return offs != nullptr ? p + (*offs)[k] : p;
+        return offs != nullptr ? CordPoint { p.getX() + (*offs)[k].getX(), p.getY() + (*offs)[k].getY() } : CordPoint { p.getX(), p.getY() };
     }
-    Pt at (std::size_t k, float d) const
+    CordPoint direction (std::size_t k) const
+    {
+        return dirs != nullptr ? CordPoint { (*dirs)[k].getX(), (*dirs)[k].getY() } : r.points[k].tangent;
+    }
+    RouteCurve chord (std::size_t k) const { return RouteCurve::through (vertex (k), direction (k), vertex (k + 1), direction (k + 1)); }
+    float parameter (std::size_t k, float d) const
     {
         const float d0 = r.points[k].distance, d1 = r.points[k + 1].distance;
-        const float t = d1 > d0 ? std::clamp ((d - d0) / (d1 - d0), 0.0f, 1.0f) : 0.0f;
-        const auto a = vertex (k), b = vertex (k + 1);
-        return a + (b - a) * t;
+        return d1 > d0 ? std::clamp ((d - d0) / (d1 - d0), 0.0f, 1.0f) : 0.0f;
     }
     void span (yup::Path& p, float d0, float d1) const
     {
         if (d1 <= d0 || r.points.size() < 2)
             return;
-        auto k = segmentAt (d0);
-        p.moveTo (at (k, d0));
-        while (k + 2 < r.points.size() && r.points[k + 1].distance < d1)
+        bool started = false;
+        for (auto k = routeSegmentAt (r, d0); k + 1 < r.points.size() && r.points[k].distance < d1; ++k)
         {
-            ++k;
-            p.lineTo (vertex (k));
+            const float t0 = parameter (k, d0), t1 = parameter (k, d1);
+            if (t1 <= t0)
+                continue;
+            const auto c = chord (k).part (t0, t1);
+            if (! started)
+                p.moveTo (c.a.x, c.a.y);
+            started = true;
+            addCurve (p, c);
         }
-        p.lineTo (at (k, d1));
+    }
+    /** The outline of [d0, d1] with a half-width (screen px) that is a function of arc distance. */
+    template <class HalfWidth>
+    void ribbon (yup::Path& p, float d0, float d1, HalfWidth&& half) const
+    {
+        if (d1 <= d0 || r.points.size() < 2)
+            return;
+        struct Rib
+        {
+            CordPoint left, right, along;
+        };
+        Rib ribs[CurveRouter::maxSegments + 3];
+        std::size_t n = 0;
+        const auto add = [&] (float d)
+        {
+            const auto s = routeSample (r, d);
+            const auto at = f.project (s.position);
+            const float w = half (d), nx = -s.tangent.y * w, ny = s.tangent.x * w;
+            if (n < std::size (ribs))
+                ribs[n++] = { { at.getX() + nx, at.getY() + ny }, { at.getX() - nx, at.getY() - ny }, s.tangent };
+        };
+        const float skip = 0.02f * (d1 - d0) / static_cast<float> (r.points.size());
+        add (d0);
+        for (const auto& v : r.points)
+            if (v.distance > d0 + skip && v.distance < d1 - skip)
+                add (v.distance);
+        add (d1);
+        p.moveTo (ribs[0].left.x, ribs[0].left.y);
+        for (std::size_t k = 1; k < n; ++k)
+            addCurve (p, RouteCurve::through (ribs[k - 1].left, ribs[k - 1].along, ribs[k].left, ribs[k].along));
+        p.lineTo (ribs[n - 1].right.x, ribs[n - 1].right.y);
+        const auto back = [] (CordPoint v) { return CordPoint { -v.x, -v.y }; };
+        for (std::size_t k = n - 1; k > 0; --k)
+            addCurve (p, RouteCurve::through (ribs[k].right, back (ribs[k].along), ribs[k - 1].right, back (ribs[k - 1].along)));
+        p.closeSubPath();
     }
     /** [d0, d1], dashed by `pattern` (screen px) in phase with the outlet. */
     void run (yup::Path& p, float d0, float d1, const float* pattern, int n) const
@@ -114,40 +139,6 @@ struct Walk
             m = 0.0f;
             k = (k + 1) % n;
         }
-    }
-    /** [d0, d1] with a screen offset that is a function of arc distance (a refraction shift that
-        tapers in and out), sampled at the route vertices plus a few points near both ends. */
-    template <class Offset>
-    void shifted (yup::Path& p, float d0, float d1, Offset&& offset) const
-    {
-        if (d1 <= d0 || r.points.size() < 2)
-            return;
-        const auto pos = [&] (float d)
-        {
-            const auto k = segmentAt (d);
-            const float a = r.points[k].distance, b = r.points[k + 1].distance;
-            const float t = b > a ? std::clamp ((d - a) / (b - a), 0.0f, 1.0f) : 0.0f;
-            const auto pa = r.points[k].position, pb = r.points[k + 1].position;
-            return f.project ({ pa.x + (pb.x - pa.x) * t, pa.y + (pb.y - pa.y) * t }) + offset (d);
-        };
-        float samples[24];
-        int n = 0;
-        samples[n++] = d0;
-        for (const float extra : { 1.0f, 2.0f, 3.0f })
-            if (d0 + extra < d1)
-                samples[n++] = d0 + extra;
-        for (const auto& pt : r.points)
-            if (pt.distance > d0 + 3.0f && pt.distance < d1 - 3.0f && n < 20)
-                samples[n++] = pt.distance;
-        for (const float extra : { 3.0f, 2.0f, 1.0f })
-            if (d1 - extra > d0 + 3.0f)
-                samples[n++] = d1 - extra;
-        samples[n++] = d1;
-        std::sort (samples, samples + n);
-        p.moveTo (pos (samples[0]));
-        for (int i = 1; i < n; ++i)
-            if (samples[i] > samples[i - 1])
-                p.lineTo (pos (samples[i]));
     }
 };
 
@@ -285,6 +276,34 @@ void GlassBiome::paintSurface (const BiomeFrame& f, const CanvasViewport& view) 
     f.g.fillAll();
     if (! f.highContrast && ! f.visuals)
         paintFloor (f, view);
+}
+
+void GlassBiome::paintTiles (const BiomeFrame& f, const CanvasViewport& view, float period, yup::Color colour,
+                             const std::function<void (yup::Graphics&, float)>& paint) const
+{
+    const float z = f.zoom;
+    if (z < 0.5f)
+        return;
+    auto& g = f.g;
+    // Keys of a tile never meet a face's in the drawing's cache
+    const float zb = YuiStampCache::bucketFor (z), scale = YuiStampCache::scaleOf (g);
+    const YuiStampCache::Key key { { YuiStampCache::tileKind, YuiStampCache::bucketIndex (z), 0,
+                                     static_cast<std::int64_t> (std::lround (scale * 4.0f)), static_cast<std::int64_t> (colour.getARGB()) } };
+    const auto tileOf = [&] (float screen, float offset) { return static_cast<int> (std::floor ((screen - offset) / (z * period))); };
+    const int x0 = tileOf (view.bounds.getX(), f.offset.getX()), x1 = tileOf (view.bounds.getRight(), f.offset.getX());
+    const int y0 = tileOf (view.bounds.getY(), f.offset.getY()), y1 = tileOf (view.bounds.getBottom(), f.offset.getY());
+    const auto paintTile = [&] (yup::Graphics& tg)
+    {
+        tg.setFillColor (colour);
+        paint (tg, zb);
+    };
+    for (int ty = y0; ty <= y1; ++ty)
+        for (int tx = x0; tx <= x1; ++tx)
+        {
+            const yup::Rectangle<float> dest (static_cast<float> (tx) * period * z + f.offset.getX(), static_cast<float> (ty) * period * z + f.offset.getY(),
+                                              period * z, period * z);
+            faces->stampNative (g, key, { period * zb, period * zb }, 0.0f, dest, paintTile);
+        }
 }
 
 namespace
@@ -495,6 +514,14 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
                           : (faded ? c.faded : base);
         const auto ticks = ticksOf (len, z);
 
+        // Cables of one socket flow into each other there instead of cutting each other off
+        const auto merges = [&] (const CordGeometry::Crossing& cross)
+        {
+            const auto& over = wires[cross.other];
+            const bool sameOut = over.from == wire.from && over.fromPort == wire.fromPort, sameIn = over.to == wire.to && over.toPort == wire.toPort;
+            return (sameOut && cross.t * L < 28.0f) || (sameIn && (1.0f - cross.t) * L < 28.0f) || ((sameOut || sameIn) && cross.sinAngle < 0.35f);
+        };
+
         // Gaps under every cable painted above; High Contrast also hides everything under a box
         hidden.clear();
         for (const auto& cross : run.crossings)
@@ -502,6 +529,8 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
             if (cross.other >= n || runs[cross.other].length <= 0.0f || pass.rank (geo, cross.other) < pass.rank (geo, i))
                 continue;
             if (wire.uncompensated && cross.t >= ticks.lo && cross.t <= ticks.hi)
+                continue;
+            if (merges (cross))
                 continue;
             const float half = CordGeometry::halfGap (pass.env[cross.other], pass.env[i], clearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
@@ -555,8 +584,12 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
         // 1. Halo (normal and close-up, never Visuals, High Contrast or a faded cable)
         if (lod >= 1 && ! hc && ! f.visuals && ! faded && ! solid.isEmpty())
         {
-            auto p = same (solid);
-            emit (p, colour.withAlpha (look.haloAlpha), std::max (jacketW, haloPx * family), yup::StrokeCap::Round);
+            // Two layers, so the light falls off instead of ending at an edge
+            const float glow = std::max (jacketW, haloPx * family);
+            auto outer = same (solid);
+            emit (outer, colour.withAlpha (0.45f * look.haloAlpha), glow + 0.4f * haloPx * family, yup::StrokeCap::Round);
+            auto inner = same (solid);
+            emit (inner, colour.withAlpha (look.haloAlpha), 0.5f * (glow + jacketW), yup::StrokeCap::Round);
         }
 
         // 2. Jacket (High Contrast: a paper casing, so crossings stay apart)
@@ -579,6 +612,20 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
                 buildExposed (rails, Walk { *route, f, &offsets }, false);
             }
             emit (rails, colour, std::max (1.0f, 0.38f * coreW), butt);
+        }
+        else if (count == 0 && ! hc && look.taper > 0.0f)
+        {
+            // Full at the outlet, fine at the inlet: the way the signal runs
+            yup::Path body;
+            const float taper = look.taper * std::clamp ((L - 40.0f) / 120.0f, 0.0f, 1.0f);
+            for (const auto v : exposed)
+                if ((v.exit - v.enter) * len >= 0.5f)
+                    centre.ribbon (body, v.enter * L, v.exit * L, [&] (float d)
+                    {
+                        const float t = d / L;
+                        return 0.5f * std::min (jacketW, coreW * (1.0f + taper * (1.0f - 2.0f * t * t * (3.0f - 2.0f * t))));
+                    });
+            emit (body, colour, 0.0f, butt, true);
         }
         else if (! line.isEmpty())
         {
@@ -611,13 +658,13 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
             else if (look.mode == CurveRouter::Mode::rope)
                 addAccent (std::min (0.5f * (coreW - accentW), 1.2f * s * family), true);
             else
-                addAccent (std::min (0.85f * s * family, 0.5f * (coreW - accentW)), true);
+                addAccent (std::min (0.6f * s * family, 0.5f * (coreW * (1.0f - look.taper) - accentW)), true);
             const auto accentColour = mix (colour, yup::Color (0xffffffffu), dark ? 0.72f : 0.85f);
             emit (accent, accentColour.withAlpha (look.mode == CurveRouter::Mode::pipe ? 0.7f : 0.85f), accentW, butt);
         }
 
         // 5. Under the glass: a dim continuation (no aura, feedback or ticks) in phase with the
-        //    outlet; Black Tide shifts its filament 1 u in x (tapered in the first and last 3 u),
+        //    outlet; Black Tide's filament steps 1 u in x, as refracted,
         //    Ion Kiln keeps one off-axis amber rail
         if (! covered.empty())
         {
@@ -635,23 +682,41 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
                     const float d0 = v.enter * L, d1 = v.exit * L;
                     if ((d1 - d0) * z < 2.0f)
                         continue;
-                    if (tide)
-                        centre.shifted (shift, d0, d1, [&] (float d)
-                        {
-                            const float edge = std::clamp (std::min (d - d0, d1 - d) / 3.0f, 0.0f, 1.0f);
-                            return Pt (edge * edge * (3.0f - 2.0f * edge) * z, 0.0f);
-                        });
-                    else
-                    {
-                        offsets.resize (normals.size());
-                        for (std::size_t vv = 0; vv < normals.size(); ++vv)
-                            offsets[vv] = normals[vv] * (1.0f * z);
-                        Walk { *route, f, &offsets }.span (shift, d0, d1);
-                    }
+                    offsets.resize (normals.size());
+                    for (std::size_t vv = 0; vv < normals.size(); ++vv)
+                        offsets[vv] = tide ? Pt (1.0f * z, 0.0f) : normals[vv] * (1.0f * z);
+                    Walk { *route, f, &offsets }.span (shift, d0, d1);
                 }
                 emit (shift, tide ? mix (colour, yup::Color (0xffffffffu), 0.7f).withAlpha (0.55f) : c.mod.withAlpha (0.7f),
                       std::max (px, (tide ? look.accent : 0.7f) * s * family), butt);
             }
+        }
+
+        // Black Tide: two gossamer strands drift around a long free cable and join it at both ends
+        if (lod >= 1 && ! hc && ! faded && ! f.visuals && audio && count == 0 && look.mode == CurveRouter::Mode::liquidGlass && L > 90.0f)
+        {
+            yup::Path strands;
+            offsets.resize (normals.size());
+            leans.resize (normals.size());
+            const float reach = std::min (6.5f, 0.045f * L);
+            for (const float side : { 1.0f, -1.0f })
+            {
+                const float wave = 6.2831853f / (side > 0.0f ? 132.0f : 171.0f);
+                for (std::size_t v = 0; v < normals.size(); ++v)
+                {
+                    const float d = route->points[v].distance, free = std::sin (3.1415927f * d / L);
+                    const float swing = std::sin (wave * d + side), env = side * reach * free * free;
+                    const float off = env * (0.55f + 0.45f * swing);
+                    const float slope = side * reach * 2.0f * free * std::cos (3.1415927f * d / L) * (3.1415927f / L) * (0.55f + 0.45f * swing)
+                                      + env * 0.45f * wave * std::cos (wave * d + side);
+                    offsets[v] = normals[v] * (off * z);
+                    const Pt along (normals[v].getY(), -normals[v].getX());
+                    const auto lean = along + normals[v] * slope;
+                    leans[v] = lean / std::hypot (lean.getX(), lean.getY());
+                }
+                buildExposed (strands, Walk { *route, f, &offsets, &leans }, false);
+            }
+            emit (strands, colour.withAlpha (dark ? 0.42f : 0.5f), std::max (px, 0.55f * s), butt);
         }
 
         // 6. One crossing highlight on the upper cable, where it is exposed and clear of ports,
@@ -661,7 +726,7 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
             yup::Path glints;
             for (const auto& cross : run.crossings)
             {
-                if (cross.other >= n || pass.rank (geo, cross.other) > pass.rank (geo, i))
+                if (cross.other >= n || pass.rank (geo, cross.other) > pass.rank (geo, i) || merges (cross))
                     continue;
                 const float half = 0.5f * look.glintLength * z;
                 if (! inside (exposed, cross.t - half / len) || ! inside (exposed, cross.t + half / len) || ! clearOfTicks (geo, ci, cross.t, z, half))
@@ -672,12 +737,12 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
                     offsets[v] = normals[v] * (lift * (normals[v].getX() * lightX + normals[v].getY() * lightY));
                 Walk { *route, f, &offsets }.span (glints, cross.t * L - half / z, cross.t * L + half / z);
             }
-            emit (glints, yup::Color (0xffffffffu).withAlpha (dark ? 0.8f : 0.9f),
+            emit (glints, yup::Color (0xffffffffu).withAlpha (dark ? 0.5f : 0.45f),
                   std::max (1.0f, (look.mode == CurveRouter::Mode::pipe ? 0.6f : 0.45f) * coreW),
                   look.mode == CurveRouter::Mode::pipe ? butt : yup::StrokeCap::Round);
         }
 
-        // 7. Latency compensation off: two ticks before the inlet, square to the route's secant;
+        // 7. Latency compensation off: two ticks before the inlet, square to the painted curve;
         //    a hidden pair slides together to the nearest exposed stretch that fits
         if (wire.uncompensated)
         {
@@ -732,7 +797,7 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
             if (square || (wire.faded && ! strong))
                 if (const auto at = nearestVisible (exposed, len, 0.5f * len, 2.0f * r + 4.0f, r + 2.0f))
                 {
-                    const auto sample = geo.sampleAtDistance (ci, *at / z);
+                    const auto sample = routeSample (*route, *at / z);
                     const Pt m = f.project (sample.position), t (sample.tangent.x, sample.tangent.y), nrm (-t.getY(), t.getX());
                     if (square)
                     {
@@ -775,7 +840,7 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
             }
             if (const auto at = nearestVisible (exposed, len, target, 4.0f, 5.0f * s))
             {
-                const auto sample = geo.sampleAtDistance (ci, *at / z);
+                const auto sample = routeSample (*route, *at / z);
                 const Pt normal (-sample.tangent.y, sample.tangent.x);
                 yup::Path check;
                 addCheck (check, f.project (sample.position) + normal * (7.0f * s + 0.5f * jacketW), 3.5f * s, allowed);
@@ -783,9 +848,9 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
             }
         }
 
-        // 9. Close-up detail on exposed solid audio
-        if (lod >= 2 && ! hc && ! f.visuals && ! faded && audio && count == 0)
-            paintCableDetail (f, geo, ci, exposed, jacketW, coreW, s);
+        // 9. Detail on exposed solid audio
+        if (lod >= look.detailLod && ! hc && ! f.visuals && ! faded && audio && count == 0)
+            paintCableDetail (f, geo, ci, exposed, jacketW, coreW, s, colour);
     }
 }
 

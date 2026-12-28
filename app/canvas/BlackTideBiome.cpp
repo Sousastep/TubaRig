@@ -18,7 +18,8 @@ const GlassLook& BlackTideBiome::lookOf() noexcept
         GlassLook::Shadow { 18.0f, 22.0f, 8.0f, 18.0f, 0.58f, 0.30f },
         6.0f, 3.6f, 0.85f, 9.0f, 0.15f,
         0xff03101eu, 0xff12384bu,
-        0.62f, 1.0f, 5.0f, 3.0f
+        0.62f, 1.0f, 5.0f, 3.0f,
+        0.24f, 1
     };
     return look;
 }
@@ -38,8 +39,7 @@ yup::Path BlackTideBiome::silhouette (yup::Rectangle<float> r, float z, float gr
 
 void BlackTideBiome::paintFloor (const BiomeFrame& f, const CanvasViewport& view) const
 {
-    // One very low-contrast radial wash of grid at the upper left, two hairline contour arcs at the
-    // opposite corner; the broad paper breathes
+    // One very low-contrast radial wash of grid at the upper left, and a little marine snow
     auto& g = f.g;
     const auto& c = f.colors;
     const auto v = view.bounds;
@@ -48,39 +48,42 @@ void BlackTideBiome::paintFloor (const BiomeFrame& f, const CanvasViewport& view
                                                 c.grid.withAlpha (0.0f), v.getX() + 0.12f * v.getWidth() + reach, v.getY() + 0.1f * v.getHeight(),
                                                 yup::ColorGradient::Radial));
     g.fillRect (v);
-    const float m = std::min (v.getWidth(), v.getHeight());
-    g.setStrokeColor (mix (c.paper, c.detail, 0.16f));
-    g.setStrokeWidth (0.75f);
-    for (const float k : { 0.2f, 0.245f })
+    paintTiles (f, view, 224.0f, mix (c.paper, c.detail, 0.2f), [] (yup::Graphics& tg, float zb)
     {
-        const float rr = k * m;
-        g.strokeEllipse (v.getRight() + 0.03f * m - rr, v.getBottom() + 0.03f * m - rr, 2.0f * rr, 2.0f * rr);
-    }
+        // x, y and radius of each flake (canvas units), clear of the tile's edges
+        static constexpr float flakes[][3] = { { 21, 38, 0.6f }, { 63, 151, 1.0f }, { 88, 17, 0.5f }, { 104, 92, 0.7f }, { 139, 203, 0.5f },
+                                               { 157, 58, 1.1f }, { 183, 129, 0.6f }, { 207, 23, 0.7f }, { 38, 209, 0.5f }, { 212, 187, 0.8f } };
+        yup::Path snow;
+        for (const auto& k : flakes)
+            snow.addCenteredEllipse (k[0] * zb, k[1] * zb, k[2] * zb, k[2] * zb);
+        tg.fillPath (snow);
+    });
 }
 
 void BlackTideBiome::paintOpticsNative (const BiomeFrame& f, yup::Rectangle<float> r, int lod) const
 {
-    // Native copy of black_tide.yui's optical body: a 3 u bevel (two solid strokes), the bottom
-    // bounce, one short specular and, close up, the violet crescent
+    // Native copy of black_tide.yui's optical body: a thin bevel, the bounce welling up from the
+    // belly, one long soft specular and, close up, the violet crescent
     auto& g = f.g;
     const auto& c = f.colors;
     const bool dark = theme::mode() != theme::Mode::light;
     const float z = f.zoom;
-    g.setStrokeColor (yup::Color (0xffffffffu).withAlpha (dark ? 0.22f : 0.55f));
+    g.setStrokeColor (yup::Color (0xffffffffu).withAlpha (dark ? 0.1f : 0.4f));
     g.setStrokeWidth (std::max (1.0f, 1.0f * z));
     g.strokePath (silhouette (r, z, -1.5f * z));
     if (lod >= 1)
     {
         const auto saved = g.saveState();
-        g.setFeather (2.0f * z);
-        g.setFillColor (c.audio.withAlpha (dark ? 0.42f : 0.27f));
-        g.fillRect (r.getX() + 9.0f * z, r.getBottom() - 3.0f * z, r.getWidth() - 18.0f * z, 2.0f * z);
+        g.setClipPath (silhouette (r, z, 0.0f));
+        const float y0 = r.getBottom() - 7.0f * z;
+        g.setFillColorGradient (yup::ColorGradient (c.audio.withAlpha (0.0f), r.getX(), y0, c.audio.withAlpha (dark ? 0.4f : 0.26f), r.getX(), r.getBottom()));
+        g.fillRect (r.getX(), y0, r.getWidth(), 7.0f * z);
     }
     {
         const auto saved = g.saveState();
-        g.setFeather (1.2f * z);
-        g.setFillColor (yup::Color (0xffffffffu).withAlpha (dark ? 0.55f : 0.8f));
-        g.fillEllipse (r.getX() + 9.0f * z, r.getY() + 1.6f * z, 9.0f * z, 1.8f * z);
+        g.setFeather (1.4f * z);
+        g.setFillColor (yup::Color (0xffffffffu).withAlpha (dark ? 0.32f : 0.7f));
+        g.fillEllipse (r.getX() + 5.0f * z, r.getY() + 2.0f * z, 12.0f * z, 1.6f * z);
     }
     if (lod >= 2)
     {
@@ -96,11 +99,10 @@ void BlackTideBiome::paintOpticsNative (const BiomeFrame& f, yup::Rectangle<floa
 
 void BlackTideBiome::paintLiveOptics (const BiomeFrame& f, yup::Rectangle<float> r, int) const
 {
-    // The top rim: white into audio, brightest over the first 35 %, broken for 4 u at 0.72 w
+    // The top rim: white into audio, brightest over the first 35 %
     auto& g = f.g;
     const float z = f.zoom;
     const float x0 = r.getX() + 7.0f * z, x1 = r.getRight() - 2.0f * z, y = r.getY() + 0.9f * z;
-    const float bx = r.getX() + 0.72f * r.getWidth();
     if (x1 - x0 < 4.0f * z)
         return;
     const auto white = yup::Color (0xffffffffu).withAlpha (0.95f);
@@ -110,8 +112,6 @@ void BlackTideBiome::paintLiveOptics (const BiomeFrame& f, yup::Rectangle<float>
     g.setStrokeWidth (std::max (1.0f, 1.0f * z));
     yup::Path rim;
     rim.moveTo (x0, y);
-    rim.lineTo (std::max (x0, bx - 2.0f * z), y);
-    rim.moveTo (std::min (x1, bx + 2.0f * z), y);
     rim.lineTo (x1, y);
     g.strokePath (rim);
 }
@@ -149,6 +149,32 @@ yup::Path BlackTideBiome::keyCapShape (yup::Rectangle<float> r) const
     yup::Path p;
     p.addRoundedRectangle (r, big, small, small, big);
     return p;
+}
+
+void BlackTideBiome::paintCableDetail (const BiomeFrame& f, const CordGeometry& geo, int cord, const std::vector<CordGeometry::Interval>& exposedRuns,
+                                       float, float coreW, float s, yup::Color colour) const
+{
+    // Photophores: glow beads strung along the cable, closest near the outlet (never near the ends
+    // or the latency ticks)
+    const auto* route = geo.route (cord);
+    if (route == nullptr)
+        return;
+    const float z = f.zoom, L = route->length;
+    yup::Path aura, bead;
+    float gap = 38.0f;
+    for (float d = 30.0f; d < L - 24.0f; d += gap, gap = std::min (96.0f, gap * 1.25f))
+    {
+        const float t = d / L, reach = 4.0f / L;
+        if (! std::any_of (exposedRuns.begin(), exposedRuns.end(), [t, reach] (CordGeometry::Interval v) { return t - reach >= v.enter && t + reach <= v.exit; })
+            || ! clearOfTicks (geo, cord, t, z, 4.0f * z))
+            continue;
+        const auto at = f.project (routeSample (*route, d).position);
+        aura.addCenteredEllipse (at.getX(), at.getY(), 0.5f * coreW + 1.3f * s, 0.5f * coreW + 1.3f * s);
+        bead.addCenteredEllipse (at.getX(), at.getY(), 1.1f * s, 1.1f * s);
+    }
+    const bool dark = theme::mode() != theme::Mode::light;
+    emit (aura, colour.withAlpha (dark ? 0.35f : 0.3f), 0.0f, yup::StrokeCap::Butt, true);
+    emit (bead, yup::Color (0xffffffffu).withAlpha (0.95f), 0.0f, yup::StrokeCap::Butt, true);
 }
 
 } // namespace tubarig

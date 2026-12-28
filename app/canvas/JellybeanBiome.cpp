@@ -21,7 +21,8 @@ const GlassLook& JellybeanBiome::lookOf() noexcept
         GlassLook::Shadow { 14.0f, 24.0f, 16.0f, 22.0f, 0.62f, 0.32f },
         5.5f, 3.8f, 1.0f, 8.0f, 0.12f,
         0xff4a1840u, 0xff5e1c44u,
-        0.58f, 1.15f, 6.0f, 4.0f
+        0.58f, 1.15f, 6.0f, 4.0f,
+        0.0f, 2
     };
     return look;
 }
@@ -39,24 +40,9 @@ yup::Path JellybeanBiome::silhouette (yup::Rectangle<float> r, float, float grow
 void JellybeanBiome::paintFloor (const BiomeFrame& f, const CanvasViewport& view) const
 {
     // A sparse field of paired tiny sugar dots, 56 u pitch, in one cached 112 u tile
-    const float z = f.zoom;
-    if (z < 0.5f)
-        return;
-    auto& g = f.g;
-    const auto colour = mix (f.colors.paper, f.colors.detail, 0.14f);
     constexpr float period = 112.0f, pitch = 56.0f;
-    const float zb = YuiStampCache::bucketFor (z);
-    const int kb = YuiStampCache::bucketIndex (z);
-    const float scale = YuiStampCache::scaleOf (g);
-    const YuiStampCache::Key key { { YuiStampCache::tileKind, kb, 0, static_cast<std::int64_t> (std::lround (scale * 4.0f)),
-                                     static_cast<std::int64_t> (colour.getARGB()) } };
-    const auto toCanvas = [&] (float sx, float sy) { return yup::Point<float> ((sx - f.offset.getX()) / z, (sy - f.offset.getY()) / z); };
-    const auto lo = toCanvas (view.bounds.getX(), view.bounds.getY()), hi = toCanvas (view.bounds.getRight(), view.bounds.getBottom());
-    const int x0 = static_cast<int> (std::floor (lo.getX() / period)), x1 = static_cast<int> (std::floor (hi.getX() / period));
-    const int y0 = static_cast<int> (std::floor (lo.getY() / period)), y1 = static_cast<int> (std::floor (hi.getY() / period));
-    const auto paintTile = [zb, colour] (yup::Graphics& tg)
+    paintTiles (f, view, period, mix (f.colors.paper, f.colors.detail, 0.14f), [] (yup::Graphics& tg, float zb)
     {
-        tg.setFillColor (colour);
         yup::Path dots;
         for (int i = 0; i < 2; ++i)
             for (int j = 0; j < 2; ++j)
@@ -67,20 +53,12 @@ void JellybeanBiome::paintFloor (const BiomeFrame& f, const CanvasViewport& view
                 dots.addCenteredEllipse (cx + 2.6f * zb, cy + 0.9f * zb, r, r);
             }
         tg.fillPath (dots);
-    };
-    // Through the cache the canvas's pass shares (the drawing's cache: a tile key never collides)
-    for (int ty = y0; ty <= y1; ++ty)
-        for (int tx = x0; tx <= x1; ++tx)
-        {
-            const yup::Rectangle<float> dest (static_cast<float> (tx) * period * z + f.offset.getX(), static_cast<float> (ty) * period * z + f.offset.getY(),
-                                              period * z, period * z);
-            tiles()->stampNative (g, key, { period * zb, period * zb }, 0.0f, dest, paintTile);
-        }
+    });
 }
 
 void JellybeanBiome::paintOpticsNative (const BiomeFrame& f, yup::Rectangle<float> r, int lod) const
 {
-    // Native copy of jellybean.yui: the top reflection (4 u), the left oval, the raspberry
+    // Native copy of jellybean.yui: the top reflection (4 u), the gloss on the left dome, the raspberry
     // meniscus, the apricot foot and, close up, the pinprick
     auto& g = f.g;
     const auto& c = f.colors;
@@ -98,15 +76,19 @@ void JellybeanBiome::paintOpticsNative (const BiomeFrame& f, yup::Rectangle<floa
         g.setFillColor (c.audio.withAlpha (dark ? 0.55f : 0.32f));
         g.fillRect (r.getX() + 0.5f * h, r.getBottom() - 3.5f * z, r.getWidth() - h, 3.0f * z);
         g.setFeather (0.0f);
-        g.setFillColorGradient (yup::ColorGradient (yup::Color (0xffffb054u).withAlpha (dark ? 0.45f : 0.32f), r.getRight() - 9.0f * z, r.getBottom() - 4.0f * z,
-                                                    yup::Color (0xffffb054u).withAlpha (0.0f), r.getRight() - 9.0f * z + 11.0f * z, r.getBottom() - 4.0f * z,
+        g.setFillColorGradient (yup::ColorGradient (yup::Color (0xffffb054u).withAlpha (dark ? 0.3f : 0.26f), r.getRight() - 4.0f * z, r.getBottom() - 7.0f * z,
+                                                    yup::Color (0xffffb054u).withAlpha (0.0f), r.getRight() + 10.0f * z, r.getBottom() - 7.0f * z,
                                                     yup::ColorGradient::Radial));
         g.fillRect (r.getRight() - 18.0f * z, r.getY(), 18.0f * z, h);
     }
-    g.setFillColor (yup::Color (0xffffffffu).withAlpha (dark ? 0.75f : 0.9f));
-    g.fillEllipse (r.getX() + 5.6f * z, r.getY() + 6.4f * z, 6.0f * z, 2.8f * z);
-    if (lod >= 2)
-        g.fillEllipse (r.getX() + 13.0f * z, r.getY() + 5.0f * z, 1.4f * z, 1.4f * z);
+    yup::Path gloss;
+    gloss.moveTo (r.getX() + 5.2f * z, r.getY() + 13.0f * z);
+    gloss.quadTo (r.getX() + 14.0f * z, r.getY() + 4.6f * z, r.getX() + 6.9f * z, r.getY() + 6.3f * z);  // end, then control
+    g.setFeather (0.6f * z);
+    g.setStrokeColor (yup::Color (0xffffffffu).withAlpha (dark ? 0.7f : 0.95f));
+    g.setStrokeWidth (2.0f * z);
+    g.setStrokeCap (yup::StrokeCap::Round);
+    g.strokePath (gloss);
 }
 
 void JellybeanBiome::addSocket (const BiomeFrame& f, const BoxPorts::Port& p, bool, float limit, SocketPaths& out) const
@@ -184,29 +166,30 @@ void JellybeanBiome::paintSocketBonds (const BiomeFrame& f, const BoxPaintState&
 }
 
 void JellybeanBiome::paintCableDetail (const BiomeFrame& f, const CordGeometry& geo, int cord, const std::vector<CordGeometry::Interval>& exposedRuns,
-                                       float, float coreW, float s) const
+                                       float, float coreW, float s, yup::Color colour) const
 {
-    // Tiny oblique 2 u winding marks every 18 u (never near the latency ticks)
+    // Twisted candy, close up: a slanted S-shaped stripe every 9 u (never near the latency ticks)
     const float z = f.zoom;
     const float L = geo.runs()[static_cast<std::size_t> (cord)].length;
     yup::Path marks;
-    for (float d = 9.0f; d < L - 9.0f; d += 18.0f)
+    for (float d = 9.0f; d < L - 9.0f; d += 9.0f)
     {
         const float t = d / L;
         if (! std::any_of (exposedRuns.begin(), exposedRuns.end(), [t, L] (CordGeometry::Interval v) { return t - 1.5f / L >= v.enter && t + 1.5f / L <= v.exit; })
             || ! clearOfTicks (geo, cord, t, z, 1.5f * z))
             continue;
-        const auto sm = geo.sampleAtDistance (cord, d);
+        const auto sm = CurveRouter::tickSample (geo, cord, d);
         const yup::Point<float> at = f.project (sm.position), tan (sm.tangent.x, sm.tangent.y), nrm (-tan.getY(), tan.getX());
-        const auto a = nrm * (0.45f * coreW), b = tan * (0.7f * z);
+        const auto a = nrm * (0.5f * coreW), b = tan * (1.5f * z);
         marks.moveTo (at - a - b);
-        marks.lineTo (at + a + b);
+        const auto c0 = at - a + b * 0.2f, c1 = at + a - b * 0.2f;
+        marks.cubicTo (c0, c1.getX(), c1.getY(), (at + a + b).getX(), (at + a + b).getY());
     }
     if (marks.isEmpty())
         return;
     const bool dark = theme::mode() != theme::Mode::light;
-    emit (marks, mix (f.colors.audio, yup::Color (dark ? lookOf().jacketDark : lookOf().jacketLight), 0.55f),
-          std::max (1.0f / std::max (0.5f, f.displayScale), 0.6f * s), yup::StrokeCap::Butt);
+    emit (marks, mix (colour, yup::Color (dark ? lookOf().jacketDark : lookOf().jacketLight), 0.4f),
+          std::max (1.0f / std::max (0.5f, f.displayScale), 1.1f * s), yup::StrokeCap::Butt);
 }
 
 yup::Path JellybeanBiome::keyCapShape (yup::Rectangle<float> r) const

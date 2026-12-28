@@ -1,8 +1,8 @@
 // TubaRig Biomes, Step 6B: the Black Tide body (build/biome-evidence/step6-codex-glass-specs.md §9).
 // A long smoked optical slide with two diagonally opposed soft corners (top-left and bottom-right
 // 9 u, the others 2 u): thin transparent skirts, a protected face coat over the whole text band
-// (y 5 .. h - 4, x 3 .. w - 3; 0.84 Light / 0.94 Dark, never a highlight over it), a 3 u bevel, a
-// cool sheen above the band, a short feathered glint, the audio-coloured bounce under the belly
+// (y 5 .. h - 4, x 3 .. w - 3; 0.84 Light / 0.94 Dark, never a highlight over it), a 2 u bevel, a
+// cool sheen above the band, a long soft glint, the audio-coloured bounce welling from the belly
 // and, close up, a narrow violet crescent on the right edge.
 //
 // The app stamps this drawing in three parts (part 1: the left 18 u, 2: an 8 u middle it
@@ -94,13 +94,14 @@ drawing BlackTideFace {
                        fillGradient: linearGradient (colors.white.withAlpha (palette.dark ? 0.16 : 0.42), point (0, 0),
                                                      colors.white.withAlpha (0), point (0, 5 * z)); }
 
-                // 4. The bounce: a thin luminous strip just inside the lower rim
-                rect { visible: lit >= 1; bounds: rect (9 * z, h - 3 * z, max (0, w - 18 * z), 2 * z);
-                       fill: palette.audio.withAlpha (palette.dark ? 0.42 : 0.27); feather: 2 * z; }
+                // 4. The bounce: light welling up from the belly
+                rect { visible: lit >= 1; bounds: rect (0, h - 7 * z, w, 7 * z);
+                       fillGradient: linearGradient (palette.audio.withAlpha (0), point (0, h - 7 * z),
+                                                     palette.audio.withAlpha (palette.dark ? 0.4 : 0.26), point (0, h)); }
 
-                // 5. One short specular streak at the upper left
-                ellipse { bounds: rect (9 * z, 1.6 * z, 9 * z, 1.8 * z);
-                          fill: colors.white.withAlpha (palette.dark ? 0.55 : 0.8); feather: 1.2 * z; }
+                // 5. One long soft specular streak at the upper left
+                ellipse { bounds: rect (5 * z, 2 * z, 12 * z, 1.6 * z);
+                          fill: colors.white.withAlpha (palette.dark ? 0.32 : 0.7); feather: 1.4 * z; }
 
                 // 6. Close up: the second reflection, a narrow violet crescent on the right edge
                 path { visible: lit >= 2;
@@ -110,20 +111,19 @@ drawing BlackTideFace {
                        fill: palette.mod.withAlpha (palette.dark ? 0.6 : 0.45); }
             }
 
-            // 7. The 3 u translucent bevel inside the rim (clear of the band)
+            // 7. The 2 u translucent bevel inside the rim (clear of the band)
             rect { visible: lit >= 1; bounds: rect (0, 0, w, h);
                    topLeftRadius: big; topRightRadius: small; bottomLeftRadius: small; bottomRightRadius: big;
-                   fill: none; strokeWidth: 3 * z; strokePosition: inside;
-                   strokeGradient: linearGradient (colors.white.withAlpha (palette.dark ? 0.18 : 0.4), point (0, 0),
-                                                   palette.audio.withAlpha (palette.dark ? 0.14 : 0.1), point (0, h)); }
+                   fill: none; strokeWidth: 2 * z; strokePosition: inside;
+                   strokeGradient: linearGradient (colors.white.withAlpha (palette.dark ? 0.1 : 0.32), point (0, 0),
+                                                   palette.audio.withAlpha (palette.dark ? 0.12 : 0.1), point (0, h)); }
 
             // ==== Tool sheet only: what the app paints natively (rim, top rim, states, sockets)
             rect { visible: sheet; bounds: rect (0, 0, w, h);
                    topLeftRadius: big; topRightRadius: small; bottomLeftRadius: small; bottomRightRadius: big;
                    fill: none; stroke: palette.edge; strokeWidth: max (px, z); strokePosition: inside; }
             path { visible: sheet;
-                   data: path ().moveTo (7 * z, 0.9 * z).lineTo (0.72 * w - 2 * z, 0.9 * z)
-                                .moveTo (0.72 * w + 2 * z, 0.9 * z).lineTo (w - 2 * z, 0.9 * z);
+                   data: path ().moveTo (7 * z, 0.9 * z).lineTo (w - 2 * z, 0.9 * z);
                    fill: none; strokeWidth: max (1, z); cap: butt;
                    strokeGradient: linearGradient (colors.white.withAlpha (0.95), point (7 * z, 0), palette.audio, point (w - 2 * z, 0))
                                        .withStop (colors.white.withAlpha (0.8), 0.35); }

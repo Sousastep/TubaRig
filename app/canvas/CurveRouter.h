@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "CordGeometry.h"
+#include "RouteCurve.h"
 
 namespace tubarig
 {
@@ -11,10 +12,10 @@ public:
     using Box = CordGeometry::Box;
     using Cord = CordGeometry::Cord;
     enum class Mode { rope, liquidGlass, pipe };
-    static constexpr int maxSegments = 15;
+    static constexpr int maxSegments = 40;
 
     explicit CurveRouter (Mode modeIn) : mode (modeIn) {}
-    // Average across a join for tick normals without moving the hit-tested center.
+    // Position and direction on the painted curve (RouteCurve.h), not on its chord.
     static RouteSample tickSample (const CordGeometry&, int cord, float distance) noexcept;
     void rebuild (std::span<const Box>, std::span<const Cord>, std::span<CordRoute>) override;
     void updateBoxes (std::span<const Box>, std::span<const Cord>, std::span<const int>,

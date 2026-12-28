@@ -63,6 +63,7 @@
 #include <set>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace tubarig
@@ -113,18 +114,43 @@ struct GamepadRateStats
 };
 
 //==============================================================================
-/** The toolbar's View button: its left third goes to the previous view, its right third to the
-    next (rig, bindings, visuals, perform), its middle toggles Split view (rig and bindings side by
-    side). A blue bar under the button sits under the quarter of the view shown (under the first two
-    in Split view); dim < and > mark the sides. */
-class ViewButton final : public yup::TextButton
+/** A toolbar button in three parts: its left third steps back, its right third steps on (dim < and >
+    mark them), and its middle does the button's own thing. */
+class StepButton : public yup::TextButton
 {
 public:
-    enum class Region { previous, split, next };
+    enum class Region { previous, middle, next };
 
-    /** Where the last press landed. */
-    Region lastRegion() const noexcept { return region; }
+    /** Where the press that caused this click landed. A click from the keyboard is the middle. */
+    Region takeRegion() noexcept { return std::exchange (region, Region::middle); }
 
+    void mouseDown (const yup::MouseEvent& e) override
+    {
+        const float x = e.getPosition().getX() / std::max (1.0f, getWidth());
+        region = x < 1.0f / 3.0f ? Region::previous : x > 2.0f / 3.0f ? Region::next : Region::middle;
+        yup::TextButton::mouseDown (e);
+    }
+
+protected:
+    void paintButton (yup::Graphics& g) override
+    {
+        yup::TextButton::paintButton (g);
+        g.setFillColor (tubarig::theme::colors.dim);
+        const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (11.0f);
+        g.fillFittedText ("<", font, { 3.0f, 0.0f, 10.0f, getHeight() }, yup::Justification::centerLeft);
+        g.fillFittedText (">", font, { getWidth() - 13.0f, 0.0f, 10.0f, getHeight() }, yup::Justification::centerRight);
+    }
+
+private:
+    Region region = Region::middle;
+};
+
+/** The toolbar's View button: its sides step through the views (rig, bindings, visuals, perform),
+    its middle toggles Split view (rig and bindings side by side). A blue bar under the button sits
+    under the quarter of the view shown (under the first two in Split view). */
+class ViewButton final : public StepButton
+{
+public:
     /** Quarters lit: rig 0, bindings 1, visuals 2, perform 3; split lights 0 and 1. */
     void setIndicator (int first, int count)
     {
@@ -133,29 +159,16 @@ public:
         repaint();
     }
 
-    void mouseDown (const yup::MouseEvent& e) override
-    {
-        const float x = e.getPosition().getX() / std::max (1.0f, getWidth());
-        region = x < 1.0f / 3.0f ? Region::previous : x > 2.0f / 3.0f ? Region::next : Region::split;
-        yup::TextButton::mouseDown (e);
-    }
-
 protected:
     void paintButton (yup::Graphics& g) override
     {
-        yup::TextButton::paintButton (g);
-        const auto& colors = tubarig::theme::colors;
+        StepButton::paintButton (g);
         const float quarter = getWidth() / 4.0f;
-        g.setFillColor (colors.blue);
+        g.setFillColor (tubarig::theme::colors.blue);
         g.fillRect (quarter * static_cast<float> (litFirst) + 4.0f, getHeight() - 4.0f, quarter * static_cast<float> (litCount) - 8.0f, 3.0f);
-        g.setFillColor (colors.dim);
-        const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (11.0f);
-        g.fillFittedText ("<", font, { 3.0f, 0.0f, 10.0f, getHeight() }, yup::Justification::centerLeft);
-        g.fillFittedText (">", font, { getWidth() - 13.0f, 0.0f, 10.0f, getHeight() }, yup::Justification::centerRight);
     }
 
 private:
-    Region region = Region::next;
     int litFirst = 0, litCount = 1;
 };
 
@@ -223,11 +236,11 @@ public:
 
         viewButton.onClick = [this]
         {
-            switch (viewButton.lastRegion())
+            switch (viewButton.takeRegion())
             {
-                case ViewButton::Region::previous: showView (static_cast<View> ((static_cast<int> (view) + 3) % 4)); break;
-                case ViewButton::Region::next: showView (static_cast<View> ((static_cast<int> (view) + 1) % 4)); break;
-                case ViewButton::Region::split: setSplit (! split); break;
+                case StepButton::Region::previous: showView (static_cast<View> ((static_cast<int> (view) + 3) % 4)); break;
+                case StepButton::Region::next: showView (static_cast<View> ((static_cast<int> (view) + 1) % 4)); break;
+                case StepButton::Region::middle: setSplit (! split); break;
             }
         };
         addAndMakeVisible (viewButton);
@@ -370,7 +383,15 @@ public:
         updateThemeButton();
         addAndMakeVisible (themeButton);
 
-        biomeButton.onClick = [this] { showBiomeMenu(); };
+        biomeButton.onClick = [this]
+        {
+            switch (biomeButton.takeRegion())
+            {
+                case StepButton::Region::previous: activateBiome (biome::neighbour (biome::active(), -1)); break;
+                case StepButton::Region::next: activateBiome (biome::neighbour (biome::active(), 1)); break;
+                case StepButton::Region::middle: showBiomeMenu(); break;
+            }
+        };
         updateBiomeButton();
         addAndMakeVisible (biomeButton);
         biome::setChangeCallback ([this, alive = SafePointer<yup::Component> (this)]
@@ -1059,7 +1080,7 @@ private:
         return (audio.getEngine().isPowered() ? yup::String() : yup::String ("POWER OFF   ")) + deviceStatus() + "   rig: " + rig.getName() + rigStatus();
     }
 
-    static constexpr float biomeWidth = 126.0f;
+    static constexpr float biomeWidth = 168.0f;
 
     void layoutToolbar (yup::Rectangle<float> bar)
     {
@@ -1815,8 +1836,9 @@ private:
     MidiMonitorView midiMonitor;
     tubarig::TransportBar transportBar;
     View view = View::rig;
-    yup::TextButton powerButton, settingsButton, midiButton, loadButton, saveButton, learnButton, aiButton, themeButton, biomeButton, overflowButton;
+    yup::TextButton powerButton, settingsButton, midiButton, loadButton, saveButton, learnButton, aiButton, themeButton, overflowButton;
     ViewButton viewButton;
+    StepButton biomeButton;
     bool split = false;
     std::optional<View> paletteHelpView;  // Split view: the editor whose palette is pointed at
     int hiddenItems = 0;

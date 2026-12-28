@@ -1,9 +1,9 @@
 // TubaRig Biomes, Step 6B: the Ion Kiln body (build/biome-evidence/step6-codex-glass-specs.md §11).
 // A borosilicate bus bar: an eight-sided slab with 6 u chamfers and 3 u vertical end facets cut
 // yellow-green, thin transparent skirts, a protected face coat over the whole text band (y 5 ..
-// h - 4; 0.84 Light / 0.94 Dark), a second 1 u inner contour inset 2 u that stops at each chamfer,
-// a white 1.5 u upper-left specular, the molten amber furnace edge along the bottom and, close up,
-// a sharp diagonal prism facet along the right.
+// h - 4; 0.84 Light / 0.94 Dark), a second 1 u inner contour inset 3 u that stops at each chamfer,
+// a white upper-left specular just inside the rim, an amber furnace glow rising from the bottom
+// rim and, close up, a sharp diagonal prism facet along the right.
 //
 // The app stamps this drawing in three parts (part 1: the left 18 u, 2: an 8 u middle it
 // stretches, 3: the right 18 u; mx / my: the margins around them) with every count, mask and state
@@ -85,8 +85,9 @@ drawing IonKilnFace {
                 rect { bounds: rect (w - 3 * z, 0, 3 * z, h); fill: palette.audio.withAlpha (palette.dark ? 0.24 : 0.2); }
 
                 // 4. The amber furnace edge along the bottom, with its bounce
-                rect { bounds: rect (c, h - 2 * z, max (0, w - 2 * c), 1.5 * z);
-                       fill: palette.mod.withAlpha (palette.dark ? 0.65 : 0.36); feather: 1 * z; }
+                rect { bounds: rect (0, h - 7 * z, w, 7 * z);
+                       fillGradient: linearGradient (palette.mod.withAlpha (0), point (0, h - 7 * z),
+                                                     palette.mod.withAlpha (palette.dark ? 0.6 : 0.34), point (0, h - 1.5 * z)); }
 
                 // 5. Close up: the sharp diagonal prism facet along the right
                 path { visible: lit >= 2;
@@ -94,15 +95,15 @@ drawing IonKilnFace {
                        fill: colors.white.withAlpha (palette.dark ? 0.16 : 0.35); }
             }
 
-            // 6. The inner contour, inset 2 u, stopping at each chamfer
+            // 6. The inner contour, inset 3 u, stopping at each chamfer
             path { visible: lit >= 1;
-                   data: path ().moveTo (c, 2 * z).lineTo (w - c, 2 * z).moveTo (c, h - 2 * z).lineTo (w - c, h - 2 * z)
-                                .moveTo (2 * z, c).lineTo (2 * z, h - c).moveTo (w - 2 * z, c).lineTo (w - 2 * z, h - c);
+                   data: path ().moveTo (c, 3 * z).lineTo (w - c, 3 * z).moveTo (c, h - 3 * z).lineTo (w - c, h - 3 * z)
+                                .moveTo (3 * z, c).lineTo (3 * z, h - c).moveTo (w - 3 * z, c).lineTo (w - 3 * z, h - c);
                    fill: none; stroke: palette.edge.withAlpha (0.5); strokeWidth: max (px, 0.5 * z); cap: butt; }
 
-            // 7. The white 1.5 u upper-left specular
-            path { data: path ().moveTo (1.2 * z, c + 2 * z).lineTo (1.2 * z, c - 0.5 * z).lineTo (c - 0.5 * z, 1.2 * z).lineTo (c + 9 * z, 1.2 * z);
-                   fill: none; stroke: colors.white.withAlpha (palette.dark ? 0.7 : 0.9); strokeWidth: 1.5 * z; cap: butt; join: miter; }
+            // 7. The white 1 u upper-left specular, just inside the rim
+            path { data: path ().moveTo (2.8 * z, c + 5 * z).lineTo (2.8 * z, c + z).lineTo (c + z, 2.8 * z).lineTo (c + 11 * z, 2.8 * z);
+                   fill: none; stroke: colors.white.withAlpha (palette.dark ? 0.7 : 0.9); strokeWidth: z; cap: butt; join: miter; }
 
             // ==== Tool sheet only: the rim the app paints natively
             path { visible: sheet; data: slab; fill: none; stroke: palette.edge; strokeWidth: max (px, min (2 * z, 3.2)); strokePosition: inside; join: miter; }

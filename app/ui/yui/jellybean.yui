@@ -1,8 +1,8 @@
 // TubaRig Biomes, Step 6B: the Jellybean body (build/biome-evidence/step6-codex-glass-specs.md §10).
 // A squat lentil with enormous domed ends (a stadium, r = h / 2) in raspberry jelly or peach milk
 // glass: thin transparent skirts, a protected face coat over the whole text band (y 5 .. h - 4;
-// 0.84 Light / 0.94 Dark), a broad white-to-clear reflection clipped to the top 4 u, one short
-// white oval on the left end (and close up a pinprick, both inside the 18 u pad), a radial apricot
+// 0.84 Light / 0.94 Dark), a broad white-to-clear reflection clipped to the top 4 u, one curved
+// gloss stroke following the left dome (inside the 18 u pad), a soft radial apricot
 // foot on the right and a raspberry meniscus 3 u high along the bottom.
 //
 // The app stamps this drawing in three parts (part 1: the left 18 u, 2: an 8 u middle it
@@ -92,13 +92,13 @@ drawing JellybeanFace {
                 clip {
                     bounds: rect (w - 18 * z, 0, 18 * z, h);
                     rect { visible: lit >= 1; bounds: rect (w - 18 * z, 0, 18 * z, h);
-                           fillGradient: radialGradient (apricot.withAlpha (palette.dark ? 0.45 : 0.32), point (w - 9 * z, h - 4 * z),
-                                                         apricot.withAlpha (0), 11 * z); }
+                           fillGradient: radialGradient (apricot.withAlpha (palette.dark ? 0.3 : 0.26), point (w - 4 * z, h - 7 * z),
+                                                         apricot.withAlpha (0), 14 * z); }
                 }
 
-                // 6. One short white oval on the left end, and close up a pinprick
-                ellipse { bounds: rect (5.6 * z, 6.4 * z, 6 * z, 2.8 * z); fill: colors.white.withAlpha (palette.dark ? 0.75 : 0.9); feather: 0.4 * z; }
-                circle { visible: lit >= 2; center: point (13.7 * z, 5.7 * z); radius: 0.7 * z; fill: colors.white.withAlpha (palette.dark ? 0.75 : 0.9); }
+                // 6. The gloss: one soft white stroke bent round the left dome
+                path { data: path ().moveTo (5.2 * z, 13 * z).quadTo (14 * z, 4.6 * z, 6.9 * z, 6.3 * z);
+                       fill: none; stroke: colors.white.withAlpha (palette.dark ? 0.7 : 0.95); strokeWidth: 2 * z; cap: round; feather: 0.6 * z; }
             }
 
             // ==== Tool sheet only: the rim the app paints natively

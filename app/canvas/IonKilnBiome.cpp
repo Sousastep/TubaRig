@@ -20,7 +20,8 @@ const GlassLook& IonKilnBiome::lookOf() noexcept
         GlassLook::Shadow { 24.0f, 20.0f, 4.0f, 13.0f, 0.66f, 0.31f },
         7.0f, 4.5f, 0.8f, 10.0f, 0.13f,
         0xff2a312au, 0xff38433au,
-        0.52f, 1.0f, 6.0f, 0.0f
+        0.52f, 1.0f, 6.0f, 0.0f,
+        0.0f, 2
     };
     return look;
 }
@@ -70,7 +71,7 @@ void IonKilnBiome::paintFloor (const BiomeFrame& f, const CanvasViewport& view) 
 
 void IonKilnBiome::paintOpticsNative (const BiomeFrame& f, yup::Rectangle<float> r, int lod) const
 {
-    // Native copy of ion_kiln.yui: the inner contour (inset 2 u, stopping at each chamfer), the
+    // Native copy of ion_kiln.yui: the inner contour (inset 3 u, stopping at each chamfer), the
     // lime cut ends, the upper-left specular, the amber furnace edge and, close up, the prism facet
     auto& g = f.g;
     const auto& c = f.colors;
@@ -88,7 +89,7 @@ void IonKilnBiome::paintOpticsNative (const BiomeFrame& f, yup::Rectangle<float>
     if (lod >= 1)
     {
         yup::Path inner;
-        const float i = 2.0f * z;
+        const float i = 3.0f * z;
         inner.moveTo (x0 + ch, y0 + i); inner.lineTo (x1 - ch, y0 + i);
         inner.moveTo (x0 + ch, y1 - i); inner.lineTo (x1 - ch, y1 - i);
         inner.moveTo (x0 + i, y0 + ch); inner.lineTo (x0 + i, y1 - ch);
@@ -98,18 +99,19 @@ void IonKilnBiome::paintOpticsNative (const BiomeFrame& f, yup::Rectangle<float>
         g.strokePath (inner);
     }
     yup::Path spec;
-    spec.moveTo (x0 + 1.2f * z, y0 + ch + 2.0f * z);
-    spec.lineTo (x0 + 1.2f * z, y0 + ch - 0.5f * z);
-    spec.lineTo (x0 + ch - 0.5f * z, y0 + 1.2f * z);
-    spec.lineTo (x0 + ch + 9.0f * z, y0 + 1.2f * z);
+    spec.moveTo (x0 + 2.8f * z, y0 + ch + 5.0f * z);
+    spec.lineTo (x0 + 2.8f * z, y0 + ch + 1.0f * z);
+    spec.lineTo (x0 + ch + 1.0f * z, y0 + 2.8f * z);
+    spec.lineTo (x0 + ch + 11.0f * z, y0 + 2.8f * z);
     g.setStrokeColor (yup::Color (0xffffffffu).withAlpha (dark ? 0.7f : 0.9f));
-    g.setStrokeWidth (1.5f * z);
+    g.setStrokeWidth (1.0f * z);
     g.strokePath (spec);
     {
         const auto saved = g.saveState();
-        g.setFeather (1.0f * z);
-        g.setFillColor (c.mod.withAlpha (dark ? 0.65f : 0.36f));
-        g.fillRect (x0 + ch, y1 - 2.0f * z, r.getWidth() - 2.0f * ch, 1.5f * z);
+        g.setClipPath (silhouette (r, z, 0.0f));
+        const float top = y1 - 7.0f * z;
+        g.setFillColorGradient (yup::ColorGradient (c.mod.withAlpha (0.0f), x0, top, c.mod.withAlpha (dark ? 0.6f : 0.34f), x0, y1 - 1.5f * z));
+        g.fillRect (x0, top, r.getWidth(), 7.0f * z);
     }
     if (lod >= 2)
     {
@@ -157,7 +159,7 @@ void IonKilnBiome::addSocket (const BiomeFrame& f, const BoxPorts::Port& p, bool
 }
 
 void IonKilnBiome::paintCableDetail (const BiomeFrame& f, const CordGeometry& geo, int cord, const std::vector<CordGeometry::Interval>& exposedRuns,
-                                     float jacketW, float, float s) const
+                                     float jacketW, float, float s, yup::Color) const
 {
     // A transverse ferrule at each end of a long straight crossbar (never on short bends or beside
     // the latency ticks)
@@ -178,7 +180,7 @@ void IonKilnBiome::paintCableDetail (const BiomeFrame& f, const CordGeometry& ge
             if (! std::any_of (exposedRuns.begin(), exposedRuns.end(), [t, L] (CordGeometry::Interval v) { return t - 2.0f / L >= v.enter && t + 2.0f / L <= v.exit; })
                 || ! clearOfTicks (geo, cord, t, z, 3.0f * z))
                 continue;
-            const auto sm = geo.sampleAtDistance (cord, d);
+            const auto sm = CurveRouter::tickSample (geo, cord, d);
             const yup::Point<float> at = f.project (sm.position), nrm (-sm.tangent.y, sm.tangent.x);
             const float half = 0.5f * jacketW + 1.0f;
             bands.moveTo (at - nrm * half);

@@ -6,6 +6,7 @@
 // phase with the outlet, the check / cross drop marker and a port's highlight area.
 
 #include "app/canvas/CanvasBiome.h"
+#include "app/canvas/RouteCurve.h"
 
 #include <algorithm>
 #include <cmath>
@@ -388,8 +389,18 @@ void paintOverlay (const BiomeFrame& f, const OverlayState& o, const yup::Font& 
             // the end not yet on a port)
             yup::Path p;
             p.moveTo (f.project (o.wireRoute->points.front().position));
-            for (std::size_t k = 1; k < o.wireRoute->points.size(); ++k)
-                p.lineTo (f.project (o.wireRoute->points[k].position));
+            for (std::size_t k = 0; k + 1 < o.wireRoute->points.size(); ++k)
+            {
+                const auto curve = routeCurve (*o.wireRoute, k);
+                const auto end = f.project (curve.b);
+                if (curve.isStraight (0.001f))
+                    p.lineTo (end);
+                else
+                {
+                    const auto c0 = f.project (curve.c0), c1 = f.project (curve.c1);
+                    p.cubicTo (c0, c1.getX(), c1.getY(), end.getX(), end.getY());
+                }
+            }
             g.setStrokeJoin (yup::StrokeJoin::Round);
             g.strokePath (p);
             g.setStrokeJoin (yup::StrokeJoin::Miter);

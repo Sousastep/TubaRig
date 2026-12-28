@@ -17,7 +17,9 @@ namespace tubarig
 class CordRouteProvider;
 struct CordPoint { float x, y; };
 struct CordRect { float x, y, width, height; };
-struct RoutePoint { CordPoint position; float distance = 0.0f; };
+/** `tangent`: the unit direction of a curved route here ({} for a corner of a straight one); see
+    RouteCurve.h. */
+struct RoutePoint { CordPoint position; float distance = 0.0f; CordPoint tangent {}; };
 struct CordRoute
 {
     std::vector<RoutePoint> points;

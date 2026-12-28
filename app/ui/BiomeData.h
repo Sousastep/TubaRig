@@ -59,6 +59,22 @@ inline constexpr bool available (Id id) noexcept
     return false;
 }
 
+/** The available biome `step` places on from `id` in registry order, wrapping round at the ends. */
+inline constexpr Id neighbour (Id id, int step) noexcept
+{
+    constexpr int count = static_cast<int> (registry.size());
+    int at = 0;
+    for (int i = 0; i < count; ++i)
+        if (registry[static_cast<std::size_t> (i)].id == id)
+            at = i;
+    const int direction = step < 0 ? count - 1 : 1;
+    for (int left = step < 0 ? -step : step; left > 0; --left)
+        do
+            at = (at + direction) % count;
+        while (! registry[static_cast<std::size_t> (at)].available);
+    return registry[static_cast<std::size_t> (at)].id;
+}
+
 inline constexpr Id resolveAvailable (Id id) noexcept { return available (id) ? id : Id::pd; }
 
 /** The three floating glass biomes (step6-codex-glass-specs.md): native box shadows, translucent

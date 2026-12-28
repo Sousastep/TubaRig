@@ -109,7 +109,11 @@ TEST_P (CurveRouterTest, CrossingPickOcclusionAndIncrementalParity)
     g.rebuild (boxes, wires, 4, &router);
     ASSERT_EQ (g.crossingCount(), 1u);
     const auto& path = g.runs()[0];
-    EXPECT_NEAR (g.sampleAtDistance (0, path.crossings.front().t * path.length).position.x, 93.f, .001f);
+    const auto onA = g.sampleAtDistance (0, path.crossings.front().t * path.length).position;
+    const auto onB = g.sampleAtDistance (1, g.runs()[1].crossings.front().t * g.runs()[1].length).position;
+    EXPECT_NEAR (onA.x, onB.x, .01f);
+    EXPECT_NEAR (onA.y, onB.y, .01f);
+    EXPECT_NEAR (onA.x, 93.f, 7.f);  // a filament may sway off the vertical
     const auto at = g.sampleAtDistance (0, .29f * path.length).position;
     EXPECT_EQ (g.nearestCord (at, .1f, 0), 0);
     EXPECT_NE (g.nearestCord ({ at.x, at.x * .5f }, .5f, 0), 0);
@@ -188,7 +192,7 @@ TEST (CurveShapes, HangingSlackAndSharedPortFans)
     EXPECT_LT (g.route (1)->bounds.x, 0);
     EXPECT_GT (g.route (0)->bounds.width, 0);
     g.updateBoxes ({ pin ("c", 150, 150) }, &router);
-    const auto a = g.route (0)->points[4].position, b = g.route (1)->points[4].position;
+    const auto a = g.sampleAtDistance (0, .5f * g.route (0)->length).position, b = g.sampleAtDistance (1, .5f * g.route (1)->length).position;
     EXPECT_GT (std::abs ((a.x - b.x) - (a.y - b.y)), 7.f);
 }
 
@@ -220,6 +224,65 @@ TEST (CurveShapes, InflectionReturnAndElbows)
     samePoint (r.points[6].position, { 24, 80 });
     samePoint (r.points[7].position, { 216, 80 });
     samePoint (r.points[12].position, { 240, 104 });
+}
+// What a cable looks like: the painted cubics have no corners, and picking (on the chords) follows
+// them to well under a canvas unit.
+TEST_P (CurveRouterTest, PaintedCurveHasNoCornersAndStaysOnItsChords)
+{
+    const CurveRouter router (GetParam());
+    CordRoute r;
+    for (float x : { -700.f, -130.f, -30.f, 0.f, 12.f, 90.f, 345.f, 900.f })
+        for (float y : { -140.f, 23.f, 60.f, 210.f, 640.f })
+        {
+            SCOPED_TRACE (testing::Message() << x << "," << y);
+            router.preview ({}, {}, { -1, 0, -1, 0, { 310, 95 }, { 310 + x, 95 + y } }, r);
+            ASSERT_GE (r.points.size(), 2u);
+            for (std::size_t k = 0; k + 1 < r.points.size(); ++k)
+            {
+                const auto c = routeCurve (r, k);
+                samePoint (c.a, r.points[k].position);
+                samePoint (c.b, r.points[k + 1].position);
+                if (k > 0)
+                {
+                    const auto in = routeCurve (r, k - 1).direction (1), out = c.direction (0);
+                    EXPECT_GT (in.x * out.x + in.y * out.y, .9999f);
+                }
+                const float dx = c.b.x - c.a.x, dy = c.b.y - c.a.y, len = std::hypot (dx, dy);
+                for (float t : { .25f, .5f, .75f })
+                {
+                    const auto p = c.at (t);
+                    EXPECT_LT (std::abs ((p.x - c.a.x) * dy - (p.y - c.a.y) * dx) / len, .7f);
+                }
+            }
+        }
+}
+
+TEST (RouteCurves, ArcsPartsAndCorners)
+{
+    // An 18 degree arc of radius 100 stays on its circle
+    const auto on = [] (float a) { return CordPoint { 100 * std::cos (a), 100 * std::sin (a) }; };
+    const auto along = [] (float a) { return CordPoint { -std::sin (a), std::cos (a) }; };
+    const float turn = std::numbers::pi_v<float> / 10;
+    const auto arc = RouteCurve::through (on (0), along (0), on (turn), along (turn));
+    for (float t : { .2f, .5f, .9f })
+        EXPECT_NEAR (std::hypot (arc.at (t).x, arc.at (t).y), 100.f, .001f);
+    const auto part = arc.part (.25f, .75f);
+    EXPECT_NEAR (part.a.x, arc.at (.25f).x, .001f);
+    EXPECT_NEAR (part.b.y, arc.at (.75f).y, .001f);
+    EXPECT_NEAR (part.at (.5f).x, arc.at (.5f).x, .001f);
+    EXPECT_NEAR (part.at (.5f).y, arc.at (.5f).y, .001f);
+    EXPECT_FALSE (arc.isStraight (.001f));
+    EXPECT_TRUE (RouteCurve::through ({ 3, 4 }, {}, { 90, 17 }, {}).isStraight (.001f));  // a route without tangents
+}
+
+TEST (CurveShapes, PipesOfOneSocketRunSideBySide)
+{
+    CurveRouter tube (Mode::pipe);
+    G g;
+    g.rebuild ({ pin ("a", 0, 0), pin ("b", 200, 160), pin ("c", 320, 160) },
+               { { "a", 0, "b", 0 }, { "a", 0, "c", 0 } }, 4, &tube);
+    const auto bar = [&] (int cord) { return g.sampleAtDistance (cord, .5f * g.route (cord)->length).position.y; };
+    EXPECT_GT (std::abs (bar (0) - bar (1)), 6.f);
 }
 } // namespace
 } // namespace tubarig
