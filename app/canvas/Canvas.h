@@ -152,8 +152,8 @@ public:
     /** The selected boxes (in the canvas's order) and their bounds in canvas units. */
     std::vector<std::pair<std::string, yup::Rectangle<float>>> getSelectedBounds() const;
 
-    /** What the selected boxes say ("Drum Delay JB"), a line each, from top to bottom ("": none
-        selected). Cmd+C puts it on the system clipboard, beside the editor's copy of the blocks. */
+    /** What the selected boxes say ("Drum Delay JB"), from top to bottom, as Markdown code
+        (copytext::markdown; "": none selected). Cmd+C puts it on the system clipboard, beside the editor's copy of the blocks. */
     yup::String getSelectionText() const;
 
     /** The box under the resting pointer, for the editors' hover help: "" while a box is

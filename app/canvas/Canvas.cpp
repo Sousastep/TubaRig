@@ -3,6 +3,7 @@
 // Zoom/pan maths, hit tests and the wire-drag state machine are adapted from YUP's
 // AudioGraphComponent (modules/yup_audio_gui/graph, ISC licence, (c) kunitoki).
 #include "Canvas.h"
+#include "app/canvas/CopyText.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 #include "engine/graph/Arrange.h"
@@ -569,10 +570,10 @@ yup::String Canvas::getSelectionText() const
     {
         return a->pos.getY() != b->pos.getY() ? a->pos.getY() < b->pos.getY() : a->pos.getX() < b->pos.getX();
     });
-    yup::String t;
+    std::vector<yup::String> names;
     for (const auto* b : chosen)
-        t << (t.isEmpty() ? "" : "\n") << b->heading() << (b->variant.isEmpty() ? yup::String() : " " + b->variant);
-    return t;
+        names.push_back (b->heading() + (b->variant.isEmpty() ? yup::String() : " " + b->variant));
+    return copytext::markdown (names);
 }
 
 void Canvas::setTooltipPort (std::optional<PortHit> port, yup::Point<float> at)

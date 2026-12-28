@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Headless checks of the UI's pure helpers: the saved window bounds, the inspector's typed
 // values and the canvas's reveal-on-Learn pan.
+#include "app/canvas/CopyText.h"
 #include "app/ui/CaptureSettings.h"
 #include "app/ui/Flash.h"
 #include "app/ui/WindowBounds.h"
@@ -188,6 +189,13 @@ TEST (CanvasReveal, PansJustEnough)
     EXPECT_EQ (shift ({ -500.0f, 700.0f, 160.0f, 20.0f }), (arrange::Pos { 530.0f, -150.0f })); // off left and bottom
     EXPECT_EQ (shift ({ 10.0f, 590.0f, 160.0f, 20.0f }), (arrange::Pos { 20.0f, -40.0f }));    // within the margin
     EXPECT_EQ (shift ({ 100.0f, 100.0f, 2000.0f, 20.0f }), (arrange::Pos { -70.0f, 0.0f }));   // wider than the view: left edge at the margin
+}
+
+TEST (CanvasCopyText, NamesAsMarkdownCode)
+{
+    EXPECT_EQ (copytext::markdown ({}), yup::String());
+    EXPECT_EQ (copytext::markdown ({ "Drum Delay JB" }), yup::String ("`Drum Delay JB`"));
+    EXPECT_EQ (copytext::markdown ({ "Delay JB", "Reverb Plate" }), yup::String ("\n```\nDelay JB\nReverb Plate\n```\n"));
 }
 
 TEST (CanvasEdgeScroll, MovesThePageTowardWhatThePointerNears)
