@@ -3,7 +3,7 @@
 
 // The smooth curve through a CordRoute's points. Picking, crossings and occlusions work on the
 // chords; painting draws one cubic per chord, through the same points with the route's own tangents,
-// so a cable has no corners at any zoom. A point without a tangent (Loom's and Mecha HUD's corners)
+// so a cable has no corners at any zoom. A point without a tangent (LoomRouter's corners)
 // joins straight. No yup_gui here.
 
 #include "app/canvas/CordGeometry.h"

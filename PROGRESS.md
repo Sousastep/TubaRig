@@ -637,3 +637,18 @@ Start of rebuilding SousaFX's bindings and effects from `~/Documents/SousaFX-rnb
 **Gotchas.**
 - It needs 4 taps to trim anything; with 2 or 3 it is the plain mean (the patch gives no tempo until something is left to average).
 - It averages the last `max_taps` (at most 16); the patch keeps up to 256. The toolbar's Tap still uses the plain mean.
+
+## Loom paths for Cyberdeck and Callout, and wraparound cables — 2026-12-28
+
+**Built.**
+- Cyberdeck and Callout use `LoomRouter`: lanes bundled from shared outlets, the strand chooser, routed drag previews. The painting helpers the four routed biomes share are in `app/canvas/RoutePaint.h`.
+- A cable whose inlet is more than 12 u above its outlet wraps around: down out of the outlet, up beside the boxes, over and down into the inlet (`routeWraps` in `LoomRouter.cpp`). It takes the shortest way that avoids other boxes, and wraparounds keep a lane apart. In Loom, Mecha HUD, Cyberdeck and Callout; the preview while dragging does the same.
+
+**Checked.** As the VFX Send entry above, plus `canvas-fps`. New: `LoomRouter.UpwardCordsWrapAround`, `WrapsGoRoundOtherBoxes`, `WrapsKeepApartAndPreviewsMatch`. Captures of both biomes (Light, Dark, High Contrast) and of a patch with upward cables looked at. Debug paint, 64-box Bindings: Cyberdeck `4.33 ms`, Callout `4.37 ms`, Loom `7.52 ms`, all 60 fps, also while zooming (≤ 7.7 ms).
+
+**Try.** In Mecha HUD, wire a low box's outlet to the inlet of a box above it, then drag either box about.
+
+**Gotchas.**
+- All wraparounds are routed again whenever a box moves: one can take or free another's lane.
+- They don't look at the downward lanes, so one can run close along a bundle.
+- PD, Drafting, Underpass, Cut Paper, Night Garden and the `CurveRouter` biomes still draw upward cables as before.

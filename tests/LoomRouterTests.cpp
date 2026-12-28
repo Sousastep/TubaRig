@@ -228,8 +228,9 @@ TEST (LoomRouter, StraightExceptionsAndPreview)
                  { "lone", 0, "up", 0 }, { "up", 0, "lone", 0 } }, 4, &router);
     for (int i = 0; i < 5; ++i)
     {
+        const bool up = i == 0 || i == 3;  // these wrap around
         EXPECT_EQ (g.route (i)->bundle, -1);
-        EXPECT_EQ (g.route (i)->points.size(), 2u);
+        EXPECT_EQ (g.route (i)->points.size() > 2u, up);
     }
     CordRoute preview;
     PendingWire pending { 0, 0, 3, 0 };
@@ -256,6 +257,154 @@ TEST (LoomRouter, StraightExceptionsAndPreview)
     g.updateBoxes ({ terminal ("a", 50, 46) }, &router);
     EXPECT_EQ (g.route (2)->bundle, -1);
     compareRebuild (g);
+}
+
+// Out of the outlet downwards, into the inlet from above, and through neither of its own boxes.
+void checkWrap (const G& g, int i)
+{
+    SCOPED_TRACE (i);
+    const auto& r = *g.route (i);
+    const auto& wire = g.cords()[std::size_t (i)];
+    const auto from = g.boxes()[g.boxIndices().at (wire.from)].bounds, to = g.boxes()[g.boxIndices().at (wire.to)].bounds;
+    EXPECT_EQ (r.bundle, -1);
+    ASSERT_GT (r.points.size(), 4u);
+    const auto& pts = r.points;
+    EXPECT_FLOAT_EQ (pts[1].position.x, pts[0].position.x);
+    EXPECT_GT (pts[1].position.y, pts[0].position.y);
+    EXPECT_FLOAT_EQ (pts[pts.size() - 2].position.x, pts.back().position.x);
+    EXPECT_LT (pts[pts.size() - 2].position.y, pts.back().position.y);
+    for (float d = 1; d < r.length - 1; ++d)
+    {
+        const auto p = g.sampleAtDistance (i, d).position;
+        for (const auto& b : { from, to })
+            EXPECT_FALSE (p.x > b.x && p.x < b.x + b.width && p.y > b.y && p.y < b.y + b.height) << p.x << ", " << p.y;
+    }
+}
+
+// How far two routes run on top of each other, apart from the first `skip` units at either end.
+float shared (const G& g, int i, int j, float skip)
+{
+    float total = 0;
+    const auto &a = *g.route (i), &b = *g.route (j);
+    for (float d = skip; d < a.length - skip; ++d)
+    {
+        const auto p = g.sampleAtDistance (i, d);
+        for (float e = skip; e < b.length - skip; ++e)
+        {
+            const auto q = g.sampleAtDistance (j, e);
+            if (std::hypot (p.position.x - q.position.x, p.position.y - q.position.y) < 1
+                && std::abs (p.tangent.x * q.tangent.x + p.tangent.y * q.tangent.y) > 0.98f)
+            {
+                ++total;
+                break;
+            }
+        }
+    }
+    return total;
+}
+
+TEST (LoomRouter, UpwardCordsWrapAround)
+{
+    LoomRouter router;
+    G g;
+    // As in the report: an outlet at the lower left, an inlet at the upper right, the boxes nearly over each other
+    const G::Box low { "low", { 20, 160, 58, 30 }, 2, 1 }, high { "high", { 76, 20, 42, 30 }, 2, 1 };
+    g.rebuild ({ low, high }, { { "low", 0, "high", 0 } }, 4, &router);
+    checkRoutes (g);
+    checkWrap (g, 0);
+
+    // Beside each other, on the same row: still down, up between them and over
+    const G::Box right { "right", { 200, 160, 58, 30 }, 2, 1 };
+    g.rebuild ({ low, right }, { { "low", 0, "right", 0 } }, 4, &router);
+    checkWrap (g, 0);
+    EXPECT_LT (g.route (0)->bounds.x + g.route (0)->bounds.width, 206);  // no further than the inlet
+    EXPECT_GE (g.route (0)->bounds.x, 24);
+
+    // Straight above, and a box into itself
+    g.rebuild ({ low, { "above", { 20, 20, 58, 30 }, 1, 1 } }, { { "low", 0, "above", 0 }, { "low", 0, "low", 1 } }, 4, &router);
+    checkRoutes (g);
+    checkWrap (g, 0);
+    checkWrap (g, 1);
+
+    // Level, or a little above (tall boxes packed closely overlap): straight, as before
+    for (const float y : { 190.0f, 180.0f })
+    {
+        g.rebuild ({ low, { "level", { 200, y, 58, 30 }, 1, 1 } }, { { "low", 0, "level", 0 } }, 4, &router);
+        EXPECT_EQ (g.route (0)->points.size(), 2u);
+    }
+}
+
+TEST (LoomRouter, WrapsGoRoundOtherBoxes)
+{
+    LoomRouter router;
+    G g;
+    const G::Box low { "low", { 0, 200, 60, 30 }, 1, 1 }, high { "high", { 0, 0, 60, 30 }, 1, 1 };
+    G::Box wall { "wall", { -40, 90, 38, 30 } };
+    g.rebuild ({ low, high, wall }, { { "low", 0, "high", 0 } }, 4, &router);
+    checkWrap (g, 0);
+    EXPECT_TRUE (g.runs()[0].occlusions.empty());
+    EXPECT_GT (g.route (0)->bounds.x + g.route (0)->bounds.width, 60) << "round the right: the wall is on the left";
+    // Walls on both sides: outside one of them
+    wall.bounds = { -60, 90, 180, 30 };
+    g.updateBoxes ({ wall }, &router);
+    compareRebuild (g);
+    checkWrap (g, 0);
+    EXPECT_TRUE (g.runs()[0].occlusions.empty());
+    wall.bounds = { 400, 90, 180, 30 };
+    g.updateBoxes ({ wall }, &router);
+    compareRebuild (g);
+    EXPECT_LT (g.route (0)->bounds.x, 0);
+}
+
+TEST (LoomRouter, WrapsKeepApartAndPreviewsMatch)
+{
+    LoomRouter router;
+    G g;
+    const std::vector<G::Box> boxes { { "low", { 0, 200, 100, 30 }, 1, 3 }, { "a", { 0, 0, 60, 30 }, 2, 1 }, { "b", { 90, 0, 60, 30 }, 2, 1 },
+                                      { "side", { 160, 200, 60, 30 }, 1, 1 }, { "below", { 0, 320, 60, 30 }, 1, 1 } };
+    const std::vector<G::Cord> wires { { "low", 0, "a", 0 }, { "low", 1, "a", 1 }, { "low", 2, "b", 0 }, { "side", 0, "b", 1 },
+                                       { "low", 0, "b", 1 }, { "low", 0, "below", 0 }, { "side", 0, "a", 1 } };
+    g.rebuild (boxes, wires, 4, &router);
+    checkRoutes (g);
+    const std::vector<int> up { 0, 1, 2, 3, 4, 6 };
+    for (int i : up)
+    {
+        checkWrap (g, i);
+        for (int j : up)
+            if (i < j)
+                EXPECT_LT (shared (g, i, j, 26), 3) << i << " and " << j;
+    }
+
+    // While dragging: the path the cord then gets, from either end
+    auto fewer = wires;
+    fewer.pop_back();
+    g.rebuild (boxes, fewer, 4, &router);
+    CordRoute preview;
+    router.preview (g.boxes(), g.cords(), { 3, 0, 1, 1 }, preview);
+    g.rebuild (boxes, wires, 4, &router);
+    ASSERT_EQ (preview.points.size(), g.route (6)->points.size());
+    for (std::size_t k = 0; k < preview.points.size(); ++k)
+        checkPoint (preview.points[k].position, g.route (6)->points[k].position);
+    for (const auto& pending : { PendingWire { 3, 0, -1, 0, {}, { 40, 60 }, true }, PendingWire { -1, 0, 1, 0, { 240, 400 }, {}, false } })
+    {
+        router.preview (g.boxes(), g.cords(), pending, preview);
+        EXPECT_GT (preview.points.size(), 4u);
+        if (pending.toBox < 0)
+            checkPoint (preview.points.back().position, pending.toPos);
+        else
+            checkPoint (preview.points.front().position, pending.fromPos);
+    }
+
+    // Moving boxes one at a time gives what a rebuild gives
+    for (const float dx : { 37.0f, -120.0f, 400.0f })
+        for (const char* id : { "low", "a", "side" })
+        {
+            auto box = g.boxes()[g.boxIndices().at (id)];
+            box.bounds.x += dx;
+            g.updateBoxes ({ box }, &router);
+            compareRebuild (g);
+            checkRoutes (g);
+        }
 }
 
 TEST (LoomRouter, StraightAndRoutedQueries)

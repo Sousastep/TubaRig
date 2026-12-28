@@ -3,7 +3,8 @@
 
 // The Cyberdeck biome (build/biome-evidence/step5-codex-hud-specs.md): a heavy asymmetric
 // plug-in cartridge with left-weighted stepped armor, unequal corner cuts (8 u top right, 4 u
-// bottom left), recessed 9 x 4 u rectangular jacks and straight armored traces. Faces and jacks
+// bottom left), recessed 9 x 4 u rectangular jacks and armored
+// traces on LoomRouter's paths (lanes bundled from shared outlets). Faces and jacks
 // are the `CyberdeckFace` drawing of app/ui/yui/cyberdeck.yui, stamped through YuiStampCache; a
 // native copy of the same artwork paints them when YUI is unavailable or a box has > 30 ports.
 
@@ -11,6 +12,7 @@
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
 #include "app/canvas/CrossingClip.h"
+#include "app/canvas/LoomRouter.h"
 #include "app/canvas/YuiStampCache.h"
 
 #include <vector>
@@ -25,6 +27,7 @@ public:
     /** The background explorer moves on the biome clock. */
     bool isAnimated() const noexcept override { return true; }
 
+    CordRouteProvider* routeProvider() noexcept override { return &router; }
     BoxMetrics boxMetrics() const noexcept override { return { 28.0f, 14.0f, 0.0f, 2.5f, 8.0f }; }
     std::optional<BoxTypography> boxTypography() const noexcept override
     {
@@ -57,6 +60,7 @@ private:
     void paintFaceNative (const BiomeFrame&, const BoxPaintState&) const;
     void paintPortsNative (const BiomeFrame&, const BoxPaintState&, const BoxPorts&) const;
 
+    LoomRouter router;
     std::shared_ptr<YuiStampCache> faces;
     mutable BiomeCritterLayer critter { ecology::CritterKind::cyberLadybug };  // painted first in paintCords
     yup::Font font;
@@ -66,6 +70,7 @@ private:
     mutable biomepaint::CordPass pass;
     mutable yup::Path strokes;
     mutable CrossingScratch clip;
+    mutable std::vector<yup::Point<float>> normals;
 };
 
 } // namespace tubarig

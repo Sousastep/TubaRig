@@ -45,12 +45,6 @@ public:
     {
         return highContrast ? 1.5f : (zoom < 0.75f ? 1.0f : 1.25f);
     }
-    /** At overview (z < 0.75) a thread never fills its lane: at most the projected lane pitch less
-        one physical pixel, so neighbouring strands of a ribbon never fuse. */
-    static float laneCap (float zoom, float px) noexcept
-    {
-        return zoom < 0.75f ? std::max (px, LoomRouter::lanePitch * zoom - px) : 1.0e6f;
-    }
 
 private:
     void syncAppearance (const BiomeFrame&) const;

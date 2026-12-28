@@ -2,6 +2,7 @@
 #include "CalloutBiome.h"
 #include "BiomePaint.h"
 #include "Canvas.h"
+#include "RoutePaint.h"
 #include "app/ui/Theme.h"
 
 #include <algorithm>
@@ -278,32 +279,33 @@ void CalloutBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, con
     const auto& runs = geo.runs();
     const auto& wires = geo.cords();
     const float z = f.zoom, s = strokeScale (z);
+    const float px = 1.0f / std::max (0.5f, f.displayScale);
     const float clearance = crossingClearance (z, f.highContrast);
     const auto& c = f.colors;
     const bool patternMode = f.nonColor || f.highContrast;
 
-    // Straight precision leaders: 2 u audio, 1 u control, 1.25 u mod, 1 u doubled rails, 1.15 u dotted
+    // Precision leaders: 2 u audio, 1 u control, 1.25 u mod, 1 u doubled rails, 1.15 u dotted
     pass.prepare (geo, fb, s, Widths {});
     const std::size_t n = pass.count;
 
     g.setStrokeCap (yup::StrokeCap::Butt);
+    g.setStrokeJoin (yup::StrokeJoin::Round);
     for (const auto i : pass.order)
     {
         const auto& run = runs[i];
         const auto& wire = wires[i];
-        const float len = run.length * z;
-        if (run.length <= 0.0f || len < 0.5f)
+        const auto* route = geo.route (static_cast<int> (i));
+        const float L = run.length, len = L * z;
+        if (route == nullptr || route->points.size() < 2 || L <= 0.0f || len < 0.5f)
             continue;
-        const auto a = f.project (run.a), b = f.project (run.b);
-        const auto u = (b - a) / len;
-        const yup::Point<float> normal (-u.getY(), u.getX());
 
         const bool selected = static_cast<int> (i) == fb.selected;
         const bool traced = static_cast<int> (i) == fb.traced;
         const bool hovered = contains (fb.hoverCords, i);
         const bool allowed = hovered && contains (fb.dropCords, i);
         const bool strong = selected || traced || hovered;
-        const float width = pass.width[i], env = pass.env[i];
+        const float cap = route->bundle >= 0 ? laneCap (z, px) : 1.0e6f;  // parallel lanes never fuse
+        const float width = std::min (pass.width[i], cap), env = pass.env[i];
         const auto base = wire.style == Style::mod ? c.mod : (wire.style == Style::audio ? c.audio : c.control);
         const auto colour = hovered ? (allowed ? c.selection : c.error)
                           : selected ? c.selection
@@ -329,7 +331,7 @@ void CalloutBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, con
                 continue;
             if (pass.rank (geo, cross.other) < pass.rank (geo, i))
             {
-                if (! strong && crossesTicks (geo, i, cross, z))
+                if (! strong && crossesTicksRouted (geo, i, cross, z))
                 {
                     const float half = std::min ((0.5f * pass.env[cross.other] + clearance) / std::max (std::abs (cross.sinAngle), 0.25f), 10.0f) / len;
                     casings.push_back ({ cross.t - half, cross.t + half });
@@ -348,6 +350,9 @@ void CalloutBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, con
         if (drawn.empty())
             continue;
 
+        vertexNormals (*route, normals);
+        const RouteWalk centre { *route, normals, 0.0f, f };
+
         {
             const ScopedCrossingClip clipped (g, clip.masks);
 
@@ -357,7 +362,7 @@ void CalloutBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, con
             {
                 for (const auto v : drawn)
                     if ((v.exit - v.enter) * len >= 0.75f)
-                        addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
+                        centre.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
             }
             else
             {
@@ -367,13 +372,15 @@ void CalloutBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, con
                         const float lo = std::max (k.enter, v.enter) * len;
                         const float hi = std::min (k.exit, v.exit) * len;
                         if (hi - lo >= 0.75f)
-                            addRun (strokes, a, u, lo, hi, nullptr, 0);
+                            centre.run (strokes, lo / z, hi / z, nullptr, 0);
                     }
             }
             if (! strokes.isEmpty())
             {
                 g.setStrokeColor (c.paper);
-                g.setStrokeWidth (env + 2.0f * clearance);
+                // A lifted lane's casing stays inside its own lane, so its neighbours keep their edges
+                const float casing = env + 2.0f * clearance;
+                g.setStrokeWidth (route->bundle >= 0 ? std::min (casing, std::max (width + px, LoomRouter::lanePitch * z)) : casing);
                 g.strokePath (strokes);
             }
 
@@ -387,13 +394,13 @@ void CalloutBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, con
                     continue;
                 if (wire.style == Style::doubled)
                 {
-                    const auto rail = normal * (1.5f * s);
-                    addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
-                    addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                    const float rail = std::min (1.5f * s, std::max (0.5f * px, 0.5f * (cap - width))) / z;
+                    RouteWalk { *route, normals, rail, f }.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
+                    RouteWalk { *route, normals, -rail, f }.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
                 }
                 else
                 {
-                    addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
+                    centre.run (strokes, v.enter * L, v.exit * L, pattern, count);
                 }
             }
             if (! strokes.isEmpty())
@@ -414,13 +421,13 @@ void CalloutBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, con
             g.setStrokeWidth (std::max (1.0f, 0.9f * s));
             if (visible.front().enter <= 1.0e-4f && visible.front().exit * len >= lockDist + 1.0f)
             {
-                const auto pOut = a + u * lockDist;
-                g.strokeLine (pOut + normal * lockHalf, pOut - normal * lockHalf);
+                const auto p = placeOn (f, geo, i, lockDist);
+                g.strokeLine (p.at + p.normal * lockHalf, p.at - p.normal * lockHalf);
             }
             if (visible.back().exit >= 1.0f - 1.0e-4f && visible.back().enter * len <= len - lockDist - 1.0f)
             {
-                const auto pIn = b - u * lockDist;
-                g.strokeLine (pIn + normal * lockHalf, pIn - normal * lockHalf);
+                const auto p = placeOn (f, geo, i, len - lockDist);
+                g.strokeLine (p.at + p.normal * lockHalf, p.at - p.normal * lockHalf);
             }
         }
 
@@ -434,36 +441,16 @@ void CalloutBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, con
                 const float dist = len - (ticks.back + k);
                 if (dist > 0.0f && dist < len && visibleAt (visible, dist / len))
                 {
-                    const auto centre = a + u * dist;
-                    g.strokeLine (centre + normal * ticks.half, centre - normal * ticks.half);
+                    const auto p = placeOn (f, geo, i, dist);
+                    g.strokeLine (p.at + p.normal * ticks.half, p.at - p.normal * ticks.half);
                 }
             }
         }
 
         // Faded marker (static, non-color & HC) and drop check/cross
-        if (wire.faded && ! strong && patternMode && len > 120.0f)
-        {
-            const float rad = 2.5f * s;
-            if (const auto at = nearestVisible (visible, len, 0.5f * len, 2.0f * rad + 4.0f, rad + 2.0f))
-            {
-                const auto m = a + u * *at;
-                g.setFillColor (c.paper);
-                g.fillEllipse (m.getX() - rad, m.getY() - rad, 2.0f * rad, 2.0f * rad);
-                g.setStrokeColor (colour);
-                g.setStrokeWidth (f.highContrast ? 1.25f : 1.0f);
-                g.strokeEllipse (m.getX() - rad, m.getY() - rad, 2.0f * rad, 2.0f * rad);
-            }
-        }
-        if (hovered)
-        {
-            if (const auto at = nearestVisible (visible, len, dropTarget (fb, a, u, len), 4.0f, 5.0f * s))
-            {
-                g.setStrokeColor (colour);
-                g.setStrokeWidth (1.5f);
-                paintCheck (g, a + u * *at + normal * (7.0f * s), 3.5f * s, allowed);
-            }
-        }
+        paintRouteMarkers (f, geo, fb, i, *route, visible, len, s, colour, wire.faded && ! strong && patternMode, hovered, allowed);
     }
+    g.setStrokeJoin (yup::StrokeJoin::Miter);
 }
 
 //==============================================================================

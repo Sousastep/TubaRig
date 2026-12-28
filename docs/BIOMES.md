@@ -52,8 +52,8 @@ and uses crisp geometry and strokes to distinguish roles and crossings.
 | **Night Garden** | `night-garden` | Botanical herbarium: daylight ink-on-vellum in Light mode, restrained nocturnal accents in Dark mode, asymmetric specimen labels, bud/seed sockets, and smoothstep tapered stems. |
 | **Loom** | `loom` | Routed woven ribbons that bundle cords leaving shared outlets into parallel multi-strand tracks with mitred doubled rails, local crossing breaks, and perpendicular latency ticks. |
 | **Mecha HUD** | `mecha-hud` | Cockpit telemetry frames (`30 u` tall, `DIN Condensed Bold`) with floating sight brackets, vernier ticks, clipped jack saddles, and `LoomRouter` harness routing. |
-| **Cyberdeck** | `cyberdeck` | Heavy asymmetric armor cartridges (`28 u` tall, `Menlo Bold`) with unequal chamfers, stepped left spine, transverse status slots, recessed jacks, and straight armored traces. |
-| **Callout** | `callout` | Sculpted sci-fi annotation cards (`32 u` tall, `Futura Medium`) with raised double-stepped header tabs, target-lock socket rings, and straight precision leaders. |
+| **Cyberdeck** | `cyberdeck` | Heavy asymmetric armor cartridges (`28 u` tall, `Menlo Bold`) with unequal chamfers, stepped left spine, transverse status slots, recessed jacks, and armored traces on `LoomRouter` paths. |
+| **Callout** | `callout` | Sculpted sci-fi annotation cards (`32 u` tall, `Futura Medium`) with raised double-stepped header tabs, target-lock socket rings, and precision leaders on `LoomRouter` paths. |
 | **Black Tide** | `black-tide` | Smoked optical glass slides (`30 u` tall, `Optima Bold`) floating over midnight water, with a cyan rim, a violet crescent, round bezels with a hollow iris, and tapering cables that sway like medusa filaments, with fine strands beside the long audio ones. |
 | **Jellybean** | `jellybean` | Glossy raspberry-gel and peach milk-glass lentils (`34 u` tall, `Avenir Next Demi Bold`) with a curved gloss on the left dome, bonded socket ears, candy centres, and gravity-sagging candy ropes (striped close up). |
 | **Ion Kiln** | `ion-kiln` | Chamfered borosilicate bus bars (`32 u` tall, `DIN Alternate Bold`) with an amber furnace glow along the bottom, square-bore collars, and rounded industrial neon pipes. |
@@ -61,7 +61,7 @@ and uses crisp geometry and strokes to distinguish roles and crossings.
 | **Sporeglow** | `sporeglow` | Toadstools lit from within (`34 u` tall, `Trebuchet MS Bold`) over pools of glowing mycelium. Cables are branching hyphae with light travelling along them; only sockets make connections. |
 | **Clearwater** | `clearwater` | Translucent bodies (`34 u` tall, `Avenir Next Demi Bold`) in sunlit turquoise shallows over a moving net of caustics. Cables are currents, and a covered one shows through the water. |
 
-In **Loom** and **Mecha HUD**, clicking near a shared socket opens a keyboard- and pointer-friendly
+In **Loom**, **Mecha HUD**, **Cyberdeck** and **Callout**, clicking near a shared socket opens a keyboard- and pointer-friendly
 **strand chooser** menu so you can pick an individual cord inside a bundled ribbon.
 
 The three **glass** biomes float about a centimetre above the floor: every box casts a soft shadow
@@ -223,7 +223,7 @@ and continuous zoom sweeps.
 
 - Subclass `CanvasBiome` in `app/canvas/<Name>Biome.{h,cpp}`, reusing shared helpers from
   `app/canvas/BiomePaint.h` (`CordPass` caches fan/pitch tables on `CordGeometry::rebuildCount()`).
-- If the biome needs non-straight cord paths (like Loom or Mecha HUD), implement a
+- If the biome needs non-straight cord paths (like Loom, Mecha HUD, Cyberdeck or Callout), implement a
   `CordRouteProvider` and return it from `routeProvider()`.
 - If the biome uses thicker borders, taller/wider boxes, outer stamp bleed, or custom typography
   (like Mecha HUD, Cyberdeck, and Callout), override `boxMetrics()` (`BoxMetrics`) and

@@ -3,6 +3,7 @@
 #include "BiomePaint.h"
 #include "CrossingClip.h"
 #include "Canvas.h"
+#include "RoutePaint.h"
 #include "DraftingBiome.h"
 #include "app/ui/Theme.h"
 
@@ -159,23 +160,23 @@ void CyberdeckBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
     const std::size_t n = pass.count;
 
     g.setStrokeCap (yup::StrokeCap::Butt);
+    g.setStrokeJoin (yup::StrokeJoin::Round);
     for (const auto i : pass.order)
     {
         const auto& run = runs[i];
         const auto& wire = wires[i];
-        const float len = run.length * z;
-        if (run.length <= 0.0f || len < 0.5f)
+        const auto* route = geo.route (static_cast<int> (i));
+        const float L = run.length, len = L * z;
+        if (route == nullptr || route->points.size() < 2 || L <= 0.0f || len < 0.5f)
             continue;
-        const auto a = f.project (run.a), b = f.project (run.b);
-        const auto u = (b - a) / len;
-        const yup::Point<float> normal (-u.getY(), u.getX());
 
         const bool selected = static_cast<int> (i) == fb.selected;
         const bool traced = static_cast<int> (i) == fb.traced;
         const bool hovered = contains (fb.hoverCords, i);
         const bool allowed = hovered && contains (fb.dropCords, i);
         const bool strong = selected || traced || hovered;
-        const float width = pass.width[i], env = pass.env[i];
+        const float cap = route->bundle >= 0 ? laneCap (z, px) : 1.0e6f;  // parallel lanes never fuse
+        const float width = std::min (pass.width[i], cap), env = pass.env[i];
         const auto base = wire.style == Style::mod ? c.mod : (wire.style == Style::audio ? c.audio : c.control);
         const auto colour = hovered ? (allowed ? c.selection : c.error)
                           : selected ? c.selection
@@ -203,7 +204,7 @@ void CyberdeckBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
             if (pass.rank (geo, cross.other) < pass.rank (geo, i))
             {
                 // Upper trace over a lower trace's ticks: local 1 px paper edge across them
-                if (! strong && crossesTicks (geo, i, cross, z))
+                if (! strong && crossesTicksRouted (geo, i, cross, z))
                 {
                     const float sinA = std::max (std::abs (cross.sinAngle), 0.25f);
                     const float half = std::min ((0.5f * pass.env[cross.other] + clearance) / sinA, 10.0f) / len;
@@ -223,6 +224,9 @@ void CyberdeckBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
         if (drawn.empty())
             continue;
 
+        vertexNormals (*route, normals);
+        const RouteWalk centre { *route, normals, 0.0f, f };
+
         {
             const ScopedCrossingClip clipped (g, clip.masks);
 
@@ -231,11 +235,13 @@ void CyberdeckBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
             if (strong)
             {
                 for (const auto v : drawn)
-                    addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
+                    centre.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
                 if (! strokes.isEmpty())
                 {
                     g.setStrokeColor (c.paper);
-                    g.setStrokeWidth (env + 2.0f * std::max (1.5f, clearance));
+                    // A lifted lane's casing stays inside its own lane, so its neighbours keep their edges
+                    const float casing = env + 2.0f * std::max (1.5f, clearance);
+                    g.setStrokeWidth (route->bundle >= 0 ? std::min (casing, std::max (width + px, LoomRouter::lanePitch * z)) : casing);
                     g.strokePath (strokes);
                 }
             }
@@ -243,7 +249,7 @@ void CyberdeckBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
             {
                 for (const auto k : casings)
                     for (const auto v : drawn)
-                        addRun (strokes, a, u, std::max (k.enter, v.enter) * len, std::min (k.exit, v.exit) * len, nullptr, 0);
+                        centre.run (strokes, std::max (k.enter, v.enter) * L, std::min (k.exit, v.exit) * L, nullptr, 0);
                 if (! strokes.isEmpty())
                 {
                     g.setStrokeColor (c.paper);
@@ -260,13 +266,13 @@ void CyberdeckBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
             {
                 if (wire.style == Style::doubled)
                 {
-                    const auto rail = normal * (1.5f * s);
-                    addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
-                    addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                    const float rail = std::min (1.5f * s, std::max (0.5f * px, 0.5f * (cap - width))) / z;
+                    RouteWalk { *route, normals, rail, f }.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
+                    RouteWalk { *route, normals, -rail, f }.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
                 }
                 else
                 {
-                    addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
+                    centre.run (strokes, v.enter * L, v.exit * L, pattern, count);
                 }
             }
             g.setStrokeColor (colour);
@@ -278,14 +284,14 @@ void CyberdeckBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
         if (traced && ! visible.empty() && visible.back().exit >= 1.0f - 1.0e-4f && len >= 10.0f)
         {
             const float back = std::min (6.0f * s, 0.25f * len);
-            const auto centre = b - u * back;
-            const auto diag = (u + normal) * (0.70710678f * 4.5f * s);
+            const auto end = placeOn (f, geo, i, len - back);
+            const auto diag = (end.along + end.normal) * (0.70710678f * 4.5f * s);
             g.setStrokeColor (c.paper);
             g.setStrokeWidth (std::max (2.0f, 1.75f * s) + 2.0f * px);
-            g.strokeLine (centre - diag, centre + diag);
+            g.strokeLine (end.at - diag, end.at + diag);
             g.setStrokeColor (f.highContrast ? c.ink : c.selection);
             g.setStrokeWidth (std::max (1.5f, 1.5f * s));
-            g.strokeLine (centre - diag, centre + diag);
+            g.strokeLine (end.at - diag, end.at + diag);
         }
 
         // 4. Latency compensation off: two crisp ticks before the inlet
@@ -295,14 +301,15 @@ void CyberdeckBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
             g.setStrokeWidth (std::max (1.0f, s));
             for (const float k : { -ticks.gap, ticks.gap })
             {
-                const auto centre = b - u * (ticks.back + k);
-                g.strokeLine (centre + normal * ticks.half, centre - normal * ticks.half);
+                const auto p = placeOn (f, geo, i, len - (ticks.back + k));
+                g.strokeLine (p.at + p.normal * ticks.half, p.at - p.normal * ticks.half);
             }
         }
 
         // 5. Faded marker (nonColor) and drop check/cross
-        paintCordMarkers (f, fb, wire, visible, a, u, len, s, colour, strong, hovered, allowed);
+        paintRouteMarkers (f, geo, fb, i, *route, visible, len, s, colour, wire.faded && ! strong && f.nonColor, hovered, allowed);
     }
+    g.setStrokeJoin (yup::StrokeJoin::Miter);
 }
 
 //==============================================================================

@@ -58,12 +58,6 @@ public:
     {
         return highContrast ? 1.5f : (zoom < 0.75f ? 1.0f : 1.25f);
     }
-    /** Cap harness strokes below the 6 u lane pitch less one physical pixel so adjacent strands
-        never fuse. */
-    static float laneCap (float zoom, float px) noexcept
-    {
-        return std::max (px, LoomRouter::lanePitch * zoom - px);
-    }
 
 private:
     void syncAppearance (const BiomeFrame&) const;

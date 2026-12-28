@@ -305,6 +305,147 @@ void routeBank (Bank& bank, const Obstacles& padded, const Obstacles& solid, std
     }
 }
 
+// ---- Wraparounds: cords that head upwards ----
+
+// Up to a wrapDrop above still goes straight: tall boxes packed closely can overlap that much.
+bool headsUp (Point a, Point b) { return b.y < a.y - Router::wrapDrop; }
+
+// The turns of one wraparound: along `low` under the outlet, up (or down) `x`, along `high` over the inlet.
+struct Wrap
+{
+    Point a, b;
+    float x, low, high;
+};
+
+float overlap (float a0, float a1, float b0, float b1)
+{
+    return std::min (std::max (a0, a1), std::max (b0, b1)) - std::max (std::min (a0, a1), std::min (b0, b1));
+}
+
+// Two wraparounds would run on top of each other (closer than a lane apart) somewhere.
+bool together (float p, float a0, float a1, float q, float b0, float b1)
+{
+    return std::abs (p - q) < Router::lanePitch - 0.01f && overlap (a0, a1, b0, b1) > 0;
+}
+
+// What crossing the boxes costs, in canvas units of detour: going under a box is worth a long way
+// round, passing close to one a short way.
+float obstruction (std::span<const Box> boxes, Index from, Index to, const Wrap& w)
+{
+    float cost = 0;
+    const auto hits = [&] (CordRect r, float dx, float dy)
+    {
+        const float left = r.x - dx, right = r.x + r.width + dx, top = r.y - dy, bottom = r.y + r.height + dy;
+        const auto row = [&] (float y, float x) { return y > top && y < bottom && overlap (x, w.x, left, right) > 0; };
+        return int (w.x > left && w.x < right && std::max (w.low, w.high) > top && std::min (w.low, w.high) < bottom)
+             + int (row (w.low, w.a.x)) + int (row (w.high, w.b.x));
+    };
+    for (Index i = 0; i < boxes.size(); ++i)
+    {
+        const auto r = boxes[i].bounds;
+        if (const int solid = hits (r, 0, 0))
+            cost += float (solid) * (i == from || i == to ? 10000.f : 400.f);  // never back through its own boxes
+        else if (i != from && i != to)
+            cost += 40.f * float (hits (r, Router::clearanceX, Router::clearanceY));
+    }
+    return cost;
+}
+
+void roundCorner (CordRoute& route, Point corner, Point next, float radius)
+{
+    const auto from = route.points.back().position;
+    const float in = std::hypot (corner.x - from.x, corner.y - from.y), out = std::hypot (next.x - corner.x, next.y - corner.y);
+    radius = std::min ({ radius, in, out / 2 });
+    if (radius <= 0)
+        return appendPoint (route, corner);
+    const auto towards = [&] (Point p, float length, float distance)
+    { return Point { corner.x + (p.x - corner.x) * distance / length, corner.y + (p.y - corner.y) * distance / length }; };
+    const Point start = towards (from, in, radius), end = towards (next, out, radius);
+    constexpr float handle = 1 - 0.5523f;  // a quarter circle
+    appendPoint (route, start);
+    cubic (route, start, towards (from, in, radius * handle), towards (next, out, radius * handle), end);
+}
+
+void routeWraps (std::span<const Box> boxes, std::span<const Cord> wires, std::span<const Index> sources,
+                 std::span<const Index> targets, std::span<const Index> wraps, std::span<CordRoute> routes)
+{
+    // In wire order, each clear of the ones before it. All of them every time: one that moves can
+    // free or take another's lane, and there are few.
+    std::vector<Wrap> placed;
+    std::vector<std::pair<float, float>> lanes;  // x, and the way to step aside
+    for (auto i : wraps)
+    {
+        const auto from = sources[i], to = targets[i];
+        const auto s = boxes[from].bounds, d = boxes[to].bounds;
+        const Point a = CordGeometry::port (boxes[from], wires[i].fromPort, false);
+        const Point b = CordGeometry::port (boxes[to], wires[i].toPort, true);
+
+        Wrap best {};
+        float bestCost = std::numeric_limits<float>::max();
+        bool blocked = false;
+        const auto consider = [&] (float x, float side)
+        {
+            Wrap w { a, b, x, a.y + Router::wrapDrop, b.y - Router::wrapDrop };
+            // Step aside from the lanes already taken, outwards; the rows away from their boxes
+            for (int step = 0; step < 24; ++step)
+            {
+                bool moved = false;
+                for (const auto& p : placed)
+                {
+                    if (together (w.x, w.low, w.high, p.x, p.low, p.high))
+                    {
+                        w.x += side * Router::lanePitch;
+                        moved = true;
+                    }
+                    if (together (w.low, w.a.x, w.x, p.low, p.a.x, p.x) || together (w.low, w.a.x, w.x, p.high, p.b.x, p.x))
+                    {
+                        w.low += Router::lanePitch;
+                        moved = true;
+                    }
+                    if (together (w.high, w.b.x, w.x, p.high, p.b.x, p.x) || together (w.high, w.b.x, w.x, p.low, p.a.x, p.x))
+                    {
+                        w.high -= Router::lanePitch;
+                        moved = true;
+                    }
+                }
+                if (! moved)
+                    break;
+            }
+            const float length = std::abs (w.x - a.x) + std::abs (w.x - b.x) + std::abs (w.low - w.high) + (w.low - a.y) + (b.y - w.high);
+            if (length >= bestCost)
+                return;
+            if (const float inTheWay = obstruction (boxes, from, to, w); length + inTheWay < bestCost)
+            {
+                bestCost = length + inTheWay;
+                blocked = inTheWay > 0;
+                best = w;
+            }
+        };
+
+        constexpr float m = Router::wrapMargin;
+        lanes = { { s.x - m, -1.f }, { s.x + s.width + m, 1.f }, { d.x - m, -1.f }, { d.x + d.width + m, 1.f },
+                  { std::min (s.x, d.x) - m, -1.f }, { std::max (s.x + s.width, d.x + d.width) + m, 1.f } };
+        for (auto [x, side] : lanes)
+            consider (x, side);
+        // Something in the way: try beside each box it could meet, too
+        if (blocked)
+            for (const auto& box : boxes)
+                if (const auto r = box.bounds; r.y < a.y + 2 * Router::wrapDrop && r.y + r.height > b.y - 2 * Router::wrapDrop)
+                {
+                    consider (r.x - m, -1);
+                    consider (r.x + r.width + m, 1);
+                }
+
+        placed.push_back (best);
+        auto& route = routes[i];
+        resetRoute (route, a);
+        const Point turns[] { { a.x, best.low }, { best.x, best.low }, { best.x, best.high }, { b.x, best.high }, b };
+        for (Index k = 0; k < 4; ++k)
+            roundCorner (route, turns[k], turns[k + 1], Router::branchRadius);
+        appendPoint (route, b);
+    }
+}
+
 void buildBanks (std::span<const Box> boxes, std::span<const Cord> wires, std::span<CordRoute> routes,
                  std::span<const int> moved, std::span<const CordRect> previous)
 {
@@ -314,7 +455,7 @@ void buildBanks (std::span<const Box> boxes, std::span<const Cord> wires, std::s
     std::vector<char> dirty (boxes.size(), char (previous.size() != boxes.size()));
     for (int i : moved)
         dirty[Index (i)] = 1;
-    std::vector<Index> targets (wires.size());
+    std::vector<Index> sources (wires.size()), targets (wires.size()), wraps;
     std::map<Index, std::vector<Index>> banks;
     for (Index i = 0; i < wires.size(); ++i)
     {
@@ -324,9 +465,15 @@ void buildBanks (std::span<const Box> boxes, std::span<const Cord> wires, std::s
             routes[i] = {};
             continue;
         }
-        banks[from->second].push_back (i);
+        sources[i] = from->second;
         targets[i] = to->second;
+        if (headsUp (CordGeometry::port (boxes[from->second], wires[i].fromPort, false),
+                     CordGeometry::port (boxes[to->second], wires[i].toPort, true)))
+            wraps.push_back (i);
+        else
+            banks[from->second].push_back (i);
     }
+    routeWraps (boxes, wires, sources, targets, wraps, routes);
     std::vector<Bank> work;
     for (const auto& [source, members] : banks)
     {
@@ -388,28 +535,41 @@ void LoomRouter::updateBoxes (std::span<const Box> boxes, std::span<const Cord> 
 void LoomRouter::preview (std::span<const Box> boxes, std::span<const Cord> wires,
                           const PendingWire& pending, CordRoute& result) const
 {
-    const bool snapped = Index (pending.toBox) < boxes.size();
-    if (Index (pending.fromBox) >= boxes.size())
+    // The end that isn't on a port is a box of no height at the pointer
+    std::vector<Box> temporary;
+    const auto idOf = [&] (int box) { return Index (box) < boxes.size() ? boxes[Index (box)].id : std::string(); };
+    const auto portOf = [&] (int box, int port) { return Index (box) < boxes.size() ? port : 0; };
+    Cord cord { idOf (pending.fromBox), portOf (pending.fromBox, pending.fromPort), idOf (pending.toBox), portOf (pending.toBox, pending.toPort) };
+    const Point a = Index (pending.fromBox) < boxes.size() ? CordGeometry::port (boxes[Index (pending.fromBox)], pending.fromPort, false) : pending.fromPos;
+    const Point b = Index (pending.toBox) < boxes.size() ? CordGeometry::port (boxes[Index (pending.toBox)], pending.toPort, true) : pending.toPos;
+    if (Index (pending.fromBox) >= boxes.size() && Index (pending.toBox) >= boxes.size())
     {
-        resetRoute (result, pending.fromPos);
-        appendPoint (result, snapped ? CordGeometry::port (boxes[Index (pending.toBox)], pending.toPort, true)
-                                     : pending.toPos);
+        resetRoute (result, a);
+        appendPoint (result, b);
         return;
     }
-    const auto& source = boxes[Index (pending.fromBox)];
-    std::vector<Box> temporary;
-    if (! snapped)
+    if (cord.from.empty() || cord.to.empty())
     {
+        const auto end = cord.from.empty() ? a : b;
         temporary.assign (boxes.begin(), boxes.end());
-        temporary.push_back ({ "", { pending.toPos.x - 4.5f, pending.toPos.y, 9, 0 } });
+        temporary.push_back ({ "", { end.x - 4.5f, end.y, 9, 0 } });
         boxes = temporary;
     }
+
+    // Only the cords that can move its path: the other wraparounds, or its siblings
+    std::map<std::string_view, Index> ids;
+    for (Index i = 0; i < boxes.size(); ++i)
+        ids.emplace (boxes[i].id, i);
     std::vector<Cord> siblings;
     for (const auto& wire : wires)
-        if (wire.from == source.id)
+    {
+        const auto from = ids.find (wire.from), to = ids.find (wire.to);
+        if (from != ids.end() && to != ids.end()
+            && (headsUp (a, b) ? headsUp (CordGeometry::port (boxes[from->second], wire.fromPort, false), CordGeometry::port (boxes[to->second], wire.toPort, true))
+                               : wire.from == cord.from))
             siblings.push_back (wire);
-    siblings.push_back ({ source.id, pending.fromPort, snapped ? boxes[Index (pending.toBox)].id : "",
-                          snapped ? pending.toPort : 0 });
+    }
+    siblings.push_back (std::move (cord));
     std::vector<CordRoute> routes (siblings.size());
     buildBanks (boxes, siblings, routes, {}, {});
     result = std::move (routes.back());
