@@ -190,4 +190,36 @@ TEST (CanvasReveal, PansJustEnough)
     EXPECT_EQ (shift ({ 100.0f, 100.0f, 2000.0f, 20.0f }), (arrange::Pos { -70.0f, 0.0f }));   // wider than the view: left edge at the margin
 }
 
+TEST (CanvasEdgeScroll, MovesThePageTowardWhatThePointerNears)
+{
+    const arrange::Box view { 0.0f, 0.0f, 800.0f, 600.0f };
+    arrange::EdgeScroll s;
+    s.pointerAt ({ 400.0f, 300.0f }, view);
+
+    const arrange::Pos still { 0.0f, 0.0f };
+    EXPECT_EQ (s.velocity ({ 400.0f, 300.0f }, view), still);
+    EXPECT_EQ (s.velocity ({ 800.0f - arrange::EdgeScroll::zone, 300.0f }, view), still);
+    // One edge moves one axis, a corner both; what lies past the right edge comes in leftwards
+    EXPECT_LT (s.velocity ({ 795.0f, 300.0f }, view).x, 0.0f);
+    EXPECT_EQ (s.velocity ({ 795.0f, 300.0f }, view).y, 0.0f);
+    EXPECT_GT (s.velocity ({ 5.0f, 300.0f }, view).x, 0.0f);
+    EXPECT_GT (s.velocity ({ 400.0f, 5.0f }, view).y, 0.0f);
+    EXPECT_LT (s.velocity ({ 5.0f, 595.0f }, view).y, 0.0f);
+    EXPECT_GT (s.velocity ({ 5.0f, 595.0f }, view).x, 0.0f);
+    // Faster further out, up to a limit
+    EXPECT_LT (s.velocity ({ 810.0f, 300.0f }, view).x, s.velocity ({ 795.0f, 300.0f }, view).x);
+    EXPECT_EQ (s.velocity ({ 5000.0f, 300.0f }, view).x, -arrange::EdgeScroll::maxSpeed);
+}
+
+TEST (CanvasEdgeScroll, APressInTheZoneWaitsUntilItGoesNearerTheEdge)
+{
+    const arrange::Box view { 0.0f, 0.0f, 800.0f, 600.0f };
+    arrange::EdgeScroll s;
+    s.pointerAt ({ 790.0f, 300.0f }, view);  // a box picked up 10 px from the edge
+    EXPECT_EQ (s.velocity ({ 790.0f, 320.0f }, view).x, 0.0f);
+    EXPECT_LT (s.velocity ({ 797.0f, 300.0f }, view).x, 0.0f);
+    s.pointerAt ({ 700.0f, 300.0f }, view);  // moved away and back: the whole zone counts
+    EXPECT_LT (s.velocity ({ 790.0f, 300.0f }, view).x, 0.0f);
+}
+
 } // namespace tubarig

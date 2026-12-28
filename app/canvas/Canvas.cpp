@@ -928,6 +928,9 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
     ensureBiomeGeometry();
     const auto pos = e.getPosition();
     downScreen = lastScreen = pos;
+    dragBegan = false;
+    edgeScroll = {};
+    edgeScroll.pointerAt ({ pos.getX(), pos.getY() }, { 0.0f, 0.0f, getWidth(), getHeight() });
     // A routed biome: the strand under the click, and any it can't be told from there
     std::vector<int> tied;
     const auto strandAt = [&] { return routing() != nullptr ? routedCordAt (pos, &tied) : cordAt (pos); };
@@ -1051,8 +1054,52 @@ void Canvas::startBoxDrag()
 
 void Canvas::mouseDrag (const yup::MouseEvent& e)
 {
-    ensureBiomeGeometry();
     const auto pos = e.getPosition();
+    dragBegan = dragBegan || downScreen.distanceTo (pos) >= dragThreshold;
+    edgeScroll.pointerAt ({ pos.getX(), pos.getY() }, { 0.0f, 0.0f, getWidth(), getHeight() });
+    dragTo (pos, e.getModifiers().isShiftDown());
+    if (autoScrollAt == 0.0 && autoScrollVelocity() != yup::Point<float>())
+    {
+        autoScrollAt = yup::Time::getMillisecondCounterHiRes();
+        autoScrollFrames.setActive (true);
+    }
+}
+
+yup::Point<float> Canvas::autoScrollVelocity() const
+{
+    if (! dragBegan || (interaction != Interaction::draggingBoxes && interaction != Interaction::draggingWire))
+        return {};
+    const auto v = edgeScroll.velocity ({ lastScreen.getX(), lastScreen.getY() }, { 0.0f, 0.0f, getWidth(), getHeight() });
+    return { v.x, v.y };
+}
+
+void Canvas::tickAutoScroll()
+{
+    const auto velocity = autoScrollVelocity();
+    if (velocity == yup::Point<float>())
+    {
+        autoScrollAt = 0.0;
+        autoScrollFrames.setActive (false);
+        return;
+    }
+    const double now = yup::Time::getMillisecondCounterHiRes();
+    const auto seconds = static_cast<float> (std::min (now - autoScrollAt, 50.0) * 0.001);  // a stall doesn't leap
+    autoScrollAt = now;
+
+    // As a scroll with the button held: the press stays at its place on the canvas
+    const auto pressed = screenToCanvas (downScreen);
+    const auto previous = offset;
+    offset = offset + velocity * seconds;
+    clampOffset (previous);
+    if (offset == previous)
+        return;
+    downScreen = canvasToScreen (pressed);
+    dragTo (lastScreen, false);
+}
+
+void Canvas::dragTo (yup::Point<float> pos, bool shiftDown)
+{
+    ensureBiomeGeometry();
     lastScreen = pos;
 
     switch (interaction)
@@ -1067,7 +1114,7 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
 
         case Interaction::draggingBoxes:
         {
-            if (downScreen.distanceTo (pos) < dragThreshold)
+            if (! dragBegan)
                 return;
             if (! shiftDownId.empty())
             {
@@ -1121,7 +1168,7 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
             const auto a = screenToCanvas (downScreen), b = screenToCanvas (pos);
             const yup::Rectangle<float> band (std::min (a.getX(), b.getX()), std::min (a.getY(), b.getY()),
                                               std::abs (a.getX() - b.getX()), std::abs (a.getY() - b.getY()));
-            if (! e.getModifiers().isShiftDown())
+            if (! shiftDown)
                 selection.clear();
             for (const auto& box : boxes)
                 if (band.intersects (boxBounds (box)))

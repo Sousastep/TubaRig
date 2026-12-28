@@ -107,4 +107,36 @@ inline Pos revealShift (const Box& area, const Box& view, float margin)
     return { axis (area.x, area.w, view.x, view.w), axis (area.y, area.h, view.y, view.h) };
 }
 
+/** Scrolling a canvas while something is dragged to its edge (screen units). Each edge has a zone
+    inside it where the page starts to move, faster the further the pointer goes, also past the
+    edge. A drag that begins in a zone must first go nearer the edge than it began: picking up a
+    box that lies there doesn't scroll. */
+struct EdgeScroll
+{
+    static constexpr float zone = 32.0f, maxSpeed = 1200.0f;  // px, px per second (reached a zone's width past the edge)
+    float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;  // how deep each zone is for this drag
+
+    /** Where the pointer is: at the press, then on every move. */
+    void pointerAt (Pos p, const Box& view) noexcept
+    {
+        const auto open = [] (float& depth, float distance) { depth = std::max (depth, std::min (zone, distance)); };
+        open (left, p.x - view.x);
+        open (top, p.y - view.y);
+        open (right, view.x + view.w - p.x);
+        open (bottom, view.y + view.h - p.y);
+    }
+
+    /** How fast the page moves under the view (px per second): left (negative) at the right edge. */
+    Pos velocity (Pos p, const Box& view) const noexcept
+    {
+        const auto speed = [] (float depth, float distance)
+        {
+            const float t = std::clamp ((depth - distance) / (2.0f * zone), 0.0f, 1.0f);
+            return maxSpeed * t * t;
+        };
+        return { speed (left, p.x - view.x) - speed (right, view.x + view.w - p.x),
+                 speed (top, p.y - view.y) - speed (bottom, view.y + view.h - p.y) };
+    }
+};
+
 } // namespace tubarig::arrange

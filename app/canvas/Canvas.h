@@ -3,6 +3,7 @@
 
 #include "app/canvas/CanvasBiome.h"
 #include "app/ui/Flash.h"
+#include "engine/graph/Arrange.h"
 
 #include <yup_gui_widgets/yup_gui_widgets.h>
 
@@ -56,7 +57,8 @@ struct CanvasCord
     boxes with a monospace label, inlets on the top edge, outlets on the bottom, straight
     cords (thick audio, thin control), blue selection. Pan by dragging the background with
     space or the middle button, or two-finger scroll (the page follows the fingers); zoom
-    with cmd + scroll. Scrolling stops a margin past the furthest boxes.
+    with cmd + scroll. Scrolling stops a margin past the furthest boxes. Dragging boxes or a
+    cord to an edge scrolls that way (arrange::EdgeScroll).
 
     Interaction (zoom/pan maths, port and cord hit tests, the wire-drag state machine) is
     adapted from YUP's AudioGraphComponent (ISC), restyled and decoupled from
@@ -237,6 +239,11 @@ private:
     bool wireAllowed (const PortHit& target) const;
     std::vector<int> cordsTouching (yup::Rectangle<float> screen, const std::string& ignoreBox = {}) const;
     void startBoxDrag();
+    void dragTo (yup::Point<float> pos, bool shiftDown);
+    /** Boxes or a cord held at an edge: the page moves on by itself, what is dragged stays under
+        the pointer. */
+    yup::Point<float> autoScrollVelocity() const;
+    void tickAutoScroll();
     yup::Rectangle<float> previewBounds() const;
     void clampOffset (yup::Point<float> previous);
     void paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) const;
@@ -258,6 +265,9 @@ private:
     Interaction interaction = Interaction::idle;
     bool spaceDown = false;
     yup::Point<float> downScreen, lastScreen, panStart;
+    bool dragBegan = false;  // this press has moved past the drag threshold
+    arrange::EdgeScroll edgeScroll;
+    double autoScrollAt = 0.0;  // ms, the last auto-scroll step (0: not scrolling)
     std::vector<std::pair<int, yup::Point<float>>> dragStart;  // box index, start pos
     PortHit wireFrom;
     std::vector<int> hoverCords;  // cords touched while dragging a box or a palette item
@@ -358,6 +368,7 @@ private:
     void tickFlashes();
     // Last: repaints the flash every frame while one runs, then lets the window idle
     yup::FrameAttachment flashFrames { *this, [this] (double) { tickFlashes(); }, false };
+    yup::FrameAttachment autoScrollFrames { *this, [this] (double) { tickAutoScroll(); }, false };
     yup::FrameAttachment strandFrames { *this, [this] (double) { pollStrandMenu(); }, false };
 };
 
