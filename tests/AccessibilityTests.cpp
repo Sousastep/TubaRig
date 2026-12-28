@@ -94,7 +94,7 @@ TEST (Biome, Registry)
 {
     std::set<Id> ids;
     std::set<std::string> keys;
-    EXPECT_EQ (descriptors().size(), 12u);
+    EXPECT_EQ (descriptors().size(), 15u);
     EXPECT_EQ (descriptors().front().id, Id::pd);
     for (const auto& d : descriptors())
     {
@@ -107,8 +107,9 @@ TEST (Biome, Registry)
         EXPECT_STRNE (gallery::caption (d.id), "") << d.key;
     }
     EXPECT_EQ (keys, (std::set<std::string> { "pd", "drafting", "underpass", "cut-paper", "night-garden", "loom",
-                                              "mecha-hud", "cyberdeck", "callout", "black-tide", "jellybean", "ion-kiln" }));
-    // The first nine keep their places; the glass biomes are 9, 10 and 11
+                                              "mecha-hud", "cyberdeck", "callout", "black-tide", "jellybean", "ion-kiln",
+                                              "mossgrove", "sporeglow", "clearwater" }));
+    // The first nine keep their places; the glass biomes are 9, 10 and 11, the living ones 12 to 14
     EXPECT_EQ (descriptors()[8].id, Id::callout);
     EXPECT_EQ (descriptors()[9].id, Id::blackTide);
     EXPECT_EQ (descriptors()[10].id, Id::jellybean);
@@ -116,16 +117,33 @@ TEST (Biome, Registry)
     EXPECT_STREQ (descriptors()[9].name, "Black Tide");
     EXPECT_STREQ (descriptors()[10].name, "Jellybean");
     EXPECT_STREQ (descriptors()[11].name, "Ion Kiln");
+    EXPECT_EQ (descriptors()[12].id, Id::mossgrove);
+    EXPECT_EQ (descriptors()[13].id, Id::sporeglow);
+    EXPECT_EQ (descriptors()[14].id, Id::clearwater);
+    EXPECT_STREQ (descriptors()[12].name, "Mossgrove");
+    EXPECT_STREQ (descriptors()[13].name, "Sporeglow");
+    EXPECT_STREQ (descriptors()[14].name, "Clearwater");
+    EXPECT_STREQ (gallery::caption (Id::mossgrove), "Grow vines through mossy bark");
+    EXPECT_STREQ (gallery::caption (Id::sporeglow), "Follow spores along living hyphae");
+    EXPECT_STREQ (gallery::caption (Id::clearwater), "Flow along sunlit liquid currents");
     EXPECT_STREQ (gallery::caption (Id::blackTide), "Follow light through smoked glass");
     EXPECT_STREQ (gallery::caption (Id::jellybean), "Swing along candy cords");
     EXPECT_STREQ (gallery::caption (Id::ionKiln), "Trace hot glass around bends");
     for (const auto& d : descriptors())
-        EXPECT_EQ (isGlass (d.id), d.id == Id::blackTide || d.id == Id::jellybean || d.id == Id::ionKiln) << d.key;
+    {
+        const bool glass = d.id == Id::blackTide || d.id == Id::jellybean || d.id == Id::ionKiln || d.id == Id::clearwater;
+        const bool living = d.id == Id::mossgrove || d.id == Id::sporeglow || d.id == Id::clearwater;
+        EXPECT_EQ (isGlass (d.id), glass) << d.key;
+        EXPECT_EQ (isLiving (d.id), living) << d.key;
+        EXPECT_EQ (solidHcFlashes (d.id), glass || living) << d.key;
+    }
     EXPECT_EQ (fromString ("other"), Id::pd);
     for (const auto* key : { "pd", "drafting", "underpass", "cut-paper", "night-garden", "loom",
-                             "mecha-hud", "cyberdeck", "callout", "black-tide", "jellybean", "ion-kiln" })
+                             "mecha-hud", "cyberdeck", "callout", "black-tide", "jellybean", "ion-kiln",
+                             "mossgrove", "sporeglow", "clearwater" })
         EXPECT_TRUE (available (fromString (key))) << key;
-    for (auto id : { Id::loom, Id::mechaHud, Id::cyberdeck, Id::callout, Id::blackTide, Id::jellybean, Id::ionKiln })
+    for (auto id : { Id::loom, Id::mechaHud, Id::cyberdeck, Id::callout, Id::blackTide, Id::jellybean, Id::ionKiln,
+                     Id::mossgrove, Id::sporeglow, Id::clearwater })
         EXPECT_EQ (resolveAvailable (id), id);
     EXPECT_FALSE (available (static_cast<Id> (99)));
     EXPECT_EQ (resolveAvailable (static_cast<Id> (99)), Id::pd);
@@ -150,7 +168,7 @@ TEST (Biome, NeighbourVisitsEveryAvailableBiomeAndWraps)
         EXPECT_EQ (id, Id::pd);
         EXPECT_EQ (static_cast<int> (seen.size()), available);
     }
-    EXPECT_EQ (neighbour (Id::ionKiln, 1), Id::pd);
+    EXPECT_EQ (neighbour (Id::clearwater, 1), Id::pd);
 }
 
 TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
@@ -165,7 +183,8 @@ TEST (Biome, IndependentPreferenceAndReadOnlyFallback)
     EXPECT_EQ (loadSettingsFromDir (dir).id, Id::pd);
     EXPECT_FALSE (file.existsAsFile());
     for (auto id : { Id::drafting, Id::underpass, Id::cutPaper, Id::nightGarden, Id::loom,
-                     Id::mechaHud, Id::cyberdeck, Id::callout, Id::blackTide, Id::jellybean, Id::ionKiln, Id::pd })
+                     Id::mechaHud, Id::cyberdeck, Id::callout, Id::blackTide, Id::jellybean, Id::ionKiln,
+                     Id::mossgrove, Id::sporeglow, Id::clearwater, Id::pd })
     {
         EXPECT_TRUE (saveSettingsToDir (dir, { id }));
         EXPECT_EQ (loadSettingsFromDir (dir).id, id);
@@ -214,7 +233,7 @@ TEST (Biome, OrdinaryPalettesReadable)
     // step3-codex-review-and-specs.md §2.1 & step5-codex-hud-specs.md: ink, detail and error
     // >= 4.5:1 on paper and face in Light and Dark (HUD ink >= 7:1), and on Cut Paper's fills
     for (auto id : { Id::cutPaper, Id::nightGarden, Id::loom, Id::mechaHud, Id::cyberdeck, Id::callout,
-                     Id::blackTide, Id::jellybean, Id::ionKiln })
+                     Id::blackTide, Id::jellybean, Id::ionKiln, Id::mossgrove, Id::sporeglow, Id::clearwater })
         for (auto mode : { theme::Mode::light, theme::Mode::dark })
         {
             const auto p = paletteFor (id, mode);
@@ -223,7 +242,7 @@ TEST (Biome, OrdinaryPalettesReadable)
             {
                 for (auto fg : { p.ink, p.detail, p.error })
                     EXPECT_GE (theme::contrastRatio (fg, bg), 4.5) << toString (id);
-                if (id == Id::mechaHud || id == Id::cyberdeck || id == Id::callout || isGlass (id))
+                if (id == Id::mechaHud || id == Id::cyberdeck || id == Id::callout || isGlass (id) || isLiving (id))
                     EXPECT_GE (theme::contrastRatio (p.ink, bg), 7.0) << toString (id);
             }
         }
@@ -269,7 +288,7 @@ TEST (Biome, GlassCoatKeepsLabelsReadable)
     // (Light) or 0.94 (Dark) of the face over whatever lies behind: paper, the brightest cable
     // (white) or the darkest line or shadow (black). Ink >= 7:1, detail and error >= 4.5:1, focus
     // is ink; also blended linearly (Y = a Yface + (1 - a) Ybackground) at the adverse extreme.
-    for (auto id : { Id::blackTide, Id::jellybean, Id::ionKiln })
+    for (auto id : { Id::blackTide, Id::jellybean, Id::ionKiln, Id::clearwater })
         for (auto mode : { theme::Mode::light, theme::Mode::dark })
         {
             const auto p = paletteFor (id, mode);
@@ -316,7 +335,7 @@ namespace tubarig::gallery
 TEST (BiomeGallery, WindowSizeAndResponsiveGrid)
 {
     constexpr int count = static_cast<int> (biome::registry.size());
-    EXPECT_EQ (count, 12);
+    EXPECT_EQ (count, 15);
 
     EXPECT_EQ (windowSizeFor (300, 350), std::make_pair (320, 360));
     EXPECT_EQ (windowSizeFor (900, 720), std::make_pair (852, 672));
@@ -338,33 +357,33 @@ TEST (BiomeGallery, WindowSizeAndResponsiveGrid)
     EXPECT_EQ (l2Max.columns, 2);
     EXPECT_EQ (l3.columns, 3);
 
-    EXPECT_EQ (l1.rows (count), 12);
-    EXPECT_EQ (l2.rows (count), 6);
-    EXPECT_EQ (l3.rows (count), 4);
+    EXPECT_EQ (l1.rows (count), 15);
+    EXPECT_EQ (l2.rows (count), 8);
+    EXPECT_EQ (l3.rows (count), 5);
 
-    // Last card (index 11): column 1 of row 5 in two columns, column 2 of row 3 in three (zero-based)
-    EXPECT_FLOAT_EQ (l2.cardX (count - 1), l2.pad + 1.0f * (l2.cardWidth + cardGap));
-    EXPECT_FLOAT_EQ (l2.cardY (count - 1), l2.pad + 5.0f * (l2.cardHeight + cardGap));
+    // Last card (index 14): column 0 of row 7 in two columns, column 2 of row 4 in three (zero-based)
+    EXPECT_FLOAT_EQ (l2.cardX (count - 1), l2.pad + 0.0f * (l2.cardWidth + cardGap));
+    EXPECT_FLOAT_EQ (l2.cardY (count - 1), l2.pad + 7.0f * (l2.cardHeight + cardGap));
     EXPECT_FLOAT_EQ (l3.cardX (count - 1), l3.pad + 2.0f * (l3.cardWidth + cardGap));
-    EXPECT_FLOAT_EQ (l3.cardY (count - 1), l3.pad + 3.0f * (l3.cardHeight + cardGap));
+    EXPECT_FLOAT_EQ (l3.cardY (count - 1), l3.pad + 4.0f * (l3.cardHeight + cardGap));
 
-    EXPECT_FLOAT_EQ (l1.contentHeight (count), 2.0f * l1.pad + 12.0f * l1.cardHeight + 11.0f * cardGap);
-    EXPECT_FLOAT_EQ (l2.contentHeight (count), 2.0f * l2.pad + 6.0f * l2.cardHeight + 5.0f * cardGap);
-    EXPECT_FLOAT_EQ (l3.contentHeight (count), 2.0f * l3.pad + 4.0f * l3.cardHeight + 3.0f * cardGap);
+    EXPECT_FLOAT_EQ (l1.contentHeight (count), 2.0f * l1.pad + 15.0f * l1.cardHeight + 14.0f * cardGap);
+    EXPECT_FLOAT_EQ (l2.contentHeight (count), 2.0f * l2.pad + 8.0f * l2.cardHeight + 7.0f * cardGap);
+    EXPECT_FLOAT_EQ (l3.contentHeight (count), 2.0f * l3.pad + 5.0f * l3.cardHeight + 4.0f * cardGap);
 
-    // The default 1040 x 760 window: 3 columns of 320 px cards, 246 px tall, rows at 24, 286, 548
-    // and 810 in a 1080 px scroll; the fourth row scrolls into view under the 624 px area
+    // The default 1040 x 760 window: 3 columns of 320 px cards, 246 px tall, rows at 24, 286, 548,
+    // 810 and 1072 in a 1342 px scroll; the lower rows scroll into view under the 624 px area
     const auto def = layoutFor (1040.0f);
     EXPECT_EQ (def.columns, 3);
     EXPECT_FLOAT_EQ (def.cardWidth, 320.0f);
     EXPECT_FLOAT_EQ (def.previewHeight, 186.0f);
     EXPECT_FLOAT_EQ (def.cardHeight, 246.0f);
-    for (int row = 0; row < 4; ++row)
+    for (int row = 0; row < 5; ++row)
         EXPECT_FLOAT_EQ (def.cardY (row * 3), 24.0f + 262.0f * static_cast<float> (row));
-    EXPECT_FLOAT_EQ (def.contentHeight (count), 1080.0f);
+    EXPECT_FLOAT_EQ (def.contentHeight (count), 1342.0f);
     EXPECT_GT (def.contentHeight (count), 760.0f - headerHeight - footerHeight);
 
-    // Home, End and non-wrapping directional navigation across 12 cards.
+    // Home, End and non-wrapping directional navigation across 15 cards.
     for (int cols : { 1, 2, 3 })
     {
         EXPECT_EQ (navigate (5, Move::home, cols, count), 0);
@@ -375,7 +394,7 @@ TEST (BiomeGallery, WindowSizeAndResponsiveGrid)
         EXPECT_EQ (navigate (count - 1, Move::down, cols, count), count - 1);
     }
 
-    // 3 x 4 grid: edges never wrap.
+    // 3 x 5 grid: edges never wrap.
     EXPECT_EQ (navigate (2, Move::right, 3, count), 2);
     EXPECT_EQ (navigate (3, Move::left, 3, count), 3);
     EXPECT_EQ (navigate (4, Move::left, 3, count), 3);
@@ -383,15 +402,17 @@ TEST (BiomeGallery, WindowSizeAndResponsiveGrid)
     EXPECT_EQ (navigate (4, Move::up, 3, count), 1);
     EXPECT_EQ (navigate (4, Move::down, 3, count), 7);
     EXPECT_EQ (navigate (8, Move::down, 3, count), 11);
-    EXPECT_EQ (navigate (11, Move::down, 3, count), 11);
+    EXPECT_EQ (navigate (11, Move::down, 3, count), 14);
+    EXPECT_EQ (navigate (14, Move::down, 3, count), 14);
     EXPECT_EQ (navigate (9, Move::up, 3, count), 6);
 
-    // 2 columns, 6 full rows: no orphan any more.
+    // 2 columns: the eighth row holds only card 14.
     EXPECT_EQ (navigate (7, Move::down, 2, count), 9);
     EXPECT_EQ (navigate (8, Move::right, 2, count), 9);
     EXPECT_EQ (navigate (9, Move::right, 2, count), 9);
-    EXPECT_EQ (navigate (10, Move::down, 2, count), 10);
-    EXPECT_EQ (navigate (11, Move::down, 2, count), 11);
-    EXPECT_EQ (navigate (11, Move::up, 2, count), 9);
+    EXPECT_EQ (navigate (12, Move::down, 2, count), 14);
+    EXPECT_EQ (navigate (13, Move::down, 2, count), 13);
+    EXPECT_EQ (navigate (14, Move::right, 2, count), 14);
+    EXPECT_EQ (navigate (14, Move::up, 2, count), 12);
 }
 } // namespace tubarig::gallery

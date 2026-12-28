@@ -8,7 +8,7 @@
 
 namespace tubarig::biome
 {
-enum class Id { pd, drafting, underpass, cutPaper, nightGarden, loom, mechaHud, cyberdeck, callout, blackTide, jellybean, ionKiln };
+enum class Id { pd, drafting, underpass, cutPaper, nightGarden, loom, mechaHud, cyberdeck, callout, blackTide, jellybean, ionKiln, mossgrove, sporeglow, clearwater };
 
 struct Descriptor
 {
@@ -30,7 +30,10 @@ inline constexpr std::array registry {
     Descriptor { Id::callout, "callout", "Callout", true },
     Descriptor { Id::blackTide, "black-tide", "Black Tide", true },
     Descriptor { Id::jellybean, "jellybean", "Jellybean", true },
-    Descriptor { Id::ionKiln, "ion-kiln", "Ion Kiln", true }
+    Descriptor { Id::ionKiln, "ion-kiln", "Ion Kiln", true },
+    Descriptor { Id::mossgrove, "mossgrove", "Mossgrove", true },
+    Descriptor { Id::sporeglow, "sporeglow", "Sporeglow", true },
+    Descriptor { Id::clearwater, "clearwater", "Clearwater", true }
 };
 
 inline constexpr const auto& descriptors() noexcept { return registry; }
@@ -77,12 +80,22 @@ inline constexpr Id neighbour (Id id, int step) noexcept
 
 inline constexpr Id resolveAvailable (Id id) noexcept { return available (id) ? id : Id::pd; }
 
-/** The three floating glass biomes (step6-codex-glass-specs.md): native box shadows, translucent
-    faces and, in High Contrast, solid (never alpha-faded) flash feedback. */
+/** The biomes with translucent faces (step6-codex-glass-specs.md, and Clearwater): labels sit on a
+    protected coat, and a covered cable shows through it. */
 inline constexpr bool isGlass (Id id) noexcept
 {
-    return id == Id::blackTide || id == Id::jellybean || id == Id::ionKiln;
+    return id == Id::blackTide || id == Id::jellybean || id == Id::ionKiln || id == Id::clearwater;
 }
+
+/** The three living biomes (step7-codex-living-specs.md): slow native motion on one clock and
+    detail that emerges with the zoom. */
+inline constexpr bool isLiving (Id id) noexcept
+{
+    return id == Id::mossgrove || id == Id::sporeglow || id == Id::clearwater;
+}
+
+/** In High Contrast: solid (never alpha-faded) flash feedback. */
+inline constexpr bool solidHcFlashes (Id id) noexcept { return isGlass (id) || isLiving (id); }
 
 struct Settings
 {
@@ -277,6 +290,43 @@ inline constexpr PaletteHex paletteFor (Id id, theme::Mode mode) noexcept
                      0xffffc65eu, 0xfffbffe7u, 0xffffb29cu, 0xff8af6b9u,
                      0xff212c1eu, 0xff080e0bu, 0xffe4ffa7u, 0xff75836bu,
                      0xff94e443u, 0xfffadd42u, 0xffff8332u };
+        // build/biome-evidence/step7-living/step7-codex-living-specs.md "PaletteHex and paletteFor"
+        case Id::mossgrove:
+            if (light)
+                return { 0xffecf1cdu, 0xfffff3cbu, 0xff28200eu, 0xff514528u, 0xff704324u,
+                         0xff14602bu, 0xff245664u, 0xff8e3042u, 0xff756647u,
+                         0xff0049a0u, 0xff28200eu, 0xff961e29u, 0xff126230u,
+                         0xffcfdb9eu, 0xffe8c786u, 0xff352610u, 0xff7a7845u,
+                         0xff328635u, 0xffd39d14u, 0xffeb741bu };
+            return { 0xff192411u, 0xff302011u, 0xfffff8d7u, 0xffe7d69fu, 0xffda974cu,
+                     0xffbbec43u, 0xff64f1b6u, 0xffffb66bu, 0xffa59c72u,
+                     0xff78dfffu, 0xfffff8d7u, 0xffff9a8cu, 0xff9ded72u,
+                     0xff2b3916u, 0xff492909u, 0xfffff9a1u, 0xff817447u,
+                     0xff83d841u, 0xffffdb37u, 0xffff8729u };
+        case Id::sporeglow:
+            if (light)
+                return { 0xfff3e5ffu, 0xfffff5fdu, 0xff2e103du, 0xff5d346bu, 0xff893ba1u,
+                         0xffa11371u, 0xff00636bu, 0xff4d32aau, 0xff816287u,
+                         0xff4726b8u, 0xff2e103du, 0xff9b183fu, 0xff006253u,
+                         0xffe5cbf9u, 0xffedc9efu, 0xff461351u, 0xff916990u,
+                         0xff0aab91u, 0xffdfb33au, 0xfff9793au };
+            return { 0xff1e0d32u, 0xff311245u, 0xfffff4ffu, 0xffe9c1ffu, 0xffed83ffu,
+                     0xffff78cfu, 0xff66f1eeu, 0xffb89bffu, 0xffb58ec7u,
+                     0xff61fff2u, 0xfffff4ffu, 0xffff9c9bu, 0xff8df9bfu,
+                     0xff391850u, 0xff4c1b65u, 0xffffcdf7u, 0xff896497u,
+                     0xff46e7bcu, 0xffffd255u, 0xffff8049u };
+        case Id::clearwater:
+            if (light)
+                return { 0xffccf5f4u, 0xffefffffu, 0xff042744u, 0xff144369u, 0xff006387u,
+                         0xff00657eu, 0xff164aabu, 0xff763384u, 0xff4b7488u,
+                         0xff003d99u, 0xff042744u, 0xff901636u, 0xff005d40u,
+                         0xff99e2ecu, 0xff91dfe7u, 0xff043f69u, 0xff487a91u,
+                         0xff15a67cu, 0xffe2b824u, 0xfff5812fu };
+            return { 0xff00334eu, 0xff00283bu, 0xfff5ffffu, 0xffbdf6ffu, 0xff51e8ffu,
+                     0xff39fff1u, 0xff8ecaffu, 0xffffd77au, 0xff78afbfu,
+                     0xfffff092u, 0xfff5ffffu, 0xffffbab9u, 0xff91ffd1u,
+                     0xff004464u, 0xff004664u, 0xffebffffu, 0xff519eb9u,
+                     0xff2adfbdu, 0xffffe34au, 0xffff9c43u };
         case Id::pd: break;
     }
     return paletteFor (Id::pd, mode);

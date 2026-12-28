@@ -182,7 +182,8 @@ if (TUBARIG_BUILD_APP)
 
     # ==== Biome drawings (PLAN_BIOMES §5, YuiStampCache). The .yui files are embedded into the app
     # (generated into build/TubaRigYui, never the YUP tree) and read only from there, never from
-    # the source tree. biome_sheet.yui uses every drawing so that verify compiles them.
+    # the source tree. biome_sheet.yui and
+    # biome_sheet_living.yui use every drawing so that verify compiles them.
     set (tubarig_yui_files
         app/ui/yui/drafting.yui
         app/ui/yui/underpass.yui
@@ -195,8 +196,12 @@ if (TUBARIG_BUILD_APP)
         app/ui/yui/black_tide.yui
         app/ui/yui/jellybean.yui
         app/ui/yui/ion_kiln.yui
+        app/ui/yui/mossgrove.yui
+        app/ui/yui/sporeglow.yui
+        app/ui/yui/clearwater.yui
         app/ui/yui/biome_gallery.yui
-        app/ui/yui/biome_sheet.yui)
+        app/ui/yui/biome_sheet.yui
+        app/ui/yui/biome_sheet_living.yui)
     yup_add_yui_resources (TubaRigYui
         BASE_DIR "${CMAKE_CURRENT_LIST_DIR}/app/ui/yui"
         NAMESPACE tubarig

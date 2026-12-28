@@ -203,6 +203,10 @@ public:
         once, so a caller can scope its stamp caches (YuiStampCache::PrivateScope). */
     void setBiomeOverride (std::optional<biome::Id> id);
 
+    /** --snapshot: every canvas draws a living biome at t = 0, its resting picture, for the rest of
+        the process. */
+    static void freezeBiomeAnimation() noexcept { biomeAnimFrozen = true; }
+
     /** canvas-fps: what the active biome renderer did ("" for PD). */
     yup::String describeBiome() const;
     void resetBiomeStats() { if (biomeRenderer != nullptr) biomeRenderer->resetStats(); }
@@ -211,6 +215,7 @@ public:
     std::function<void (yup::Graphics&, const CanvasBox&, yup::Rectangle<float> screen)> paintBoxExtras;
 
     void paint (yup::Graphics& g) override;
+    void visibilityChanged() override;
     void mouseDown (const yup::MouseEvent& e) override;
     void mouseDrag (const yup::MouseEvent& e) override;
     void mouseUp (const yup::MouseEvent& e) override;
@@ -361,15 +366,23 @@ private:
     void paintKeyCap (yup::Graphics& g, const CanvasBox& box) const;
     void paintFlashes (yup::Graphics& g) const;
     void paintGlows (yup::Graphics& g) const;  // a flash's part under the boxes
-    /** High Contrast in a glass biome (biome::isGlass): paintFlashes without alpha, the steady
+    /** High Contrast in a glass or living biome (biome::solidHcFlashes): paintFlashes without alpha, the steady
         marked ring and an opaque square-corner focus outline while a flash lasts. */
     void paintSolidFlashes (yup::Graphics& g) const;
     void paintPortHighlight (yup::Graphics& g, const PortHit& port, const yup::Color& colour) const;
     void tickFlashes();
+    // A living biome's clock (CanvasBiome::isAnimated): runs only while its motion can be seen
+    double biomeAnimTime = 0.0;     // seconds, 0 .. 3600; kept while the clock is stopped
+    double biomeAnimLastMs = 0.0;   // the last tick (0: the next one is the first)
+    double biomeAnimPaintMs = 0.0;  // the last repaint the clock asked for
+    static inline bool biomeAnimFrozen = false;  // freezeBiomeAnimation
+    void tickBiomeAnimation();
+    void updateBiomeAnimation();
     // Last: repaints the flash every frame while one runs, then lets the window idle
     yup::FrameAttachment flashFrames { *this, [this] (double) { tickFlashes(); }, false };
     yup::FrameAttachment autoScrollFrames { *this, [this] (double) { tickAutoScroll(); }, false };
     yup::FrameAttachment strandFrames { *this, [this] (double) { pollStrandMenu(); }, false };
+    yup::FrameAttachment biomeAnimFrames { *this, [this] (double) { tickBiomeAnimation(); }, false };
 };
 
 } // namespace tubarig

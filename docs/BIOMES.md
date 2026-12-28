@@ -17,7 +17,7 @@ You can switch biomes from any of three places:
   menu).
 - **Keyboard:** press `Cmd+B` to open the **Biome** menu.
 - **Biome Gallery:** choose **Biome Gallery…** from the **Biome** menu to open an owned preview
-  window showing all twelve biomes side-by-side (3 columns × 4 rows on wide windows; scroll for the fourth row) with live miniature patches.
+  window showing all fifteen biomes side-by-side (3 columns × 5 rows on wide windows; scroll for the lower rows) with miniature patches.
   - Responsive grid: 3 columns on wide windows, 2 columns on medium windows, 1 column on narrow
     windows.
   - Pointer or keyboard: arrow keys, `Home`, and `End` move across cards; click or press
@@ -41,7 +41,7 @@ In **High Contrast**, every non-PD biome collapses decorative fills, grids, and 
 the high-contrast paper and face colors, keeps primary box labels opaque white (≥ 7:1 AAA contrast),
 and uses crisp geometry and strokes to distinguish roles and crossings.
 
-### The twelve biomes
+### The fifteen biomes
 
 | Biome | Key | What it does |
 | --- | --- | --- |
@@ -57,6 +57,9 @@ and uses crisp geometry and strokes to distinguish roles and crossings.
 | **Black Tide** | `black-tide` | Smoked optical glass slides (`30 u` tall, `Optima Bold`) floating over midnight water, with a cyan rim, a violet crescent, round bezels with a hollow iris, and tapering cables that sway like medusa filaments, with fine strands beside the long audio ones. |
 | **Jellybean** | `jellybean` | Glossy raspberry-gel and peach milk-glass lentils (`34 u` tall, `Avenir Next Demi Bold`) with a curved gloss on the left dome, bonded socket ears, candy centres, and gravity-sagging candy ropes (striped close up). |
 | **Ion Kiln** | `ion-kiln` | Chamfered borosilicate bus bars (`32 u` tall, `DIN Alternate Bold`) with an amber furnace glow along the bottom, square-bore collars, and rounded industrial neon pipes. |
+| **Mossgrove** | `mossgrove` | Split chestnut logs under cushion moss (`34 u` tall, `Georgia Bold`) in a warm, uneven canopy of light. Cables are climbing vines with leaves that slowly open and close. |
+| **Sporeglow** | `sporeglow` | Toadstools lit from within (`34 u` tall, `Trebuchet MS Bold`) over pools of glowing mycelium. Cables are branching hyphae with light travelling along them; only sockets make connections. |
+| **Clearwater** | `clearwater` | Translucent bodies (`34 u` tall, `Avenir Next Demi Bold`) in sunlit turquoise shallows over a moving net of caustics. Cables are currents, and a covered one shows through the water. |
 
 In **Loom** and **Mecha HUD**, clicking near a shared socket opens a keyboard- and pointer-friendly
 **strand chooser** menu so you can pick an individual cord inside a bundled ribbon.
@@ -69,6 +72,19 @@ passes underneath. Their cables are true curves, drawn without corners at any zo
 Kiln's rounded pipes); the routes you click, insert onto and drag are exactly the ones drawn. In High
 Contrast a flash in a glass biome is a solid square outline instead of a fading glow.
 
+### The living biomes
+
+**Mossgrove**, **Sporeglow** and **Clearwater** move slowly: leaves, glints, rising motes and
+shifting light, all about 30 times a second. Routes and boxes never move, so clicking and dragging
+behave as in any other biome. The motion pauses (the resting picture is drawn) under **Reduce
+Motion**, in **High Contrast**, in Gallery previews and in `--snapshot` captures, and the clock stops
+while a canvas is hidden. The Visuals canvas moves half as far and glows a quarter as much.
+
+Detail emerges with the zoom in four tiers: below 0.75 plain shapes and cables; from 0.75 the
+first growth and motes; from 1.35 finer texture and travelling glints; from 2.2 veins, gills and
+microbubbles. Endpoints, labels, states and cable styles never fade. In **High Contrast** they are
+flat and opaque, and a flash is a solid square outline.
+
 The three HUD/FUI biomes use thicker borders, custom fonts, and taller boxes (`28–32 u` vs. the
 classic `20 u`). Switching biomes never rewrites your saved model coordinates—if a dense patch
 becomes snug under a taller HUD biome, you can space boxes out without affecting any other biome.
@@ -78,7 +94,7 @@ becomes snug under a taller HUD biome, you can space boxes out without affecting
 Launch flags override preferences for the current process only without saving to disk:
 
 ```text
-TubaRig --biome pd|drafting|underpass|cut-paper|night-garden|loom|mecha-hud|cyberdeck|callout|black-tide|jellybean|ion-kiln
+TubaRig --biome pd|drafting|underpass|cut-paper|night-garden|loom|mecha-hud|cyberdeck|callout|black-tide|jellybean|ion-kiln|mossgrove|sporeglow|clearwater
         --theme light|dark|hc
         --split
         --zoom <factor>
@@ -93,7 +109,7 @@ skips CoreAudio, captures a 2× PNG, and quits.
 
 ---
 
-## Developer Guide: Adding a 13th Biome
+## Developer Guide: Adding a 16th Biome
 
 The engine (`engine/`), shared layer (`shared/`), CLI tools (`tubarig-render`, `tubarig-player`,
 `tubarig-mcp`), and `tubarig-tests` must stay free of `yup_gui` and `yup_gui_markup`.
@@ -114,7 +130,9 @@ This header depends only on `yup_core` so headless unit tests can verify it dire
 Create `app/ui/yui/<name>.yui` for the biome's reusable YUI surfaces/drawings.
 
 1. Instantiate **every** new drawing inside `app/ui/yui/biome_sheet.yui` (YUP's `yup_yui_tool verify`
-   skips uninstantiated drawings).
+   skips uninstantiated drawings). The three living drawings are instantiated in
+   `biome_sheet_living.yui` instead: a second sheet because one holding every biome would be taller
+   than Metal's 16,384 px texture limit.
 2. Add `app/ui/yui/<name>.yui` to `tubarig_yui_files` in `CMakeLists.txt`.
 3. Add `app/ui/yui/<name>.yui` to the `yup_yui_tool lint` list in `justfile`'s `yui-verify` target.
 

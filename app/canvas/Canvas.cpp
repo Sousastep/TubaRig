@@ -1357,6 +1357,38 @@ void Canvas::syncBiome()
     boxLayouts.clear();
     geometryDirty = true;
     tracedCord = -1;
+    updateBiomeAnimation();
+}
+
+void Canvas::visibilityChanged() { updateBiomeAnimation(); }
+
+void Canvas::updateBiomeAnimation()
+{
+    // Off for a still picture (PD, a biome without motion, a gallery preview, Reduce Motion, High
+    // Contrast) and for a canvas nobody sees, so the window can idle
+    const bool run = biomeRenderer != nullptr && biomeRenderer->isAnimated() && ! previewBiome.has_value()
+                  && ! theme::reduceMotion() && ! theme::isHighContrast() && ! biomeAnimFrozen && isShowing();
+    if (! run)
+        biomeAnimLastMs = biomeAnimPaintMs = 0.0;
+    biomeAnimFrames.setActive (run);
+}
+
+void Canvas::tickBiomeAnimation()
+{
+    const double now = yup::Time::getMillisecondCounterHiRes();
+    const bool first = biomeAnimLastMs <= 0.0;
+    // A stall (a menu, a dragged window) pauses the motion instead of making it jump
+    const double dt = first ? 0.0 : std::clamp ((now - biomeAnimLastMs) * 0.001, 0.0, 0.1);
+    biomeAnimLastMs = now;
+    biomeAnimTime = std::fmod (biomeAnimTime + dt, 3600.0);
+    // About 30 a second: every second frame at 60 Hz. The slack is for frames that come a little
+    // early (33.3 ms is exactly two of them); what else repaints in between shows the same clock.
+    constexpr double interval = 1000.0 / 30.0, slack = 4.0;
+    if (first || now - biomeAnimPaintMs >= interval - slack)
+    {
+        biomeAnimPaintMs = now;
+        repaint();
+    }
 }
 
 void Canvas::syncBiomeIfNeeded() const
@@ -1564,6 +1596,7 @@ void Canvas::setBiomeOverride (std::optional<biome::Id> id)
         previewColours = biome::colorsFor (*id, theme::mode());
     if (shownBiome() != biomeId)
         syncBiome();
+    updateBiomeAnimation();
     repaint();
 }
 
@@ -1819,12 +1852,15 @@ void Canvas::paintBiomeLabel (yup::Graphics& g, const CanvasBox& box, const biom
 
 void Canvas::paintBiomeContent (yup::Graphics& g)
 {
+    updateBiomeAnimation();  // Reduce Motion or High Contrast may have changed since the last paint
     if (const auto typo = biomeRenderer->boxTypography(); typo.has_value())
         resolveHudFont (*typo);
     syncBiomeGeometry();
     const auto& colours = previewBiome.has_value() ? previewColours : biome::colors();
+    const bool still = theme::reduceMotion() || theme::isHighContrast() || previewBiome.has_value() || biomeAnimFrozen;
+    const double animTime = still ? 0.0 : biomeAnimTime;
     const BiomeFrame frame { g, colours, zoom, g.getContextScale(), theme::isHighContrast(), theme::differentiateWithoutColor(),
-                             theme::reduceMotion(), offset, visualsMode };
+                             theme::reduceMotion(), offset, visualsMode, animTime };
     auto& r = *biomeRenderer;
 
     // 1. Surface, 2. cords with their crossings, stems and ticks
@@ -1842,8 +1878,8 @@ void Canvas::paintBiomeContent (yup::Graphics& g)
         r.paintBoxShadows (frame, geometry.boxes());
 
     // 3. Flash glows under the boxes, 4. faces, terminals, labels, key caps and extras in box order
-    // (a glass biome in High Contrast: no translucent glow, solid flashes instead)
-    const bool solidFlashes = frame.highContrast && biome::isGlass (biomeId);
+    // (a glass or living biome in High Contrast: no translucent glow, solid flashes instead)
+    const bool solidFlashes = frame.highContrast && biome::solidHcFlashes (biomeId);
     if (! solidFlashes)
         paintGlows (g);
     for (std::size_t i = 0; i < boxes.size(); ++i)

@@ -290,3 +290,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: `Path::quadTo (x, y, x1, y1)` ends at (x, y) with control (x1, y1) (yup_Path.cpp), while `cubicTo (x, y, x1, y1, x2, y2)` takes both controls first and ends at (x2, y2), as SVG and JUCE do for both. The YUI path builder inherits this, so `quadTo (control, end)` written as in SVG draws a different curve without any warning (night_garden.yui's buds were drawn that way at first).
 - Our workaround: night_garden.yui writes quadTo end-first, with a comment.
 - Suggested message: Could `quadTo` take the control point first (like `cubicTo`, SVG's Q and JUCE's `quadraticTo`), or at least name/document the order clearly?
+
+## Additive blending adds no coverage on a transparent layer
+- Kind: missing feature
+- Status: open (Biomes Step 7, living biomes)
+- Upstream? unsure
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: crossfading two translucent pictures exactly means adding them premultiplied, `(1 - F) A + F B`, in a transparent layer. `BlendMode::Additive` adds no coverage to a transparent target, so the sum can't be built that way and a two-LOD crossfade can't be exact.
+- Our workaround: `LivingBiome::paintBox` draws the two bodies source-over, the older at `(1 - F) / (1 - F a)` under the newer at `F`, which keeps a coat of coverage `a` from thinning; colours are only approximately mixed.
+- Suggested message: Could there be a "plus lighter" blend that adds premultiplied RGBA, alpha included, so two layers can be crossfaded exactly inside a transparent target?

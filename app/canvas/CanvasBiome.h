@@ -56,6 +56,9 @@ struct BiomeFrame
     bool highContrast, nonColor, reduceMotion;
     yup::Point<float> offset {};
     bool visuals = false;
+    /** The living biomes' clock: 0 .. 3600 s, sampled once per frame. 0 (the resting composition)
+        with Reduce Motion, in High Contrast and in previews. */
+    double timeSeconds = 0.0;
 
     yup::Point<float> project (CordGeometry::Vec2 p) const
     {
@@ -121,6 +124,9 @@ class CanvasBiome
 public:
     virtual ~CanvasBiome() = default;
     virtual CordRouteProvider* routeProvider() noexcept { return nullptr; }
+    /** True when the picture changes with BiomeFrame::timeSeconds: the canvas then repaints about
+        30 times a second while it shows and motion is allowed. */
+    virtual bool isAnimated() const noexcept { return false; }
     virtual BoxMetrics boxMetrics() const noexcept { return {}; }
     virtual std::optional<BoxTypography> boxTypography() const noexcept { return std::nullopt; }
     virtual void paintSurface (const BiomeFrame&, const CanvasViewport&) const = 0;

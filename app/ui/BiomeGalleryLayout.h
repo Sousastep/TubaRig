@@ -29,6 +29,9 @@ inline constexpr const char* caption (biome::Id id) noexcept
         case biome::Id::blackTide: return "Follow light through smoked glass";
         case biome::Id::jellybean: return "Swing along candy cords";
         case biome::Id::ionKiln: return "Trace hot glass around bends";
+        case biome::Id::mossgrove: return "Grow vines through mossy bark";
+        case biome::Id::sporeglow: return "Follow spores along living hyphae";
+        case biome::Id::clearwater: return "Flow along sunlit liquid currents";
     }
     return "";
 }

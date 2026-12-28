@@ -6,7 +6,7 @@
 # view-state.txt, biome.json, ...) can touch the user's real state. The 20-box Rig is generated.
 # Usage: scripts/biome-bench.sh [OUT.tsv] [seconds] [biomes...]  (an OUT.tsv first also writes the table there)
 #   (default: 5 pd drafting underpass cut-paper night-garden loom mecha-hud cyberdeck callout
-#    black-tide jellybean ion-kiln)
+#    black-tide jellybean ion-kiln mossgrove sporeglow clearwater)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ "${1:-}" == *.tsv ]]; then
@@ -16,7 +16,7 @@ if [[ "${1:-}" == *.tsv ]]; then
 fi
 secs="${1:-5}"; shift || true
 biomes=("$@")
-[[ $# -eq 0 ]] && biomes=(pd drafting underpass cut-paper night-garden loom mecha-hud cyberdeck callout black-tide jellybean ion-kiln)
+[[ $# -eq 0 ]] && biomes=(pd drafting underpass cut-paper night-garden loom mecha-hud cyberdeck callout black-tide jellybean ion-kiln mossgrove sporeglow clearwater)
 fx="$PWD/tests/fixtures/biomes"
 app=build/Debug/TubaRig.app
 printf "biome\tfixture\tmode\tfps\tmean_ms\tmax_ms\tgap_ms\tdetail\n"

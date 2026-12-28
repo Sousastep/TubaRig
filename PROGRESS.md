@@ -471,3 +471,28 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
 - `Path::cubicTo` takes its controls first, `quadTo` its end first: swapped, curves look faceted.
 - The Biome button still moves into `>>` in windows narrower than about 1750, where there are no arrows.
 - One arrow click of the first run seemed to be skipped; 21 more, some in quick succession, all counted. Not explained.
+
+## Biomes Step 7: animated, zoom-emergent living biomes (Mossgrove, Sporeglow, Clearwater) and 3×5 Gallery — 2026-12-27
+
+**Built.**
+- **Assets & spec** (Codex `gpt-6.3-astra` high, commit `cb861c2`): `app/ui/yui/{mossgrove,sporeglow,clearwater,biome_sheet_living}.yui` (separate sheet to stay under Metal's 16,384 px limit; `3360×10256` at 2×; 3-part bodies matching to ≤1 RGB level) and `build/biome-evidence/step7-living/step7-codex-living-specs.md`.
+- **Animation & routing** (Claude Opus): `BiomeFrame::timeSeconds` and `CanvasBiome::isAnimated()` (`app/canvas/CanvasBiome.h`); throttled ~30 Hz `FrameAttachment` clock in `app/canvas/Canvas.{h,cpp}` (wraps mod 3600 s; frozen when hidden, in `Reduce Motion`, in `High Contrast`, in Gallery previews, or under `--snapshot` via `Canvas::freezeBiomeAnimation()`); `CurveRouter::Mode::{vine,hypha,stream}` (`app/canvas/CurveRouter.{h,cpp}`, zero `yup_gui`).
+- **Renderers** (Claude Opus): `app/canvas/LivingBiome.{h,cpp}` shared base (3-part YUI stamps with separate `mx`/`my`, 4-tier zoom-emergent LOD `0..3` with smooth `F1/F2/F3` bands `[0.75, 0.90]`, `[1.35, 1.55]`, `[2.20, 2.50]`, batched floor shadows, `RouteCurve` cable walks, native fallbacks, Visuals-quiet mode, solid geometry-only HC) plus:
+  - **Mossgrove** (`mossgrove`, Forest, `Georgia/Bold`, `34 u`): mossy bark slabs, sprouting foliage, canopy sun-dapple floor with bent twigs/leaf veins/dew, climbing vine cables with alternating leaves, drifting golden pollen.
+  - **Sporeglow** (`sporeglow`, Mushroom, `Trebuchet MS/Bold`, `34 u`): bioluminescent fungal capsules, spotted toadstools & gill striations, mycelial floor web with glowing spore tip rings, undulating hyphae with forked wisps/cyan nodules, drifting spores.
+  - **Clearwater** (`clearwater`, Water, `Avenir Next/Demi Bold`, `34 u`): translucent meniscus droplet glass (`0.84`/`0.94` protected text coat), hanging surface-tension droplets, diagonal sunbeams & staggered caustic lattice floor, flowing stream cables with foam lenses/wakes, rising hollow bubbles.
+- **Wiring, tests & docs** (Claude Sonnet): `app/ui/BiomeData.h` (indices 12–14, `isLiving`, `solidHcFlashes`; `isGlass` includes Clearwater), `app/canvas/CanvasBiome.cpp`, `app/ui/BiomeGalleryLayout.h`, `app/ui/BiomeGalleryWindow.cpp` (3×5 grid), `CMakeLists.txt`, `justfile` (`yui-verify`/`yui-render`), `scripts/biome-bench.sh`, `app/Main.cpp`, `tests/AccessibilityTests.cpp` (15 biomes, readability, Clearwater coat), `tests/CurveRouterTests.cpp` (all 6 modes), `docs/BIOMES.md`, and `YUP_UPSTREAM.md` (additive-blend coverage note).
+
+**Checked.** `just configure`, `just build` (zero warnings), `just yui-verify` (17 `.yui` files), `just yui-render`, `just canvas-fps 5 --no-audio` (`60.0 fps`, `0.59 ms` mean), full `just test` (100% pass), and `just rtsan` (100% pass + all 27 renders). All 9 `TUBARIG_YUI_BREAK=compile|missing|broken` fallbacks clean with zero assertions. PD `bindings_*.png` match `step6b-pd-check` byte-for-byte (Rig differs only from later pitch-cord/tracker commits). Visual matrix (`19×3`), `--zoom 2.6` macro close-ups, and 3×5 Gallery captures inspected and peer-reviewed by Codex (`SHIP`, zero blocking defects) in `build/biome-evidence/step7-living/`.
+- Benchmark (`build/biome-evidence/step7-living/bench.tsv`, Debug, `3 s/run`, `--no-audio`, `0` evictions, `0.01 MB` zoom-1 / `0.16–0.19 MB` sweep, all primary fonts resolved):
+  - **Mossgrove:** Rig20 `2.77 ms` · Dense Rig `4.68 ms` · Dense Bindings `5.66 ms` (60.2 fps; sweep `55.8 fps`) · Dense Visuals `3.47 ms`.
+  - **Sporeglow:** Rig20 `2.19 ms` · Dense Rig `4.18 ms` · Dense Bindings `5.10 ms` (60.0 fps; sweep `58.6 fps`) · Dense Visuals `3.24 ms`.
+  - **Clearwater:** Rig20 `2.31 ms` · Dense Rig `4.17 ms` · Dense Bindings `5.16 ms` (60.0 fps; sweep `57.1 fps`) · Dense Visuals `3.27 ms`.
+  - **PD:** Rig20 `1.54 ms` · Dense Rig `4.33 ms` · Dense Bindings `5.83 ms` (60.0 fps; sweep `60.0 fps`) · Dense Visuals `4.00 ms`.
+
+**Try.** `just run`, `Cmd+B` → `Biome Gallery…` (Row 5 of the 3×5 grid), try **Mossgrove**, **Sporeglow**, and **Clearwater** across Light, Dark, and High Contrast, and zoom past `1.35` and `2.2` to watch veins, gills, filaments, caustics, and dew/bubbles emerge.
+
+**Gotchas.**
+- Idle animated canvases repaint at ~30 Hz (~30% of one core in Debug); pauses automatically when hidden, in Reduce Motion, or in High Contrast.
+- Never append rows to `app/ui/yui/biome_sheet.yui` (`3000×15760`, near Metal's 16,384 px limit); use `biome_sheet_living.yui` for new sheets.
+- Optional future polish noted by Codex: chunkier moss silhouette, richer mid-zoom landscape depth, and bluer violet for Sporeglow modulation.

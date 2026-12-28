@@ -11,7 +11,7 @@ class CurveRouter final : public CordRouteProvider
 public:
     using Box = CordGeometry::Box;
     using Cord = CordGeometry::Cord;
-    enum class Mode { rope, liquidGlass, pipe };
+    enum class Mode { rope, liquidGlass, pipe, vine, hypha, stream };
     static constexpr int maxSegments = 40;
 
     explicit CurveRouter (Mode modeIn) : mode (modeIn) {}
