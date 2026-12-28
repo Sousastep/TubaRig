@@ -246,6 +246,17 @@ TEST (TempoBindings, TapTempoSetsExactBpmAndBeatOne)
         const double interval = taps == 2 ? 375.0 : (450.0 + 450.0 + 375.0) / 3.0;
         EXPECT_NEAR (h.clock.getBpm(), 60.0 * 48000.0 / (interval * n), 1e-9) << taps;
     }
+    // trimmed_mean: the shortest and longest quarter of the intervals are left out, at least one of each
+    const auto expectTrimmed = [&] (const char* taps, std::initializer_list<int> gaps, double interval)
+    {
+        Harness h;
+        run ({ { "average", "trimmed_mean" }, { "max_taps", taps } }, gaps, h);
+        EXPECT_NEAR (h.clock.getBpm(), 60.0 * 48000.0 / (interval * n), 1e-9) << taps << " taps, " << gaps.size() << " intervals";
+    };
+    expectTrimmed ("4", { 450, 460, 300 }, 450.0);                     // 1 off each end: the middle one
+    expectTrimmed ("4", { 450, 470 }, 460.0);                          // too few to trim: the plain mean
+    expectTrimmed ("4", { 300, 450, 452, 600 }, 452.0);                // of the last max_taps taps only
+    expectTrimmed ("16", { 700, 440, 450, 460, 452, 300, 448, 600 }, (450.0 + 460.0 + 452.0 + 448.0) / 4.0);  // 8: 2 off each end
     // A gap past timeout_s starts a new run: no tempo from it
     {
         Harness h;

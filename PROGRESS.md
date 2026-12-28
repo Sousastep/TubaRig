@@ -625,3 +625,15 @@ Start of rebuilding SousaFX's bindings and effects from `~/Documents/SousaFX-rnb
 
 **Gotchas.**
 - As with ToVisuals, a VFX Send that has a reader no longer opens its menu: its quick-focus key is on Cmd+K.
+
+## Trimmed mean in TapTempo — 2026-12-28
+
+**Built.** TapTempo's `average`: `mean` (default, as before) or `trimmed_mean`, from SousaFX's `jb.tap_tempo`: the intervals are sorted and the shortest and longest quarter left out (at least one of each), the rest averaged.
+
+**Checked.** As the VFX Send entry above; new cases in `TempoBindings.TapTempoSetsExactBpmAndBeatOne`. Not tried by hand.
+
+**Try.** Set `average` to trimmed_mean and `max_taps` to 8, and tap with one clumsy tap: the tempo hardly moves.
+
+**Gotchas.**
+- It needs 4 taps to trim anything; with 2 or 3 it is the plain mean (the patch gives no tempo until something is left to average).
+- It averages the last `max_taps` (at most 16); the patch keeps up to 256. The toolbar's Tap still uses the plain mean.

@@ -234,6 +234,8 @@ const std::vector<Block>& all()
           { { "round_bpm", "1: round the tempo to a whole BPM. 0: keep the exact average." },
             { "timeout_s", "A pause this long, in seconds, starts a new run of taps." },
             { "max_taps", "How many of the latest taps are averaged (2 to 16)." },
+            { "average", "mean: every interval between the taps counts. trimmed_mean: the shortest and longest quarter (at least "
+                         "one of each) are left out, so one uneven tap doesn't move the tempo; needs 4 taps." },
             { "in:tap", "Each trigger is one tap." },
             { "out:bpm", "The tempo the taps set." },
             { "out:tapped", "Fires on each tap." } } },

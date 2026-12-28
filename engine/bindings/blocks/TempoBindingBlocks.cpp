@@ -155,7 +155,9 @@ private:
 
 //==============================================================================
 /** Taps set the engine tempo: two or more taps within `timeout_s` give the average interval of
-    the last `max_taps` (2..16, default 4), rounded to a whole BPM if `round_bpm`, clamped to
+    the last `max_taps` (2..16, default 4), or their trimmed mean if `average` is trimmed_mean
+    (as in SousaFX's jb.tap_tempo: the shortest and longest quarter of the intervals, at least one
+    of each, are left out; one or two intervals are averaged as they are), rounded to a whole BPM if `round_bpm`, clamped to
     20..300. Like the toolbar's Tap, the run's first tap becomes the nearest bar line and each
     tap since the next beat, so the taps set beat 1. Out `bpm` (the engine tempo; the new one on
     the tick of a tap) and `tapped` (every tap). Taps are timed to the device block. */
@@ -165,7 +167,8 @@ public:
     static constexpr int maxTaps = 16;
 
     TUBARIG_BINDING_INFO ("TapTempo", { { "tap", P::trigger } }, { { "bpm", P::value }, { "tapped", P::trigger } },
-                          { { "round_bpm", K::number, "", 0.0f }, { "timeout_s", K::number, "", 2.0f }, { "max_taps", K::number, "", 4.0f } },
+                          { { "round_bpm", K::number, "", 0.0f }, { "timeout_s", K::number, "", 2.0f }, { "max_taps", K::number, "", 4.0f },
+                            { "average", K::choice, "mean|trimmed_mean" } },
                           "taps set the engine tempo (average of the last max_taps) and beat 1", "Tempo")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
@@ -173,7 +176,9 @@ public:
         c.num[0] = s.num ("round_bpm", 0.0f) > 0.5f ? 1.0f : 0.0f;
         c.num[1] = std::clamp (s.num ("timeout_s", 2.0f), 0.1f, 10.0f);
         c.num[2] = std::clamp (std::round (s.num ("max_taps", 4.0f)), 2.0f, static_cast<float> (maxTaps));
-        return {};
+        std::string e;
+        c.num[3] = static_cast<float> (choice (s, "average", { "mean", "trimmed_mean" }, "mean", e));
+        return e;
     }
 
     void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext& ctx) noexcept override
@@ -201,10 +206,10 @@ public:
             times[static_cast<std::size_t> (count++)] = now;
             ++runTaps;
 
-            const double span = times[static_cast<std::size_t> (count - 1)] - times[0];
-            if (count >= 2 && span > 0.0)
+            const double interval = averageInterval (c.num[3] > 0.5f);
+            if (interval > 0.0)
             {
-                newBpm = 60.0 * static_cast<double> (count - 1) / span;
+                newBpm = 60.0 / interval;
                 if (c.num[0] > 0.5f)
                     newBpm = std::round (newBpm);
                 newBpm = std::clamp (newBpm, minBpm, maxBpm);
@@ -216,6 +221,26 @@ public:
     }
 
 private:
+    /** Seconds between the kept taps; 0 with fewer than two. */
+    double averageInterval (bool trimmed) const noexcept
+    {
+        const int intervals = count - 1;
+        if (intervals < 1)
+            return 0.0;
+        if (! trimmed || intervals < 3)
+            return (times[static_cast<std::size_t> (count - 1)] - times[0]) / static_cast<double> (intervals);
+
+        std::array<double, maxTaps> sorted {};
+        for (std::size_t i = 0; i < static_cast<std::size_t> (intervals); ++i)
+            sorted[i] = times[i + 1] - times[i];
+        std::sort (sorted.begin(), sorted.begin() + intervals);
+        const int trim = std::max (1, intervals / 4);
+        double sum = 0.0;
+        for (int i = trim; i < intervals - trim; ++i)
+            sum += sorted[static_cast<std::size_t> (i)];
+        return sum / static_cast<double> (intervals - 2 * trim);
+    }
+
     std::array<double, maxTaps> times {};
     int count = 0, runTaps = 0;
     double runFirstBeat = 0.0;
