@@ -518,3 +518,11 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
 - On very sparse 4-box patches, moth perch targets can sit beyond its detour reach from home.
 - Codex noted the Gallery miniature's squirrel sits partly under a cable (minor future nudge).
 - Richer per-box native ecology lowers Debug `dense_bindings` FPS (`42.7–56.5 fps`); Release builds are substantially faster.
+
+## Visuals canvas full biome rendering — 2026-12-28
+
+**Built.** Removed `canvas.setVisualsMode (document.isVisuals())` from `app/editor/BindingEditor.cpp` so the Visuals canvas renders every biome at full fidelity and animation alongside Rig and Bindings (restoring Mecha HUD's grid, floor motifs across all biomes, full LOD, particles, generative ornament lifecycles, cable leaves, and background critters). `BellPreview` lives in its own panel outside the canvas and is unaffected. Updated `docs/BIOMES.md`.
+
+**Checked.** `just build` (zero warnings), `just yui-verify`, `just canvas-fps 5 --no-audio`, full `just test` (100% pass), and `just rtsan` (100% pass + all 27 renders). Visually confirmed `mecha-hud`, `mossgrove`, `sporeglow`, and `clearwater` in `--view visuals --zoom 1.0` Dark captures in `build/biome-evidence/step7b-ecology/visuals-fix/`: Mecha HUD grid and all three living floors, motes, ornaments, and critters render cleanly.
+
+**Try.** `just run`, open Visuals view, and switch across **Mecha HUD**, **Mossgrove**, **Sporeglow**, and **Clearwater** — backgrounds and animation now match Rig and Bindings.

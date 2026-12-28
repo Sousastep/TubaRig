@@ -180,7 +180,6 @@ BindingEditor::BindingEditor (RigSession& s, BlockDocument& d)
             showBoxMenu (id, screen);
     };
     canvas.paintBoxExtras = [this] (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r) { paintValues (g, box, r); };
-    canvas.setVisualsMode (document.isVisuals());
     canvas.portHelp = [this] (const std::string& id, bool isInput, int port) -> std::pair<yup::String, yup::String>
     {
         const auto* info = bedits::infoFor (shown(), id);

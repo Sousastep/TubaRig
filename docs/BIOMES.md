@@ -78,7 +78,7 @@ Contrast a flash in a glass biome is a solid square outline instead of a fading 
 shifting light, all about 30 times a second. Routes and boxes never move, so clicking and dragging
 behave as in any other biome. The motion pauses (the resting picture is drawn) under **Reduce
 Motion**, in **High Contrast**, in Gallery previews and in `--snapshot` captures, and the clock stops
-while a canvas is hidden. The Visuals canvas moves half as far and glows a quarter as much.
+while a canvas is hidden.
 
 Detail emerges with the zoom in four tiers: below 0.75 plain shapes and cables; from 0.75 the
 first growth and motes; from 1.35 finer texture and travelling glints; from 2.2 veins, gills and
@@ -107,9 +107,8 @@ and port counts only, so they never change between runs.
 Three small animals roam the open floor of the three worlds, each exploring on its own and
 sometimes visiting what the ornaments shed: the **Woodland Squirrel** (Mossgrove), the
 **Bioluminescent Luna Moth** (Sporeglow) and the **Sunlit Koi Fish** (Clearwater). They keep clear
-of box interiors and route around them, and are hidden in **High Contrast** and on the Visuals
-canvas. At `t = 0.0` (the resting picture, **Reduce Motion**, snapshots) each stands in an
-unoccluded open spot, deterministically.
+of box interiors and route around them, and are hidden in **High Contrast**. At `t = 0.0` (the resting
+picture, **Reduce Motion**, snapshots) each stands in an unoccluded open spot, deterministically.
 
 The three HUD/FUI biomes use thicker borders, custom fonts, and taller boxes (`28–32 u` vs. the
 classic `20 u`). Switching biomes never rewrites your saved model coordinates—if a dense patch
