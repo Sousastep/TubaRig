@@ -31,16 +31,20 @@ namespace tubarig
 
     Feedback: the patch's curve, -12..0 dB with a quadratic fall to silence at 0 %, times the bar
     boost 10^(boost x period / bar / 20): at 100 % the loop swells `bar_boost_db` dB per bar at
-    any echo length. It glides 75 ms each way (6075 ms down while Freeze is latched).
+    any echo length. It glides 75 ms each way (6075 ms down after Freeze).
 
     Echo-time changes (§3.4 of the plan): with `press` off they glide (TimeGlide, Smooth up /
     Smooth down). A change arriving while `press` is on (the D-pad's held gate) waits: released
     before `long_ms` it crossfades over `quick_ms` (no pitch bend); still held at `long_ms` it
     starts gliding then. A change during a crossfade waits for it to end (the newest wins).
 
-    Freeze: its rising edge latches a long tail (loop gain capped at 0.99, feedback release
-    6075 ms, the filter cutoff held) until the feedback falls under 0.05 or the wet under -54 dBFS
-    (1.2 s follower), or Kill. Kill: its rising edge fades the loop out in 30 ms; it fades back in
+    Freeze (the human's change to the patch, 2026-12-28): while on, the loop runs at unity gain
+    whatever Feedback says, so the echoes ring on at the level they had, forever; only where
+    Feedback x bar boost is above unity does it swell (into the limiter). After one more pass the
+    filters and the DC block leave the loop and the read becomes a 32-tap sinc, so no pass loses
+    anything. New input still comes in through the send. Turned off, Feedback takes over again,
+    falling over 6075 ms until it arrives or the wet is under -54 dBFS (1.2 s follower). Kill
+    clears it (only a new rising edge freezes again). Kill: its rising edge fades the loop out in 30 ms; it fades back in
     when the param goes off, or once a whole loop period has passed muted (the old tail is gone). */
 class JbDelayBlock final : public EffectNode
 {
@@ -89,7 +93,7 @@ public:
     bool isCrossfading() const noexcept { return fading; }
     /** The echo time the read is heading to (the line lag + the lookahead), in samples. */
     double targetSamples() const noexcept { return applied + static_cast<double> (lookahead); }
-    double currentLoopGain() const noexcept { return fbGain; }
+    double currentLoopGain() const noexcept { return loopGain; }
 
 private:
     struct Channel
@@ -123,11 +127,21 @@ private:
     LinearSmoother enableSmooth, sendSmooth, boostSmooth, limitSmooth;
 
     // Feedback, Freeze, Kill
-    double fbGain = 0.0;
+    double fbGain = 0.0;    // what Feedback asks for, smoothed
+    double loopGain = 0.0;  // what the loop gets: at least unity while frozen
+    bool releasing = false;
+    double freezePos = 0.0, cleanPos = 0.0, frozenSamples = 0.0;
     std::atomic<bool> latched { false };
     bool prevFreeze = false, prevKill = false, killing = false;
     double killPos = 1.0, mutedSamples = 0.0, maxLagMuted = 0.0;
     double wetEnv = 0.0;
+
+    // The frozen loop's read
+    static constexpr int numSincTaps = 32;
+    static constexpr double sincMinLag = 32.0;
+    std::array<double, numSincTaps> sincTaps {};
+    double sincLag = -1.0;
+    int sincWhole = 0;
 
     // Limiter
     int ringPos = 0, wantHead = 0, wantSize = 0;
@@ -143,6 +157,8 @@ private:
     void apply (double target, bool crossfade) noexcept;
     void start (double target, bool crossfade) noexcept;
     double pushWant (double want) noexcept;
+    void thaw() noexcept;
+    void setSinc (double lag) noexcept;
 };
 
 } // namespace tubarig

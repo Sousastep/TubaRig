@@ -4,6 +4,7 @@
 #include "engine/core/ChannelBuffer.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -49,6 +50,19 @@ public:
         const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
         const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
         return ((c3 * t + c2) * t + c1) * t + x0;
+    }
+
+    /** A longer FIR read: taps[N/2 - 1] sits on the sample exactly `whole` before position
+        writePos + offset, the later taps on newer samples (whole > N/2). */
+    template <std::size_t N>
+    double readTaps (int ch, int offset, int whole, const std::array<double, N>& taps) const noexcept
+    {
+        const auto& b = buffers[ch];
+        const int first = writePos + offset - whole - (static_cast<int> (N) / 2 - 1);
+        double y = 0.0;
+        for (std::size_t k = 0; k < N; ++k)
+            y += taps[k] * static_cast<double> (b[static_cast<std::size_t> ((first + static_cast<int> (k)) & mask)]);
+        return y;
     }
 
     void write (int ch, int offset, float value) noexcept

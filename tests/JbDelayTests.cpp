@@ -323,58 +323,92 @@ TEST (JbDelay, TapCrossfadesLongPressGlides)
     }
 }
 
-// Freeze: its rising edge latches a long tail (Feedback pulled to 0 still rings seconds later;
-// the loop gain capped at 0.99; the filter held); it lets go once the tail is spent, a param
-// left on doesn't re-arm, off and on does; Kill clears it
-TEST (JbDelay, FreezeLatchesAndLetsGo)
+// Freeze: the echoes ring on at the level they had whatever Feedback says (the filters and the
+// interpolation wear nothing down); off, they fade over seconds; Kill clears it
+TEST (JbDelay, FreezeHoldsTheLevelForever)
 {
-    const auto tail = [] (bool frozen)
-    {
-        NodeRunner r ("Delay", "JB", { { "time_ms", 200.0f }, { "feedback", 80.0f }, { "hp_hz", 60.0f } }, sr, 256, 2);
-        const auto x = toneBurst (100.0, 0.0, 0.2, 6.0, 0.25);
-        std::vector<float> y;
-        std::size_t pos = 0;
-        runOn (r, x, pos, 0.35, y);
-        if (frozen)
+    struct Case { double hz; float feedback, after; };
+    for (const auto& c : { Case { 60.0, 80.0f, 0.0f }, { 60.0, 80.0f, 80.0f }, { 300.0, 50.0f, 0.0f }, { 8000.0, 80.0f, 0.0f } })
+        for (const int block : { 64, 2048 })
+        {
+            SCOPED_TRACE (std::to_string (c.hz) + " Hz, after " + std::to_string (c.after) + ", block " + std::to_string (block));
+            // An echo time between two samples, a filter that would eat 60 Hz, 280 passes
+            NodeRunner r ("Delay", "JB", { { "time_ms", 214.29f }, { "feedback", c.feedback }, { "bar_boost_db", 0.0f }, { "hp_hz", 92.0f } }, sr, block, 2);
+            const auto x = toneBurst (c.hz, 0.0, 0.2, 65.0, 0.25);
+            std::vector<float> y;
+            std::size_t pos = 0;
+            runOn (r, x, pos, 0.5, y);
             r.set ("freeze", 1.0f);
-        runOn (r, x, pos, 0.01, y);
-        EXPECT_EQ (jb (r).isFreezeLatched(), frozen);
-        r.set ("feedback", 0.0f);
-        r.set ("hp_hz", 2100.0f);  // held while frozen: the 100 Hz repeats keep going
-        runOn (r, x, pos, 4.0, y);
-        return rms (y, at (2.5), at (3.0));
-    };
-    EXPECT_GT (db (tail (true)), db (tail (false)) + 40.0);
-    EXPECT_GT (tail (true), 1.0e-3);
+            r.set ("feedback", c.after);
+            runOn (r, x, pos, 61.5, y);
+            EXPECT_TRUE (jb (r).isFreezeLatched());
+            EXPECT_NEAR (jb (r).currentLoopGain(), 1.0, 1.0e-6);
+            // Whole periods: the third and fourth pass against the last two
+            const double p = 0.21429, early = db (rms (y, at (0.5 + 3 * p), at (0.5 + 5 * p)));
+            EXPECT_GT (early, -50.0);
+            EXPECT_NEAR (db (rms (y, at (0.5 + 280 * p), at (0.5 + 282 * p))), early, 0.1);
+        }
+}
 
-    NodeRunner r ("Delay", "JB", { { "time_ms", 200.0f }, { "feedback", 100.0f }, { "bar_boost_db", 9.0f } }, sr, 256, 2);
-    auto x = toneBurst (300.0, 0.0, 0.2, 40.0, 0.25);
-    const auto again = toneBurst (300.0, 0.0, 0.2, 0.3, 0.25);
-    std::copy (again.begin(), again.end(), x.begin() + static_cast<std::ptrdiff_t> (at (26.4)));
+// At 100 % it still swells by Bar boost per bar, into the limiter
+TEST (JbDelay, FreezeSwellsAtFullFeedback)
+{
+    NodeRunner r ("Delay", "JB", { { "time_ms", 250.0f }, { "feedback", 60.0f }, { "bar_boost_db", 4.5f }, { "filter_enable", 0.0f } }, sr, 256, 2);
+    const auto x = toneBurst (300.0, 0.0, 0.2, 40.0, 0.05);
     std::vector<float> y;
     std::size_t pos = 0;
-    runOn (r, x, pos, 0.3, y);
+    runOn (r, x, pos, 0.5, y);
     r.set ("freeze", 1.0f);
-    runOn (r, x, pos, 1.0, y);
-    EXPECT_TRUE (jb (r).isFreezeLatched());
-    EXPECT_LE (jb (r).currentLoopGain(), 0.99 + 1.0e-4);
+    runOn (r, x, pos, 4.0, y);
+    const double held = db (rms (y, at (2.5), at (3.5)));
+    EXPECT_NEAR (db (rms (y, at (3.5), at (4.5))), held, 0.05);  // 60 %: it holds
+    r.set ("feedback", 100.0f);
+    runOn (r, x, pos, 6.0, y);  // 120 BPM: a bar is 2 s
+    EXPECT_NEAR (db (rms (y, at (8.0), at (9.0))) - db (rms (y, at (6.0), at (7.0))), 4.5, 0.2);
+    runOn (r, x, pos, 20.0, y);
+    EXPECT_LT (peak (y, at (20.0), y.size()), std::pow (10.0, -3.0 / 20.0) * 1.02);
     r.set ("feedback", 0.0f);
-    runOn (r, x, pos, 25.0, y);
-    EXPECT_FALSE (jb (r).isFreezeLatched());  // the tail has gone
-    EXPECT_LT (peak (y, y.size() - at (1.0), y.size()), 2.0e-3);
+    runOn (r, x, pos, 2.0, y);
+    const auto end = y.size();
+    runOn (r, x, pos, 4.0, y);
+    EXPECT_NEAR (db (rms (y, y.size() - at (1.0), y.size())), db (rms (y, end - at (1.0), end)), 0.1);  // holds there
+}
 
-    // Left on, it doesn't re-arm; off and on does; Kill clears it
+TEST (JbDelay, FreezeOffFadesAndKillClears)
+{
+    NodeRunner r ("Delay", "JB", { { "time_ms", 200.0f }, { "feedback", 80.0f }, { "hp_hz", 60.0f } }, sr, 256, 2);
+    const auto x = toneBurst (300.0, 0.0, 0.2, 40.0, 0.25);
+    std::vector<float> y;
+    std::size_t pos = 0;
+    runOn (r, x, pos, 0.5, y);
+    r.set ("freeze", 1.0f);
+    r.set ("feedback", 0.0f);
+    runOn (r, x, pos, 3.5, y);
+    const double steady = maxSecondDiff (y, at (2.0), at (4.0));
+    r.set ("freeze", 0.0f);
+    runOn (r, x, pos, 10.0, y);
+    EXPECT_FALSE (jb (r).isFreezeLatched());
+    const double before = db (rms (y, at (3.0), at (4.0)));
+    EXPECT_GT (db (rms (y, at (4.6), at (5.0))), before - 6.0);  // a fade, not a cut
+    EXPECT_LT (db (rms (y, at (13.0), at (14.0))), before - 60.0);
+    EXPECT_LT (maxSecondDiff (y, at (3.9), at (5.0)), steady * 1.1);
+
+    // On again holds what is there; Kill clears it, and left on it doesn't come back
     r.set ("feedback", 80.0f);
-    runOn (r, x, pos, 1.0, y);
+    r.set ("freeze", 1.0f);
+    runOn (r, x, pos, 0.01, y);
+    EXPECT_TRUE (jb (r).isFreezeLatched());
+    r.set ("kill", 1.0f);
+    runOn (r, x, pos, 0.5, y);
+    EXPECT_FALSE (jb (r).isFreezeLatched());
+    r.set ("kill", 0.0f);
+    runOn (r, x, pos, 0.1, y);
     EXPECT_FALSE (jb (r).isFreezeLatched());
     r.set ("freeze", 0.0f);
     runOn (r, x, pos, 0.01, y);
     r.set ("freeze", 1.0f);
     runOn (r, x, pos, 0.01, y);
     EXPECT_TRUE (jb (r).isFreezeLatched());
-    r.set ("kill", 1.0f);
-    runOn (r, x, pos, 0.01, y);
-    EXPECT_FALSE (jb (r).isFreezeLatched());
 }
 
 // Kill: the echoes stop within 30 ms (+ the 5 ms lookahead), smoothly; the old tail never comes

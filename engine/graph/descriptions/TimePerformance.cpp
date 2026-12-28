@@ -39,9 +39,9 @@ void addTimeAndSpace (std::vector<Block>& b)
                                 "a little as it goes up." },
                      { "filter_enable", "Off: only the fixed 40 Hz cut stays in the loop." },
                      { "limit_db", "The loudest the repeats may get, in dB: the limiter in the loop." },
-                     { "freeze", "Turn it on and the echoes ring on for a long time (they fade over about 6 s once "
-                                 "Feedback drops) and the filter holds still. It lets go by itself when they have "
-                                 "died away; turn it off and on again to catch the next ones." },
+                     { "freeze", "The echoes ring on forever at the level they had, whatever Feedback says. Feedback at "
+                                 "100 % still makes them swell by Bar boost each bar. New sound still comes in "
+                                 "through Delay send. Off: they fade over a few seconds." },
                      { "kill", "Turn it on to cut the echoes off (30 ms): the loop empties. It comes back when you "
                                "turn it off, or once the old echoes have gone round once. Made for a QuickRelease "
                                "binding on the feedback stick." },

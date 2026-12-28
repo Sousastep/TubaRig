@@ -602,53 +602,17 @@ Start of rebuilding SousaFX's bindings and effects from `~/Documents/SousaFX-rnb
 - Start+X (talkback, CC 50) sends to TubaRig's virtual MIDI port, which is off until switched on in MIDI....
 - The looper lengths are now driven by bindings and start at 8 and 16 bars each launch.
 
-## Delay feedback holds — 2026-12-28
-
-**Built.** In the user's live bindings only (no code): pressing Select while the right stick is up (past 0.1) turns `latch7` on, which turns on Freeze and holds the feedback amount on all four Delays; Select+X (`layer3.b`) releases it. While held, the stick's flick-to-kill is blocked.
-
-**Checked.** The saved bindings, ticked headless with a Delay JB at 1/8 (140 BPM), stick at 96 %: easing or flicking the stick back, the echoes drop about 7 dB between the 1st and 28th second; released, they fade out over about 4 s. Not tried with the real gamepad or by ear.
-
-**Try.** Play with the stick up and left, press Select, let everything go: the echoes keep ringing. Select+X lets them fade.
-
-**Gotchas.**
-- Freeze alone isn't a hold: with the feedback back at 0 the echoes are gone in seconds, and turning Freeze off doesn't unlatch the Delay. The held feedback keeps it going, and dropping it is the release.
-- The held amount counts: at half stick each echo is still about 6 dB quieter.
-- The hold stays on after the echoes have died (SousaFX ended it by itself): until Select+X the stick moves no Delay's feedback.
-
-## VFX Send jumps to its FromRig — 2026-12-28
-
-**Built.** Right-clicking a VFX Send on the Rig canvas shows the FromRig block(s) that read it on the Visuals canvas, selected and flashing (`visuals::fromRigReading`, `RigEditor::onShowFromRig`). Without one, the box's menu says so.
-
-**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards), except 6 Link tests, skipped because another Link app was on the network. New: `VisualsCanvas.AVfxSendFindsTheFromRigsThatReadIt`. Clicked by hand in a scratch copy: the right FromRig came up selected and flashing.
-
-**Try.** Right-click a VFX Send, then its FromRig to come back.
-
-**Gotchas.**
-- As with ToVisuals, a VFX Send that has a reader no longer opens its menu: its quick-focus key is on Cmd+K.
-
-## Trimmed mean in TapTempo — 2026-12-28
-
-**Built.** TapTempo's `average`: `mean` (default, as before) or `trimmed_mean`, from SousaFX's `jb.tap_tempo`: the intervals are sorted and the shortest and longest quarter left out (at least one of each), the rest averaged.
-
-**Checked.** As the VFX Send entry above; new cases in `TempoBindings.TapTempoSetsExactBpmAndBeatOne`. Not tried by hand.
-
-**Try.** Set `average` to trimmed_mean and `max_taps` to 8, and tap with one clumsy tap: the tempo hardly moves.
-
-**Gotchas.**
-- It needs 4 taps to trim anything; with 2 or 3 it is the plain mean (the patch gives no tempo until something is left to average).
-- It averages the last `max_taps` (at most 16); the patch keeps up to 256. The toolbar's Tap still uses the plain mean.
-
-## Loom paths for Cyberdeck and Callout, and wraparound cables — 2026-12-28
+## Delay feedback holds, and a Freeze that holds — 2026-12-28
 
 **Built.**
-- Cyberdeck and Callout use `LoomRouter`: lanes bundled from shared outlets, the strand chooser, routed drag previews. The painting helpers the four routed biomes share are in `app/canvas/RoutePaint.h`.
-- A cable whose inlet is more than 12 u above its outlet wraps around: down out of the outlet, up beside the boxes, over and down into the inlet (`routeWraps` in `LoomRouter.cpp`). It takes the shortest way that avoids other boxes, and wraparounds keep a lane apart. In Loom, Mecha HUD, Cyberdeck and Callout; the preview while dragging does the same.
+- **Delay JB's Freeze** is an infinite loop at the level the echoes had, whatever Feedback says; where Feedback × Bar boost is above unity (100 %) it still swells, into the limiter. After one more pass the filters and DC block leave the loop and a 32-tap sinc replaces the cubic read (`DelayLine::readTaps`), so passes lose nothing. Off: Feedback takes over, falling slowly as before. Before, Freeze only slowed the feedback's fall, let go by itself, and turning it off did nothing.
+- The user's live bindings: Select while the right stick is up (past 0.1) turns Freeze on for all four Delays (`latch7`); Select+X (`layer3.b`) turns it off. The stick's flick-to-kill is blocked meanwhile; the stick still drives Feedback.
 
-**Checked.** As the VFX Send entry above, plus `canvas-fps`. New: `LoomRouter.UpwardCordsWrapAround`, `WrapsGoRoundOtherBoxes`, `WrapsKeepApartAndPreviewsMatch`. Captures of both biomes (Light, Dark, High Contrast) and of a patch with upward cables looked at. Debug paint, 64-box Bindings: Cyberdeck `4.33 ms`, Callout `4.37 ms`, Loom `7.52 ms`, all 60 fps, also while zooming (≤ 7.7 ms).
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards; `LoomRouterTest.DragAndReorder`'s timing failed once under load, passed alone); swap-test at 32/64/128 and replay-test pass. New `JbDelay.Freeze*`: 60 Hz to 8 kHz within 0.1 dB after 280 passes. The saved bindings were ticked headless with a Delay. Not tried with the real gamepad or by ear.
 
-**Try.** In Mecha HUD, wire a low box's outlet to the inlet of a box above it, then drag either box about.
+**Try.** Play with the stick up and left, press Select, let everything go: the echoes stay. Push the stick fully up: they swell. Select+X: they fade over about 5 s.
 
 **Gotchas.**
-- All wraparounds are routed again whenever a box moves: one can take or free another's lane.
-- They don't look at the downward lanes, so one can run close along a bundle.
-- PD, Drafting, Underpass, Cut Paper, Night Garden and the `CurveRouter` biomes still draw upward cables as before.
+- JB's Freeze doesn't mute new input (the other variants' does): with Delay send up while frozen, everything played piles into the loop until the limiter.
+- The echoes hold at the level of the next repeat, already lowered by the Feedback set at that moment.
+- Freeze left on holds again after a reset; after a Kill it needs turning off and on.

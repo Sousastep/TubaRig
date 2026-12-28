@@ -14,10 +14,11 @@ namespace tubarig
 namespace
 {
 constexpr double pi = 3.14159265358979323846;
-constexpr double fbRiseMs = 75.0, fbFallMs = 75.0, fbFrozenFallMs = 6075.0;
-constexpr double frozenCap = 0.99, normalCap = 2.0;
-constexpr double unlatchFeedback = 0.05;
-constexpr double unlatchLevel = 0.0019952623149688794;  // -54 dBFS
+constexpr double fbRiseMs = 75.0, fbFallMs = 75.0, fbReleaseFallMs = 6075.0;
+constexpr double releaseCap = 0.99, normalCap = 2.0;
+constexpr double releasedFeedback = 0.05;
+constexpr double releasedLevel = 0.0019952623149688794;  // -54 dBFS
+constexpr double freezeMs = 20.0;                         // the loop gain to unity, the filters out
 constexpr double killMs = 30.0;
 constexpr double cutoffGlideMs = 75.0;
 constexpr double eps = 1.0e-6;  // samples: a target "changed"
@@ -97,7 +98,6 @@ void JbDelayBlock::prepare (double sampleRate, int)
     attack2 = t60Coeff (8.0, sr);
     releaseMul = std::pow (10.0, 3.0 / (0.2 * sr));  // 60 dB in 200 ms
 
-    prevFreeze = getParam (freeze) >= 0.5f;  // loaded on: not armed (only an edge arms it)
     prevKill = getParam (kill) >= 0.5f;
     reset();
 }
@@ -125,7 +125,12 @@ void JbDelayBlock::reset() noexcept
     limitSmooth.reset (getParam (limitDb));
 
     fbGain = -1.0;  // set to its target on the first block
+    loopGain = 0.0;
     latched.store (false, std::memory_order_relaxed);
+    prevFreeze = false;  // Freeze left on holds from the first block
+    releasing = false;
+    freezePos = cleanPos = frozenSamples = 0.0;
+    sincLag = -1.0;
     killing = false;
     killPos = 1.0;
     mutedSamples = maxLagMuted = 0.0;
@@ -145,7 +150,7 @@ double JbDelayBlock::effectiveMs (const TempoContext& t) const noexcept
 
 float JbDelayBlock::tailEstimateSeconds() const
 {
-    if (getParam (freeze) >= 0.5f || isFreezeLatched())
+    if (getParam (freeze) >= 0.5f || isFreezeLatched() || releasing)
         return 12.0f;
     const auto t = tempoMemo.context();
     const double period = effectiveMs (t) * 0.001;
@@ -171,6 +176,33 @@ double JbDelayBlock::pushWant (double want) noexcept
     }
     ++wantCount;
     return wantValue[slot (0)];
+}
+
+void JbDelayBlock::thaw() noexcept
+{
+    if (isFreezeLatched())
+        fbGain = loopGain;  // Feedback takes over from where the loop is
+    latched.store (false, std::memory_order_relaxed);
+}
+
+void JbDelayBlock::setSinc (double lag) noexcept
+{
+    sincLag = lag;
+    sincWhole = static_cast<int> (std::ceil (lag));
+    const double t = static_cast<double> (sincWhole) - lag;  // 0..1 after the sample at sincWhole
+    constexpr int half = numSincTaps / 2;
+    double sum = 0.0;
+    for (int k = 0; k < numSincTaps; ++k)
+    {
+        const double x = static_cast<double> (k - (half - 1)) - t;
+        const double p = pi * x, u = pi * x / static_cast<double> (half);
+        const double window = 0.35875 + 0.48829 * std::cos (u) + 0.14128 * std::cos (2.0 * u) + 0.01168 * std::cos (3.0 * u);
+        const double h = std::abs (x) < 1.0e-9 ? 1.0 : std::sin (p) / p * window;
+        sincTaps[static_cast<std::size_t> (k)] = h;
+        sum += h;
+    }
+    for (auto& h : sincTaps)
+        h /= sum;
 }
 
 void JbDelayBlock::start (double target, bool crossfade) noexcept
@@ -270,15 +302,25 @@ void JbDelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
     {
         killing = true;
         mutedSamples = maxLagMuted = 0.0;
-        latched.store (false, std::memory_order_relaxed);
+        thaw();
+        releasing = false;
     }
     else if (! killOn && prevKill)
         killing = false;
     if (freezeOn && ! prevFreeze && ! killing)
+    {
         latched.store (true, std::memory_order_relaxed);
+        releasing = false;
+        frozenSamples = 0.0;
+    }
+    else if (! freezeOn && isFreezeLatched())
+    {
+        thaw();
+        releasing = true;
+    }
     prevFreeze = freezeOn;
     prevKill = killOn;
-    bool frozen = latched.load (std::memory_order_relaxed);
+    const bool frozen = latched.load (std::memory_order_relaxed);
 
     // --- Feedback target
     const auto& t = *control.tempo;
@@ -291,9 +333,10 @@ void JbDelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
     const double period = (glide.value() + static_cast<double> (lookahead)) / sr;
     const double boostNow = static_cast<double> (boostSmooth.getCurrent());
     if (fbGain < 0.0)
-        fbGain = std::clamp (base * barGain (boostNow, period, bar), 0.0, frozen ? frozenCap : normalCap);
+        fbGain = std::clamp (base * barGain (boostNow, period, bar), 0.0, normalCap);
     const double fbUp = 1.0 / (fbRiseMs * 0.001 * sr), fbDown = 1.0 / (fbFallMs * 0.001 * sr);
-    const double fbFrozenDown = 1.0 / (fbFrozenFallMs * 0.001 * sr);
+    const double fbReleaseDown = 1.0 / (fbReleaseFallMs * 0.001 * sr);
+    const double freezeStep = 1.0 / (freezeMs * 0.001 * sr);
 
     // --- Filter target (held while frozen)
     const double hpTargetLog = std::log2 (std::clamp (static_cast<double> (getParam (hpHz)), hpMinHz, hpMaxHz));
@@ -356,6 +399,19 @@ void JbDelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
             killPos = std::min (1.0, killPos + killStep);
         const double kg = std::sin (0.5 * pi * rnbo::smoothstep3 (killPos));
 
+        // Freeze: the loop goes to unity at once; the filters leave it one pass later, so what was
+        // in the line still gets the pass it was due, and nothing wears it down after that
+        freezePos = frozen ? std::min (1.0, freezePos + freezeStep) : 0.0;
+        if (frozen)
+            frozenSamples += 1.0;
+        const bool clean = frozen && frozenSamples > std::max (lagA, lagB) + static_cast<double> (lookahead);
+        cleanPos = clean ? std::min (1.0, cleanPos + freezeStep) : std::max (0.0, cleanPos - freezeStep);
+        const double cg = rnbo::smoothstep3 (cleanPos);
+        // The cubic read dulls the highs a little every pass: a long sinc doesn't (once the time is still)
+        const bool sinc = clean && ! fading && glideTarget >= sincMinLag && std::abs (glideTarget - lagA) < 1.0e-4;
+        if (sinc && sincLag != glideTarget)
+            setSinc (glideTarget);
+
         // Read, filter, kill, DC block, linked peak
         double pre[maxPortChannels];
         double peak = 0.0;
@@ -371,8 +427,9 @@ void JbDelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
             const double d = x - s.dcX + dcR * s.dcY;
             s.dcX = x;
             s.dcY = d;
-            pre[c] = d;
-            peak = std::max (peak, std::abs (d));
+            const double held = cleanPos > 0.0 ? (sinc ? line.readTaps (c, i, sincWhole, sincTaps) : r) * kg : 0.0;
+            pre[c] = d + (held - d) * cg;
+            peak = std::max (peak, std::abs (pre[c]));
         }
 
         // Lookahead limiter: the target gain is the lowest any sample in the lookahead needs (a
@@ -388,10 +445,11 @@ void JbDelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
 
         // Feedback gain
         const double boost = static_cast<double> (boostSmooth.next());
-        const double cap = frozen ? frozenCap : normalCap;
-        const double fbT = std::clamp (base * barGain (boost, (lagA + static_cast<double> (lookahead)) / sr, bar), 0.0, cap);
-        // Frozen, it falls slowly, but never stays above the frozen cap (it comes down to it at the normal rate)
-        fbGain += (fbT - fbGain) * (fbT > fbGain ? fbUp : (frozen && fbGain <= frozenCap ? fbFrozenDown : fbDown));
+        const double fbT = std::clamp (base * barGain (boost, (lagA + static_cast<double> (lookahead)) / sr, bar), 0.0, normalCap);
+        // Released from Freeze it falls slowly, from just under unity (it comes down to that at the normal rate)
+        fbGain += (fbT - fbGain) * (fbT > fbGain ? fbUp : (releasing && fbGain <= releaseCap ? fbReleaseDown : fbDown));
+        // Frozen, it never drops below unity: Feedback only matters where it would make the loop swell
+        loopGain = fbGain + (std::max (1.0, fbGain) - fbGain) * rnbo::smoothstep3 (freezePos);
         const double send = static_cast<double> (sendSmooth.next());
 
         double wetPeak = 0.0;
@@ -402,20 +460,17 @@ void JbDelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
             s.ring[static_cast<std::size_t> (ringPos)] = static_cast<float> (pre[c]);
             const double y = static_cast<double> (delayed) * g;
             const float x = in.channel (std::min (c, inChannels - 1))[i];
-            line.write (c, i, static_cast<float> (static_cast<double> (x) * send + y * fbGain));
+            line.write (c, i, static_cast<float> (static_cast<double> (x) * send + y * loopGain));
             out.channel (c)[i] = static_cast<float> (y);
             wetPeak = std::max (wetPeak, std::abs (y));
         }
         if (++ringPos >= lookahead)
             ringPos = 0;
 
-        // Freeze lets go when the tail is spent
+        // The slow fall after Freeze ends when it has arrived or the tail is spent
         wetEnv = std::max (wetPeak, wetEnv * envRelease);
-        if (frozen && (fbGain < unlatchFeedback || wetEnv < unlatchLevel))
-        {
-            frozen = false;
-            latched.store (false, std::memory_order_relaxed);
-        }
+        if (releasing && (fbGain <= fbT || fbGain < releasedFeedback || wetEnv < releasedLevel))
+            releasing = false;
     }
     line.advance (n);
 
