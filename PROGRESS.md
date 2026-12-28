@@ -436,3 +436,20 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
 **Gotchas.**
 - Bindings aren't migrated: one that sent `roll` 0 for Off, or 1–6 from the old list, needs new numbers (Off is 19). An index from SubdivMap or Subdivision is right as it is.
 - A new param that takes a note length uses `subdivisionChoices` (extra choices go after it), so indices mean the same everywhere.
+
+## Edge scrolling, Markdown copy, ToVisuals jumps, tracker values — 2026-12-27
+
+**Built.**
+- Dragging boxes or a cord to a canvas edge scrolls it (`arrange::EdgeScroll`: a 32 px zone, faster further out and past the edge; `Canvas::tickAutoScroll`). Selection bands and palette drags don't scroll.
+- Cmd+C puts one name on the clipboard in backticks, several in a fenced block after a newline (`app/canvas/CopyText.h`).
+- Right-clicking a ToVisuals or FromBindings shows the block(s) of the same name on the other canvas, selected and flashing; without one, the box's menu says so.
+- A Pitch Tracker's note, frequency, confidence and envelope are in the Inspector; only the onset square stays beside its box.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); canvas-fps passes. By hand in a scratch copy (`--no-audio`): box and cord drags, both clipboard forms, jumps both ways. The tracker's values weren't seen moving with live sound.
+
+**Try.** Drag a box to the right edge and hold: the page moves on under it. Right-click a ToVisuals. Select a Pitch Tracker and play: the Inspector shows the note.
+
+**Gotchas.**
+- A drag that begins in an edge zone scrolls only once it goes nearer that edge.
+- The toolbar's status text is hidden when the window is narrow (1280): don't rely on `flash (text)` alone for an answer to a click.
+- A scratch home with no `view-state.txt` opened with the Rig's boxes out of view (not investigated): write one (`rig single 60 60 60 60 60 60 0 0 0 0 0 0`).
