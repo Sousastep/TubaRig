@@ -526,3 +526,15 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
 **Checked.** `just build` (zero warnings), `just yui-verify`, `just canvas-fps 5 --no-audio`, full `just test` (100% pass), and `just rtsan` (100% pass + all 27 renders). Visually confirmed `mecha-hud`, `mossgrove`, `sporeglow`, and `clearwater` in `--view visuals --zoom 1.0` Dark captures in `build/biome-evidence/step7b-ecology/visuals-fix/`: Mecha HUD grid and all three living floors, motes, ornaments, and critters render cleanly.
 
 **Try.** `just run`, open Visuals view, and switch across **Mecha HUD**, **Mossgrove**, **Sporeglow**, and **Clearwater** — backgrounds and animation now match Rig and Bindings.
+
+## Overhead-parallel and curved cable crossing cuts — 2026-12-28
+
+**Built.** Replaced perpendicular `StrokeCap::Butt` crossing breaks across all 14 non-PD biomes (PD untouched) with exact GPU clip cutouts parallel to / curving with the overhead cable:
+- Added symmetric `otherT` to `CordGeometry::Crossing` (`app/canvas/CordGeometry.{h,cpp}`), covered by new checks in `tests/BiomeGeometryTests.cpp` and `tests/CurveRouterTests.cpp`.
+- Added shared `app/canvas/CrossingClip.h`: builds oriented rectangular ribbons for straight/polygonal overhead cords and smoothly flattened curved ribbons (≤ 2.5 px chords, `createStrokePolygon` fallback only on tight bends) for curved overhead cords, partitioned into AABB-disjoint masks (Even-Odd + opposite winding) so dense multi-way crossings never double-cancel.
+- Updated all 10 non-PD renderers (Drafting, Underpass, Cut Paper, Night Garden, Cyberdeck, Callout, Loom, Mecha HUD, `GlassBiome`, `LivingBiome`): stroke layers clip cleanly at crossings (floor grids/caustics/sunbeams show through with no paper blotches); markers, ticks, drop checks, and ornaments stay crossing-free and unclipped; `GlassBiome` and `LivingBiome` cache `clipGroups` once per rebuild (and `LivingBiome::paintGlints` clips traveling glints along curved overhead edges). Cyberdeck and Callout now limit local upper paper casings to latency-tick crossings only.
+
+**Checked.** `just build` (zero warnings), `just yui-verify`, `just canvas-fps 5 --no-audio`, full `just test` (only transient UDP `Link.StartStopSync` flake, passed immediately alone in 623 ms), and `just rtsan` (100% pass + all 27 renders). Visually inspected zoom `1.8`, `2.2` (Dark + HC), and `2.6` (Dark + Light) crossing captures across all 14 biomes in `build/biome-evidence/crossing-clip/` and `build/biome-evidence/step7c-crossings/captures/`.
+- Benchmark (`build/biome-evidence/step7c-crossings/bench.tsv`, Debug, `3 s/run`, `--no-audio`, `0` evictions): all `rig20` & `dense_visuals` hold `60.0 fps`; `dense_bindings` zoom 1 holds `60.0 fps` on Drafting (`7.38 ms`), Loom (`7.39 ms`), Mecha HUD (`4.28 ms`), and Black Tide (`7.51 ms`), and `39.7–51.4 fps` on Sporeglow / Mossgrove / Clearwater (`PD` `60.0 fps`).
+
+**Try.** `just run`, open dense Bindings or `edge_cases.tubarig.json` and zoom to `2.2–2.6` in **Black Tide**, **Clearwater**, **Mossgrove**, **Drafting**, or **Loom** — oblique and curved crossings now slice evenly parallel to the overhead cable.

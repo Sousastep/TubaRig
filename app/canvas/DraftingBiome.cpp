@@ -2,6 +2,7 @@
 #include "DraftingBiome.h"
 #include "BiomePaint.h"
 #include "Canvas.h"
+#include "CrossingClip.h"
 #include "app/ui/Theme.h"
 
 #include <algorithm>
@@ -150,14 +151,20 @@ void DraftingBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, co
         // The latency ticks' footprint (PD's: min (16z, len/2) before the inlet) is kept whole
         const auto ticks = ticksOf (len, z);
 
-        // Gaps: behind unrelated boxes (1.5 px either side), and under every cord painted above.
-        // A crossing over a cord below that lands in that cord's ticks: no gap there (it keeps its
-        // ticks), so this cord gets a short local paper casing over it instead (P1).
+        // Gaps behind unrelated boxes (1.5 px either side). Under every cord painted above, the
+        // stroke is clipped along that cord (a cut parallel to it); markers still keep clear of
+        // those crossings (`visible`). A crossing over a cord below that lands in that cord's ticks:
+        // no cut there (it keeps its ticks), so this cord gets a short local paper casing over it
+        // instead (P1).
         hidden.clear();
         casings.clear();
+        clip.clear();
         const float pad = 1.5f / len;
         for (const auto& o : run.occlusions)
+        {
             hidden.push_back ({ o.enter - pad, o.exit + pad });
+            clip.strokeHidden.push_back ({ o.enter - pad, o.exit + pad });
+        }
         for (const auto& cross : run.crossings)
         {
             if (cross.other >= n || runs[cross.other].length <= 0.0f)
@@ -175,73 +182,80 @@ void DraftingBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, co
                 continue;  // the cord above is cased over it instead
             const float half = CordGeometry::halfGap (pass.env[cross.other], env, clearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
+            addUpperCrossingCutout (f, geo, cross.other, cross.otherT, pass.env[cross.other], env, clearance, cross.sinAngle, false, clip.cutouts);
         }
         CordGeometry::visibleSegments (hidden, visible);
-        if (visible.empty())
+        clip.finish (f, geo, i);
+        const auto& drawn = clip.strokeVisible;
+        if (drawn.empty())
             continue;
 
-        // A lifted cord gets a paper casing first, so it reads above whatever it meets; a local
-        // one where it crosses another cord's latency ticks
-        strokes.clear();
-        if (strong)
         {
-            for (const auto v : visible)
-                addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
-        }
-        else
-        {
-            for (const auto k : casings)
-                for (const auto v : visible)
-                    addRun (strokes, a, u, std::max (k.enter, v.enter) * len, std::min (k.exit, v.exit) * len, nullptr, 0);
-        }
-        if (! strokes.isEmpty())
-        {
-            g.setStrokeColor (c.paper);
-            g.setStrokeWidth (env + 2.0f * clearance);
+            const ScopedCrossingClip clipped (g, clip.masks);
+
+            // A lifted cord gets a paper casing first, so it reads above whatever it meets; a local
+            // one where it crosses another cord's latency ticks
+            strokes.clear();
+            if (strong)
+            {
+                for (const auto v : drawn)
+                    addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
+            }
+            else
+            {
+                for (const auto k : casings)
+                    for (const auto v : drawn)
+                        addRun (strokes, a, u, std::max (k.enter, v.enter) * len, std::min (k.exit, v.exit) * len, nullptr, 0);
+            }
+            if (! strokes.isEmpty())
+            {
+                g.setStrokeColor (c.paper);
+                g.setStrokeWidth (env + 2.0f * clearance);
+                g.strokePath (strokes);
+            }
+
+            float pattern[4];
+            const int count = patternOf (wire.style, s, f.nonColor, pattern);
+            strokes.clear();
+            for (const auto v : drawn)
+            {
+                if (wire.style == Style::doubled)
+                {
+                    const auto rail = normal * (1.5f * s);
+                    addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                    addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                }
+                else
+                {
+                    addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
+                }
+            }
+            g.setStrokeColor (colour);
+            g.setStrokeWidth (width);
             g.strokePath (strokes);
-        }
 
-        float pattern[4];
-        const int count = patternOf (wire.style, s, f.nonColor, pattern);
-        strokes.clear();
-        for (const auto v : visible)
-        {
-            if (wire.style == Style::doubled)
+            // Terminal stems, only where the cord really ends on a port: 3z wide, up to 4z out. In a
+            // crowded fan (several cords on the port, or ports closer than a tab) min (2.5z, len/4) and
+            // never wider than the port pitch less a pixel, so neighbouring stems don't merge (P1).
+            g.setStrokeColor (strong ? colour : c.socket);
+            const auto stemAt = [&] (bool outlet)
             {
-                const auto rail = normal * (1.5f * s);
-                addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
-                addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
-            }
-            else
-            {
-                addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
-            }
+                const int fan = outlet ? pass.ends[i].fanOut : pass.ends[i].fanIn;
+                const float pitch = (outlet ? pass.ends[i].pitchOut : pass.ends[i].pitchIn) * z;
+                const bool crowded = fan > 1 || pitch < Canvas::portWidth * z;
+                const float stem = crowded ? std::min (2.5f * z, 0.25f * len) : std::min (4.0f * z, 0.25f * len);
+                const float stemW = std::max (width, std::min (3.0f * z, pitch - px));
+                g.setStrokeWidth (stemW);
+                if (outlet)
+                    g.strokeLine (a, a + u * stem);
+                else
+                    g.strokeLine (b - u * stem, b);
+            };
+            if (drawn.front().enter <= 1.0e-4f)
+                stemAt (true);
+            if (drawn.back().exit >= 1.0f - 1.0e-4f)
+                stemAt (false);
         }
-        g.setStrokeColor (colour);
-        g.setStrokeWidth (width);
-        g.strokePath (strokes);
-
-        // Terminal stems, only where the cord really ends on a port: 3z wide, up to 4z out. In a
-        // crowded fan (several cords on the port, or ports closer than a tab) min (2.5z, len/4) and
-        // never wider than the port pitch less a pixel, so neighbouring stems don't merge (P1).
-        g.setStrokeColor (strong ? colour : c.socket);
-        const auto stemAt = [&] (bool outlet)
-        {
-            const int fan = outlet ? pass.ends[i].fanOut : pass.ends[i].fanIn;
-            const float pitch = (outlet ? pass.ends[i].pitchOut : pass.ends[i].pitchIn) * z;
-            const bool crowded = fan > 1 || pitch < Canvas::portWidth * z;
-            const float stem = crowded ? std::min (2.5f * z, 0.25f * len) : std::min (4.0f * z, 0.25f * len);
-            const float stemW = std::max (width, std::min (3.0f * z, pitch - px));
-            g.setStrokeWidth (stemW);
-            if (outlet)
-                g.strokeLine (a, a + u * stem);
-            else
-                g.strokeLine (b - u * stem, b);
-        };
-        if (visible.front().enter <= 1.0e-4f)
-            stemAt (true);
-        if (visible.back().exit >= 1.0f - 1.0e-4f)
-            stemAt (false);
 
         // Latency compensation off: PD's two ticks across the cord before the inlet
         if (wire.uncompensated)

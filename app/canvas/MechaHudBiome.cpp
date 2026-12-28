@@ -297,11 +297,17 @@ void MechaHudBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, co
                           : (wire.faded && ! traced ? c.faded : base);
         const auto ticks = ticksOf (len, z);
 
+        // Gaps behind unrelated boxes; under every strand painted above, a local cut clipped along
+        // that strand (parallel to it); markers keep clear of those crossings (`visible`)
         hidden.clear();
         casings.clear();
+        clip.clear();
         const float pad = 1.5f / len;
         for (const auto& o : run.occlusions)
+        {
             hidden.push_back ({ o.enter - pad, o.exit + pad });
+            clip.strokeHidden.push_back ({ o.enter - pad, o.exit + pad });
+        }
         for (const auto& cross : run.crossings)
         {
             if (cross.other >= n || runs[cross.other].length <= 0.0f)
@@ -319,66 +325,74 @@ void MechaHudBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, co
                 continue;
             const float half = CordGeometry::halfGap (pass.env[cross.other], env, clearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
+            addUpperCrossingCutout (f, geo, cross.other, cross.otherT, pass.env[cross.other], env, clearance, cross.sinAngle, false, clip.cutouts);
         }
         CordGeometry::visibleSegments (hidden, visible);
-        if (visible.empty())
+        clip.finish (f, geo, i);
+        const auto& drawn = clip.strokeVisible;
+        if (drawn.empty())
             continue;
 
         vertexNormals (*route, normals);
         const RouteWalk centre { *route, normals, 0.0f, f };
 
-        // Lifted strand: narrow paper casing (capped below lane pitch inside a harness);
-        // otherwise local casings only over lower latency ticks.
-        strokes.clear();
-        float casingW = width + 2.0f * clearance;
-        if (strong)
         {
-            casingW = width + 2.0f * 1.75f;
-            if (route->bundle >= 0)
-                casingW = std::min (casingW, std::max (width + px, LoomRouter::lanePitch * z));
-            for (const auto v : visible)
-                centre.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
-        }
-        else
-        {
-            for (const auto k : casings)
-                for (const auto v : visible)
-                    centre.run (strokes, std::max (k.enter, v.enter) * L, std::min (k.exit, v.exit) * L, nullptr, 0);
-        }
-        if (! strokes.isEmpty())
-        {
-            g.setStrokeColor (c.paper);
-            g.setStrokeWidth (casingW);
+            const ScopedCrossingClip clipped (g, clip.masks);
+
+            // Lifted strand: narrow paper casing (capped below lane pitch inside a harness);
+            // otherwise local casings only over lower latency ticks.
+            strokes.clear();
+            float casingW = width + 2.0f * clearance;
+            if (strong)
+            {
+                casingW = width + 2.0f * 1.75f;
+                if (route->bundle >= 0)
+                    casingW = std::min (casingW, std::max (width + px, LoomRouter::lanePitch * z));
+                for (const auto v : drawn)
+                    centre.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
+            }
+            else
+            {
+                for (const auto k : casings)
+                    for (const auto v : drawn)
+                        centre.run (strokes, std::max (k.enter, v.enter) * L, std::min (k.exit, v.exit) * L, nullptr, 0);
+            }
+            if (! strokes.isEmpty())
+            {
+                g.setStrokeColor (c.paper);
+                g.setStrokeWidth (casingW);
+                g.strokePath (strokes);
+            }
+
+            // The harness strand itself, maintaining continuous arc-length dash phase across hidden runs
+            float pattern[4];
+            const int count = patternOf (wire.style, s, f.nonColor, pattern);
+            strokes.clear();
+            if (wire.style == Style::doubled)
+            {
+                const float rail = std::min (1.5f * s, std::max (0.5f * px, 0.5f * (cap - width))) / z;
+                const RouteWalk plus { *route, normals, rail, f };
+                const RouteWalk minus { *route, normals, -rail, f };
+                for (const auto v : drawn)
+                {
+                    plus.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
+                    minus.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
+                }
+            }
+            else
+            {
+                for (const auto v : drawn)
+                    centre.run (strokes, v.enter * L, v.exit * L, pattern, count);
+            }
+            g.setStrokeColor (colour);
+            g.setStrokeWidth (width);
             g.strokePath (strokes);
         }
-
-        // The harness strand itself, maintaining continuous arc-length dash phase across hidden runs
-        float pattern[4];
-        const int count = patternOf (wire.style, s, f.nonColor, pattern);
-        strokes.clear();
-        if (wire.style == Style::doubled)
-        {
-            const float rail = std::min (1.5f * s, std::max (0.5f * px, 0.5f * (cap - width))) / z;
-            const RouteWalk plus { *route, normals, rail, f };
-            const RouteWalk minus { *route, normals, -rail, f };
-            for (const auto v : visible)
-            {
-                plus.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
-                minus.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
-            }
-        }
-        else
-        {
-            for (const auto v : visible)
-                centre.run (strokes, v.enter * L, v.exit * L, pattern, count);
-        }
-        g.setStrokeColor (colour);
-        g.setStrokeWidth (width);
-        g.strokePath (strokes);
 
         // Latency compensation off: perpendicular ticks across the strand before its inlet
         if (wire.uncompensated)
         {
+            g.setStrokeColor (colour);
             g.setStrokeWidth (std::max (1.0f, s));
             for (const float k : { -ticks.gap, ticks.gap })
             {
@@ -665,7 +679,7 @@ void MechaHudBiome::paintPortsNative (const BiomeFrame& f, const BoxPaintState& 
         const auto list = input ? ports.inputs : ports.outputs;
         const float pitch = list.size() <= 1 ? Canvas::portWidth * z : span / static_cast<float> (list.size() - 1);
         const float tw = std::max (px, std::min (Canvas::portWidth * z, pitch - px));
-        const float clip = std::min (1.5f * z, tw * 0.25f);
+        const float chamfer = std::min (1.5f * z, tw * 0.25f);
         const float br = std::max (px, std::min (1.3f * z, tw * 0.22f));
         const float dh = std::max (px, std::min (1.75f * z, tw * 0.28f));
 
@@ -691,19 +705,19 @@ void MechaHudBiome::paintPortsNative (const BiomeFrame& f, const BoxPaintState& 
             {
                 saddle.moveTo (x - tw * 0.5f, yEdge);
                 saddle.lineTo (x + tw * 0.5f, yEdge);
-                saddle.lineTo (x + tw * 0.5f, yEdge + sh - clip);
-                saddle.lineTo (x + tw * 0.5f - clip, yEdge + sh);
-                saddle.lineTo (x - tw * 0.5f + clip, yEdge + sh);
-                saddle.lineTo (x - tw * 0.5f, yEdge + sh - clip);
+                saddle.lineTo (x + tw * 0.5f, yEdge + sh - chamfer);
+                saddle.lineTo (x + tw * 0.5f - chamfer, yEdge + sh);
+                saddle.lineTo (x - tw * 0.5f + chamfer, yEdge + sh);
+                saddle.lineTo (x - tw * 0.5f, yEdge + sh - chamfer);
             }
             else
             {
                 saddle.moveTo (x - tw * 0.5f, yEdge);
                 saddle.lineTo (x + tw * 0.5f, yEdge);
-                saddle.lineTo (x + tw * 0.5f, yEdge - sh + clip);
-                saddle.lineTo (x + tw * 0.5f - clip, yEdge - sh);
-                saddle.lineTo (x - tw * 0.5f + clip, yEdge - sh);
-                saddle.lineTo (x - tw * 0.5f, yEdge - sh + clip);
+                saddle.lineTo (x + tw * 0.5f, yEdge - sh + chamfer);
+                saddle.lineTo (x + tw * 0.5f - chamfer, yEdge - sh);
+                saddle.lineTo (x - tw * 0.5f + chamfer, yEdge - sh);
+                saddle.lineTo (x - tw * 0.5f, yEdge - sh + chamfer);
             }
             saddle.closeSubPath();
             g.setFillColor (saddleFill);

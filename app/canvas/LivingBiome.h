@@ -18,6 +18,7 @@
 
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
+#include "app/canvas/CrossingClip.h"
 #include "app/canvas/CurveRouter.h"
 #include "app/canvas/LivingEcology.h"
 #include "app/canvas/YuiStampCache.h"
@@ -226,7 +227,9 @@ protected:
         float sun = 1.0f;                        // which side of the route's left normal faces the light
         yup::Color colour;
         std::vector<CordGeometry::Interval> open;  // where a mark may show, in canvas units from the outlet
+        std::vector<CordGeometry::Interval> flow;  // where a glint may travel (crossings clipped, not gapped)
         std::vector<Sprout> sprouts;
+        int clipGroup = -1;                        // its crossing masks (clipGroups), or -1 for none
     };
     /** A free particle, on screen. */
     struct Mote
@@ -294,6 +297,7 @@ private:
         float width;
         yup::StrokeCap cap;
         bool fill;
+        int clipGroup = -1;  // replayed inside clipGroups[clipGroup]; -1 unclipped
     };
 
     void syncAppearance (const BiomeFrame&) const;
@@ -313,6 +317,10 @@ private:
     mutable std::vector<yup::Point<float>> normals, offsets;
     mutable std::vector<Mote> motes;
     mutable std::vector<CordOp> ops;       // the last built static cable layers, replayed while unchanged
+    mutable std::vector<std::vector<yup::Path>> clipGroups;  // built with them: each crossed cable's masks (screen px)
+    mutable int emitClipGroup = -1;        // what emit() tags new ops with
+    mutable CrossingScratch clip;
+    mutable std::vector<CordGeometry::Interval> strokeExposed, strokeCovered;
     mutable std::vector<Strand> strands;   // built with them
     mutable std::uint64_t opsSignature = 0;
     mutable yup::Path shadowPath;          // kept while the boxes and the view stay put

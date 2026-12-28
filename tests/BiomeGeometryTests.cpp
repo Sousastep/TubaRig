@@ -113,5 +113,41 @@ TEST (BiomeGeometry, DragUpdatesBothPartnersAndStationaryOcclusion)
     EXPECT_FLOAT_EQ (g.runs()[0].crossings[0].t, 0.75f);
     EXPECT_EQ (g.runs()[1].crossings.size(), 1u);
 }
+
+// Each crossing knows where it lands on the other cord: the two records mirror each other and
+// name the same point (renderers cut the cord below along the one above).
+void expectOtherTMirrorsAndMeets (const G& g)
+{
+    std::size_t seen = 0;
+    for (std::size_t i = 0; i < g.runs().size(); ++i)
+        for (const auto& c : g.runs()[i].crossings)
+        {
+            const auto& mine = g.runs()[i];
+            const auto& theirs = g.runs()[c.other];
+            const auto back = std::find_if (theirs.crossings.begin(), theirs.crossings.end(),
+                                            [&] (const G::Crossing& x) { return x.other == i && std::abs (x.t - c.otherT) < 1.0e-5f; });
+            ASSERT_NE (back, theirs.crossings.end());
+            EXPECT_NEAR (back->otherT, c.t, 1.0e-5f);
+            EXPECT_FLOAT_EQ (back->sinAngle, c.sinAngle);
+            const auto p = g.sampleAtDistance (int (i), c.t * mine.length).position;
+            const auto q = g.sampleAtDistance (int (c.other), c.otherT * theirs.length).position;
+            EXPECT_NEAR (p.x, q.x, 0.01f);
+            EXPECT_NEAR (p.y, q.y, 0.01f);
+            ++seen;
+        }
+    EXPECT_GT (seen, 0u);
+}
+
+TEST (BiomeGeometry, CrossingsKnowWhereTheyLandOnTheOtherCord)
+{
+    G g;
+    g.rebuild ({ pin ("a", 0, 0), pin ("b", 256, 40), pin ("c", 64, -80), pin ("d", 150, 90),
+                 pin ("e", 200, -60), pin ("f", 30, 120) },
+               { { "a", 0, "b", 0 }, { "c", 0, "d", 0 }, { "e", 0, "f", 0 } });
+    expectOtherTMirrorsAndMeets (g);
+    // and still after a drag moves one partner
+    g.updateBoxes ({ pin ("c", 90, -90) });
+    expectOtherTMirrorsAndMeets (g);
+}
 } // namespace
 } // namespace tubarig

@@ -404,7 +404,7 @@ void GlassBiome::emit (yup::Path& p, yup::Color colour, float width, yup::Stroke
 {
     if (p.isEmpty())
         return;
-    ops.push_back ({ std::move (p), colour, width, cap, fill });
+    ops.push_back ({ std::move (p), colour, width, cap, fill, emitGroup });
     p = yup::Path();
 }
 
@@ -433,17 +433,33 @@ void GlassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, const
         sig.add (run.length); sig.add (run.a.x); sig.add (run.a.y); sig.add (run.b.x); sig.add (run.b.y);
         sig.add (static_cast<int> (run.crossings.size())); sig.add (static_cast<int> (run.occlusions.size()));
         for (const auto& o : run.occlusions) { sig.add (o.enter); sig.add (o.exit); }
+        for (const auto& cr : run.crossings) { sig.add (cr.t); sig.add (cr.otherT); }  // the crossing cuts follow both cables
     }
     if (sig.h != opsSignature || ops.empty() != geo.runs().empty())
     {
         opsSignature = sig.h;
         ops.clear();
+        clipGroups.clear();
         buildCordOps (f, geo, fb);
         ++cordBuilds;
     }
     g.setStrokeJoin (yup::StrokeJoin::Round);
+    // A crossed cable's layers run inside its crossing masks; the clip changes only where the
+    // group does (uncrossed cables and every marker run unclipped)
+    std::optional<yup::Graphics::SavedState> clipped;
+    int activeGroup = -1;
     for (const auto& op : ops)
     {
+        if (op.clipGroup != activeGroup)
+        {
+            clipped.reset();
+            activeGroup = op.clipGroup;
+            if (activeGroup >= 0 && static_cast<std::size_t> (activeGroup) < clipGroups.size())
+            {
+                clipped.emplace (g.saveState());
+                applyCrossingMasks (g, clipGroups[static_cast<std::size_t> (activeGroup)]);
+            }
+        }
         if (op.fill)
         {
             g.setFillColor (op.colour);
@@ -457,6 +473,7 @@ void GlassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, const
             g.strokePath (op.path);
         }
     }
+    clipped.reset();
     g.setStrokeCap (yup::StrokeCap::Butt);
     g.setStrokeJoin (yup::StrokeJoin::Miter);
 }
@@ -522,8 +539,12 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
             return (sameOut && cross.t * L < 28.0f) || (sameIn && (1.0f - cross.t) * L < 28.0f) || ((sameOut || sameIn) && cross.sinAngle < 0.35f);
         };
 
-        // Gaps under every cable painted above; High Contrast also hides everything under a box
+        // Under every cable painted above, the layers are clipped along that cable's painted
+        // curve (a cut parallel to it); markers, ticks and details still keep clear of those
+        // crossings (`exposed`), the layers follow the boxes only (`strokeExposed`). High
+        // Contrast also hides everything under a box.
         hidden.clear();
+        clip.clear();
         for (const auto& cross : run.crossings)
         {
             if (cross.other >= n || runs[cross.other].length <= 0.0f || pass.rank (geo, cross.other) < pass.rank (geo, i))
@@ -534,25 +555,41 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
                 continue;
             const float half = CordGeometry::halfGap (pass.env[cross.other], pass.env[i], clearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
+            addUpperCrossingCutout (f, geo, cross.other, cross.otherT, pass.env[cross.other], pass.env[i], clearance, cross.sinAngle, true, clip.cutouts);
         }
         if (hc)
         {
             const float pad = 1.5f / len;
             for (const auto& o : run.occlusions)
+            {
                 hidden.push_back ({ o.enter - pad, o.exit + pad });
+                clip.strokeHidden.push_back ({ o.enter - pad, o.exit + pad });
+            }
         }
         CordGeometry::visibleSegments (hidden, visible);
-        if (visible.empty())
+        CordGeometry::visibleSegments (clip.strokeHidden, clip.strokeVisible);
+        if (clip.strokeVisible.empty())
             continue;
         if (hc)
         {
             exposed = visible;
             covered.clear();
+            strokeExposed = clip.strokeVisible;
+            strokeCovered.clear();
         }
         else
         {
             splitAtOcclusions (visible, run.occlusions, exposed, covered);
+            splitAtOcclusions (clip.strokeVisible, run.occlusions, strokeExposed, strokeCovered);
         }
+        int cordGroup = -1;
+        if (! clip.cutouts.empty())
+        {
+            auto& masks = clipGroups.emplace_back();
+            buildCrossingMasks (crossingClipArea (f, geo, i), clip.cutouts, masks);
+            cordGroup = static_cast<int> (clipGroups.size()) - 1;
+        }
+        emitGroup = cordGroup;
 
         vertexNormals (*route, normals);
         const Walk centre { *route, f, nullptr };
@@ -561,7 +598,7 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
         const int count = glassPattern (wire.style, s, patternMode, pattern);
         const auto buildExposed = [&] (yup::Path& p, const Walk& w, bool dashed)
         {
-            for (const auto v : exposed)
+            for (const auto v : strokeExposed)
                 if ((v.exit - v.enter) * len >= 0.5f)
                     w.run (p, v.enter * L, v.exit * L, dashed ? pattern : nullptr, dashed ? count : 0);
         };
@@ -618,7 +655,7 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
             // Full at the outlet, fine at the inlet: the way the signal runs
             yup::Path body;
             const float taper = look.taper * std::clamp ((L - 40.0f) / 120.0f, 0.0f, 1.0f);
-            for (const auto v : exposed)
+            for (const auto v : strokeExposed)
                 if ((v.exit - v.enter) * len >= 0.5f)
                     centre.ribbon (body, v.enter * L, v.exit * L, [&] (float d)
                     {
@@ -666,10 +703,10 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
         // 5. Under the glass: a dim continuation (no aura, feedback or ticks) in phase with the
         //    outlet; Black Tide's filament steps 1 u in x, as refracted,
         //    Ion Kiln keeps one off-axis amber rail
-        if (! covered.empty())
+        if (! strokeCovered.empty())
         {
             yup::Path under;
-            for (const auto v : covered)
+            for (const auto v : strokeCovered)
                 if ((v.exit - v.enter) * len >= 0.5f)
                     centre.run (under, v.enter * L, v.exit * L, count > 0 ? pattern : nullptr, count);
             emit (under, colour.withAlpha (look.underAlpha * (faded ? 0.6f : 1.0f)), std::max (1.0f, coreW * look.underWidth), butt);
@@ -677,7 +714,7 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
             {
                 yup::Path shift;
                 const bool tide = look.mode == CurveRouter::Mode::liquidGlass;
-                for (const auto v : covered)
+                for (const auto v : strokeCovered)
                 {
                     const float d0 = v.enter * L, d1 = v.exit * L;
                     if ((d1 - d0) * z < 2.0f)
@@ -741,6 +778,9 @@ void GlassBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, con
                   std::max (1.0f, (look.mode == CurveRouter::Mode::pipe ? 0.6f : 0.45f) * coreW),
                   look.mode == CurveRouter::Mode::pipe ? butt : yup::StrokeCap::Round);
         }
+
+        // Ticks, markers and details are never clipped (they keep clear of crossings instead)
+        emitGroup = -1;
 
         // 7. Latency compensation off: two ticks before the inlet, square to the painted curve;
         //    a hidden pair slides together to the nearest exposed stretch that fits

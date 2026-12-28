@@ -60,7 +60,9 @@ public:
         Style style = Style::audio;
         bool uncompensated = false, faded = false;
     };
-    struct Crossing { Index other; float t, sinAngle; };
+    /** A crossing with cord `other`: at t along this cord (normalized) and otherT along the other
+        (normalized by its length), so a renderer can follow the cord above through the crossing. */
+    struct Crossing { Index other; float t, sinAngle, otherT = 0.0f; };
     struct Interval { float enter, exit; };
     struct Run
     {
@@ -381,8 +383,8 @@ private:
             || std::min (u, 1 - u) * double (b.length) <= double (guard))
             return;
         const auto sine = float (std::min (1.0, std::abs (det) / (double (a.length) * double (b.length))));
-        a.crossings.push_back ({ j, float (t), sine });
-        b.crossings.push_back ({ i, float (u), sine });
+        a.crossings.push_back ({ j, float (t), sine, float (u) });
+        b.crossings.push_back ({ i, float (u), sine, float (t) });
     }
 
     static bool clipSegment (Vec2 a, Vec2 b, Rect r, double& enter, double& exit, bool inclusive = false)

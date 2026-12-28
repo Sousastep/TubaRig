@@ -10,6 +10,7 @@
 
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
+#include "app/canvas/CrossingClip.h"
 #include "app/canvas/YuiStampCache.h"
 
 #include <vector>
@@ -57,6 +58,7 @@ private:
     mutable std::vector<CordGeometry::Interval> hidden, visible;
     mutable biomepaint::CordPass pass;
     mutable yup::Path strokes;
+    mutable CrossingScratch clip;
 };
 
 } // namespace tubarig

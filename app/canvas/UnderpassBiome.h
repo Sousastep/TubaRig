@@ -11,6 +11,7 @@
 
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
+#include "app/canvas/CrossingClip.h"
 #include "app/canvas/YuiStampCache.h"
 
 #include <array>
@@ -68,6 +69,7 @@ private:
     mutable biomepaint::CordPass pass;
     mutable std::array<yup::Path, 4> levels;
     mutable yup::Path strokes;
+    mutable CrossingScratch clip;
 };
 
 } // namespace tubarig

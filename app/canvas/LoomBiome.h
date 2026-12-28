@@ -11,6 +11,7 @@
 
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
+#include "app/canvas/CrossingClip.h"
 #include "app/canvas/LoomRouter.h"
 #include "app/canvas/YuiStampCache.h"
 
@@ -64,6 +65,7 @@ private:
     mutable std::vector<CordGeometry::Interval> hidden, visible, casings;
     mutable biomepaint::CordPass pass;
     mutable yup::Path strokes;
+    mutable CrossingScratch clip;
     mutable std::vector<yup::Point<float>> normals;  // per route vertex (mitred), for doubled rails
     // The last geometry painted: route stats for describe()
     mutable std::size_t routes = 0, segments = 0, crossings = 0;

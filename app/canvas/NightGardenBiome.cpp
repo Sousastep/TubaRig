@@ -141,11 +141,17 @@ void NightGardenBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo,
         const auto colour = hovered ? (allowed ? c.selection : c.error) : selected ? c.selection : (wire.faded && ! traced ? c.faded : base);
         const auto ticks = ticksOf (len, z);
 
+        // Stems stop only at boxes; crossings are clipped along the stem above. Markers keep the
+        // crossing gaps (`visible`) so they never land on one.
         hidden.clear();
         strokes.clear();
+        clip.clear();
         const float pad = 1.5f / len;
         for (const auto& o : run.occlusions)
+        {
             hidden.push_back ({ o.enter - pad, o.exit + pad });
+            clip.strokeHidden.push_back ({ o.enter - pad, o.exit + pad });
+        }
         for (const auto& cross : run.crossings)
         {
             if (cross.other >= n || runs[cross.other].length <= 0.0f)
@@ -163,96 +169,103 @@ void NightGardenBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo,
                 continue;
             const float half = CordGeometry::halfGap (pass.env[cross.other], env, crossingClearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
+            addUpperCrossingCutout (f, geo, cross.other, cross.otherT, pass.env[cross.other], env, crossingClearance, cross.sinAngle, false, clip.cutouts);
         }
         CordGeometry::visibleSegments (hidden, visible);
-        if (visible.empty())
+        clip.finish (f, geo, i);
+        const auto& drawn = clip.strokeVisible;
+        if (drawn.empty())
             continue;
 
-        // Casing (lifted: the whole stem; else only where it crosses latency ticks), butt-ended
-        g.setStrokeCap (yup::StrokeCap::Butt);
-        if (strong)
         {
-            strokes.clear();
-            for (const auto v : visible)
-                addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
-        }
-        if (! strokes.isEmpty())
-        {
-            g.setStrokeColor (c.paper);
-            g.setStrokeWidth (env + 2.0f * crossingClearance);
-            g.strokePath (strokes);
-        }
+            const ScopedCrossingClip clipped (g, clip.masks);
 
-        // Round caps on the visible stem runs
-        g.setStrokeCap (yup::StrokeCap::Round);
-
-        // Dark: the traced or selected stem gets one faint wider stroke (16 %, 1.75 px each side)
-        if (glow && (selected || traced))
-        {
-            strokes.clear();
-            for (const auto v : visible)
-                addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
-            g.setStrokeColor (c.selection.withAlpha (0.16f));
-            g.setStrokeWidth (width + 3.5f);
-            g.strokePath (strokes);
-        }
-
-        float pattern[4];
-        const int count = patternOf (wire.style, s, f.nonColor, pattern);
-        strokes.clear();
-        for (const auto v : visible)
-        {
-            if (wire.style == Style::doubled)
+            // Casing (lifted: the whole stem; else only where it crosses latency ticks), butt-ended
+            g.setStrokeCap (yup::StrokeCap::Butt);
+            if (strong)
             {
-                const auto rail = normal * (1.5f * s);
-                addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
-                addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                strokes.clear();
+                for (const auto v : drawn)
+                    addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
             }
-            else
+            if (! strokes.isEmpty())
             {
-                addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
+                g.setStrokeColor (c.paper);
+                g.setStrokeWidth (env + 2.0f * crossingClearance);
+                g.strokePath (strokes);
             }
-        }
-        g.setStrokeColor (colour);
-        g.setStrokeWidth (width);
-        g.strokePath (strokes);
 
-        // Tapered flares where the stem really meets a socket: 2.6s at the socket (never wider than
-        // the port pitch less a pixel) smoothing to the core over min (9z, 0.22 len); not on short
-        // stems, doubled rails, or an end whose first stretch is cut by a crossing or a box
-        const float flare = flareLength (z, len);
-        if (wire.style != Style::doubled && len >= 16.0f && flare >= 2.0f)
-        {
-            flares.clear();
-            const auto addFlare = [&] (yup::Point<float> from, yup::Point<float> dir, float pitch)
+            // Round caps on the visible stem runs
+            g.setStrokeCap (yup::StrokeCap::Round);
+
+            // Dark: the traced or selected stem gets one faint wider stroke (16 %, 1.75 px each side)
+            if (glow && (selected || traced))
             {
-                const float baseW = std::max (width, std::min (2.6f * s, pitch * z - px));
-                if (baseW <= width + 0.05f)
-                    return;
-                constexpr float ts[] = { 0.0f, 0.33f, 0.67f, 1.0f };
-                yup::Point<float> left[4], right[4];
-                for (int k = 0; k < 4; ++k)
+                strokes.clear();
+                for (const auto v : drawn)
+                    addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
+                g.setStrokeColor (c.selection.withAlpha (0.16f));
+                g.setStrokeWidth (width + 3.5f);
+                g.strokePath (strokes);
+            }
+
+            float pattern[4];
+            const int count = patternOf (wire.style, s, f.nonColor, pattern);
+            strokes.clear();
+            for (const auto v : drawn)
+            {
+                if (wire.style == Style::doubled)
                 {
-                    const auto p = from + dir * (ts[k] * flare);
-                    const float h = 0.5f * flareWidth (baseW, width, ts[k]);
-                    left[k] = p + normal * h;
-                    right[k] = p - normal * h;
+                    const auto rail = normal * (1.5f * s);
+                    addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                    addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
                 }
-                flares.moveTo (left[0]);
-                for (int k = 1; k < 4; ++k)
-                    flares.lineTo (left[k]);
-                for (int k = 3; k >= 0; --k)
-                    flares.lineTo (right[k]);
-                flares.closeSubPath();
-            };
-            if (visible.front().enter <= eps && visible.front().exit * len >= flare)
-                addFlare (a, u, pass.ends[i].pitchOut);
-            if (visible.back().exit >= 1.0f - eps && (1.0f - visible.back().enter) * len >= flare)
-                addFlare (b, u * -1.0f, pass.ends[i].pitchIn);
-            if (! flares.isEmpty())
+                else
+                {
+                    addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
+                }
+            }
+            g.setStrokeColor (colour);
+            g.setStrokeWidth (width);
+            g.strokePath (strokes);
+
+            // Tapered flares where the stem really meets a socket: 2.6s at the socket (never wider than
+            // the port pitch less a pixel) smoothing to the core over min (9z, 0.22 len); not on short
+            // stems, doubled rails, or an end whose first stretch is cut by a box (a crossing clips it)
+            const float flare = flareLength (z, len);
+            if (wire.style != Style::doubled && len >= 16.0f && flare >= 2.0f)
             {
-                g.setFillColor (colour);
-                g.fillPath (flares);
+                flares.clear();
+                const auto addFlare = [&] (yup::Point<float> from, yup::Point<float> dir, float pitch)
+                {
+                    const float baseW = std::max (width, std::min (2.6f * s, pitch * z - px));
+                    if (baseW <= width + 0.05f)
+                        return;
+                    constexpr float ts[] = { 0.0f, 0.33f, 0.67f, 1.0f };
+                    yup::Point<float> left[4], right[4];
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        const auto p = from + dir * (ts[k] * flare);
+                        const float h = 0.5f * flareWidth (baseW, width, ts[k]);
+                        left[k] = p + normal * h;
+                        right[k] = p - normal * h;
+                    }
+                    flares.moveTo (left[0]);
+                    for (int k = 1; k < 4; ++k)
+                        flares.lineTo (left[k]);
+                    for (int k = 3; k >= 0; --k)
+                        flares.lineTo (right[k]);
+                    flares.closeSubPath();
+                };
+                if (drawn.front().enter <= eps && drawn.front().exit * len >= flare)
+                    addFlare (a, u, pass.ends[i].pitchOut);
+                if (drawn.back().exit >= 1.0f - eps && (1.0f - drawn.back().enter) * len >= flare)
+                    addFlare (b, u * -1.0f, pass.ends[i].pitchIn);
+                if (! flares.isEmpty())
+                {
+                    g.setFillColor (colour);
+                    g.fillPath (flares);
+                }
             }
         }
 

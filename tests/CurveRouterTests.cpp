@@ -132,6 +132,12 @@ TEST_P (CurveRouterTest, CrossingPickOcclusionAndIncrementalParity)
     EXPECT_NEAR (onA.x, onB.x, .01f);
     EXPECT_NEAR (onA.y, onB.y, .01f);
     EXPECT_NEAR (onA.x, 93.f, swayOffVertical (GetParam()));
+    // otherT mirrors the partner's t and names the same point on the routed partner
+    EXPECT_FLOAT_EQ (path.crossings.front().otherT, g.runs()[1].crossings.front().t);
+    EXPECT_FLOAT_EQ (g.runs()[1].crossings.front().otherT, path.crossings.front().t);
+    const auto viaOther = g.sampleAtDistance (1, path.crossings.front().otherT * g.runs()[1].length).position;
+    EXPECT_NEAR (onA.x, viaOther.x, .01f);
+    EXPECT_NEAR (onA.y, viaOther.y, .01f);
     const auto at = g.sampleAtDistance (0, .29f * path.length).position;
     EXPECT_EQ (g.nearestCord (at, .1f, 0), 0);
     EXPECT_NE (g.nearestCord ({ at.x, at.x * .5f }, .5f, 0), 0);
@@ -162,6 +168,7 @@ TEST_P (CurveRouterTest, CrossingPickOcclusionAndIncrementalParity)
                 EXPECT_EQ (a.crossings[j].other, b.crossings[j].other);
                 EXPECT_FLOAT_EQ (a.crossings[j].t, b.crossings[j].t);
                 EXPECT_FLOAT_EQ (a.crossings[j].sinAngle, b.crossings[j].sinAngle);
+                EXPECT_FLOAT_EQ (a.crossings[j].otherT, b.crossings[j].otherT);
             }
             for (std::size_t j = 0; j < a.occlusions.size(); ++j)
             {

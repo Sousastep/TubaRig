@@ -130,9 +130,12 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
                     spans.push_back ({ q + static_cast<float> (j) * step, q + static_cast<float> (j + 1) * step, j + 1 });
         }
 
-        // 2. Plus the gaps under every cord painted above (a paper casing around the upper one).
-        //    Over a lower cord's latency ticks there is no gap: this cord is cased locally instead.
+        // 2. Under every cord painted above, the cable is clipped along that cord (a cut parallel
+        //    to it); the bands run on through the crossing. Markers keep the old gaps (`visible`) so
+        //    they never land on a crossing. Over a lower cord's latency ticks there is no cut: this
+        //    cord is cased locally instead.
         casings.clear();
+        clip.clear();
         for (const auto& cross : run.crossings)
         {
             if (cross.other >= n || runs[cross.other].length <= 0.0f)
@@ -149,90 +152,98 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
             if (wire.uncompensated && cross.t >= ticks.lo && cross.t <= ticks.hi)
                 continue;  // the cord above is cased over the ticks instead
             const bool upperLifted = pass.lifted[cross.other] != 0;
-            const float half = CordGeometry::halfGap (pass.env[cross.other], env, upperLifted ? liftedClearance : clearance, cross.sinAngle) / len;
+            const float cutClearance = upperLifted ? liftedClearance : clearance;
+            const float half = CordGeometry::halfGap (pass.env[cross.other], env, cutClearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
+            addUpperCrossingCutout (f, geo, cross.other, cross.otherT, pass.env[cross.other], env, cutClearance, cross.sinAngle, false, clip.cutouts);
         }
         CordGeometry::visibleSegments (hidden, visible);
-        if (visible.empty())
+        const auto& drawn = runsUnder;  // the strokes: box occlusions only
+        if (drawn.empty())
             continue;
+        buildCrossingMasks (crossingClipArea (f, geo, i), clip.cutouts, clip.masks);
 
-        // 3. A lifted cord: a 2 px paper casing first, so it reads above whatever it meets
-        if (strong)
         {
-            strokes.clear();
-            for (const auto v : visible)
-                addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
-            g.setStrokeColor (c.paper);
-            g.setStrokeWidth (env + 2.0f * liftedClearance);
-            g.strokePath (strokes);
-        }
-        else if (! casings.empty())
-        {
-            strokes.clear();
-            for (const auto k : casings)
-                for (const auto v : visible)
-                    addRun (strokes, a, u, std::max (k.enter, v.enter) * len, std::min (k.exit, v.exit) * len, nullptr, 0);
-            g.setStrokeColor (c.paper);
-            g.setStrokeWidth (env + 2.0f * clearance);
-            g.strokePath (strokes);
-        }
+            const ScopedCrossingClip clipped (g, clip.masks);
 
-        // 4. The cable, one path per shade level, dashes in phase with the outlet across every gap
-        float pattern[4];
-        const int count = patternOf (wire.style, s, f.nonColor, pattern);
-        for (auto& p : levels)
-            p.clear();
-        std::size_t k = 0;
-        for (const auto v : visible)
-        {
-            const float v0 = v.enter * len, v1 = v.exit * len;
-            while (k < spans.size() && spans[k].to <= v0)
-                ++k;
-            for (std::size_t m = k; m < spans.size() && spans[m].from < v1; ++m)
+            // 3. A lifted cord: a 2 px paper casing first, so it reads above whatever it meets
+            if (strong)
             {
-                const float from = std::max (v0, spans[m].from), to = std::min (v1, spans[m].to);
-                auto& path = levels[static_cast<std::size_t> (spans[m].level)];
-                if (wire.style == Style::doubled)
-                {
-                    const auto rail = normal * (1.5f * s);
-                    addRun (path, a + rail, u, from, to, nullptr, 0);
-                    addRun (path, a - rail, u, from, to, nullptr, 0);
-                }
-                else
-                {
-                    addRun (path, a, u, from, to, pattern, count);
-                }
+                strokes.clear();
+                for (const auto v : drawn)
+                    addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
+                g.setStrokeColor (c.paper);
+                g.setStrokeWidth (env + 2.0f * liftedClearance);
+                g.strokePath (strokes);
             }
-        }
-        g.setStrokeWidth (width);
-        for (std::size_t level = 0; level < levels.size(); ++level)
-        {
-            if (levels[level].isEmpty())
-                continue;
-            g.setStrokeColor (level == 0 ? colour : mix (colour, c.paper, 1.0f - bandBrightness (3 - static_cast<int> (level))));
-            g.strokePath (levels[level]);
-        }
+            else if (! casings.empty())
+            {
+                strokes.clear();
+                for (const auto k : casings)
+                    for (const auto v : drawn)
+                        addRun (strokes, a, u, std::max (k.enter, v.enter) * len, std::min (k.exit, v.exit) * len, nullptr, 0);
+                g.setStrokeColor (c.paper);
+                g.setStrokeWidth (env + 2.0f * clearance);
+                g.strokePath (strokes);
+            }
 
-        // 5. Plug sleeves, only where the cord really ends on a port (not where it passes under a
-        //    face): a brighter, wider solid sleeve along its first and last min (6s, len / 5) px
-        const bool atOutlet = visible.front().enter <= eps, atInlet = visible.back().exit >= 1.0f - eps;
-        if (atOutlet || atInlet)
-        {
-            const float sleeve = std::min (6.0f * s, 0.2f * len);
-            strokes.clear();
-            for (const auto v : visible)
+            // 4. The cable, one path per shade level, dashes in phase with the outlet across every gap
+            float pattern[4];
+            const int count = patternOf (wire.style, s, f.nonColor, pattern);
+            for (auto& p : levels)
+                p.clear();
+            std::size_t k = 0;
+            for (const auto v : drawn)
             {
                 const float v0 = v.enter * len, v1 = v.exit * len;
-                if (atOutlet)
-                    addRun (strokes, a, u, v0, std::min (v1, sleeve), nullptr, 0);
-                if (atInlet)
-                    addRun (strokes, a, u, std::max (v0, len - sleeve), v1, nullptr, 0);
+                while (k < spans.size() && spans[k].to <= v0)
+                    ++k;
+                for (std::size_t m = k; m < spans.size() && spans[m].from < v1; ++m)
+                {
+                    const float from = std::max (v0, spans[m].from), to = std::min (v1, spans[m].to);
+                    auto& path = levels[static_cast<std::size_t> (spans[m].level)];
+                    if (wire.style == Style::doubled)
+                    {
+                        const auto rail = normal * (1.5f * s);
+                        addRun (path, a + rail, u, from, to, nullptr, 0);
+                        addRun (path, a - rail, u, from, to, nullptr, 0);
+                    }
+                    else
+                    {
+                        addRun (path, a, u, from, to, pattern, count);
+                    }
+                }
             }
-            if (! strokes.isEmpty())
+            g.setStrokeWidth (width);
+            for (std::size_t level = 0; level < levels.size(); ++level)
             {
-                g.setStrokeColor (strong ? colour : (wire.style == Style::mod ? c.mod : c.socket));
-                g.setStrokeWidth (env + 1.25f * s);
-                g.strokePath (strokes);
+                if (levels[level].isEmpty())
+                    continue;
+                g.setStrokeColor (level == 0 ? colour : mix (colour, c.paper, 1.0f - bandBrightness (3 - static_cast<int> (level))));
+                g.strokePath (levels[level]);
+            }
+
+            // 5. Plug sleeves, only where the cord really ends on a port (not where it passes under a
+            //    face): a brighter, wider solid sleeve along its first and last min (6s, len / 5) px
+            const bool atOutlet = drawn.front().enter <= eps, atInlet = drawn.back().exit >= 1.0f - eps;
+            if (atOutlet || atInlet)
+            {
+                const float sleeve = std::min (6.0f * s, 0.2f * len);
+                strokes.clear();
+                for (const auto v : drawn)
+                {
+                    const float v0 = v.enter * len, v1 = v.exit * len;
+                    if (atOutlet)
+                        addRun (strokes, a, u, v0, std::min (v1, sleeve), nullptr, 0);
+                    if (atInlet)
+                        addRun (strokes, a, u, std::max (v0, len - sleeve), v1, nullptr, 0);
+                }
+                if (! strokes.isEmpty())
+                {
+                    g.setStrokeColor (strong ? colour : (wire.style == Style::mod ? c.mod : c.socket));
+                    g.setStrokeWidth (env + 1.25f * s);
+                    g.strokePath (strokes);
+                }
             }
         }
 

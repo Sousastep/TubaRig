@@ -89,7 +89,8 @@ void CutPaperBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, co
     const std::size_t n = pass.count;
 
     // Flat paper strips: butt ends, no shadow. Crossings: the upper strip's clean parallel edges
-    // over a 1.5 px paper gap in the lower one (a paper casing where it crosses latency ticks)
+    // over a 1.5 px paper gap in the lower one, cut parallel to the upper strip (a paper casing
+    // where it crosses latency ticks)
     g.setStrokeCap (yup::StrokeCap::Butt);
     for (const auto i : pass.order)
     {
@@ -110,11 +111,17 @@ void CutPaperBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, co
         const auto colour = hovered ? (allowed ? c.selection : c.error) : selected ? c.selection : (wire.faded && ! traced ? c.faded : base);
         const auto ticks = ticksOf (len, z);
 
+        // Strokes stop only at boxes; crossings are clipped along the strip above. Markers keep
+        // the crossing gaps (`visible`) so they never land on one.
         hidden.clear();
         strokes.clear();
+        clip.clear();
         const float pad = 1.5f / len;
         for (const auto& o : run.occlusions)
+        {
             hidden.push_back ({ o.enter - pad, o.exit + pad });
+            clip.strokeHidden.push_back ({ o.enter - pad, o.exit + pad });
+        }
         for (const auto& cross : run.crossings)
         {
             if (cross.other >= n || runs[cross.other].length <= 0.0f)
@@ -132,47 +139,55 @@ void CutPaperBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, co
                 continue;
             const float half = CordGeometry::halfGap (pass.env[cross.other], env, crossingClearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
+            addUpperCrossingCutout (f, geo, cross.other, cross.otherT, pass.env[cross.other], env, crossingClearance, cross.sinAngle, false, clip.cutouts);
         }
         CordGeometry::visibleSegments (hidden, visible);
-        if (visible.empty())
+        clip.finish (f, geo, i);
+        const auto& drawn = clip.strokeVisible;
+        if (drawn.empty())
             continue;
 
-        // Lifted: a paper casing along it (a whole strip laid on top); else the local casings
-        if (strong)
         {
+            const ScopedCrossingClip clipped (g, clip.masks);
+
+            // Lifted: a paper casing along it (a whole strip laid on top); else the local casings
+            if (strong)
+            {
+                strokes.clear();
+                for (const auto v : drawn)
+                    addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
+            }
+            if (! strokes.isEmpty())
+            {
+                g.setStrokeColor (c.paper);
+                g.setStrokeWidth (env + 2.0f * crossingClearance);
+                g.strokePath (strokes);
+            }
+
+            float pattern[4];
+            const int count = patternOf (wire.style, s, f.nonColor, pattern);
             strokes.clear();
-            for (const auto v : visible)
-                addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
-        }
-        if (! strokes.isEmpty())
-        {
-            g.setStrokeColor (c.paper);
-            g.setStrokeWidth (env + 2.0f * crossingClearance);
+            for (const auto v : drawn)
+            {
+                if (wire.style == Style::doubled)
+                {
+                    const auto rail = normal * (1.5f * s);
+                    addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                    addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                }
+                else
+                {
+                    addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
+                }
+            }
+            g.setStrokeColor (colour);
+            g.setStrokeWidth (width);
             g.strokePath (strokes);
         }
 
-        float pattern[4];
-        const int count = patternOf (wire.style, s, f.nonColor, pattern);
-        strokes.clear();
-        for (const auto v : visible)
-        {
-            if (wire.style == Style::doubled)
-            {
-                const auto rail = normal * (1.5f * s);
-                addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
-                addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
-            }
-            else
-            {
-                addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
-            }
-        }
-        g.setStrokeColor (colour);
-        g.setStrokeWidth (width);
-        g.strokePath (strokes);
-
         if (wire.uncompensated)
         {
+            g.setStrokeColor (colour);
             g.setStrokeWidth (std::max (1.0f, s));
             for (const float k : { -ticks.gap, ticks.gap })
             {

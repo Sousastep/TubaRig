@@ -233,13 +233,18 @@ void LoomBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, const 
                           : (wire.faded && ! traced ? c.faded : base);
         const auto ticks = ticksOf (len, z);
 
-        // Gaps: behind unrelated boxes, and local cased crossings under every strand painted
-        // above (never a casing along a ribbon: parallel lanes don't cross)
+        // Gaps: behind unrelated boxes; under every strand painted above, a local cut clipped
+        // along that strand (parallel to it); markers keep clear of those crossings (`visible`).
+        // Never a casing along a ribbon: parallel lanes don't cross
         hidden.clear();
         casings.clear();
+        clip.clear();
         const float pad = 1.5f / len;
         for (const auto& o : run.occlusions)
+        {
             hidden.push_back ({ o.enter - pad, o.exit + pad });
+            clip.strokeHidden.push_back ({ o.enter - pad, o.exit + pad });
+        }
         for (const auto& cross : run.crossings)
         {
             if (cross.other >= n || runs[cross.other].length <= 0.0f)
@@ -257,66 +262,74 @@ void LoomBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, const 
                 continue;
             const float half = CordGeometry::halfGap (pass.env[cross.other], env, clearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
+            addUpperCrossingCutout (f, geo, cross.other, cross.otherT, pass.env[cross.other], env, clearance, cross.sinAngle, false, clip.cutouts);
         }
         CordGeometry::visibleSegments (hidden, visible);
-        if (visible.empty())
+        clip.finish (f, geo, i);
+        const auto& drawn = clip.strokeVisible;
+        if (drawn.empty())
             continue;
 
         vertexNormals (*route, normals);
         const RouteWalk centre { *route, normals, 0.0f, f };
 
-        // A lifted strand: a paper casing 1.75 px either side, no wider than half the lane pitch
-        // in a ribbon (its neighbours' cores stay whole); else local casings over latency ticks
-        strokes.clear();
-        float casingW = width + 2.0f * clearance;
-        if (strong)
         {
-            casingW = width + 2.0f * 1.75f;
-            if (route->bundle >= 0)
-                casingW = std::min (casingW, std::max (width + px, LoomRouter::lanePitch * z));
-            for (const auto v : visible)
-                centre.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
-        }
-        else
-        {
-            for (const auto k : casings)
-                for (const auto v : visible)
-                    centre.run (strokes, std::max (k.enter, v.enter) * L, std::min (k.exit, v.exit) * L, nullptr, 0);
-        }
-        if (! strokes.isEmpty())
-        {
-            g.setStrokeColor (c.paper);
-            g.setStrokeWidth (casingW);
+            const ScopedCrossingClip clipped (g, clip.masks);
+
+            // A lifted strand: a paper casing 1.75 px either side, no wider than half the lane pitch
+            // in a ribbon (its neighbours' cores stay whole); else local casings over latency ticks
+            strokes.clear();
+            float casingW = width + 2.0f * clearance;
+            if (strong)
+            {
+                casingW = width + 2.0f * 1.75f;
+                if (route->bundle >= 0)
+                    casingW = std::min (casingW, std::max (width + px, LoomRouter::lanePitch * z));
+                for (const auto v : drawn)
+                    centre.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
+            }
+            else
+            {
+                for (const auto k : casings)
+                    for (const auto v : drawn)
+                        centre.run (strokes, std::max (k.enter, v.enter) * L, std::min (k.exit, v.exit) * L, nullptr, 0);
+            }
+            if (! strokes.isEmpty())
+            {
+                g.setStrokeColor (c.paper);
+                g.setStrokeWidth (casingW);
+                g.strokePath (strokes);
+            }
+
+            // The thread itself, dashed in phase with the outlet along the whole route
+            float pattern[4];
+            const int count = patternOf (wire.style, s, f.nonColor, pattern);
+            strokes.clear();
+            if (wire.style == Style::doubled)
+            {
+                const float rail = std::min (1.5f * s, std::max (0.5f * px, 0.5f * (cap - width))) / z;
+                const RouteWalk plus { *route, normals, rail, f }, minus { *route, normals, -rail, f };
+                for (const auto v : drawn)
+                {
+                    plus.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
+                    minus.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
+                }
+            }
+            else
+            {
+                for (const auto v : drawn)
+                    centre.run (strokes, v.enter * L, v.exit * L, pattern, count);
+            }
+            g.setStrokeColor (colour);
+            g.setStrokeWidth (width);
             g.strokePath (strokes);
         }
-
-        // The thread itself, dashed in phase with the outlet along the whole route
-        float pattern[4];
-        const int count = patternOf (wire.style, s, f.nonColor, pattern);
-        strokes.clear();
-        if (wire.style == Style::doubled)
-        {
-            const float rail = std::min (1.5f * s, std::max (0.5f * px, 0.5f * (cap - width))) / z;
-            const RouteWalk plus { *route, normals, rail, f }, minus { *route, normals, -rail, f };
-            for (const auto v : visible)
-            {
-                plus.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
-                minus.run (strokes, v.enter * L, v.exit * L, nullptr, 0);
-            }
-        }
-        else
-        {
-            for (const auto v : visible)
-                centre.run (strokes, v.enter * L, v.exit * L, pattern, count);
-        }
-        g.setStrokeColor (colour);
-        g.setStrokeWidth (width);
-        g.strokePath (strokes);
 
         // Latency compensation off: two ticks across the strand before its inlet, square to the
         // route where they sit (it may be bending there)
         if (wire.uncompensated)
         {
+            g.setStrokeColor (colour);
             g.setStrokeWidth (std::max (1.0f, s));
             for (const float k : { -ticks.gap, ticks.gap })
             {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "CyberdeckBiome.h"
 #include "BiomePaint.h"
+#include "CrossingClip.h"
 #include "Canvas.h"
 #include "DraftingBiome.h"
 #include "app/ui/Theme.h"
@@ -180,83 +181,99 @@ void CyberdeckBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
 
         const auto ticks = ticksOf (len, z);
 
-        // Subtract merged occlusions and squared crossing gaps under cords painted above;
-        // collect local 1 px paper edge intervals where this trace passes over a lower trace.
+        // Gaps behind merged occlusions. Under cords painted above, the trace is clipped along
+        // the upper trace (a cut parallel to it); markers keep clear of those crossings
+        // (`visible`). A local 1 px paper edge only where this trace passes over a lower trace's
+        // latency ticks (which keep no cut), so the grid shows through ordinary crossings.
         hidden.clear();
         casings.clear();
+        clip.clear();
         const float pad = 1.5f / len;
         for (const auto& o : run.occlusions)
+        {
             hidden.push_back ({ o.enter - pad, o.exit + pad });
+            clip.strokeHidden.push_back ({ o.enter - pad, o.exit + pad });
+        }
         for (const auto& cross : run.crossings)
         {
             if (cross.other >= n || runs[cross.other].length <= 0.0f)
                 continue;
             if (pass.rank (geo, cross.other) < pass.rank (geo, i))
             {
-                // Upper trace: local 1 px paper edge across the lower trace (and over its ticks)
-                const float sinA = std::max (std::abs (cross.sinAngle), 0.25f);
-                const float half = std::min ((0.5f * pass.env[cross.other] + clearance) / sinA, 10.0f) / len;
-                casings.push_back ({ cross.t - half, cross.t + half });
+                // Upper trace over a lower trace's ticks: local 1 px paper edge across them
+                if (! strong && crossesTicks (geo, i, cross, z))
+                {
+                    const float sinA = std::max (std::abs (cross.sinAngle), 0.25f);
+                    const float half = std::min ((0.5f * pass.env[cross.other] + clearance) / sinA, 10.0f) / len;
+                    casings.push_back ({ cross.t - half, cross.t + half });
+                }
                 continue;
             }
             if (wire.uncompensated && cross.t >= ticks.lo && cross.t <= ticks.hi)
                 continue;
             const float half = CordGeometry::halfGap (pass.env[cross.other], env, clearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
+            addUpperCrossingCutout (f, geo, cross.other, cross.otherT, pass.env[cross.other], env, clearance, cross.sinAngle, false, clip.cutouts);
         }
         CordGeometry::visibleSegments (hidden, visible);
-        if (visible.empty())
+        clip.finish (f, geo, i);
+        const auto& drawn = clip.strokeVisible;
+        if (drawn.empty())
             continue;
 
-        // 1. Paper edge casing (clipped to visible segments so occlusions always stop it cleanly)
-        strokes.clear();
-        if (strong)
         {
-            for (const auto v : visible)
-                addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
-            if (! strokes.isEmpty())
-            {
-                g.setStrokeColor (c.paper);
-                g.setStrokeWidth (env + 2.0f * std::max (1.5f, clearance));
-                g.strokePath (strokes);
-            }
-        }
-        else if (! casings.empty())
-        {
-            for (const auto k : casings)
-                for (const auto v : visible)
-                    addRun (strokes, a, u, std::max (k.enter, v.enter) * len, std::min (k.exit, v.exit) * len, nullptr, 0);
-            if (! strokes.isEmpty())
-            {
-                g.setStrokeColor (c.paper);
-                g.setStrokeWidth (env + 2.0f * std::max (1.0f, px));
-                g.strokePath (strokes);
-            }
-        }
+            const ScopedCrossingClip clipped (g, clip.masks);
 
-        // 2. Core trace (both rails of doubled cords stop at every occlusion and crossing)
-        float pattern[4];
-        const int count = cyberPatternOf (wire.style, s, f.nonColor || f.highContrast, pattern);
-        strokes.clear();
-        for (const auto v : visible)
-        {
-            if (wire.style == Style::doubled)
+            // 1. Paper edge casing (clipped to visible segments so occlusions always stop it cleanly)
+            strokes.clear();
+            if (strong)
             {
-                const auto rail = normal * (1.5f * s);
-                addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
-                addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                for (const auto v : drawn)
+                    addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
+                if (! strokes.isEmpty())
+                {
+                    g.setStrokeColor (c.paper);
+                    g.setStrokeWidth (env + 2.0f * std::max (1.5f, clearance));
+                    g.strokePath (strokes);
+                }
             }
-            else
+            else if (! casings.empty())
             {
-                addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
+                for (const auto k : casings)
+                    for (const auto v : drawn)
+                        addRun (strokes, a, u, std::max (k.enter, v.enter) * len, std::min (k.exit, v.exit) * len, nullptr, 0);
+                if (! strokes.isEmpty())
+                {
+                    g.setStrokeColor (c.paper);
+                    g.setStrokeWidth (env + 2.0f * std::max (1.0f, px));
+                    g.strokePath (strokes);
+                }
             }
+
+            // 2. Core trace (both rails of doubled cords stop at every occlusion; crossings clip them)
+            float pattern[4];
+            const int count = cyberPatternOf (wire.style, s, f.nonColor || f.highContrast, pattern);
+            strokes.clear();
+            for (const auto v : drawn)
+            {
+                if (wire.style == Style::doubled)
+                {
+                    const auto rail = normal * (1.5f * s);
+                    addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                    addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                }
+                else
+                {
+                    addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
+                }
+            }
+            g.setStrokeColor (colour);
+            g.setStrokeWidth (width);
+            g.strokePath (strokes);
         }
-        g.setStrokeColor (colour);
-        g.setStrokeWidth (width);
-        g.strokePath (strokes);
 
         // 3. Traced cord: static 45-degree armor slash at the destination (reduceMotion-safe)
-        if (traced && visible.back().exit >= 1.0f - 1.0e-4f && len >= 10.0f)
+        if (traced && ! visible.empty() && visible.back().exit >= 1.0f - 1.0e-4f && len >= 10.0f)
         {
             const float back = std::min (6.0f * s, 0.25f * len);
             const auto centre = b - u * back;

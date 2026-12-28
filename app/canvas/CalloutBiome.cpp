@@ -308,20 +308,26 @@ void CalloutBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, con
                           : (wire.faded && ! traced ? c.faded : base);
         const auto ticks = ticksOf (len, z);
 
-        // Clip cleanly at occlusions. At crossings: interrupt the lower line and give the upper
-        // leader a short white-space casing in paper color (no arc bends that move the hit path).
+        // Clip cleanly at occlusions. At crossings the lower line is clipped along the upper
+        // leader (a white-space cut parallel to it, no arc bends that move the hit path); markers
+        // keep clear of those crossings (`visible`). Where the upper leader passes over a lower
+        // leader's latency ticks (which keep no cut) it gets a short paper casing instead.
         hidden.clear();
         casings.clear();
+        clip.clear();
         const float pad = 1.5f / len;
         for (const auto& oc : run.occlusions)
+        {
             hidden.push_back ({ oc.enter - pad, oc.exit + pad });
+            clip.strokeHidden.push_back ({ oc.enter - pad, oc.exit + pad });
+        }
         for (const auto& cross : run.crossings)
         {
             if (cross.other >= n || runs[cross.other].length <= 0.0f)
                 continue;
             if (pass.rank (geo, cross.other) < pass.rank (geo, i))
             {
-                if (! strong)
+                if (! strong && crossesTicks (geo, i, cross, z))
                 {
                     const float half = std::min ((0.5f * pass.env[cross.other] + clearance) / std::max (std::abs (cross.sinAngle), 0.25f), 10.0f) / len;
                     casings.push_back ({ cross.t - half, cross.t + half });
@@ -332,68 +338,75 @@ void CalloutBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, con
                 continue;
             const float half = CordGeometry::halfGap (pass.env[cross.other], env, clearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
+            addUpperCrossingCutout (f, geo, cross.other, cross.otherT, pass.env[cross.other], env, clearance, cross.sinAngle, false, clip.cutouts);
         }
         CordGeometry::visibleSegments (hidden, visible);
-        if (visible.empty())
+        clip.finish (f, geo, i);
+        const auto& drawn = clip.strokeVisible;
+        if (drawn.empty())
             continue;
 
-        // Paper white-space casing on lifted leaders and at every upper-leader crossing
-        strokes.clear();
-        if (strong)
         {
-            for (const auto v : visible)
-                if ((v.exit - v.enter) * len >= 0.75f)
-                    addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
-        }
-        else
-        {
-            for (const auto k : casings)
-                for (const auto v : visible)
-                {
-                    const float lo = std::max (k.enter, v.enter) * len;
-                    const float hi = std::min (k.exit, v.exit) * len;
-                    if (hi - lo >= 0.75f)
-                        addRun (strokes, a, u, lo, hi, nullptr, 0);
-                }
-        }
-        if (! strokes.isEmpty())
-        {
-            g.setStrokeColor (c.paper);
-            g.setStrokeWidth (env + 2.0f * clearance);
-            g.strokePath (strokes);
-        }
+            const ScopedCrossingClip clipped (g, clip.masks);
 
-        // Main leader stroke
-        float pattern[4];
-        const int count = patternOf (wire.style, s, patternMode, pattern);
-        strokes.clear();
-        for (const auto v : visible)
-        {
-            if ((v.exit - v.enter) * len < 0.75f)
-                continue;
-            if (wire.style == Style::doubled)
+            // Paper white-space casing on lifted leaders and where an upper leader crosses ticks
+            strokes.clear();
+            if (strong)
             {
-                const auto rail = normal * (1.5f * s);
-                addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
-                addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                for (const auto v : drawn)
+                    if ((v.exit - v.enter) * len >= 0.75f)
+                        addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
             }
             else
             {
-                addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
+                for (const auto k : casings)
+                    for (const auto v : drawn)
+                    {
+                        const float lo = std::max (k.enter, v.enter) * len;
+                        const float hi = std::min (k.exit, v.exit) * len;
+                        if (hi - lo >= 0.75f)
+                            addRun (strokes, a, u, lo, hi, nullptr, 0);
+                    }
             }
-        }
-        if (! strokes.isEmpty())
-        {
-            g.setStrokeColor (colour);
-            g.setStrokeWidth (width);
-            g.strokePath (strokes);
+            if (! strokes.isEmpty())
+            {
+                g.setStrokeColor (c.paper);
+                g.setStrokeWidth (env + 2.0f * clearance);
+                g.strokePath (strokes);
+            }
+
+            // Main leader stroke
+            float pattern[4];
+            const int count = patternOf (wire.style, s, patternMode, pattern);
+            strokes.clear();
+            for (const auto v : drawn)
+            {
+                if ((v.exit - v.enter) * len < 0.75f)
+                    continue;
+                if (wire.style == Style::doubled)
+                {
+                    const auto rail = normal * (1.5f * s);
+                    addRun (strokes, a + rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                    addRun (strokes, a - rail, u, v.enter * len, v.exit * len, nullptr, 0);
+                }
+                else
+                {
+                    addRun (strokes, a, u, v.enter * len, v.exit * len, pattern, count);
+                }
+            }
+            if (! strokes.isEmpty())
+            {
+                g.setStrokeColor (colour);
+                g.setStrokeWidth (width);
+                g.strokePath (strokes);
+            }
         }
 
         // Endpoint locks only on actual unoccluded sockets (never on clipped box edges)
         const float lockDist = 5.0f * z;
         const float lockHalf = 2.0f * s;
         const auto lockCol = strong ? colour : (f.highContrast ? c.ink : (wire.style == Style::mod ? c.mod : c.socket));
-        if (len > 2.5f * lockDist)
+        if (len > 2.5f * lockDist && ! visible.empty())
         {
             g.setStrokeColor (lockCol);
             g.setStrokeWidth (std::max (1.0f, 0.9f * s));

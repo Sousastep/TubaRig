@@ -15,6 +15,7 @@
 
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
+#include "app/canvas/CrossingClip.h"
 #include "app/canvas/CurveRouter.h"
 #include "app/canvas/YuiStampCache.h"
 
@@ -142,6 +143,7 @@ private:
         float width;
         yup::StrokeCap cap;
         bool fill;
+        int clipGroup = -1;   // index into clipGroups (the crossing masks of its cable), -1 unclipped
     };
 
     CurveRouter router;
@@ -152,6 +154,10 @@ private:
     mutable biomepaint::CordPass pass;
     mutable std::vector<yup::Point<float>> normals, offsets, leans;
     mutable std::vector<CordOp> ops;              // the last built cable frame, replayed while unchanged
+    mutable std::vector<std::vector<yup::Path>> clipGroups;  // per crossed cable: its crossing masks (screen px)
+    mutable int emitGroup = -1;                   // the clip group emit() gives new ops
+    mutable CrossingScratch clip;
+    mutable std::vector<CordGeometry::Interval> strokeExposed, strokeCovered;
     mutable std::uint64_t opsSignature = 0;
     mutable std::int64_t cordBuilds = 0;
     mutable std::vector<yup::Path> shadowPaths;   // penumbra, cast: kept while the boxes stay put

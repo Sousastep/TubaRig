@@ -7,6 +7,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <optional>
 
 namespace tubarig
 {
@@ -604,7 +605,7 @@ void LivingBiome::emit (yup::Path& p, yup::Color colour, float width, yup::Strok
 {
     if (p.isEmpty())
         return;
-    ops.push_back ({ std::move (p), colour, width, cap, fill });
+    ops.push_back ({ std::move (p), colour, width, cap, fill, emitClipGroup });
     p = yup::Path();
 }
 
@@ -649,7 +650,10 @@ void LivingBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, cons
         opsSignature = sig.h;
         ops.clear();
         strands.clear();
+        clipGroups.clear();
+        emitClipGroup = -1;
         buildCordOps (f, geo, fb, tiers);
+        emitClipGroup = -1;
         ++cordBuilds;
     }
     // The animal and everything shed lives under the cables and the boxes
@@ -662,8 +666,21 @@ void LivingBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, cons
         g.setFeather (0.0f);
     }
     g.setStrokeJoin (yup::StrokeJoin::Round);
+    // A crossed cable's layers replay inside its masks: the clip changes only between cables
+    std::optional<yup::Graphics::SavedState> clipped;
+    int activeGroup = -1;
     for (const auto& op : ops)
     {
+        if (op.clipGroup != activeGroup)
+        {
+            clipped.reset();
+            activeGroup = op.clipGroup;
+            if (activeGroup >= 0 && static_cast<std::size_t> (activeGroup) < clipGroups.size())
+            {
+                clipped.emplace (g.saveState());
+                applyCrossingMasks (g, clipGroups[static_cast<std::size_t> (activeGroup)]);
+            }
+        }
         if (op.fill)
         {
             g.setFillColor (op.colour);
@@ -677,6 +694,7 @@ void LivingBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, cons
             g.strokePath (op.path);
         }
     }
+    clipped.reset();
     g.setStrokeCap (yup::StrokeCap::Butt);
     if (! f.highContrast && ! f.visuals && tiers.f2 > 0.0f && ! strands.empty())
     {
@@ -692,12 +710,17 @@ void LivingBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, cons
 void LivingBiome::paintGlints (const BiomeFrame& f, const CordGeometry& geo, const Clock& clock, const Tiers& tiers) const
 {
     const auto& cable = look.cable;
-    living::AlphaBatch batch;
+    living::AlphaBatch shared;
     for (const auto& strand : strands)
     {
         const auto* route = geo.route (strand.cord);
         if (route == nullptr || route->points.size() < 2 || strand.length < 44.0f)
             continue;
+        // A crossed cable's glints run on through its crossings and vanish along the edge of the
+        // cable above, inside the same masks as the cable itself
+        const bool own = strand.clipGroup >= 0 && static_cast<std::size_t> (strand.clipGroup) < clipGroups.size();
+        living::AlphaBatch mine;
+        auto& batch = own ? mine : shared;
         const auto travel = [&] (float phase, float size, float strength)
         {
             const float u = clock.cycle (cable.glintPeriod, phase), alpha = 0.74f * living::envelope (u) * strength;
@@ -705,15 +728,20 @@ void LivingBiome::paintGlints (const BiomeFrame& f, const CordGeometry& geo, con
             if (path == nullptr)
                 return;
             const float d = 10.0f + (strand.length - 20.0f) * u, half = 0.5f * cable.glintLength * size;
-            for (const auto v : strand.open)
+            for (const auto v : strand.flow)
                 if (v.exit > d - half && v.enter < d + half)
                     addGlint (*path, *route, f, d, half, v.enter, v.exit, std::max (0.5f, 0.5f * cable.glintWidth * strand.signal * size));
         };
         travel (strand.phase, 1.0f, tiers.f2);
         if (look.glass && tiers.f3 > 0.0f)
             travel (strand.phase - 0.18f, 0.5f, tiers.f3);  // a second ripple follows the first
+        if (own)
+        {
+            const ScopedCrossingClip clipped (f.g, clipGroups[static_cast<std::size_t> (strand.clipGroup)]);
+            mine.fill (f.g, cable.glintColour);
+        }
     }
-    batch.fill (f.g, cable.glintColour);
+    shared.fill (f.g, cable.glintColour);
 }
 
 void LivingBiome::growSprouts (const BiomeFrame& f, const CordGeometry& geo, int cord, bool crowded, Strand& strand) const
@@ -831,9 +859,14 @@ void LivingBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, co
             return (sameOut && cross.t * L < 28.0f) || (sameIn && (1.0f - cross.t) * L < 28.0f) || ((sameOut || sameIn) && cross.sinAngle < 0.35f);
         };
 
-        // Gaps under every cable painted above; High Contrast also hides everything under a box
+        // Under every cable painted above: the layers are clipped along that cable (cuts that follow
+        // its curve), while ticks, markers and ornaments keep clear of the crossing (`hidden` gaps).
+        // High Contrast also hides everything under a box
+        emitClipGroup = -1;
         const auto ticks = ticksOf (len, z);
+        const float lowerEnv = std::max (pass.env[i], casingW + 4.0f * s);  // halo and lifted casing too
         hidden.clear();
+        clip.clear();
         for (const auto& cross : run.crossings)
         {
             if (cross.other >= n || runs[cross.other].length <= 0.0f || pass.rank (geo, cross.other) < pass.rank (geo, i))
@@ -844,29 +877,44 @@ void LivingBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, co
                 continue;
             const float half = CordGeometry::halfGap (pass.env[cross.other], pass.env[i], clearance, cross.sinAngle) / len;
             hidden.push_back ({ cross.t - half, cross.t + half });
+            addUpperCrossingCutout (f, geo, cross.other, cross.otherT, pass.env[cross.other], lowerEnv, clearance, cross.sinAngle, true, clip.cutouts);
         }
         if (hc)
         {
             const float pad = 1.5f / len;
             for (const auto& o : run.occlusions)
+            {
                 hidden.push_back ({ o.enter - pad, o.exit + pad });
+                clip.strokeHidden.push_back ({ o.enter - pad, o.exit + pad });
+            }
         }
         CordGeometry::visibleSegments (hidden, visible);
-        if (visible.empty())
+        clip.finish (f, geo, i);
+        if (clip.strokeVisible.empty())
             continue;
         if (hc)
         {
             exposed = visible;
             covered.clear();
+            strokeExposed = clip.strokeVisible;
+            strokeCovered.clear();
         }
         else
         {
             splitAtOcclusions (visible, run.occlusions, exposed, covered);
+            splitAtOcclusions (clip.strokeVisible, run.occlusions, strokeExposed, strokeCovered);
         }
         if (! hc && ! look.glass)
-            tuckUnder (exposed, covered, look.radius / L, drawn);
+            tuckUnder (strokeExposed, strokeCovered, look.radius / L, drawn);
         else
-            drawn = exposed;
+            drawn = strokeExposed;
+        int group = -1;
+        if (! clip.masks.empty())
+        {
+            group = static_cast<int> (clipGroups.size());
+            clipGroups.push_back (clip.masks);
+        }
+        emitClipGroup = group;  // the cable's own layers (0 .. 5)
 
         normals.clear();
         for (const auto& p : route->points)
@@ -938,12 +986,13 @@ void LivingBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, co
         }
 
         // 5. Under Clearwater's coat: the signal alone, in phase with the outlet
-        if (look.glass && ! covered.empty())
+        if (look.glass && ! strokeCovered.empty())
         {
             yup::Path under;
-            add (under, centre, covered, count > 0);
+            add (under, centre, strokeCovered, count > 0);
             emit (under, colour.withAlpha (faded ? 0.29f : 0.58f), signalW, butt);
         }
+        emitClipGroup = -1;  // ticks, ornaments and markers are never clipped
 
         // 6. Latency compensation off: two ticks before the inlet, square to the painted curve; a
         //    hidden pair slides together to the nearest exposed stretch that fits
@@ -994,15 +1043,21 @@ void LivingBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, co
             strand.scale = audio ? 1.0f : 0.78f;
             strand.sun = sun;
             strand.colour = colour;
+            strand.clipGroup = group;
             const float keep = ornamentMargin;
-            for (const auto v : exposed)
+            const auto keepOff = [&] (const std::vector<Interval>& from, std::vector<Interval>& to)
             {
-                const float lo = std::max (v.enter * L, 4.0f), hi = std::min (v.exit * L, L - 4.0f);
-                if (const float before = std::min (hi, tickLo - keep); before > lo)
-                    strand.open.push_back ({ lo, before });
-                if (const float after = std::max (lo, tickHi + keep); after < hi && tickHi < L)
-                    strand.open.push_back ({ after, hi });
-            }
+                for (const auto v : from)
+                {
+                    const float lo = std::max (v.enter * L, 4.0f), hi = std::min (v.exit * L, L - 4.0f);
+                    if (const float before = std::min (hi, tickLo - keep); before > lo)
+                        to.push_back ({ lo, before });
+                    if (const float after = std::max (lo, tickHi + keep); after < hi && tickHi < L)
+                        to.push_back ({ after, hi });
+                }
+            };
+            keepOff (exposed, strand.open);
+            keepOff (strokeExposed, strand.flow);
             const bool crowded = static_cast<float> (run.crossings.size()) * 40.0f > L || pass.ends[i].fanOut > 4 || pass.ends[i].fanIn > 4;
             growSprouts (f, geo, ci, crowded, strand);
             buildSprouts (f, strand, tiers);

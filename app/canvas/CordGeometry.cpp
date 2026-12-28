@@ -208,8 +208,8 @@ void CordGeometry::crossSegments (Handle first, Handle second)
         || std::min (r, double (q.length) - r) <= double (guard))
         return;
     const float sine = float (std::min (1., std::abs (det) / (std::hypot (ax, ay) * std::hypot (bx, by))));
-    p.crossings.push_back ({ second.cord, float (s / double (p.length)), sine });
-    q.crossings.push_back ({ first.cord, float (r / double (q.length)), sine });
+    p.crossings.push_back ({ second.cord, float (s / double (p.length)), sine, float (r / double (q.length)) });
+    q.crossings.push_back ({ first.cord, float (r / double (q.length)), sine, float (s / double (p.length)) });
 }
 
 void CordGeometry::clipRoute (Index i)
