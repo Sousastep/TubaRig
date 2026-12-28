@@ -271,6 +271,7 @@ private:
     bool spaceDown = false;
     yup::Point<float> downScreen, lastScreen, panStart;
     bool dragBegan = false;  // this press has moved past the drag threshold
+    bool hadSelectionOnDown = false;  // the press began with a selection (a background click then only clears it)
     arrange::EdgeScroll edgeScroll;
     double autoScrollAt = 0.0;  // ms, the last auto-scroll step (0: not scrolling)
     std::vector<std::pair<int, yup::Point<float>>> dragStart;  // box index, start pos
@@ -378,6 +379,11 @@ private:
     static inline bool biomeAnimFrozen = false;  // freezeBiomeAnimation
     void tickBiomeAnimation();
     void updateBiomeAnimation();
+    // Step 7E: at the deepest zoom the view follows the animal (critically damped) while it shows
+    yup::Point<float> critterFollowVel {};  // screen px / s
+    bool critterFollowActive = false;
+    double manualScrollUntilMs = 0.0;       // the user moved the view: no following until then
+    void pauseCritterFollow (double ms = 250.0);
     // Last: repaints the flash every frame while one runs, then lets the window idle
     yup::FrameAttachment flashFrames { *this, [this] (double) { tickFlashes(); }, false };
     yup::FrameAttachment autoScrollFrames { *this, [this] (double) { tickAutoScroll(); }, false };

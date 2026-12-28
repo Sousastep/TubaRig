@@ -44,6 +44,9 @@ public:
     void paintOverlayFeedback (const BiomeFrame&, const OverlayState&) const override;
     yup::String describe() const override;
     void resetStats() override;
+    std::optional<CritterSnapshot> critterSnapshot() const noexcept override { return critter.snapshot(); }
+    void placeCritterAt (const CritterSnapshot& snap) override { critter.placeAt (snap); }
+    bool dropCritterFood (CordGeometry::Vec2 canvasPos, double timeSeconds) override { return critter.dropFood (canvasPos, timeSeconds); }
 
     /** The palette the drawing reads (custom colour names matching mecha_hud.yui). */
     static yup::ThemePalette paletteFor (const biome::BiomeColors& c, bool dark);

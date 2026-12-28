@@ -1167,20 +1167,30 @@ const char* nameOf (CritterKind k) noexcept
 constexpr float minuteLength = 60.0f;
 constexpr double restIn = 1.0, restOut = 59.0;
 
-/** The boxes near a region, each with room for a key cap on its left. */
-std::vector<CordRect> obstaclesNear (const CordGeometry* geo, CordRect region)
+/** A box with room for a key cap on its left: what the animals keep clear of. */
+CordRect paddedBox (CordRect b) noexcept { return { b.x - 18.0f, b.y - 4.0f, b.width + 22.0f, b.height + 8.0f }; }
+bool sameRect (CordRect a, CordRect b) noexcept { return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height; }
+
+/** The boxes near a region (padded), into `out` (its capacity is kept). */
+void collectObstacles (const CordGeometry* geo, CordRect region, std::vector<CordRect>& out)
 {
-    std::vector<CordRect> out;
+    out.clear();
     if (geo == nullptr)
-        return out;
+        return;
     for (const auto& b : geo->boxes())
     {
         if (! finite (b.bounds))
             continue;
-        const CordRect r { b.bounds.x - 18.0f, b.bounds.y - 4.0f, b.bounds.width + 22.0f, b.bounds.height + 8.0f };
+        const CordRect r = paddedBox (b.bounds);
         if (rectsOverlap (r, inflate (region, 40.0f)))
             out.push_back (r);
     }
+}
+
+std::vector<CordRect> obstaclesNear (const CordGeometry* geo, CordRect region)
+{
+    std::vector<CordRect> out;
+    collectObstacles (geo, region, out);
     return out;
 }
 
@@ -1198,6 +1208,146 @@ bool segmentClear (CordPoint a, CordPoint b, const std::vector<CordRect>& rects,
         if (segmentHitsRect (a, b, inflate (r, pad)))
             return false;
     return true;
+}
+
+//------------------------------------------------------------------------------
+// Step 7E inspections (spec §5): geometry shared by the plans and the poses
+
+using Inspection = CritterPlan::Inspection;
+
+bool inspectsBox (const Inspection* v) noexcept { return v != nullptr && v->type == CritterAction::inspectBox && v->boxIndex >= 0; }
+
+/** A leg into or out of an inspection's viewpoint: the inspected box keeps the stand-off's swept
+    clearance (.85 d) instead of the travel padding; every other box keeps the padding. Without
+    inspections this is segmentClear. */
+bool legClear (CordPoint a, CordPoint b, const std::vector<CordRect>& rects, float pad, const Inspection* ia, const Inspection* ib) noexcept
+{
+    for (const auto& r : rects)
+    {
+        if ((inspectsBox (ia) && sameRect (r, paddedBox (ia->box))) || (inspectsBox (ib) && sameRect (r, paddedBox (ib->box))))
+            continue;
+        if (segmentHitsRect (a, b, inflate (r, pad)))
+            return false;
+    }
+    for (const auto* v : { ia, ib })
+        if (inspectsBox (v) && segmentHitsRect (a, b, inflate (v->box, 0.85f * v->standOff)))
+            return false;
+    return true;
+}
+
+/** Y (t, n): a cable inspection's point t along the cable from T, n off it on its side. */
+CordPoint alongCable (const Inspection& v, float t, float n) noexcept
+{
+    const float u = std::clamp (t + 9.0f, 0.0f, 18.0f);
+    const auto i = static_cast<std::size_t> (std::min (17.0f, std::floor (u)));
+    const float f = u - static_cast<float> (i);
+    const CordPoint p = lerp (v.along[i], v.along[i + 1], f);
+    const CordPoint nrm = normalised (lerp (v.normals[i], v.normals[i + 1], f), v.normals[9]);
+    return p + nrm * n;
+}
+
+struct InspectPhase
+{
+    float p, W, b, w;  // through the hold; attention; h (3p); s (2p)
+};
+
+InspectPhase inspectPhase (const Inspection& v, double tm) noexcept
+{
+    const auto p = static_cast<float> (std::clamp ((tm - v.t0) / inspectionHold, 0.0, 1.0));
+    return { p, smooth (0.0f, 0.15f, p) * (1.0f - smooth (0.82f, 1.0f, p)), 0.5f + 0.5f * std::cos (tau * 3.0f * p), std::sin (tau * 2.0f * p) };
+}
+
+/** The inspection held at minute time tm, or null. */
+const Inspection* inspectionAt (const CritterPlan& plan, double tm) noexcept
+{
+    for (int i = 0; i < std::min (plan.inspectionCount, static_cast<int> (plan.inspections.size())); ++i)
+    {
+        const auto& v = plan.inspections[static_cast<std::size_t> (i)];
+        if (v.t0 >= 0.0 && tm >= v.t0 && tm <= v.t1)
+            return &v;
+    }
+    return nullptr;
+}
+
+/** The inspection whose viewpoint is p, or null. */
+const Inspection* inspectionWithViewpoint (const std::array<Inspection, 2>& list, int count, CordPoint p) noexcept
+{
+    for (int i = 0; i < std::min (count, 2); ++i)
+    {
+        const auto& v = list[static_cast<std::size_t> (i)];
+        if (v.viewpoint.x == p.x && v.viewpoint.y == p.y)
+            return &v;
+    }
+    return nullptr;
+}
+
+/** Where an inspection moves the animal off its viewpoint (the moth's figure eight, the koi's
+    approach, the drone's lateral hover, cable tracking), weighted by m W. */
+CordPoint inspectOffset (const CritterPlan& plan, double tm) noexcept
+{
+    const auto* v = inspectionAt (plan, tm);
+    if (v == nullptr)
+        return {};
+    const auto ph = inspectPhase (*v, tm);
+    const float weight = plan.motion * ph.W;
+    if (! (weight > 0.0f))
+        return {};
+    const bool box = v->type == CritterAction::inspectBox;
+    const CordPoint N = box ? v->tangent : v->normals[9];
+    const CordPoint L { -N.y, N.x };
+    CordPoint want = v->viewpoint;
+    switch (plan.kind)
+    {
+        case CritterKind::moth:
+            want = box ? v->target + L * (4.0f * ph.w) + N * (16.0f + 1.8f * std::sin (tau * 4.0f * ph.p))
+                       : alongCable (*v, 6.0f * ph.w, 14.0f - 3.0f * ph.b);
+            break;
+        case CritterKind::koi:
+            want = box ? v->viewpoint - N * (12.0f * ph.b) : alongCable (*v, 6.0f * ph.w, 13.0f + 2.0f * std::sin (tau * 4.0f * ph.p));
+            break;
+        case CritterKind::surveyDrone:
+            if (box)
+                want = v->viewpoint + L * (5.0f * ph.w);
+            break;
+        case CritterKind::guineaPig:
+            if (! box)
+                want = alongCable (*v, 4.0f * ph.w, 11.0f - 2.0f * ph.b);
+            break;
+        case CritterKind::squirrel:
+        case CritterKind::jellyfish:
+        case CritterKind::inchworm:
+        case CritterKind::scoutRobot:
+        case CritterKind::cyberLadybug: break;
+    }
+    const CordPoint off = (want - v->viewpoint) * weight;
+    return finite (off) ? off : CordPoint {};
+}
+
+/** A point along a polyline by arc length. */
+CordPoint pointAlong (const std::vector<CordPoint>& path, const std::vector<float>& arc, float s) noexcept
+{
+    if (path.empty() || arc.size() != path.size())
+        return {};
+    if (path.size() == 1 || s <= 0.0f)
+        return path.front();
+    if (s >= arc.back())
+        return path.back();
+    const auto it = std::upper_bound (arc.begin(), arc.end(), s);
+    const auto k = static_cast<std::size_t> (std::max<std::ptrdiff_t> (1, it - arc.begin()));
+    const float a0 = arc[k - 1], a1 = arc[k];
+    return lerp (path[k - 1], path[k], a1 > a0 ? (s - a0) / (a1 - a0) : 0.0f);
+}
+
+/** The polyline's direction at arc s (fallback for a point). */
+CordPoint directionAlong (const std::vector<CordPoint>& path, const std::vector<float>& arc, float s, CordPoint fallback) noexcept
+{
+    if (path.size() < 2 || arc.size() != path.size())
+        return fallback;
+    const auto it = std::upper_bound (arc.begin(), arc.end(), s);
+    auto k = static_cast<std::size_t> (std::clamp<std::ptrdiff_t> (it - arc.begin(), 1, static_cast<std::ptrdiff_t> (path.size()) - 1));
+    while (k + 1 < path.size() && length (path[k] - path[k - 1]) < 1.0e-4f)
+        ++k;
+    return normalised (path[k] - path[k - 1], fallback);
 }
 
 float pathArcAt (const CritterPlan& plan, double tm) noexcept
@@ -1243,7 +1393,8 @@ CordPoint pathAt (const CritterPlan& plan, float s) noexcept
     return lerp (plan.path[k - 1], plan.path[k], a1 > a0 ? (s - a0) / (a1 - a0) : 0.0f);
 }
 
-CordPoint basePos (const CritterPlan& plan, double tm) noexcept { return pathAt (plan, pathArcAt (plan, tm)); }
+/** The stroll's position at tm, an inspection's movement included (no encounter detours). */
+CordPoint basePos (const CritterPlan& plan, double tm) noexcept { return pathAt (plan, pathArcAt (plan, tm)) + inspectOffset (plan, tm); }
 
 /** Where an encounter wants the animal at minute time tm (its target plus the contact offset). */
 CordPoint encounterTarget (const CritterPlan::Encounter& e, double tm, double start) noexcept
@@ -1330,7 +1481,7 @@ void sampleLoop (CritterPlan& plan, const std::vector<CordPoint>& ctrl, float he
 
 /** A stretch of a clear cable the animal may follow, appended to `ctrl` (only its last point pauses). */
 bool appendCableLeg (const CritterInput& in, const CritterState& st, const std::vector<CordRect>& rects, const Traits& tr, float reach,
-                     CordPoint from, float h0, float h1, float h2, std::vector<CordPoint>& ctrl, std::vector<bool>& pause)
+                     CordPoint from, float fromPad, const Inspection* fromV, float h0, float h1, float h2, std::vector<CordPoint>& ctrl, std::vector<bool>& pause)
 {
     if (in.geo == nullptr)
         return false;
@@ -1375,7 +1526,7 @@ bool appendCableLeg (const CritterInput& in, const CritterState& st, const std::
                 ok = false;
             pts.push_back (p);
         }
-        if (! ok || pts.size() < 3 || ! segmentClear (from, pts.front(), rects, 0.8f * reach))
+        if (! ok || pts.size() < 3 || ! legClear (from, pts.front(), rects, fromPad, fromV, nullptr))
             continue;
         for (std::size_t j = 0; j < pts.size(); ++j)
         {
@@ -1387,11 +1538,224 @@ bool appendCableLeg (const CritterInput& in, const CritterState& st, const std::
     return false;
 }
 
-void buildPlan (CritterState& st, const CritterInput& in, long long minute, const EventSource& events)
+/** Spec §5: this minute's inspections, at most one box edge and one cable, in priority order (even
+    plan minutes box first). Each viewpoint V lies in the strolling area, its target T in view,
+    clear of every other box by `pad`, with clear legs from home (or the first viewpoint) and back
+    home. Within a class: the nearest to home, ties by geometry index then sample order. */
+int findInspections (const CritterInput& in, const CritterState& st, const std::vector<CordRect>& rects, float pad, float homePad, long long minute,
+                     std::array<Inspection, 2>& out)
+{
+    if (in.geo == nullptr)
+        return 0;
+    const auto tune = critterTuning (in.kind);
+    struct Candidate
+    {
+        int sub;
+        float distance;
+        int a, b;
+        Inspection v;
+    };
+    std::vector<Candidate> boxes, cables;
+
+    // V in the area and near home, T in view, V clear of every box but the inspected one
+    const auto accept = [&] (const Inspection& v)
+    {
+        if (! finite (v.viewpoint) || ! finite (v.target) || ! contains (st.area, v.viewpoint) || ! contains (in.view, v.target))
+            return false;
+        const float distance = length (v.viewpoint - st.home);
+        if (distance > 1.2f * st.roam || distance < 12.0f)
+            return false;
+        const bool box = v.type == CritterAction::inspectBox;
+        const CordRect skip = box ? paddedBox (v.box) : CordRect {};
+        float c = 100.0f;
+        for (const auto& r : rects)
+            if (! (box && sameRect (r, skip)))
+                c = std::min (c, rectDistance (v.viewpoint, r));
+        return c >= pad;
+    };
+
+    // Box edges: midpoints and 7 u in from either corner, top / right / bottom / left, clear of ports
+    const auto& geoBoxes = in.geo->boxes();
+    for (std::size_t i = 0; i < geoBoxes.size(); ++i)
+    {
+        const auto& bx = geoBoxes[i];
+        const auto& r = bx.bounds;
+        if (! finite (r) || r.width <= 0.0f || r.height <= 0.0f || rectDistance (st.home, r) > 1.4f * st.roam)
+            continue;
+        const CordPoint starts[] { { r.x, r.y }, { r.x + r.width, r.y }, { r.x + r.width, r.y + r.height }, { r.x, r.y + r.height } };
+        const CordPoint along[] { { 1.0f, 0.0f }, { 0.0f, 1.0f }, { -1.0f, 0.0f }, { 0.0f, -1.0f } };
+        const CordPoint normals[] { { 0.0f, -1.0f }, { 1.0f, 0.0f }, { 0.0f, 1.0f }, { -1.0f, 0.0f } };
+        const float lengths[] { r.width, r.height, r.width, r.height };
+        for (int e = 0; e < 4; ++e)
+        {
+            const auto ei = static_cast<std::size_t> (e);
+            const float edge = lengths[ei];
+            const float offsets[] { 0.5f * edge, 7.0f, edge - 7.0f };
+            for (int s = 0; s < 3; ++s)
+            {
+                if (s > 0 && edge < 28.0f)
+                    continue;  // a short edge has only its midpoint
+                const CordPoint T = starts[ei] + along[ei] * offsets[static_cast<std::size_t> (s)];
+                bool clearPorts = true;
+                for (const bool input : { true, false })
+                    for (int p = 0; p < (input ? bx.numInputs : bx.numOutputs) && clearPorts; ++p)
+                        clearPorts = length (CordGeometry::port (bx, p, input) - T) >= portExclusion;
+                if (! clearPorts)
+                    continue;
+                Inspection v;
+                v.type = CritterAction::inspectBox;
+                v.target = T;
+                v.tangent = normals[ei];
+                v.standOff = tune.boxStandOff;
+                v.viewpoint = T + normals[ei] * v.standOff;
+                v.boxIndex = static_cast<int> (i);
+                v.box = r;
+                if (! accept (v))
+                    continue;
+                // The squirrel and the pig would rather rise against a vertical side
+                const bool vertical = e == 1 || e == 3;
+                const int sub = (in.kind == CritterKind::squirrel || in.kind == CritterKind::guineaPig) && ! vertical ? 1 : 0;
+                boxes.push_back ({ sub, length (v.viewpoint - st.home), static_cast<int> (i), e * 3 + s, v });
+            }
+        }
+    }
+
+    // Cables: crossings first (sampled on the upper run), then .5, .25, .75 of each visible interval
+    const auto& runs = in.geo->runs();
+    std::vector<CordGeometry::Interval> hidden, visible;
+    const auto hiddenBetween = [] (const CordGeometry::Run& run, float t0, float t1)
+    {
+        for (const auto o : run.occlusions)
+            if (t1 >= o.enter && t0 <= o.exit)
+                return true;
+        return false;
+    };
+    const auto considerCable = [&] (int sub, std::size_t cord, float dist, int order)
+    {
+        const auto& run = runs[cord];
+        const float L = run.length;
+        if (! std::isfinite (L) || ! std::isfinite (dist) || L <= 0.0f || dist - 9.0f < 8.0f || dist + 9.0f > L - 8.0f)
+            return;
+        if (hiddenBetween (run, (dist - 9.0f) / L, (dist + 9.0f) / L))
+            return;
+        const int ci = static_cast<int> (cord);
+        const auto sample = in.geo->sampleAtDistance (ci, dist);
+        if (! finite (sample.position) || ! finite (sample.tangent) || length (sample.tangent) < 0.5f)
+            return;
+        const CordPoint U = normalised (sample.tangent), N0 { -U.y, U.x };
+        for (const float side : { 1.0f, -1.0f })
+        {
+            Inspection v;
+            v.type = CritterAction::inspectCable;
+            v.target = sample.position;
+            v.tangent = U;
+            v.standOff = tune.cableStandOff;
+            v.viewpoint = sample.position + N0 * (side * v.standOff);
+            v.cordIndex = ci;
+            v.cordDist = dist;
+            v.cordSide = side;
+            if (! accept (v))
+                continue;
+            bool ok = true;
+            for (std::size_t j = 0; j < v.along.size() && ok; ++j)
+            {
+                const auto q = in.geo->sampleAtDistance (ci, dist + static_cast<float> (j) - 9.0f);
+                ok = finite (q.position) && finite (q.tangent) && length (q.tangent) >= 0.5f;
+                if (ok)
+                {
+                    const CordPoint u = normalised (q.tangent);
+                    v.along[j] = q.position;
+                    v.normals[j] = CordPoint { -u.y, u.x } * side;
+                }
+            }
+            if (ok)
+                cables.push_back ({ sub, length (v.viewpoint - st.home), ci, order, v });
+            return;
+        }
+    };
+    for (std::size_t i = 0; i < runs.size(); ++i)
+    {
+        const auto& run = runs[i];
+        if (! std::isfinite (run.length) || run.length < 34.0f)
+            continue;
+        const auto* route = in.geo->route (static_cast<int> (i));
+        const CordRect bounds = route != nullptr ? route->bounds
+                                                 : CordRect { std::min (run.a.x, run.b.x), std::min (run.a.y, run.b.y), std::abs (run.b.x - run.a.x), std::abs (run.b.y - run.a.y) };
+        if (! finite (bounds) || rectDistance (st.home, bounds) > 1.2f * st.roam + 24.0f)
+            continue;
+        for (std::size_t c = 0; c < run.crossings.size(); ++c)
+        {
+            const auto& x = run.crossings[c];
+            if (x.other <= i || x.other >= runs.size())
+                continue;
+            const auto& other = runs[x.other];
+            if (hiddenBetween (run, x.t, x.t) || hiddenBetween (other, x.otherT, x.otherT))
+                continue;
+            const bool upperIsThis = run.rank > other.rank;
+            const std::size_t cord = upperIsThis ? i : x.other;
+            considerCable (0, cord, (upperIsThis ? x.t : x.otherT) * runs[cord].length, static_cast<int> (c));
+        }
+        hidden.assign (run.occlusions.begin(), run.occlusions.end());
+        CordGeometry::visibleSegments (hidden, visible);
+        for (std::size_t n = 0; n < visible.size(); ++n)
+        {
+            const float e0 = visible[n].enter, e1 = visible[n].exit;
+            const float fractions[] { 0.5f, 0.25f, 0.75f };
+            for (int f = 0; f < 3; ++f)
+                considerCable (1, i, (e0 + fractions[f] * (e1 - e0)) * run.length, 1000 + static_cast<int> (n) * 3 + f);
+        }
+    }
+
+    const auto order = [] (const Candidate& x, const Candidate& y)
+    {
+        if (x.sub != y.sub) return x.sub < y.sub;
+        if (x.distance != y.distance) return x.distance < y.distance;
+        if (x.a != y.a) return x.a < y.a;
+        return x.b < y.b;
+    };
+    std::sort (boxes.begin(), boxes.end(), order);
+    std::sort (cables.begin(), cables.end(), order);
+
+    // The first candidate (of at most 48 tried) with a clear way there from `from` and back home
+    const auto pick = [&] (const std::vector<Candidate>& list, CordPoint from, const Inspection* fromV) -> const Candidate*
+    {
+        const bool fromHome = fromV == nullptr;
+        for (std::size_t i = 0; i < std::min<std::size_t> (48, list.size()); ++i)
+        {
+            const auto& c = list[i];
+            if (! fromHome && length (c.v.viewpoint - from) < 12.0f)
+                continue;
+            if (legClear (from, c.v.viewpoint, rects, fromHome ? homePad : pad, fromV, &c.v) && legClear (c.v.viewpoint, st.home, rects, homePad, &c.v, nullptr))
+                return &c;
+        }
+        return nullptr;
+    };
+    const bool boxFirst = ((minute % 2) + 2) % 2 == 0;
+    const auto& primary = boxFirst ? boxes : cables;
+    const auto& secondary = boxFirst ? cables : boxes;
+    int count = 0;
+    if (const auto* a = pick (primary, st.home, nullptr))
+    {
+        out[0] = a->v;
+        count = 1;
+        if (const auto* b = pick (secondary, a->v.viewpoint, &out[0]))
+            out[static_cast<std::size_t> (count++)] = b->v;
+    }
+    else if (const auto* c = pick (secondary, st.home, nullptr))
+    {
+        out[0] = c->v;
+        count = 1;
+    }
+    return count;
+}
+
+void buildPlan (CritterState& st, const CritterInput& in, long long minute, double start, const EventSource& events)
 {
     auto& plan = st.plan;
     plan = {};
-    plan.start = static_cast<double> (minute) * static_cast<double> (minuteLength);
+    plan.start = start;
+    plan.kind = in.kind;
+    plan.motion = std::clamp (std::isfinite (in.motion) ? in.motion : 1.0f, 0.0f, 1.0f);
     const auto tr = traitsOf (in.kind);
     const float reach = critterReach (in.kind, st.scale);
     const auto id = std::string (nameOf (in.kind));
@@ -1401,13 +1765,23 @@ void buildPlan (CritterState& st, const CritterInput& in, long long minute, cons
     // Everything it may reach on a swoop or a dash, not only the region it strolls in
     const float far = 2.4f * st.roam + 60.0f;
     const auto rects = obstaclesNear (in.geo, { st.home.x - far, st.home.y - far, 2.0f * far, 2.0f * far });
+    // A home closer to a box than the padding (seeded, or where a meal ended) may still be left
+    const float legPad = 0.8f * reach;
+    const float homePad = std::min (legPad, std::max (0.0f, clearanceAt (st.home, rects, 100.0f) - 0.25f));
+
+    // Step 7E: up to two inspections take the first stops
+    std::array<Inspection, 2> found {};
+    const int nFound = findInspections (in, st, rects, legPad, homePad, minute, found);
+    const auto inspectionOf = [&] (CordPoint p) { return inspectionWithViewpoint (found, nFound, p); };
+    const auto padFrom = [&] (CordPoint p) { return p.x == st.home.x && p.y == st.home.y ? homePad : legPad; };
 
     // 5-8 waypoints round home, each through clear space, one stretch along a cable
     std::vector<CordPoint> ctrl { st.home };
     std::vector<bool> pause { false };
+    std::vector<int> role { 0 };  // 1 the first inspection, 3 the second
     const int W = 5 + std::min (3, static_cast<int> (h (0) * 4.0f));
     const float theta0 = tau * h (1);
-    const int cableAt = 1 + std::min (W - 1, static_cast<int> (h (2) * static_cast<float> (W)));
+    const int cableAt = std::max (nFound + 1, 1 + std::min (W - 1, static_cast<int> (h (2) * static_cast<float> (W))));
     bool cableDone = h (3) > 0.6f;
     CordPoint prev = st.home;
     std::vector<CordRect> nearby;
@@ -1418,11 +1792,20 @@ void buildPlan (CritterState& st, const CritterInput& in, long long minute, cons
     const int visitA = 1 + std::min (W - 1, static_cast<int> (h (8) * static_cast<float> (W))), visitB = h (9) < 0.5f ? 1 + (visitA + W / 2) % W : -1;
     for (int k = 1; k <= W; ++k)
     {
+        if (k <= nFound)
+        {
+            prev = found[static_cast<std::size_t> (k - 1)].viewpoint;
+            ctrl.push_back (prev);
+            pause.push_back (true);
+            role.push_back (k == 1 ? 1 : 3);
+            continue;
+        }
         if (! cableDone && k == cableAt)
         {
             cableDone = true;
-            if (appendCableLeg (in, st, rects, tr, reach, prev, h (4), h (5), h (6), ctrl, pause))
+            if (appendCableLeg (in, st, rects, tr, reach, prev, padFrom (prev), inspectionOf (prev), h (4), h (5), h (6), ctrl, pause))
             {
+                role.resize (ctrl.size(), 0);
                 prev = ctrl.back();
                 continue;
             }
@@ -1438,9 +1821,9 @@ void buildPlan (CritterState& st, const CritterInput& in, long long minute, cons
             const auto& b = nearby[static_cast<std::size_t> (h (60 + k) * static_cast<float> (nearby.size())) % nearby.size()];
             target = in.kind == CritterKind::moth ? CordPoint { b.x + 0.5f * b.width, b.y - 24.0f } : CordPoint { b.x + 0.5f * b.width, b.y + b.height + 34.0f };
         }
-        bool found = false;
+        bool seen = false;
         CordPoint best {};
-        for (int ring = 0; ring <= 3 && ! found; ++ring)
+        for (int ring = 0; ring <= 3 && ! seen; ++ring)
         {
             float bestD = std::numeric_limits<float>::max();
             for (int gy = -ring; gy <= ring; ++gy)
@@ -1452,24 +1835,26 @@ void buildPlan (CritterState& st, const CritterInput& in, long long minute, cons
                     const float d = length (p - target);
                     if (d >= bestD || length (p - st.home) > st.roam * (visiting ? 1.6f : 1.15f) || length (p - prev) < 12.0f || ! contains (st.area, p))
                         continue;
-                    if (clearanceAt (p, rects, 100.0f) < reach + 2.0f || ! segmentClear (prev, p, rects, 0.8f * reach))
+                    if (clearanceAt (p, rects, 100.0f) < reach + 2.0f || ! legClear (prev, p, rects, padFrom (prev), inspectionOf (prev), nullptr))
                         continue;
                     bestD = d;
                     best = p;
-                    found = true;
+                    seen = true;
                 }
         }
-        if (found)
+        if (seen)
         {
             ctrl.push_back (best);
             pause.push_back (true);
+            role.push_back (0);
             prev = best;
         }
     }
-    while (ctrl.size() > 1 && ! segmentClear (ctrl.back(), st.home, rects, 0.8f * reach))
+    while (ctrl.size() > 1 && ! legClear (ctrl.back(), st.home, rects, homePad, inspectionOf (ctrl.back()), nullptr))
     {
         ctrl.pop_back();
         pause.pop_back();
+        role.pop_back();
     }
     if (ctrl.size() > 1)
         pause.back() = true;
@@ -1477,25 +1862,34 @@ void buildPlan (CritterState& st, const CritterInput& in, long long minute, cons
     std::vector<float> ctrlArc;
     sampleLoop (plan, ctrl, st.homeHeading, rects, 0.7f * reach, ctrlArc);
 
-    // The timeline: rest a second at each end, legs at a steady pace, the rest as pauses
+    // The timeline: rest a second at each end, legs at a steady pace, the rest as pauses (an
+    // inspection's stop holds at least inspectionHold)
     if (ctrl.size() > 1)
     {
         std::vector<float> stops { 0.0f };
+        std::vector<int> stopRole { 0 };
         for (std::size_t i = 1; i < ctrl.size(); ++i)
             if (pause[i])
+            {
                 stops.push_back (ctrlArc[i]);
+                stopRole.push_back (role[i]);
+            }
         stops.push_back (plan.length);
+        stopRole.push_back (0);
         const std::size_t legs = stops.size() - 1;
+        double held = 0.0;
+        for (std::size_t j = 1; j < legs; ++j)
+            held += stopRole[j] > 0 ? inspectionHold : 0.0;
         constexpr double ramp = 0.35;
         double v = static_cast<double> (tr.lo + (tr.hi - tr.lo) * h (7));
         const double budget = restOut - restIn;
         double travel = static_cast<double> (plan.length) / v + ramp * static_cast<double> (legs);
-        if (travel > budget - 0.4 * static_cast<double> (legs - 1))
+        if (travel > budget - held - 0.4 * static_cast<double> (legs - 1))
         {
-            v = std::min (static_cast<double> (tr.hi) * 1.15, static_cast<double> (plan.length) / std::max (1.0, budget - ramp * static_cast<double> (legs) - 0.4 * static_cast<double> (legs - 1)));
+            v = std::min (static_cast<double> (tr.hi) * 1.15, static_cast<double> (plan.length) / std::max (1.0, budget - held - ramp * static_cast<double> (legs) - 0.4 * static_cast<double> (legs - 1)));
             travel = static_cast<double> (plan.length) / v + ramp * static_cast<double> (legs);
         }
-        const double spare = std::max (0.0, budget - travel);
+        const double spare = std::max (0.0, budget - held - travel);
         std::vector<double> weights (legs > 1 ? legs - 1 : 0);
         double wsum = 0.0;
         for (std::size_t k = 0; k < weights.size(); ++k)
@@ -1505,6 +1899,8 @@ void buildPlan (CritterState& st, const CritterInput& in, long long minute, cons
         {
             if (j > 0 && wsum > 0.0)
                 t += spare * weights[j - 1] / wsum;
+            if (j > 0 && stopRole[j] > 0)
+                t += inspectionHold;
             const double T = static_cast<double> (stops[j + 1] - stops[j]) / v + ramp;
             plan.legs.push_back ({ t, t + T, stops[j], stops[j + 1], 0.0f, 0 });
             t += T;
@@ -1519,17 +1915,43 @@ void buildPlan (CritterState& st, const CritterInput& in, long long minute, cons
                 leg.t1 = restIn + (leg.t1 - restIn) * k;
             }
         }
+        // The inspections that kept their whole hold
+        for (std::size_t j = 0; j + 1 < plan.legs.size(); ++j)
+        {
+            const int r = stopRole[j + 1];
+            if (r <= 0 || plan.inspectionCount >= 2)
+                continue;
+            const double t0 = plan.legs[j].t1;
+            if (plan.legs[j + 1].t0 - t0 < inspectionHold - 1.0e-6)
+                continue;
+            auto& seat = plan.inspections[static_cast<std::size_t> (plan.inspectionCount++)];
+            seat = found[r == 1 ? 0 : 1];
+            seat.leg = static_cast<int> (j);
+            seat.t0 = t0;
+            seat.t1 = t0 + inspectionHold;
+        }
     }
 
-    // Encounters with what the world sheds, 4-8 s apart, never in the rests at home
+    // Encounters with what the world sheds, 4-8 s apart, never in the rests at home nor during an
+    // inspection
     if (! in.ornaments || ! events)
         return;
-    std::vector<WorldEvent> found;
-    events (plan.start, plan.start + static_cast<double> (minuteLength), region, found);
+    const auto duringInspection = [&plan] (double from, double to)
+    {
+        for (int i = 0; i < plan.inspectionCount; ++i)
+        {
+            const auto& v = plan.inspections[static_cast<std::size_t> (i)];
+            if (from < v.t1 + 0.3 && to > v.t0 - 0.3)
+                return true;
+        }
+        return false;
+    };
+    std::vector<WorldEvent> shed;
+    events (plan.start, plan.start + static_cast<double> (minuteLength), region, shed);
     double free = restIn + 0.5;
     int index = 0;
     const double longest = in.kind == CritterKind::moth ? 12.0 : 6.0;  // the longest swoop or dash to a target
-    for (const auto& ev : found)
+    for (const auto& ev : shed)
     {
         if (plan.encounters.size() >= 4)
             break;
@@ -1594,7 +2016,7 @@ void buildPlan (CritterState& st, const CritterInput& in, long long minute, cons
             const float back = length (basePos (plan, e.tb) - letGo);
             e.tb = e.tl + std::clamp (1.5 * static_cast<double> (back) / (0.8 * static_cast<double> (tr.chase)), 0.8, longest + 0.5);
         }
-        if (e.tb > restOut - 0.5)
+        if (e.tb > restOut - 0.5 || duringInspection (e.ta, e.tb))
             continue;
         // The way there and back is clear, and the target is where the animal can be seen
         const auto base0 = basePos (plan, e.ta), base1 = basePos (plan, e.tb);
@@ -1709,22 +2131,25 @@ bool pickHome (CritterState& st, const CritterInput& in, float reach)
     return true;
 }
 
-/** A spine nose first at the koi's stations (scaled), by arc length along where the nose has been. */
-void koiSpine (CritterState& st, double tm, float scale, const CritterPlan& plan, float restStraight)
+/** A spine nose first at the koi's stations (scaled), by arc length along where the nose has been
+    (posAt (t) for tMin <= t <= tm). restStraight blends it to straight aft of restHeading; the wave
+    adds waveAmp (s / 18)^2 sin (tau (waveQ - s / 19)) drawing units across it. */
+template <class PosAt>
+void koiSpine (CritterState& st, double tm, double tMin, float scale, const PosAt& posAt, float restStraight, float restHeading, float waveAmp, float waveQ)
 {
     auto& pose = st.pose;
     std::array<CordPoint, 64> trail {};
     std::array<float, 64> arc {};
     std::size_t n = 0;
-    trail[n] = positionAt (plan, tm);
+    trail[n] = posAt (tm);
     arc[n++] = 0.0f;
     const float need = koiStations.back() * scale + 1.0f;
     for (int k = 1; k < 120 && n < trail.size(); ++k)
     {
         const double t = tm - static_cast<double> (k) / 30.0;
-        if (t < 0.0)
+        if (t < tMin)
             break;
-        const auto p = positionAt (plan, t);
+        const auto p = posAt (t);
         const float d = length (p - trail[n - 1]);
         if (d < 0.6f * scale)
             continue;  // never pile samples up at a stop
@@ -1734,9 +2159,9 @@ void koiSpine (CritterState& st, double tm, float scale, const CritterPlan& plan
         if (arc[n - 1] >= need)
             break;
     }
-    // Rest: straight back along the way it faces, or along its home heading
-    CordPoint back = n >= 2 ? normalised (trail[n - 1] - trail[n - 2]) : CordPoint { -std::cos (st.homeHeading), -std::sin (st.homeHeading) };
-    const CordPoint straightBack { -std::cos (st.homeHeading), -std::sin (st.homeHeading) };
+    // Rest: straight back along the way it faces, or along its rest heading
+    CordPoint back = n >= 2 ? normalised (trail[n - 1] - trail[n - 2]) : CordPoint { -std::cos (restHeading), -std::sin (restHeading) };
+    const CordPoint straightBack { -std::cos (restHeading), -std::sin (restHeading) };
     st.historyCount = 0;
     for (std::size_t i = 0; i < n && st.historyCount < static_cast<int> (st.history.size()); i += std::max<std::size_t> (1, n / st.history.size() + 1))
         st.history[static_cast<std::size_t> (st.historyCount++)] = trail[i];
@@ -1763,19 +2188,18 @@ void koiSpine (CritterState& st, double tm, float scale, const CritterPlan& plan
     }
 
     // The swimming wave across the spine, then bends limited so the flanks never cross
-    const float t = static_cast<float> (std::fmod (st.lastT, 3600.0));
     std::array<CordPoint, 8> waved {};
     for (std::size_t i = 0; i < spine.size(); ++i)
     {
         const std::size_t a = i == 0 ? 0 : i - 1, b = i + 1 < spine.size() ? i + 1 : i;
-        const auto dir = normalised (spine[a] - spine[b], { std::cos (st.homeHeading), std::sin (st.homeHeading) });
+        const auto dir = normalised (spine[a] - spine[b], { std::cos (restHeading), std::sin (restHeading) });
         const CordPoint normal { -dir.y, dir.x };
         const float s = koiStations[i];
-        const float off = pose.wave * 1.55f * (s / 18.0f) * (s / 18.0f) * std::sin (tau * (t / 0.8f - s / 19.0f));
+        const float off = waveAmp * (s / 18.0f) * (s / 18.0f) * std::sin (tau * (waveQ - s / 19.0f));
         waved[i] = spine[i] + normal * (off * scale);
     }
     pose.spine[0] = waved[0];
-    CordPoint dir = normalised (waved[0] - waved[1], { std::cos (st.homeHeading), std::sin (st.homeHeading) });
+    CordPoint dir = normalised (waved[0] - waved[1], { std::cos (restHeading), std::sin (restHeading) });
     for (std::size_t i = 1; i < waved.size(); ++i)
     {
         const float seg = (koiStations[i] - koiStations[i - 1]) * scale;
@@ -1819,7 +2243,6 @@ float clampAngle (float a, float limitDegrees) noexcept { return std::clamp (a, 
 
 /** The pig and the beetle gesture at a plain stop when no landmark can be visited. */
 bool gesturesAnywhere (CritterKind k) noexcept { return k == CritterKind::guineaPig || k == CritterKind::cyberLadybug; }
-bool scans (CritterKind k) noexcept { return k == CritterKind::scoutRobot || k == CritterKind::surveyDrone; }
 bool sideView (CritterKind k) noexcept { return k == CritterKind::guineaPig || k == CritterKind::scoutRobot; }
 
 /** The inchworm's reach -> arch -> pull: front and rear (local x from the cycle's starting midpoint). */
@@ -1911,7 +2334,7 @@ struct Explorer
         return s;
     }
 
-    CordPoint at (double tm) const noexcept { return pathAt (plan, arc (tm)); }
+    CordPoint at (double tm) const noexcept { return pathAt (plan, arc (tm)) + inspectOffset (plan, tm); }
 
     CordPoint velocity (double tm) const noexcept
     {
@@ -2049,7 +2472,7 @@ void fillSpine (CritterPose& pose, CritterKind kind, float k, float m, float q, 
             const CordPoint local { (r - 0.5f) * span, mirrorY * -5.2f * m * w.arch * sr * sr };
             pose.spine[j] = pose.at + rotated (local * k, pose.heading);
         }
-        pose.spine[7] = pose.at + rotated (CordPoint { 0.5f * span + 2.6f, 0.0f } * k, pose.heading);
+        pose.spine[7] = pose.at + rotated (CordPoint { 0.5f * span + 3.0f, 0.0f } * k, pose.heading);  // nose: head + 3k (Step 7E)
     }
 }
 
@@ -2077,10 +2500,198 @@ void emitBurst (CritterState& st, double tm, double birthTm, CordPoint birth, fl
     }
 }
 
+/** Spec §6: burst particle i of N drifts k m u (5 rot (tau i / N) - (0, 2)); age in seconds. */
+void burstParticles (CritterState& st, double age, CordPoint birth, int N, float k, float m, float life = 0.36f)
+{
+    const auto u = static_cast<float> (age) / life;
+    if (! (u > 0.0f && u < 1.0f) || ! finite (birth) || N < 1)
+        return;
+    for (int i = 0; i < N; ++i)
+    {
+        const CordPoint drift = unitAt (tau * static_cast<float> (i) / static_cast<float> (N)) * 5.0f - CordPoint { 0.0f, 2.0f };
+        addParticle (st, birth + drift * (k * m * u), 0.58f * k, 0.78f * bumpIn (u), angleOf (drift), static_cast<std::uint8_t> (i % 2));
+    }
+}
+
+/** Spec §5: an inspection's action fields, attention and orientation, before a gait fills spines
+    (nothing outside an inspection's hold). */
+void orientForInspection (CritterState& st, const CritterInput& in, double tm)
+{
+    auto& pose = st.pose;
+    const auto* v = inspectionAt (st.plan, tm);
+    if (v == nullptr || ! finite (pose.at))
+        return;
+    const auto ph = inspectPhase (*v, tm);
+    const float m = st.plan.motion, W = ph.W;
+    const bool box = v->type == CritterAction::inspectBox;
+    pose.action = v->type;
+    pose.actionPhase = ph.p;
+    pose.actionAge = static_cast<float> (tm - v->t0);
+    pose.actionDuration = static_cast<float> (inspectionHold);
+    pose.actionTarget = v->target;
+    pose.actionTangent = v->tangent;
+    if (! box)
+    {
+        pose.actionCordIndex = v->cordIndex;
+        pose.actionCordDist = v->cordDist;
+        pose.actionCordSide = v->cordSide;
+    }
+    pose.attention = W;
+    pose.scanPhase = -1.0f;  // the old landmark scans stay off while it inspects
+    const CordPoint toT = v->target - pose.at;
+    const float look = length (toT) > 1.0e-3f ? angleOf (toT) : pose.heading;
+    pose.lookAngle = look;
+    const CordPoint N = box ? v->tangent : v->normals[9];
+    const auto turnBy = [&] (float want) { pose.heading += W * turnTo (pose.heading, want); };
+    const auto faceToward = [&] (float sign)
+    {
+        const float f = pose.facing + W * (sign - pose.facing);
+        pose.facing = std::abs (f) >= 0.2f ? f : (f < 0.0f || (f == 0.0f && sign < 0.0f) ? -0.2f : 0.2f);
+    };
+    const float towardT = std::abs (toT.x) > 0.5f ? (toT.x > 0.0f ? 1.0f : -1.0f) : (pose.facing < 0.0f ? -1.0f : 1.0f);
+    const auto hc = [] (float x) { return 0.5f + 0.5f * std::cos (tau * x); };
+    switch (in.kind)
+    {
+        case CritterKind::squirrel:
+        case CritterKind::scoutRobot: faceToward (towardT); break;
+        case CritterKind::guineaPig:
+            if (box)
+                faceToward (towardT);  // the cable loaf keeps the way it faces
+            break;
+        case CritterKind::moth:
+        {
+            // Local -y forward: at the target, or along the hypha leaning toward it
+            const float want = (box ? look : angleOf (v->tangent) - 18.0f * degrees * m * ph.b * v->cordSide) + 0.25f * tau;
+            pose.bank += W * turnTo (pose.bank, want);
+            const float fore = box ? 0.73f + 0.22f * hc (9.0f * ph.p) : 0.54f + 0.46f * hc (9.6f * ph.p);
+            const float hind = box ? 0.77f + 0.18f * hc (9.0f * ph.p - 0.12f) : 0.54f + 0.46f * hc (9.6f * ph.p - 0.12f);
+            pose.fore += W * (fore - pose.fore);
+            pose.hind += W * (hind - pose.hind);
+            pose.perched = false;
+            break;
+        }
+        case CritterKind::koi:
+            if (! box)
+            {
+                pose.sweep += W * (26.0f * degrees * m * sin1 (4.0f * ph.p) - pose.sweep);
+                pose.fin += W * (20.0f * degrees * m * sin1 (4.0f * ph.p) - pose.fin);
+            }
+            break;
+        case CritterKind::jellyfish: turnBy (box ? angleOf (N * -1.0f) + 16.0f * degrees * m * ph.w : angleOf (N)); break;
+        case CritterKind::inchworm:
+        {
+            if (box)
+                turnBy (look);
+            else
+            {
+                const float u = angleOf (v->tangent);
+                turnBy (std::abs (turnTo (pose.heading, u)) <= 0.25f * tau ? u : u + 0.5f * tau);
+            }
+            pose.facing = std::cos (pose.heading) < 0.0f ? -1.0f : 1.0f;
+            break;
+        }
+        case CritterKind::cyberLadybug: turnBy (box ? look : angleOf (v->tangent)); break;
+        case CritterKind::surveyDrone: break;  // the orb stays upright; its iris tracks T (lookAngle)
+    }
+}
+
+/** Spec §5: after the gait, an inspection's spine offsets and its particles (newest first). */
+void finishInspection (CritterState& st, const CritterInput& in, double tm)
+{
+    auto& pose = st.pose;
+    const auto* v = inspectionAt (st.plan, tm);
+    if (v == nullptr || ! pose.visible)
+        return;
+    const auto ph = inspectPhase (*v, tm);
+    const float m = st.plan.motion, k = st.scale, W = ph.W;
+    const bool box = v->type == CritterAction::inspectBox;
+    const CordPoint N = box ? v->tangent : v->normals[9];
+    constexpr float c = inspectCableMargin;
+    const auto tmOf = [v] (float p) { return v->t0 + static_cast<double> (p) * inspectionHold; };
+    // Births at hold fractions, newest first
+    const auto births = [&] (std::initializer_list<float> fractions, auto&& emit)
+    {
+        const float* list = fractions.begin();
+        for (auto i = static_cast<std::ptrdiff_t> (fractions.size()) - 1; i >= 0; --i)
+        {
+            const float pb = list[i];
+            const double age = tm - tmOf (pb);
+            if (age > 0.0)
+                emit (pb, age);
+        }
+    };
+    switch (in.kind)
+    {
+        case CritterKind::squirrel:
+        {
+            const float face = pose.facing < 0.0f ? -1.0f : 1.0f;
+            if (box)  // pollen stars from the nose
+                births ({ 0.34f, 0.66f }, [&] (float pb, double age)
+                        { burstParticles (st, age, positionAt (st.plan, tmOf (pb)) + CordPoint { face * 8.35f * k, -0.69f * k }, 3, k, m); });
+            else      // flecks from the tapping paw
+                births ({ 1.0f / 3.0f, 2.0f / 3.0f }, [&] (float pb, double age)
+                        { burstParticles (st, age, alongCable (*v, 1.5f * std::sin (tau * 2.0f * pb), c), 3, k, m); });
+            break;
+        }
+        case CritterKind::moth:
+            if (! box)  // rose and cyan spores from the thorax
+                births ({ 1.0f / 3.0f, 2.0f / 3.0f }, [&] (float pb, double age) { burstParticles (st, age, positionAt (st.plan, tmOf (pb)), 4, k, m); });
+            break;
+        case CritterKind::koi:
+            if (box)  // ripples centred on T, out through +N
+                births ({ 1.0f / 3.0f, 2.0f / 3.0f }, [&] (float, double age)
+                {
+                    const auto u = static_cast<float> (age / 0.5);
+                    if (u < 1.0f)
+                        addParticle (st, v->target, 2.0f + 6.0f * m * u, 0.48f * bumpIn (u), angleOf (N), 1);
+                });
+            else      // bubbles from the wrist, rising
+                births ({ 0.25f, 0.5f, 0.75f }, [&] (float, double age)
+                {
+                    const auto u = static_cast<float> (age / 0.48);
+                    if (u < 1.0f)
+                        addParticle (st, pose.spine[7] + CordPoint { 0.0f, -5.0f * k * m * u }, 0.58f * k, 0.78f * bumpIn (u), -0.25f * tau, 0);
+                });
+            break;
+        case CritterKind::jellyfish:
+            if (! box)  // bio-sparkles along the cable
+                births ({ 0.125f, 0.375f, 0.625f, 0.875f }, [&] (float pb, double age)
+                {
+                    const auto u = static_cast<float> (age / 0.36);
+                    if (u < 1.0f)
+                        addParticle (st, alongCable (*v, 5.0f * std::sin (tau * 2.0f * pb), c) + CordPoint { 0.0f, -2.0f * k * m * u }, 0.58f * k, 0.78f * bumpIn (u), 0.0f, 1);
+                });
+            break;
+        case CritterKind::inchworm:
+            if (! box)  // rings ripple across the cable
+                for (std::size_t j = 0; j < 7; ++j)
+                    pose.spine[j] = pose.spine[j] + N * (1.25f * k * m * W * sin1 (4.0f * ph.p - static_cast<float> (j) / 7.0f));
+            break;
+        case CritterKind::scoutRobot:
+            if (! box)  // twin pips riding the cable out from T
+            {
+                const float f = 3.0f * ph.p - std::floor (3.0f * ph.p);
+                for (int i = 0; i < 2; ++i)
+                    addParticle (st, alongCable (*v, (i == 0 ? 8.0f : -8.0f) * f, c), 0.85f * k, W * bumpIn (f), angleOf (v->tangent), static_cast<std::uint8_t> (i));
+            }
+            break;
+        case CritterKind::cyberLadybug:
+            if (! box)  // four pixels running along the cable
+                for (int i = 0; i < 4; ++i)
+                {
+                    const float x = 3.0f * ph.p + 0.25f * static_cast<float> (i), f = x - std::floor (x);
+                    addParticle (st, alongCable (*v, 8.0f * f, c), 0.5f * k, W * bumpIn (f), angleOf (v->tangent), static_cast<std::uint8_t> (i % 2));
+                }
+            break;
+        case CritterKind::guineaPig:
+        case CritterKind::surveyDrone: break;  // overlays only (painted from the action fields)
+    }
+}
+
 /** A stretch along a clear cable, routed or straight (sampled through geo.sampleAtDistance), lifted
     above it; appended to ctrl with only its last point a stop (role 2, interior points -1). */
 bool appendExplorerCable (const CritterInput& in, const CritterState& st, const std::vector<CordRect>& rects, const Traits& tr, float pad,
-                          CordPoint from, float h0, float h1, float h2, std::vector<CordPoint>& ctrl, std::vector<int>& role)
+                          CordPoint from, float fromPad, const Inspection* fromV, float h0, float h1, float h2, std::vector<CordPoint>& ctrl, std::vector<int>& role)
 {
     if (in.geo == nullptr || tr.lift <= 0.0f)
         return false;
@@ -2134,7 +2745,7 @@ bool appendExplorerCable (const CritterInput& in, const CritterState& st, const 
                 ok = false;
             pts.push_back (p);
         }
-        if (! ok || pts.size() < 3 || ! segmentClear (from, pts.front(), rects, pad))
+        if (! ok || pts.size() < 3 || ! legClear (from, pts.front(), rects, fromPad, fromV, nullptr))
             continue;
         for (std::size_t j = 0; j < pts.size(); ++j)
         {
@@ -2146,102 +2757,13 @@ bool appendExplorerCable (const CritterInput& in, const CritterState& st, const 
     return false;
 }
 
-/** The landmark viewpoint: crossings first, then box corners; nearest home first; the first of the
-    best 16 that is off every cable. */
-struct Viewpoint
-{
-    bool found = false;
-    CordPoint at {}, target {};
-    float clear = 0.0f;
-};
-
-Viewpoint findViewpoint (const CritterInput& in, const CritterState& st, const std::vector<CordRect>& rects, float pad)
-{
-    Viewpoint out;
-    if (in.geo == nullptr)
-        return out;
-    struct Candidate
-    {
-        int type;
-        float distance;
-        int a, b, ray;
-        CordPoint at, target;
-        float clear;
-    };
-    std::vector<Candidate> candidates;
-    const auto consider = [&] (int type, int a, int b, int ray, CordPoint target, CordPoint dir)
-    {
-        const CordPoint p = target + dir * 26.0f;
-        if (! finite (p) || ! contains (st.area, p))
-            return;
-        const float distance = length (p - st.home);
-        if (distance > 1.2f * st.roam || distance < 16.0f)
-            return;
-        const float c = clearanceAt (p, rects, 100.0f);
-        if (c < pad || ! segmentClear (st.home, p, rects, pad))  // the approach and the way back
-            return;
-        candidates.push_back ({ type, distance, a, b, ray, p, target, c });
-    };
-    const auto& runs = in.geo->runs();
-    const auto hiddenAt = [] (const CordGeometry::Run& run, float t)
-    {
-        for (const auto o : run.occlusions)
-            if (t >= o.enter && t <= o.exit)
-                return true;
-        return false;
-    };
-    for (std::size_t i = 0; i < runs.size(); ++i)
-    {
-        const auto& run = runs[i];
-        for (std::size_t c = 0; c < run.crossings.size(); ++c)
-        {
-            const auto& x = run.crossings[c];
-            if (x.other <= i || x.other >= runs.size() || hiddenAt (run, x.t) || hiddenAt (runs[x.other], x.otherT))
-                continue;
-            const CordPoint target = in.geo->sampleAtDistance (static_cast<int> (i), x.t * run.length).position;
-            if (! finite (target) || rectDistance (target, inflate (st.area, 26.0f)) > 0.0f)
-                continue;
-            for (int ray = 0; ray < 8; ++ray)
-                consider (0, static_cast<int> (i), static_cast<int> (c), ray, target, unitAt (static_cast<float> (ray) * 0.125f * tau));
-        }
-    }
-    const auto& boxes = in.geo->boxes();
-    constexpr float diag = 0.70710678f;
-    for (std::size_t i = 0; i < boxes.size(); ++i)
-    {
-        const auto& r = boxes[i].bounds;
-        if (! finite (r) || rectDistance (st.home, r) > 1.4f * st.roam)
-            continue;
-        const CordPoint corners[] { { r.x, r.y }, { r.x + r.width, r.y }, { r.x + r.width, r.y + r.height }, { r.x, r.y + r.height } };
-        const CordPoint out4[] { { -diag, -diag }, { diag, -diag }, { diag, diag }, { -diag, diag } };
-        for (int c = 0; c < 4; ++c)
-            consider (1, static_cast<int> (i), c, 0, corners[c], out4[c]);
-    }
-    std::sort (candidates.begin(), candidates.end(), [] (const Candidate& x, const Candidate& y)
-    {
-        if (x.type != y.type) return x.type < y.type;
-        if (x.distance != y.distance) return x.distance < y.distance;
-        if (x.a != y.a) return x.a < y.a;
-        if (x.b != y.b) return x.b < y.b;
-        return x.ray < y.ray;
-    });
-    for (std::size_t i = 0; i < std::min<std::size_t> (16, candidates.size()); ++i)
-        if (in.geo->nearestCord (candidates[i].at, pad, 0.0f) < 0)
-        {
-            out.found = true;
-            out.at = candidates[i].at;
-            out.target = candidates[i].target;
-            out.clear = candidates[i].clear;
-            break;
-        }
-    return out;
-}
-
-void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minute)
+void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minute, double start)
 {
     auto& plan = st.plan;
     plan = {};
-    plan.start = static_cast<double> (minute) * static_cast<double> (minuteLength);
+    plan.start = start;
+    plan.kind = in.kind;
+    plan.motion = std::clamp (std::isfinite (in.motion) ? in.motion : 1.0f, 0.0f, 1.0f);
     const auto tr = traitsOf (in.kind);
     const float k = st.scale;
     const float reach = critterReach (in.kind, k), pad = reach + 2.0f;
@@ -2253,26 +2775,32 @@ void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minu
     const auto& rects = plan.obstacles;
     const bool worm = in.kind == CritterKind::inchworm;
 
-    // Waypoint 1 the visit, 2 a cable stretch where it has one, then ordinary open waypoints.
-    // Roles: 0 ordinary stop, 1 the visit, 2 the end of the cable stretch, -1 along it (no stop)
+    // A home closer to a box than the padding (seeded, or where a meal ended) may still be left
+    const float homePad = std::min (pad, std::max (0.0f, clearanceAt (st.home, rects, 100.0f) - 0.25f));
+    const auto padFrom = [&] (CordPoint p) { return p.x == st.home.x && p.y == st.home.y ? homePad : pad; };
+
+    // Step 7E: the inspections (a box edge, a cable) take the first stops, in place of the old
+    // landmark visit; then a cable stretch where it has one, then ordinary open waypoints.
+    // Roles: 0 ordinary stop, 1 the first inspection, 3 the second, 2 the end of the cable stretch,
+    // -1 along it (no stop)
+    std::array<Inspection, 2> found {};
+    const int nFound = findInspections (in, st, rects, pad, homePad, minute, found);
+    const auto inspectionOf = [&] (CordPoint p) { return inspectionWithViewpoint (found, nFound, p); };
     std::vector<CordPoint> ctrl { st.home };
     std::vector<int> role { 0 };
-    const auto view = findViewpoint (in, st, rects, pad);
     const int W = 5 + std::min (3, static_cast<int> (h (0) * 4.0f));
     const float theta0 = tau * h (1);
     CordPoint prev = st.home;
     for (int n = 1; n <= W; ++n)
     {
-        if (n == 1 && view.found)
+        if (n <= nFound)
         {
-            ctrl.push_back (view.at);
-            role.push_back (1);
-            prev = view.at;
-            plan.visitTarget = view.target;
-            plan.visitScan = scans (in.kind) && view.clear >= 20.0f * k;
+            prev = found[static_cast<std::size_t> (n - 1)].viewpoint;
+            ctrl.push_back (prev);
+            role.push_back (n == 1 ? 1 : 3);
             continue;
         }
-        if (n == 2 && ! worm && appendExplorerCable (in, st, rects, tr, pad, prev, h (4), h (5), h (6), ctrl, role))
+        if (n == std::max (2, nFound + 1) && ! worm && appendExplorerCable (in, st, rects, tr, pad, prev, padFrom (prev), inspectionOf (prev), h (4), h (5), h (6), ctrl, role))
         {
             prev = ctrl.back();
             continue;
@@ -2280,9 +2808,9 @@ void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minu
         const float theta = theta0 + tau * (static_cast<float> (n) + 0.5f * (h (10 + n) - 0.5f)) / static_cast<float> (W + 1);
         const float r = st.roam * (0.4f + 0.6f * h (20 + n));
         const CordPoint target = st.home + unitAt (theta) * r;
-        bool found = false;
+        bool seen = false;
         CordPoint best {};
-        for (int ring = 0; ring <= 3 && ! found; ++ring)
+        for (int ring = 0; ring <= 3 && ! seen; ++ring)
         {
             float bestD = std::numeric_limits<float>::max();
             for (int gy = -ring; gy <= ring; ++gy)
@@ -2294,14 +2822,14 @@ void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minu
                     const float d = length (p - target);
                     if (d >= bestD || length (p - st.home) > st.roam * 1.15f || length (p - prev) < 12.0f || ! contains (st.area, p))
                         continue;
-                    if (clearanceAt (p, rects, 100.0f) < pad || ! segmentClear (prev, p, rects, pad))
+                    if (clearanceAt (p, rects, 100.0f) < pad || ! legClear (prev, p, rects, padFrom (prev), inspectionOf (prev), nullptr))
                         continue;
                     bestD = d;
                     best = p;
-                    found = true;
+                    seen = true;
                 }
         }
-        if (found)
+        if (seen)
         {
             ctrl.push_back (best);
             role.push_back (0);
@@ -2310,7 +2838,7 @@ void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minu
     }
     const auto closeLoop = [&]
     {
-        while (ctrl.size() > 1 && ! segmentClear (ctrl.back(), st.home, rects, pad))
+        while (ctrl.size() > 1 && ! legClear (ctrl.back(), st.home, rects, homePad, inspectionOf (ctrl.back()), nullptr))
         {
             ctrl.pop_back();
             role.pop_back();
@@ -2344,18 +2872,12 @@ void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minu
         stops.push_back (plan.length);
         stopRole.push_back (0);
         const std::size_t legs = stops.size() - 1;
-        // The landmark is the first stop when there is one; else the pig and beetle gesture at their
-        // first ordinary stop
+        // The inspections' stops; without one the pig and beetle gesture at their first ordinary stop
         int visitLeg = -1;
-        bool landmark = false;
+        bool inspecting = false;
         for (std::size_t j = 0; j + 1 < legs; ++j)
-            if (stopRole[j + 1] == 1)
-            {
-                visitLeg = static_cast<int> (j);
-                landmark = true;
-                break;
-            }
-        if (visitLeg < 0 && gesturesAnywhere (in.kind))
+            inspecting = inspecting || stopRole[j + 1] == 1 || stopRole[j + 1] == 3;
+        if (! inspecting && gesturesAnywhere (in.kind))
             for (std::size_t j = 0; j + 1 < legs; ++j)
                 if (stopRole[j + 1] == 0)
                 {
@@ -2370,7 +2892,8 @@ void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minu
         double total = 0.0;
         for (std::size_t j = 0; j < legs; ++j)
         {
-            const bool dash = landmark && static_cast<int> (j) == visitLeg;  // a dash only on the visit approach
+            const bool inspection = j + 1 < legs && (stopRole[j + 1] == 1 || stopRole[j + 1] == 3);
+            const bool dash = inspection;  // a dash only on an inspection's approach
             const float lo = dash ? tr.dashLo : tr.lo, hi = dash ? tr.chase : tr.hi;
             const float v = lo + (hi - lo) * h (80 + static_cast<int> (j));
             const float L = stops[j + 1] - stops[j];
@@ -2393,7 +2916,7 @@ void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minu
                 durations[j] = static_cast<double> (L / v) + legRamp;
             }
             if (j + 1 < legs)
-                holds[j] = static_cast<int> (j) == visitLeg ? visitHold : stopHold;
+                holds[j] = inspection || static_cast<int> (j) == visitLeg ? visitHold : stopHold;
             total += durations[j] + holds[j];
         }
         if (feasible && total <= restOut - restIn)
@@ -2410,9 +2933,20 @@ void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minu
             if (visitLeg >= 0 && static_cast<std::size_t> (visitLeg) < plan.legs.size())
             {
                 plan.visitLeg = visitLeg;
-                plan.visitLandmark = landmark;
+                plan.visitLandmark = false;
                 plan.visitStart = plan.legs[static_cast<std::size_t> (visitLeg)].t1;
                 plan.visitEnd = plan.visitStart + visitHold;
+            }
+            for (std::size_t j = 0; j + 1 < legs; ++j)
+            {
+                const int r = stopRole[j + 1];
+                if ((r != 1 && r != 3) || plan.inspectionCount >= 2)
+                    continue;
+                auto& v = plan.inspections[static_cast<std::size_t> (plan.inspectionCount++)];
+                v = found[r == 1 ? 0 : 1];
+                v.leg = static_cast<int> (j);
+                v.t0 = plan.legs[j].t1;
+                v.t1 = v.t0 + visitHold;
             }
             break;
         }
@@ -2421,8 +2955,7 @@ void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minu
         role.pop_back();
         closeLoop();
     }
-    if (! plan.visitLandmark)
-        plan.visitScan = false;
+    plan.visitScan = false;  // the inspections replace the old landmark scans
     if (plan.legs.empty())
     {
         // Rests at home all minute
@@ -2432,6 +2965,7 @@ void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minu
         plan.visitLeg = -1;
         plan.visitStart = plan.visitEnd = -1.0;
         plan.visitLandmark = plan.visitScan = false;
+        plan.inspectionCount = 0;
     }
 }
 
@@ -2463,10 +2997,11 @@ void poseExplorer (CritterState& st, const CritterInput& in, double tm)
     const float I = Explorer::idle (tm);
     const double a = ex.visitAge (tm);
     const auto af = static_cast<float> (a);
-    const float W = ex.attention (tm);
-    pose.attention = W;
+    pose.attention = ex.attention (tm);
     const bool visiting = plan.visitLandmark && a >= 0.0 && a <= visitHold && finite (plan.visitTarget);
     pose.lookAngle = visiting && length (plan.visitTarget - pose.at) > 1.0e-3f ? angleOf (plan.visitTarget - pose.at) : pose.heading;
+    orientForInspection (st, in, tm);  // Step 7E: turns it to what it inspects
+    const float W = pose.attention;
     const float D = turnTo (pose.heading, pose.lookAngle);
     const bool scanning = plan.visitScan && plan.visitLandmark && plan.visitStart >= 0.0;
 
@@ -2597,6 +3132,7 @@ void poseExplorer (CritterState& st, const CritterInput& in, double tm)
         case CritterKind::koi:
             break;
     }
+    finishInspection (st, in, tm);
 }
 
 /** The still frame (t = 0): a fresh cable-free home for this kind, geometry, view and zoom, at rest. */
@@ -2633,35 +3169,756 @@ void stillExplorer (CritterState& st, const CritterInput& in, float reach)
     pose.heading = pose.lookAngle = st.still.heading;
     fillSpine (pose, in.kind, st.scale, 1.0f, 0.0f, 0.0f, {}, 1.0f);
 }
-} // namespace
 
-float critterReach (CritterKind k, float scale) noexcept { return traitsOf (k).reach * scale; }
+//------------------------------------------------------------------------------
+// Step 7E (build/biome-evidence/step7e-critters-interactive/step7e-codex-spec.md): seeds, food,
+// sprints and meals. Times are the wrapped biome clock (0 .. 3600 s): elapsed through wrapDelta.
 
-void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSource& events)
+/** to - from across the 3600 s wrap (the shorter way round). */
+double wrapDelta (double from, double to) noexcept
 {
-    CritterInput in = inRaw;
-    if (! std::isfinite (in.t))
-        in.t = 0.0;
-    auto& pose = st.pose;
-    st.particleCount = 0;
+    double d = to - from;
+    if (d < -1800.0)
+        d += 3600.0;
+    else if (d > 1800.0)
+        d -= 3600.0;
+    return d;
+}
+
+/** The clock the minute plans run on: the time itself, or shifted so a seeded or fed animal starts
+    a fresh minute (0) where it is. */
+double planClock (const CritterState& st, double t) noexcept
+{
+    if (st.phaseOffset == 0.0)
+        return t;
+    double c = std::fmod (t + st.phaseOffset, 3600.0);
+    if (c < 0.0)
+        c += 3600.0;
+    return c;
+}
+
+/** The side views, mirrored in x by `facing`. */
+bool sideMirrored (CritterKind k) noexcept { return k == CritterKind::squirrel || k == CritterKind::guineaPig || k == CritterKind::scoutRobot; }
+
+/** A handed-over heading as this kind rests: the jellyfish crown up, side views left or right. */
+float neutralHeading (CritterKind k, float h) noexcept
+{
+    if (! std::isfinite (h))
+        h = 0.0f;
+    if (k == CritterKind::jellyfish)
+        return -0.25f * tau;
+    if (sideMirrored (k))
+        return std::cos (h) >= 0.0f ? 0.0f : 0.5f * tau;
+    return h;
+}
+
+/** p moved out of any box (radially from its centre) until it is minClear from every one. */
+CordPoint clearOfBoxes (const CordGeometry* geo, CordPoint p, float minClear) noexcept
+{
+    if (geo == nullptr || ! finite (p))
+        return p;
+    for (int iter = 0; iter < 16; ++iter)
+    {
+        const CordRect* worst = nullptr;
+        float worstD = minClear;
+        for (const auto& b : geo->boxes())
+        {
+            if (! finite (b.bounds))
+                continue;
+            if (const float d = rectDistance (p, b.bounds); d < worstD)
+            {
+                worstD = d;
+                worst = &b.bounds;
+            }
+        }
+        if (worst == nullptr)
+            return p;
+        const auto& r = *worst;
+        const CordPoint centre { r.x + 0.5f * r.width, r.y + 0.5f * r.height };
+        const CordPoint dir = normalised (p - centre, { 0.0f, -1.0f });
+        float exit = 0.0f;
+        if (worstD <= 0.0f)
+        {
+            // Inside: out along the ray from the centre
+            const float tx = dir.x > 1.0e-6f ? (r.x + r.width - p.x) / dir.x : (dir.x < -1.0e-6f ? (r.x - p.x) / dir.x : 1.0e9f);
+            const float ty = dir.y > 1.0e-6f ? (r.y + r.height - p.y) / dir.y : (dir.y < -1.0e-6f ? (r.y - p.y) / dir.y : 1.0e9f);
+            exit = std::max (0.0f, std::min (tx, ty));
+        }
+        p = p + dir * (exit + minClear - std::max (0.0f, worstD) + 0.25f);
+    }
+    return p;
+}
+
+/** Clears the per-sample action fields and the explorers' joints. */
+void resetTransient (CritterPose& pose) noexcept
+{
     pose.pulse = pose.arch = pose.hop = pose.wingOpen = pose.lookAngle = pose.blink = pose.attention = 0.0f;
     pose.scanPhase = -1.0f;
-    const bool explorer = isExplorer (in.kind);
+    pose.action = CritterAction::roam;
+    pose.actionPhase = pose.actionAge = pose.actionDuration = 0.0f;
+    pose.actionTarget = {};
+    pose.actionTangent = { 1.0f, 0.0f };
+    pose.actionCordIndex = -1;
+    pose.actionCordDist = 0.0f;
+    pose.actionCordSide = 1.0f;
+}
+
+/** The calm resting pose at a point: neutral joints, wings .94, resting spines, no particles. */
+void restAt (CritterState& st, const CritterInput& in, CordPoint at, float heading)
+{
+    auto& pose = st.pose;
+    st.particleCount = 0;
+    pose.visible = finite (at);
+    if (! pose.visible)
+        return;
+    const float k = st.scale;
+    pose.at = at;
+    pose.scale = k;
+    pose.alpha = pose.rest = 1.0f;
+    pose.speed = pose.stride = pose.bob = pose.bank = 0.0f;
+    pose.flick = pose.tail = pose.fin = pose.sweep = pose.wave = 0.0f;
+    pose.fore = pose.hind = 0.94f;
+    pose.perched = false;
+    pose.heading = pose.lookAngle = heading;
+    pose.facing = sideMirrored (in.kind) ? (std::cos (heading) >= 0.0f ? 1.0f : -1.0f) : 1.0f;
+    if (in.kind == CritterKind::koi)
+    {
+        for (std::size_t i = 0; i < pose.spine.size(); ++i)
+            pose.spine[i] = at - unitAt (heading) * (koiStations[i] * k);
+        st.historyCount = 0;
+    }
+    else
+    {
+        fillSpine (pose, in.kind, k, 1.0f, 0.0f, 0.0f, {}, 1.0f);
+    }
+}
+
+/** Makes `at` home and starts a calm minute there (plan clock 0) without a fade. */
+void settleHome (CritterState& st, const CritterInput& in, float reach, CordPoint at, float heading)
+{
+    st.home = at;
+    st.homeHeading = heading;
+    st.hasHome = true;
+    st.fadeStart = -1.0e9;
+    st.phaseOffset = -in.t;
+    st.planMinute = LLONG_MIN;
+    st.homeSignature = in.signature;
+    st.area = inflate (in.view, -(reach + 2.0f));
+    const auto rects = obstaclesNear (in.geo, in.view);
+    st.roam = std::clamp (0.3f * std::min (in.view.width, in.view.height), 80.0f, 220.0f);
+    st.roam = std::min (st.roam, std::max (60.0f, 3.0f * clearanceAt (at, rects, 96.0f)));
+    ++st.serial;
+}
+
+/** The first live sample after a seed: home where it was handed over, the minute starting there. */
+void consumeSeed (CritterState& st, const CritterInput& in, float reach)
+{
+    st.hasSeed = false;
+    st.feeding = st.feedRetarget = false;
+    st.feedIndex = -1;
+    settleHome (st, in, reach, clearOfBoxes (in.geo, st.seedPos, 1.0f), neutralHeading (in.kind, st.seedHeading));
+}
+
+/** New food is nudged clear of the boxes (4 u) once there is geometry. */
+void settleFoods (CritterState& st, const CritterInput& in) noexcept
+{
+    for (auto& f : st.foods)
+        if (f.active && ! f.settled && in.geo != nullptr)
+        {
+            f.at = clearOfBoxes (in.geo, f.at, 4.0f);
+            f.settled = true;
+        }
+}
+
+bool anyFood (const CritterState& st) noexcept
+{
+    for (const auto& f : st.foods)
+        if (f.active)
+            return true;
+    return false;
+}
+
+/** The whole sprint (seconds): trapezoidal, or the inchworm's whole cycles. */
+double sprintSeconds (const CritterState& st) noexcept
+{
+    if (! (st.feedLength > 0.0f) || ! (st.feedSpeed > 0.0f))
+        return 0.0;
+    if (st.feedCycles > 0 && st.feedPeriod > 0.0f)
+        return static_cast<double> (st.feedCycles) * static_cast<double> (st.feedPeriod);
+    return static_cast<double> (st.feedLength / st.feedSpeed + st.feedRamp);
+}
+
+/** Distance along the sprint after x seconds. */
+float feedArcAt (const CritterState& st, double x, float k) noexcept
+{
+    const float L = st.feedLength;
+    const double T = sprintSeconds (st);
+    if (! (L > 0.0f) || x <= 0.0)
+        return 0.0f;
+    if (x >= T)
+        return L;
+    if (st.feedCycles > 0 && st.feedPeriod > 0.0f)
+    {
+        const double P = static_cast<double> (st.feedPeriod);
+        const double c = std::clamp (std::floor (x / P), 0.0, static_cast<double> (st.feedCycles - 1));
+        const auto q = static_cast<float> (std::clamp ((x - c * P) / P, 0.0, 1.0));
+        const float step = L / static_cast<float> (st.feedCycles);
+        const auto w = wormStep (step / std::max (1.0e-3f, k), q);
+        return std::clamp (step * static_cast<float> (c) + k * 0.5f * (w.front + w.rear), 0.0f, L);
+    }
+    const double r = static_cast<double> (st.feedRamp);
+    double f = 0.0;
+    if (r <= 0.0)
+        f = x / T;
+    else
+    {
+        const double v = 1.0 / std::max (1.0e-6, T - r);
+        if (x < r)
+            f = 0.5 * v * x * x / r;
+        else if (x > T - r)
+            f = 1.0 - 0.5 * v * (T - x) * (T - x) / r;
+        else
+            f = v * (x - 0.5 * r);
+    }
+    return L * static_cast<float> (std::clamp (f, 0.0, 1.0));
+}
+
+/** Where a sprint's trail particles are born (drawing units): side views as (x mirrored, y down),
+    the rest along the travel and its clockwise perpendicular. */
+CordPoint trailLocal (CritterKind k, float side) noexcept
+{
+    switch (k)
+    {
+        case CritterKind::squirrel: return { -4.5f, 4.5f };   // rear paw
+        case CritterKind::moth: return { -7.0f, 4.0f * side }; // hind tips
+        case CritterKind::koi: return { -18.0f, 0.0f };        // the wrist
+        case CritterKind::jellyfish: return { 1.0f, 4.0f * side };
+        case CritterKind::guineaPig: return { -5.0f, 4.5f };   // rear paw
+        case CritterKind::inchworm: return { -6.6f, 0.0f };    // ring 0
+        case CritterKind::scoutRobot: return { -5.0f, 6.0f };  // trailing skid
+        case CritterKind::cyberLadybug: return { -7.0f, 2.0f * side };
+        case CritterKind::surveyDrone: return { -6.0f, 3.0f * side };
+    }
+    return {};
+}
+
+/** Where it eats from (drawing units, as trailLocal), at rest. */
+CordPoint intakeLocal (CritterKind k) noexcept
+{
+    switch (k)
+    {
+        case CritterKind::squirrel: return { 8.35f, -0.69f };
+        case CritterKind::moth: return { 3.6f, 0.0f };
+        case CritterKind::koi: return {};
+        case CritterKind::jellyfish: return { 1.0f, 0.0f };
+        case CritterKind::guineaPig: return { 9.0f, 1.2f };
+        case CritterKind::inchworm: return { 9.2f, 0.0f };
+        case CritterKind::scoutRobot: return { 5.0f, -1.5f };
+        case CritterKind::cyberLadybug: return { 8.0f, 0.0f };
+        case CritterKind::surveyDrone: return { 6.0f, 0.0f };
+    }
+    return {};
+}
+
+CordPoint onAnimal (CritterKind kind, CordPoint at, CordPoint dir, CordPoint local, float k) noexcept
+{
+    if (sideMirrored (kind))
+        return at + CordPoint { (dir.x < 0.0f ? -1.0f : 1.0f) * local.x * k, local.y * k };
+    return at + rotated (local * k, angleOf (dir));
+}
+
+/** Spec §6 trail: one particle per interval of the sprint, alternating sides, newest first. */
+void emitTrail (CritterState& st, CritterKind kind, double x, float k, float m)
+{
+    const auto tune = critterTuning (kind);
+    const double T = sprintSeconds (st), I = static_cast<double> (tune.trailInterval), life = static_cast<double> (tune.trailLife);
+    if (! (T > 0.0) || ! (I > 0.0))
+        return;
+    const auto newest = static_cast<int> (std::floor (std::min (x, T) / I + 1.0e-9));
+    for (int b = newest; b >= 1; --b)
+    {
+        const double xb = static_cast<double> (b) * I, age = x - xb;
+        if (age >= life)
+            break;
+        if (age <= 0.0)
+            continue;
+        const auto u = static_cast<float> (age / life);
+        const int i = b - 1;
+        const float side = i % 2 == 0 ? 1.0f : -1.0f;
+        const float sb = feedArcAt (st, xb, k);
+        const CordPoint at = pointAlong (st.feedPath, st.feedArc, sb), D = directionAlong (st.feedPath, st.feedArc, sb, st.feedDir);
+        const CordPoint perp { -D.y, D.x };
+        const CordPoint dir = D * -3.0f + perp * (1.2f * side);
+        addParticle (st, onAnimal (kind, at, D, trailLocal (kind, side), k) + dir * (k * m * u), 0.48f * k, 0.54f * bumpIn (u), angleOf (dir),
+                     static_cast<std::uint8_t> (i % 2));
+    }
+}
+
+/** The sprint's pose x seconds after it started (waiting at the stop once there). */
+void poseSprint (CritterState& st, const CritterInput& in, double x, double arrive)
+{
+    auto& pose = st.pose;
+    const auto kind = in.kind;
+    const auto tune = critterTuning (kind);
+    const float k = st.scale, m = std::clamp (std::isfinite (in.motion) ? in.motion : 1.0f, 0.0f, 1.0f);
+    const double T = sprintSeconds (st);
+    const double xs = std::clamp (x, 0.0, T);
+    const float s = feedArcAt (st, xs, k);
+    pose.at = pointAlong (st.feedPath, st.feedArc, s);
+    const double x0 = std::max (0.0, xs - 0.02), x1 = std::min (T, xs + 0.02);
+    pose.speed = x1 > x0 ? (feedArcAt (st, x1, k) - feedArcAt (st, x0, k)) / static_cast<float> (x1 - x0) : 0.0f;
+    pose.rest = 1.0f - smooth (0.6f, 6.0f, pose.speed);
+    const float run = std::clamp (pose.speed / std::max (1.0e-3f, st.feedSpeed), 0.0f, 1.0f), a = run * m;
+    // Face the travel, easing to D over the last .15 s
+    const float Dh = angleOf (st.feedDir);
+    const float travel = angleOf (directionAlong (st.feedPath, st.feedArc, s, st.feedDir));
+    const auto xf = static_cast<float> (xs), Tf = static_cast<float> (T);
+    float h = st.feedHeading0 + smooth (0.0f, 0.12f, xf) * turnTo (st.feedHeading0, travel);
+    h += smooth (Tf - 0.15f, Tf, xf) * turnTo (h, Dh);
+    if (x >= T)
+        h = Dh;
+    pose.heading = pose.lookAngle = h;
+    pose.facing = sideMirrored (kind) ? (std::cos (h) >= 0.0f ? 1.0f : -1.0f) : (kind == CritterKind::inchworm && std::cos (h) < 0.0f ? -1.0f : 1.0f);
+    pose.stride = pose.bob = pose.bank = pose.flick = pose.tail = pose.fin = pose.sweep = pose.wave = 0.0f;
+    pose.fore = pose.hind = 0.94f;
+    pose.perched = false;
+    const float P = kind == CritterKind::inchworm && st.feedCycles > 0 && st.feedPeriod > 0.0f ? st.feedPeriod : tune.period;
+    const float q = xf / std::max (1.0e-3f, P), fq = q - std::floor (q);
+    const auto hc = [] (float u) { return 0.5f + 0.5f * std::cos (tau * u); };
+    switch (kind)
+    {
+        case CritterKind::squirrel:
+            pose.stride = q;
+            pose.bob = -1.9f * k * bumpIn (fq) * a;
+            pose.tail = 16.0f * degrees * sin1 (q - 0.2f) * a;
+            break;
+        case CritterKind::moth:
+            pose.fore = 0.94f + (0.32f + 0.68f * hc (q) - 0.94f) * a;
+            pose.hind = 0.94f + (0.38f + 0.62f * hc (q - 0.14f) - 0.94f) * a;
+            pose.bank = h + 0.25f * tau + 13.0f * degrees * sin1 (q / 3.0f) * a;  // local -y along the travel
+            break;
+        case CritterKind::koi:
+        {
+            pose.wave = run;
+            pose.sweep = 31.0f * degrees * sin1 (q - 0.05f) * a;
+            pose.fin = 20.0f * degrees * sin1 (2.0f * q) * a;
+            const auto trail = [&st, k] (double t)
+            {
+                if (t >= 0.0)
+                    return pointAlong (st.feedPath, st.feedArc, feedArcAt (st, t, k));
+                return st.feedFromPlan ? positionAt (st.plan, st.feedPlanTm + t) : (st.feedPath.empty() ? CordPoint {} : st.feedPath.front());
+            };
+            const float brake = st.feedRamp > 0.0f ? smooth (Tf - st.feedRamp, Tf, xf) : (x >= T ? 1.0f : 0.0f);
+            koiSpine (st, xs, st.feedFromPlan ? -st.feedPlanTm : 0.0, k, trail, brake, Dh, 2.35f * a, q);
+            if (length (pose.spine[0] - pose.spine[1]) > 1.0e-4f)
+                pose.heading = angleOf (pose.spine[0] - pose.spine[1]);
+            break;
+        }
+        case CritterKind::jellyfish:
+            pose.pulse = bumpIn (fq / 0.58f) * a;
+            pose.bank = 9.0f * degrees * sin1 (q / 2.0f) * a;
+            for (std::size_t j = 0; j < pose.spine.size(); ++j)
+            {
+                const float r = static_cast<float> (j) / 7.0f;
+                const CordPoint local { 1.0f - 12.0f * r, 1.7f * r * sin1 (q - 0.42f * r) * a };
+                pose.spine[j] = pose.at + rotated (local * k, pose.heading + pose.bank);
+            }
+            break;
+        case CritterKind::guineaPig:
+            pose.stride = fq;
+            pose.hop = 0.56f * bumpIn (fq) * a;
+            pose.bank = -8.0f * degrees * pose.hop;
+            break;
+        case CritterKind::inchworm:
+        {
+            WormStep w;
+            if (st.feedCycles > 0 && st.feedPeriod > 0.0f && x < T)
+            {
+                const double Pd = static_cast<double> (st.feedPeriod);
+                const double c = std::clamp (std::floor (xs / Pd), 0.0, static_cast<double> (st.feedCycles - 1));
+                const auto qq = static_cast<float> (std::clamp ((xs - c * Pd) / Pd, 0.0, 1.0));
+                w = wormStep (st.feedLength / static_cast<float> (st.feedCycles) / std::max (1.0e-3f, k), qq);
+            }
+            pose.arch = w.arch;
+            pose.bank = 16.0f * degrees * sin1 (q) * m * (x < T ? 1.0f : 0.0f);  // its feelers
+            fillSpine (pose, kind, k, m, 0.0f, 1.0f, w, pose.facing);
+            break;
+        }
+        case CritterKind::scoutRobot:
+            pose.stride = fq;
+            pose.bob = -0.9f * std::abs (sin1 (q)) * a;
+            pose.blink = hc (q) * run;
+            break;
+        case CritterKind::cyberLadybug:
+            pose.stride = fq;
+            pose.wingOpen = (0.45f + 0.4f * hc (q)) * a;
+            break;
+        case CritterKind::surveyDrone:
+            pose.bob = 0.65f * sin1 (q) * a;
+            pose.bank = 15.0f * degrees * sin1 (q) * a;
+            pose.sweep = (0.8f + 0.25f * hc (q)) * run;  // fins swept back along the travel
+            pose.lookAngle = Dh;                          // the iris locks to D
+            break;
+    }
+    const auto& food = st.foods[static_cast<std::size_t> (st.feedIndex)];
+    pose.action = CritterAction::sprintToFood;
+    pose.actionPhase = T > 0.0 ? static_cast<float> (xs / T) : 1.0f;
+    pose.actionAge = static_cast<float> (x);
+    pose.actionDuration = static_cast<float> (arrive);
+    pose.actionTarget = food.at;
+    pose.actionTangent = st.feedDir;
+    emitTrail (st, kind, x, k, m);
+}
+
+/** Spec §2 and §4: a food's centre at e through its meal: from where it landed toward the animal's
+    intake by S (.08, .91, e); the jellyfish's tentacles pull it around the bell (8 k m B (s) across). */
+CordPoint foodCentreAt (const CritterState& st, CritterKind kind, int index, float e, float m) noexcept
+{
+    const auto& food = st.foods[static_cast<std::size_t> (std::clamp (index, 0, CritterState::maxFood - 1))];
+    if (! st.feeding || index != st.feedIndex || ! (e > 0.0f))
+        return food.at;
+    const float s = smooth (0.08f, 0.91f, std::min (e, 1.0f));
+    const CordPoint intake = onAnimal (kind, st.feedStop, st.feedDir, intakeLocal (kind), st.scale);
+    CordPoint c = lerp (food.at, intake, s);
+    if (kind == CritterKind::jellyfish)
+    {
+        const CordPoint d = intake - food.at;
+        const float len = length (d);
+        if (len > 1.0e-3f)
+            c = c + CordPoint { -d.y / len, d.x / len } * (8.0f * st.scale * m * bump (s));
+    }
+    return finite (c) ? c : food.at;
+}
+
+/** The meal at e = food.eaten (age seconds in), holding the stop's orientation. */
+void poseEat (CritterState& st, const CritterInput& in, float e, double age, double sprintAge)
+{
+    auto& pose = st.pose;
+    const auto kind = in.kind;
+    const auto tune = critterTuning (kind);
+    const float k = st.scale, m = std::clamp (std::isfinite (in.motion) ? in.motion : 1.0f, 0.0f, 1.0f);
+    const float Dh = angleOf (st.feedDir);
+    pose.at = st.feedStop;
+    pose.speed = pose.stride = pose.bob = pose.bank = pose.flick = pose.tail = pose.fin = pose.sweep = pose.wave = 0.0f;
+    pose.rest = 1.0f;
+    pose.fore = pose.hind = 0.94f;
+    pose.perched = false;
+    pose.heading = pose.lookAngle = Dh;
+    pose.facing = sideMirrored (kind) ? (st.feedDir.x < 0.0f ? -1.0f : 1.0f) : (kind == CritterKind::inchworm && std::cos (Dh) < 0.0f ? -1.0f : 1.0f);
+    const float Wt = smooth (0.0f, 0.10f, e) * (1.0f - smooth (0.86f, 1.0f, e));
+    const auto n = static_cast<float> (tune.bites);
+    const float qb = n * (e - 0.12f) / 0.72f;
+    const float J = qb >= 0.0f && qb < n ? bump (qb - std::floor (qb)) : 0.0f;
+    const float a = m * Wt;
+    switch (kind)
+    {
+        case CritterKind::squirrel: pose.flick = 17.0f * degrees * J * a; break;
+        case CritterKind::moth:
+            pose.fore = 0.94f + (0.63f + 0.14f * J - 0.94f) * Wt;
+            pose.hind = 0.94f + (0.72f + 0.12f * J - 0.94f) * Wt;
+            // Pointing along D, then upright again as the meal ends (the stroll's lean)
+            pose.bank = std::remainder (Dh + 0.25f * tau, tau) * (1.0f - smooth (0.86f, 1.0f, e));
+            pose.at = pose.at + st.feedDir * (0.85f * J * a * k);
+            break;
+        case CritterKind::koi:
+        {
+            pose.at = pose.at + st.feedDir * (1.6f * k * J * a);
+            pose.fin = 23.0f * degrees * sin1 (qb) * a;
+            const CordPoint nose = pose.at;
+            koiSpine (st, 0.0, 0.0, k, [nose] (double) { return nose; }, 1.0f, Dh, 0.85f * a, qb);
+            break;
+        }
+        case CritterKind::jellyfish:
+            pose.pulse = J * a;
+            fillSpine (pose, kind, k, m, 0.0f, 0.0f, {}, 1.0f);
+            break;
+        case CritterKind::inchworm: fillSpine (pose, kind, k, m, 0.0f, 0.0f, {}, pose.facing); break;
+        case CritterKind::cyberLadybug: pose.wingOpen = (0.25f + 0.55f * J * m) * Wt; break;
+        case CritterKind::guineaPig:
+        case CritterKind::scoutRobot:
+        case CritterKind::surveyDrone: break;  // gestures painted from the action fields
+    }
+    const auto& food = st.foods[static_cast<std::size_t> (st.feedIndex)];
+    pose.action = CritterAction::eatFood;
+    pose.actionPhase = e;
+    pose.actionAge = static_cast<float> (age);
+    pose.actionDuration = tune.eatSeconds;
+    pose.actionTarget = food.at;
+    pose.actionTangent = st.feedDir;
+    // Bites' bursts from the moving food centre (newest first), then the sprint's fading trail
+    for (int i = tune.bites - 1; i >= 0; --i)
+    {
+        const float ei = 0.12f + 0.72f * (static_cast<float> (i) + 0.5f) / n;
+        const double since = static_cast<double> ((e - ei) * tune.eatSeconds);
+        if (since >= 0.36)
+            break;
+        if (since > 0.0)
+            burstParticles (st, since, foodCentreAt (st, kind, st.feedIndex, ei, m), tune.eatBurst, k, m);
+    }
+    emitTrail (st, kind, sprintAge, k, m);
+}
+
+/** Plans a sprint from `from` to the stand-off stop before food `index`: the direct bearing, then
+    +-45, +-90, +-135 and 180 degrees off it (squirrel, pig and robot finish horizontally, nearer
+    side first), around one blocking box if needed. False when nothing is clear. */
+bool planFeed (CritterState& st, const CritterInput& in, CordPoint from, int index)
+{
+    const auto& food = st.foods[static_cast<std::size_t> (index)];
+    const CordPoint F = food.at;
+    if (! finite (F) || ! finite (from))
+        return false;
+    const auto tune = critterTuning (in.kind);
     const auto tr = traitsOf (in.kind);
-    if (! finite (in.view) || in.view.width <= 1.0f || in.view.height <= 1.0f || ! std::isfinite (in.zoom) || in.zoom <= 0.0f)
+    const float k = st.scale, reach = critterReach (in.kind, k);
+    const float pad = 0.6f * reach, d = k * tune.standOff;
+    const CordRect region { std::min (from.x, F.x) - 120.0f, std::min (from.y, F.y) - 120.0f, std::abs (F.x - from.x) + 240.0f, std::abs (F.y - from.y) + 240.0f };
+    collectObstacles (in.geo, region, st.feedRects);
+    const auto& rects = st.feedRects;
+    const float startPad = std::min (pad, std::max (0.0f, clearanceAt (from, rects, 100.0f) - 0.25f));
+    const CordRect room = inflate (in.view, reach);
+    const bool horizontal = sideMirrored (in.kind);
+
+    std::array<CordPoint, 8> dirs {};
+    std::size_t nd = 0;
+    if (horizontal)
     {
-        pose.visible = false;
-        return;
+        const float s = from.x <= F.x ? 1.0f : -1.0f;
+        dirs[nd++] = { s, 0.0f };
+        dirs[nd++] = { -s, 0.0f };
     }
-    const auto id = std::string (nameOf (in.kind));
-    st.scale = (tr.sizeLo + (tr.sizeHi - tr.sizeLo) * hashUnit (id, { 3 })) / tr.nominal;
-    const float reach = critterReach (in.kind, st.scale);
-    if (explorer && in.t == 0.0)
+    else
     {
-        // The resting composition (Reduce Motion, previews, snapshots): independent of the live state
-        stillExplorer (st, in, reach);
-        return;
+        const float base = length (F - from) > 1.0e-3f ? angleOf (F - from) : st.pose.heading;
+        for (const float o : { 0.0f, 45.0f, -45.0f, 90.0f, -90.0f, 135.0f, -135.0f, 180.0f })
+            dirs[nd++] = unitAt (base + o * degrees);
     }
+
+    std::array<CordPoint, 5> pts {};
+    std::size_t np = 0;
+    const auto pathClear = [&] (const std::array<CordPoint, 5>& p, std::size_t n)
+    {
+        for (std::size_t i = 1; i < n; ++i)
+            if (! segmentClear (p[i - 1], p[i], rects, i == 1 ? startPad : pad))
+                return false;
+        return true;
+    };
+    bool found = false;
+    CordPoint D {};
+    for (std::size_t di = 0; di < nd && ! found; ++di)
+    {
+        D = dirs[di];
+        const CordPoint P = F - D * d;
+        if (! finite (P) || ! contains (room, P) || clearanceAt (P, rects, 100.0f) < pad)
+            continue;
+        const float dist = length (P - from);
+        // The run-in along D (the direct bearing already arrives along it)
+        const bool direct = ! horizontal && di == 0;
+        np = 0;
+        pts[np++] = from;
+        if (! direct && dist > 1.0f)
+            pts[np++] = P - D * std::clamp (0.5f * dist, 1.0f, 30.0f);
+        pts[np++] = P;
+        if (pathClear (pts, np))
+        {
+            found = true;
+            break;
+        }
+        // Around a box blocking the first stretch: by the nearest of its padded corners that works
+        const CordPoint first = pts[1];
+        float bestLen = std::numeric_limits<float>::max();
+        std::array<CordPoint, 5> best {};
+        std::size_t bestN = 0;
+        for (const auto& r : rects)
+        {
+            if (! segmentHitsRect (from, first, inflate (r, startPad)))
+                continue;
+            const CordRect g = inflate (r, pad + 2.0f);
+            for (const CordPoint c : { CordPoint { g.x, g.y }, CordPoint { g.x + g.width, g.y }, CordPoint { g.x + g.width, g.y + g.height }, CordPoint { g.x, g.y + g.height } })
+            {
+                if (! contains (room, c) || clearanceAt (c, rects, 100.0f) < pad)
+                    continue;
+                std::array<CordPoint, 5> q {};
+                std::size_t nq = 0;
+                q[nq++] = from;
+                q[nq++] = c;
+                for (std::size_t i = 1; i < np; ++i)
+                    q[nq++] = pts[i];
+                float len = 0.0f;
+                for (std::size_t i = 1; i < nq; ++i)
+                    len += length (q[i] - q[i - 1]);
+                if (len < bestLen && pathClear (q, nq))
+                {
+                    bestLen = len;
+                    best = q;
+                    bestN = nq;
+                }
+            }
+        }
+        if (bestN > 0)
+        {
+            pts = best;
+            np = bestN;
+            found = true;
+        }
+    }
+    if (! found)
+        return false;
+
+    st.feedPath.clear();
+    st.feedArc.clear();
+    for (std::size_t i = 0; i < np; ++i)
+    {
+        st.feedArc.push_back (st.feedPath.empty() ? 0.0f : st.feedArc.back() + length (pts[i] - st.feedPath.back()));
+        st.feedPath.push_back (pts[i]);
+    }
+    st.feedLength = st.feedArc.back();
+    st.feedDir = D;
+    st.feedStop = pts[np - 1];
+    st.feedSpeed = tune.dash * tr.chase;
+    st.feedRamp = st.feedLength > 0.0f ? std::min (0.12f, st.feedLength / st.feedSpeed) : 0.0f;
+    st.feedCycles = 0;
+    st.feedPeriod = 0.0f;
+    if (in.kind == CritterKind::inchworm && st.feedLength > 0.9f * k)
+    {
+        // Whole reach-arch-pull cycles at about the dash pace
+        const auto n = std::max (1.0f, std::ceil (st.feedLength / (st.feedSpeed * tune.period)));
+        st.feedCycles = static_cast<int> (n);
+        st.feedPeriod = st.feedLength / (n * st.feedSpeed);
+    }
+    st.feedSignature = in.signature;
+    return true;
+}
+
+/** Starts the sprint to the nearest food it can reach from `from` (unreachable ones are dropped
+    quietly). False when no food is left. */
+bool startFeed (CritterState& st, const CritterInput& in, CordPoint from, float heading)
+{
+    for (int attempt = 0; attempt < CritterState::maxFood; ++attempt)
+    {
+        int best = -1;
+        float bestD = std::numeric_limits<float>::max();
+        for (int i = 0; i < CritterState::maxFood; ++i)
+        {
+            const auto& f = st.foods[static_cast<std::size_t> (i)];
+            if (f.active && length (f.at - from) < bestD)
+            {
+                bestD = length (f.at - from);
+                best = i;
+            }
+        }
+        if (best < 0)
+            return false;
+        auto& food = st.foods[static_cast<std::size_t> (best)];
+        if (! planFeed (st, in, from, best))
+        {
+            food.active = false;
+            continue;
+        }
+        st.feeding = true;
+        st.feedRetarget = false;
+        st.feedIndex = best;
+        st.feedStart = in.t;
+        st.feedHeading0 = heading;
+        food.eaten = 0.0f;
+        // Eating begins once it has arrived and the food has landed (.30 s after the drop)
+        const double landing = food.dropTime < 0.0 ? 0.0 : 0.30 - wrapDelta (food.dropTime, in.t);
+        const double arrive = std::max (sprintSeconds (st), landing);
+        st.feedArrive = st.feedStart + arrive;
+        st.feedEatEnd = st.feedArrive + static_cast<double> (critterTuning (in.kind).eatSeconds);
+        return true;
+    }
+    return false;
+}
+
+enum class FeedStep : std::uint8_t { posed, finished, replan };
+
+/** Poses the sprint or the meal at in.t. finished: the food is eaten (and cleared); replan: the
+    food moved (its slot was reused) or the boxes did mid-sprint. The pose is valid either way. */
+FeedStep poseFeed (CritterState& st, const CritterInput& in)
+{
+    auto& pose = st.pose;
+    resetTransient (pose);
+    st.particleCount = 0;
+    pose.visible = true;
+    pose.scale = st.scale;
+    pose.alpha = st.fadeStart > -1.0e8 ? smooth (0.0f, 0.8f, static_cast<float> (in.t - st.fadeStart)) : 1.0f;
+    if (st.feedIndex < 0 || st.feedIndex >= CritterState::maxFood)
+        return FeedStep::replan;
+    auto& food = st.foods[static_cast<std::size_t> (st.feedIndex)];
+    const double x = std::max (0.0, wrapDelta (st.feedStart, in.t));
+    const double arrive = st.feedArrive - st.feedStart, end = st.feedEatEnd - st.feedStart;
+    if (x < arrive)
+    {
+        poseSprint (st, in, x, arrive);
+        food.eaten = 0.0f;
+        if (st.feedRetarget || ! food.active || (in.signature != st.feedSignature && x < sprintSeconds (st)))
+            return FeedStep::replan;
+        return FeedStep::posed;
+    }
+    const float eatFor = std::max (1.0e-3f, critterTuning (in.kind).eatSeconds);
+    if (st.feedRetarget || ! food.active)
+    {
+        poseEat (st, in, 1.0f, end - arrive, x);
+        return FeedStep::replan;
+    }
+    if (x >= end)
+    {
+        poseEat (st, in, 1.0f, end - arrive, x);
+        st.particleCount = 0;
+        food.eaten = 1.0f;
+        food.active = false;
+        return FeedStep::finished;
+    }
+    const float e = std::clamp (static_cast<float> ((x - arrive) / static_cast<double> (eatFor)), 0.0f, 1.0f);
+    food.eaten = e;
+    poseEat (st, in, e, x - arrive, x);
+    return FeedStep::posed;
+}
+
+/** The heading a sprint eases from: the moth's body axis (its bank less a quarter turn), a side
+    view's mirror at rest, else its heading. */
+float sprintStartHeading (const CritterState& st, CritterKind kind) noexcept
+{
+    const auto& pose = st.pose;
+    if (kind == CritterKind::moth)
+        return pose.bank - 0.25f * tau;
+    if (sideMirrored (kind) && pose.rest > 0.5f)
+        return pose.facing < 0.0f ? 0.5f * tau : 0.0f;
+    return pose.heading;
+}
+
+/** Busy with food: true with the pose set; false once nothing is left (handed back to its stroll
+    from exactly where it stands: the next roam sample starts there). */
+bool feedLoop (CritterState& st, const CritterInput& in, float reach)
+{
+    for (int guard = 0; guard <= CritterState::maxFood; ++guard)
+    {
+        if (poseFeed (st, in) == FeedStep::posed)
+        {
+            st.lastT = in.t;
+            return true;
+        }
+        // Eaten, moved or blocked: on to the nearest food from here
+        const CordPoint at = st.pose.at;
+        const float heading = sprintStartHeading (st, in.kind);
+        st.feeding = st.feedRetarget = false;
+        st.feedIndex = -1;
+        if (! startFeed (st, in, at, heading))
+            break;
+        st.feedFromPlan = false;
+    }
+    st.feeding = st.feedRetarget = false;
+    st.feedIndex = -1;
+    settleHome (st, in, reach, clearOfBoxes (in.geo, st.pose.at, 1.0f), st.pose.heading);
+    st.lastT = in.t;
+    return false;
+}
+
+/** The ordinary minute: home, plan, stroll, encounters and inspections. */
+void roamCritter (CritterState& st, const CritterInput& in, const EventSource& events, float reach)
+{
+    auto& pose = st.pose;
+    const bool explorer = isExplorer (in.kind);
     const bool advancing = st.lastT >= 0.0 && in.t != st.lastT;
     if (in.t < st.fadeStart)
         st.fadeStart = -1.0e9;
@@ -2696,8 +3953,12 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
     st.homeSignature = in.signature;
     st.lastT = in.t;
 
-    // This minute's plan
-    const auto minute = static_cast<long long> (std::floor (in.t / static_cast<double> (minuteLength)));
+    // This minute's plan, on the plan clock (the time shifted so a seeded or fed animal starts a
+    // calm minute where it is); t = 0 is always the minute's start
+    const double clock = in.t == 0.0 ? 0.0 : planClock (st, in.t);
+    const auto minute = static_cast<long long> (std::floor (clock / static_cast<double> (minuteLength)));
+    const double intoMinute = clock - static_cast<double> (minute) * static_cast<double> (minuteLength);
+    const double minuteStart = st.phaseOffset == 0.0 || in.t == 0.0 ? static_cast<double> (minute) * static_cast<double> (minuteLength) : in.t - intoMinute;
     std::uint64_t key = 1469598103934665603ull;
     // The explorers replan on geometry, home and minute changes only
     for (const std::uint64_t v : { static_cast<std::uint64_t> (minute), static_cast<std::uint64_t> (st.serial), in.signature, static_cast<std::uint64_t> (! explorer && in.ornaments ? 1 : 0),
@@ -2708,12 +3969,12 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
         st.planMinute = minute;
         st.planKey = key;
         if (explorer)
-            buildExplorerPlan (st, in, minute);
+            buildExplorerPlan (st, in, minute, minuteStart);
         else
-            buildPlan (st, in, minute, events);
+            buildPlan (st, in, minute, minuteStart, events);
     }
     const auto& plan = st.plan;
-    const double tm = std::clamp (in.t - plan.start, 0.0, static_cast<double> (minuteLength));
+    const double tm = std::clamp (intoMinute, 0.0, static_cast<double> (minuteLength));
 
     pose.visible = true;
     pose.scale = st.scale;
@@ -2841,7 +4102,7 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
             pose.fin = 13.0f * degrees * std::sin (tau * t / 0.5f);
             pose.sweep = 18.0f * degrees * std::sin (tau * (t / 0.8f - 18.0f / 19.0f - 0.1f)) * (0.5f + 0.5f * moving);
             const float settle = smooth (static_cast<float> (restOut) - 0.8f, static_cast<float> (restOut) + 0.8f, static_cast<float> (tm));
-            koiSpine (st, tm, st.scale, plan, settle);
+            koiSpine (st, tm, 0.0, st.scale, [&plan] (double at) { return positionAt (plan, at); }, settle, st.homeHeading, pose.wave * 1.55f, t / 0.8f);
             pose.heading = std::atan2 (pose.spine[0].y - pose.spine[1].y, pose.spine[0].x - pose.spine[1].x);
             for (const auto& e : plan.encounters)
             {
@@ -2868,6 +4129,163 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
         case CritterKind::cyberLadybug:
         case CritterKind::surveyDrone: break;  // posed by poseExplorer
     }
+    orientForInspection (st, in, tm);
+    finishInspection (st, in, tm);
+}
+
+} // namespace
+
+CritterTuning critterTuning (CritterKind k) noexcept
+{
+    // dash, d, P, eat s, bites, burst, trail interval, trail life, box d, cable d
+    switch (k)
+    {
+        case CritterKind::moth: return { 1.85f, 7.0f, 0.16f, 2.55f, 3, 4, 0.04f, 0.38f, 16.0f, 14.0f };
+        case CritterKind::koi: return { 1.55f, 3.0f, 0.32f, 2.25f, 3, 3, 0.06f, 0.48f, 15.0f, 13.0f };
+        case CritterKind::jellyfish: return { 1.80f, 13.0f, 0.48f, 2.60f, 3, 4, 0.07f, 0.56f, 19.0f, 15.0f };
+        case CritterKind::guineaPig: return { 1.60f, 12.0f, 0.19f, 2.30f, 7, 3, 0.06f, 0.33f, 18.0f, 11.0f };
+        case CritterKind::inchworm: return { 1.75f, 12.0f, 0.21f, 2.50f, 4, 3, 0.05f, 0.34f, 15.0f, 10.0f };
+        case CritterKind::scoutRobot: return { 1.55f, 14.0f, 0.16f, 2.40f, 3, 4, 0.045f, 0.27f, 20.0f, 16.0f };
+        case CritterKind::cyberLadybug: return { 1.65f, 11.0f, 0.13f, 2.20f, 5, 4, 0.045f, 0.36f, 14.0f, 12.0f };
+        case CritterKind::surveyDrone: return { 1.90f, 14.0f, 0.25f, 2.45f, 3, 5, 0.035f, 0.28f, 21.0f, 15.0f };
+        case CritterKind::squirrel: break;
+    }
+    return { 1.55f, 11.0f, 0.17f, 2.40f, 6, 3, 0.055f, 0.32f, 16.0f, 12.0f };
+}
+
+float critterReach (CritterKind k, float scale) noexcept { return traitsOf (k).reach * scale; }
+
+void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSource& events)
+{
+    CritterInput in = inRaw;
+    if (! std::isfinite (in.t))
+        in.t = 0.0;
+    auto& pose = st.pose;
+    st.particleCount = 0;
+    resetTransient (pose);
+    const bool explorer = isExplorer (in.kind);
+    const auto tr = traitsOf (in.kind);
+    if (! finite (in.view) || in.view.width <= 1.0f || in.view.height <= 1.0f || ! std::isfinite (in.zoom) || in.zoom <= 0.0f)
+    {
+        pose.visible = false;
+        return;
+    }
+    const auto id = std::string (nameOf (in.kind));
+    st.scale = (tr.sizeLo + (tr.sizeHi - tr.sizeLo) * hashUnit (id, { 3 })) / tr.nominal;
+    const float reach = critterReach (in.kind, st.scale);
+    if (in.t == 0.0)
+    {
+        // The resting composition (Reduce Motion, previews, snapshots): no food, no action. Seeded,
+        // it rests where it was handed over; else explorers rest apart from the live state
+        if (st.hasSeed)
+            restAt (st, in, clearOfBoxes (in.geo, st.seedPos, 1.0f), neutralHeading (in.kind, st.seedHeading));
+        else if (explorer)
+            stillExplorer (st, in, reach);
+        else
+            roamCritter (st, in, events, reach);
+        return;
+    }
+
+    if (st.hasSeed)
+        consumeSeed (st, in, reach);
+    settleFoods (st, in);
+    // Food preempts everything
+    if (st.feeding && feedLoop (st, in, reach))
+        return;
+    roamCritter (st, in, events, reach);
+    if (! st.feeding && pose.visible && anyFood (st))
+    {
+        // From exactly where its stroll has it now
+        const double clock = planClock (st, in.t);
+        const double planTm = std::clamp (clock - std::floor (clock / static_cast<double> (minuteLength)) * static_cast<double> (minuteLength), 0.0,
+                                          static_cast<double> (minuteLength));
+        if (startFeed (st, in, pose.at, sprintStartHeading (st, in.kind)))
+        {
+            st.feedFromPlan = in.kind == CritterKind::koi;
+            st.feedPlanTm = planTm;
+            if (! feedLoop (st, in, reach))
+                roamCritter (st, in, events, reach);
+        }
+    }
+}
+
+void seedCritter (CritterState& st, CordPoint pos, float heading) noexcept
+{
+    if (! finite (pos))
+        return;
+    st.hasSeed = true;
+    st.seedPos = pos;
+    st.seedHeading = std::isfinite (heading) ? heading : 0.0f;
+    st.feeding = st.feedRetarget = false;
+    st.feedIndex = -1;
+}
+
+bool dropCritterFood (CritterState& st, CordPoint pos, double timeSeconds) noexcept
+{
+    if (! finite (pos) || std::isnan (timeSeconds))
+        return false;
+    int slot = -1;
+    for (int i = 0; i < CritterState::maxFood && slot < 0; ++i)
+        if (! st.foods[static_cast<std::size_t> (i)].active)
+            slot = i;
+    if (slot < 0)
+    {
+        // All taken: the oldest drop gives way
+        double oldest = -1.0;
+        for (int i = 0; i < CritterState::maxFood; ++i)
+        {
+            const auto& f = st.foods[static_cast<std::size_t> (i)];
+            const double age = f.dropTime < 0.0 || timeSeconds < 0.0 ? 1.0e6 : wrapDelta (f.dropTime, timeSeconds);
+            if (age > oldest)
+            {
+                oldest = age;
+                slot = i;
+            }
+        }
+    }
+    if (slot == st.feedIndex && st.feeding)
+        st.feedRetarget = true;  // what it was after is gone: it re-plans from where it is
+    auto& f = st.foods[static_cast<std::size_t> (slot)];
+    f.active = true;
+    f.at = pos;
+    f.dropTime = timeSeconds;
+    f.eaten = 0.0f;
+    f.settled = false;
+    return true;
+}
+
+float foodAge (const CritterState::FoodItem& f, double timeSeconds) noexcept
+{
+    if (f.dropTime < 0.0 || ! std::isfinite (timeSeconds))
+        return 1.0e3f;
+    return static_cast<float> (std::max (0.0, wrapDelta (f.dropTime, timeSeconds)));
+}
+
+CordPoint foodCentre (const CritterState& st, CritterKind kind, int index, float motion) noexcept
+{
+    if (index < 0 || index >= CritterState::maxFood)
+        return {};
+    const float m = std::clamp (std::isfinite (motion) ? motion : 1.0f, 0.0f, 1.0f);
+    return foodCentreAt (st, kind, index, st.foods[static_cast<std::size_t> (index)].eaten, m);
+}
+
+CordPoint stepCriticallyDamped (CordPoint current, CordPoint target, CordPoint& vel, float omega, float dt) noexcept
+{
+    if (! finite (current) || ! finite (target))
+    {
+        vel = {};
+        return finite (current) ? current : target;
+    }
+    if (! finite (vel))
+        vel = {};
+    if (! (dt > 0.0f) || ! std::isfinite (dt) || ! (omega > 0.0f) || ! std::isfinite (omega))
+        return current;
+    const CordPoint e = current - target;
+    const float ex = std::exp (-omega * dt);
+    const CordPoint tmp = vel + e * omega;
+    const CordPoint newE = (e + tmp * dt) * ex;
+    vel = (vel - tmp * (omega * dt)) * ex;
+    return target + newE;
 }
 
 } // namespace tubarig::ecology

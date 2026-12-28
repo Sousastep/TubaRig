@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "LivingBiome.h"
+#include "BiomeCritters.h"
 #include "Canvas.h"
 #include "app/ui/Theme.h"
 
@@ -612,6 +613,8 @@ void LivingBiome::emit (yup::Path& p, yup::Color colour, float width, yup::Strok
 void LivingBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, const CordFeedback& fb) const
 {
     auto& g = f.g;
+    lastZoom = f.zoom;
+    lastHC = f.highContrast;
     segments = geo.routeSegmentCount();
     crossings = geo.crossingCount();
     rebuildMs = geo.lastRebuildMs();
@@ -657,7 +660,7 @@ void LivingBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, cons
         ++cordBuilds;
     }
     // The animal and everything shed lives under the cables and the boxes
-    if (! f.highContrast && ! f.visuals && ! viewport.isEmpty())
+    if (! f.highContrast && ! viewport.isEmpty())
     {
         const auto saved = g.saveState();
         g.setClipPath (viewport);
@@ -1324,14 +1327,52 @@ const ecology::CritterPose* LivingBiome::stepCritter (const BiomeFrame& f, const
     in.zoom = f.zoom;
     in.geo = &geo;
     in.signature = siteTable.signature();
-    in.ornaments = tiers.f1 > 0.0f;
+    in.ornaments = tiers.f1 > 0.0f && ! f.visuals;  // Visuals: no ornament encounters
     const float bottom = field.y1, motion = Clock (f).motion;
+    in.motion = motion;
     const auto w = world();
     ecology::updateCritter (critterState, in, [this, w, bottom, motion] (double from, double to, CordRect region, std::vector<ecology::WorldEvent>& out)
     {
         ecology::collectEvents (w, siteTable, from, to, region, bottom, motion, out);
     });
     return critterState.pose.visible ? &critterState.pose : nullptr;
+}
+
+std::optional<CritterSnapshot> LivingBiome::critterSnapshot() const noexcept
+{
+    // The animal is only stepped (and shown) outside High Contrast, above zoom .55
+    if (lastHC || ! (lastZoom > 0.55f))
+        return std::nullopt;
+    return BiomeCritterLayer::snapshotOf (critterState);
+}
+
+void LivingBiome::placeCritterAt (const CritterSnapshot& snap) { BiomeCritterLayer::placeInto (critterState, snap); }
+
+bool LivingBiome::dropCritterFood (CordGeometry::Vec2 canvasPos, double timeSeconds) { return ecology::dropCritterFood (critterState, canvasPos, timeSeconds); }
+
+void LivingBiome::paintCritterFoods (const BiomeFrame& f, const living::Field& field, ecology::CritterKind kind) const
+{
+    const float fade = critterFade (f);
+    if (f.highContrast || fade <= 0.002f)
+        return;
+    auto& g = f.g;
+    const auto saved = g.saveState();
+    g.setOpacity (g.getOpacity() * fade);
+    const Clock clock (f);
+    critterfx::paintFoods (f, field, critterState, kind, isDark(), clock.motion, clock.glow, critterScratch);
+    g.setFeather (0.0f);
+}
+
+void LivingBiome::paintCritterParticles (const BiomeFrame& f, const living::Field& field, ecology::CritterKind kind, std::uint32_t tone0, std::uint32_t tone1, float alpha) const
+{
+    if (f.highContrast || alpha <= 0.002f)
+        return;
+    auto& g = f.g;
+    const auto saved = g.saveState();
+    g.setOpacity (g.getOpacity() * alpha);
+    g.setStrokeCap (yup::StrokeCap::Round);
+    critterfx::paintParticles (f, field, critterState, kind, isDark(), tone0, tone1, Clock (f).glow, critterScratch);
+    g.setStrokeCap (yup::StrokeCap::Butt);
 }
 
 float LivingBiome::accentRoom (const BiomeFrame& f, const BoxPaintState& st, float x, float y, float halfW, float halfH) const

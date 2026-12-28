@@ -129,6 +129,35 @@ at `t = 0.0` (the deterministic resting picture, in an open spot clear of cables
 Motion**, in Gallery previews, in `--snapshot` captures and while the canvas is hidden. On the
 Visuals canvas their motion is gently attenuated (half strength).
 
+#### Interactive critters
+
+All nine animals react to you. Their rest, roam and interaction poses are deterministic functions
+of the patch, the view and the clock, so a replayed picture matches.
+
+- **Click to feed.** Click an empty spot of the background and a treat lands there, one bespoke
+  treat per biome: an acorn (Mossgrove), a nectar spore-drop (Sporeglow), a koi pellet
+  (Clearwater), a plankton cluster (Black Tide), a baby carrot (Jellybean), a molten ember bead
+  (Ion Kiln), a micro energy cell (Mecha HUD), a data-chip wafer (Cyberdeck) and a calibration
+  prism (Callout). The animal sprints to it (`sprintToFood`), stops a short stand-off away
+  and eats (`eatFood`) with its own bite animation and crumbs, then chains to the next treat or
+  goes back to roaming without cutting through boxes. Up to **four** treats queue; a fifth replaces
+  the oldest. Treats survive the clock wrapping at the hour.
+- **Object inspection.** Now and then, instead of a plain stroll, an animal walks up to a box and
+  looks it over (`inspectBox`), keeping a per-animal stand-off from the edge it picked and facing
+  the edge's outward normal.
+- **Cable investigation.** It may also follow a cable's tangent and examine it from one side
+  (`inspectCable`), with small marks travelling along the cable. Both inspections hold for about
+  2.4 s and each animal has its own style.
+- **Switching biomes keeps the animal where it is.** The new biome's animal appears at the spot the
+  old one stood (nudged out of any box), with no fade, and carries on calmly from there. Treats
+  you dropped but nobody ate yet carry over too. At `t = 0.0` (Reduce Motion, snapshots) the animal
+  rests at the handed-over point.
+- **Following a critter at maximum zoom.** At `4×`, the canvas follows an animal that nears the
+  edge of the view with a critically damped auto-scroll (no overshoot). Any manual scroll, pan or
+  drag, or zooming out, stops it at once.
+- **Two polish refinements:** the Ion Kiln inchworm is plumper, and the Callout survey drone has a
+  small asymmetric telemetry antenna, so it no longer reads as a UI reticle.
+
 The three HUD/FUI biomes use thicker borders, custom fonts, and taller boxes (`28–32 u` vs. the
 classic `20 u`). Switching biomes never rewrites your saved model coordinates—if a dense patch
 becomes snug under a taller HUD biome, you can space boxes out without affecting any other biome.

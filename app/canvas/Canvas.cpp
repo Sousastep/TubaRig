@@ -4,6 +4,7 @@
 // AudioGraphComponent (modules/yup_audio_gui/graph, ISC licence, (c) kunitoki).
 #include "Canvas.h"
 #include "app/canvas/CopyText.h"
+#include "app/canvas/LivingEcology.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 #include "engine/graph/Arrange.h"
@@ -391,6 +392,7 @@ void Canvas::centreOnBoxes()
     for (const auto& b : boxes)
         bounds = bounds.unionWith (boxBounds (b));
     offset = getLocalBounds().getCenter() - bounds.getCenter() * zoom;
+    pauseCritterFollow();
     repaint();
 }
 
@@ -409,6 +411,7 @@ void Canvas::reveal (const std::set<std::string>& ids)
     if (shift.x != 0.0f || shift.y != 0.0f)
     {
         offset = offset + yup::Point<float> (shift.x, shift.y);
+        pauseCritterFollow();
         setTooltipPort (std::nullopt, {});
         repaint();
     }
@@ -423,6 +426,7 @@ void Canvas::focusOn (const std::string& id)
     if (r.getX() >= 30.0f && r.getY() >= 30.0f && r.getRight() <= getWidth() - 30.0f && r.getBottom() <= getHeight() - 30.0f)
         return;
     offset = offset + (getLocalBounds().getCenter() - r.getCenter());
+    pauseCritterFollow();
     setTooltipPort (std::nullopt, {});
     repaint();
 }
@@ -542,6 +546,8 @@ void Canvas::zoomBy (float factor, yup::Point<float> about)
     const auto anchor = screenToCanvas (about);
     zoom = std::clamp (zoom * factor, 0.25f, 4.0f);
     offset = about - anchor * zoom;
+    if (zoom < 3.99f)
+        pauseCritterFollow();  // zoomed out below the deepest zoom
     setTooltipPort (std::nullopt, {});
     repaint();
 }
@@ -922,6 +928,7 @@ void Canvas::paintContent (yup::Graphics& g)
 //==============================================================================
 void Canvas::mouseDown (const yup::MouseEvent& e)
 {
+    hadSelectionOnDown = ! selection.empty() || selectedCord >= 0 || ! awaitingKey.empty();
     takeKeyboardFocus();
     setTooltipPort (std::nullopt, {});
     if (onActivated)
@@ -1110,6 +1117,7 @@ void Canvas::dragTo (yup::Point<float> pos, bool shiftDown)
             const auto previous = offset;
             offset = panStart + (pos - downScreen);
             clampOffset (previous);
+            pauseCritterFollow();
             break;
         }
 
@@ -1266,6 +1274,20 @@ void Canvas::mouseUp (const yup::MouseEvent& e)
         if (! drop.empty() && ! id.empty() && onDroppedOnCords)
             onDroppedOnCords (id, drop);
     }
+    else if (was == Interaction::rubberBand && ! dragBegan)
+    {
+        // Step 7E: a plain click on the empty floor (nothing was selected) drops food for the
+        // biome's animal, where its motion can be seen
+        const auto mods = e.getModifiers();
+        if (! hadSelectionOnDown && ! readOnlyMode && ! previewBiome.has_value() && ! theme::isHighContrast() && ! theme::reduceMotion()
+            && ! biomeAnimFrozen && biomeRenderer != nullptr && zoom > 0.55f
+            && ! mods.isShiftDown() && ! mods.isCommandDown() && ! mods.isAltDown() && ! mods.isControlDown())
+        {
+            const auto c = screenToCanvas (pos);
+            if (biomeRenderer->dropCritterFood ({ c.getX(), c.getY() }, biomeAnimTime))
+                updateBiomeAnimation();
+        }
+    }
     repaint();
 }
 
@@ -1285,6 +1307,7 @@ bool Canvas::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wh
         const auto previous = offset;
         offset = offset + yup::Point<float> (-wheel.getDeltaX(), wheel.getDeltaY()) * 20.0f;
         clampOffset (previous);
+        pauseCritterFollow();
         if (interaction == Interaction::idle)
             setTooltipPort (portAt (e.getPosition()), e.getPosition());  // the port now under the pointer
     }
@@ -1351,8 +1374,17 @@ bool Canvas::keyUp (const yup::KeyPress& key, const yup::Point<float>&)
 // the renderer draws the surface, cords, faces, terminals, key caps and feedback.
 void Canvas::syncBiome()
 {
+    // Step 7E: the animal (and the food still out) carries over to the next biome where it was,
+    // when it showed on (or just off) this canvas
+    std::optional<CritterSnapshot> handoff;
+    if (! previewBiome.has_value() && biomeRenderer != nullptr)
+        if (auto snap = biomeRenderer->critterSnapshot();
+            snap.has_value() && getLocalBounds().enlarged (24.0f).contains (canvasToScreen ({ snap->position.x, snap->position.y })))
+            handoff = snap;
     biomeId = shownBiome();
     biomeRenderer = biomeId == biome::Id::pd ? nullptr : createCanvasBiome (biomeId);
+    if (handoff.has_value() && biomeRenderer != nullptr)
+        biomeRenderer->placeCritterAt (*handoff);
     hudFont.reset();
     boxLayouts.clear();
     geometryDirty = true;
@@ -1381,14 +1413,59 @@ void Canvas::tickBiomeAnimation()
     const double dt = first ? 0.0 : std::clamp ((now - biomeAnimLastMs) * 0.001, 0.0, 0.1);
     biomeAnimLastMs = now;
     biomeAnimTime = std::fmod (biomeAnimTime + dt, 3600.0);
+
+    // Step 7E: at the deepest zoom the view follows the animal once it shows, keeping it inside
+    // safe margins (critically damped; not clamped to the content, so it may walk off the patch)
+    bool following = false;
+    if (zoom < 3.99f || previewBiome.has_value() || interaction != Interaction::idle)
+    {
+        critterFollowActive = false;
+        critterFollowVel = {};
+    }
+    else if (now >= manualScrollUntilMs && biomeRenderer != nullptr && getWidth() > 40.0f && getHeight() > 40.0f)
+    {
+        if (const auto snap = biomeRenderer->critterSnapshot(); snap.has_value())
+        {
+            const auto sp = canvasToScreen ({ snap->position.x, snap->position.y });
+            critterFollowActive = critterFollowActive || getLocalBounds().contains (sp);
+            if (critterFollowActive)
+            {
+                const float w = getWidth(), h = getHeight();
+                const float mx = std::min (std::clamp (0.20f * w, 48.0f, 140.0f), 0.5f * w);
+                const float my = std::min (std::clamp (0.20f * h, 48.0f, 140.0f), 0.5f * h);
+                const auto overflow = [] (float p, float lo, float hi) { return p < lo ? lo - p : (p > hi ? hi - p : 0.0f); };
+                const float dx = overflow (sp.getX(), mx, w - mx), dy = overflow (sp.getY(), my, h - my);
+                CordPoint vel { critterFollowVel.getX(), critterFollowVel.getY() };
+                const auto next = ecology::stepCriticallyDamped ({ offset.getX(), offset.getY() }, { offset.getX() + dx, offset.getY() + dy }, vel, 7.0f,
+                                                                 static_cast<float> (std::clamp (dt, 0.0, 0.05)));
+                offset = { next.x, next.y };
+                critterFollowVel = { vel.x, vel.y };
+                following = std::hypot (dx, dy) > 0.25f || std::hypot (vel.x, vel.y) > 0.5f;
+            }
+        }
+        else
+        {
+            critterFollowActive = false;
+            critterFollowVel = {};
+        }
+    }
+
     // About 30 a second: every second frame at 60 Hz. The slack is for frames that come a little
     // early (33.3 ms is exactly two of them); what else repaints in between shows the same clock.
+    // While the view follows the animal, every display frame.
     constexpr double interval = 1000.0 / 30.0, slack = 4.0;
-    if (first || now - biomeAnimPaintMs >= interval - slack)
+    if (first || following || now - biomeAnimPaintMs >= interval - slack)
     {
         biomeAnimPaintMs = now;
         repaint();
     }
+}
+
+void Canvas::pauseCritterFollow (double ms)
+{
+    critterFollowVel = {};
+    critterFollowActive = false;
+    manualScrollUntilMs = yup::Time::getMillisecondCounterHiRes() + ms;
 }
 
 void Canvas::syncBiomeIfNeeded() const

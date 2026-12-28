@@ -94,9 +94,10 @@ void paintBlade (yup::Graphics& g, const Affine& m, yup::Color c0, yup::Color c1
     g.strokePath (blade);
 }
 
-/** The tiny woodland squirrel: side view, nose right, paws at y ~ 4. */
-void paintSquirrel (const BiomeFrame& f, const Field& field, const ecology::CritterPose& pose, std::span<const ecology::CritterParticle> sparks,
-                    const Tiers& tiers, bool dark, float fade)
+/** The tiny woodland squirrel: side view, nose right, paws at y ~ 4. Step 7E: bounding to food,
+    nibbling it from its forepaws, rising to sniff a box edge, tapping a vine. */
+void paintSquirrel (const BiomeFrame& f, const Field& field, const ecology::CritterPose& pose, const critterfx::Act& a, const CordGeometry& geo,
+                    const Tiers& tiers, bool dark, float fade, float m)
 {
     auto& g = f.g;
     const float alpha = fade * pose.alpha;
@@ -104,29 +105,44 @@ void paintSquirrel (const BiomeFrame& f, const Field& field, const ecology::Crit
         return;
     const float k = pose.scale, sit = pose.rest, moving = 1.0f - pose.rest;
     const CordPoint at { pose.at.x, pose.at.y + pose.bob + 0.6f * sit };
-    if (! field.sees (at.x, at.y, 16.0f * k))
+    if (! field.sees (at.x, at.y, 22.0f * k))
         return;
     const auto& book = ecology::shapes();
     const std::uint32_t fur = dark ? 0xed803fu : 0xb54b21u, sunlit = dark ? 0xffb65eu : 0xe98843u, cream = dark ? 0xfff1ccu : 0xffe5b9u;
     const std::uint32_t contour = dark ? 0xffc987u : 0x602c1bu, eye = 0x26151bu;
     const float facing = std::abs (pose.facing) < 0.05f ? (pose.facing < 0.0f ? -0.05f : 0.05f) : pose.facing;
     const Affine M = toScreen (f, at) * Affine::scaling (facing * k, k);
-    const Affine tail = M * Affine::translation (-3.0f, 2.0f) * Affine::rotation (pose.tail + pose.flick + sit * 8.0f * degrees) * Affine::translation (3.0f, -2.0f);
-    const float stride = std::sin (tau * pose.stride) * 0.85f * moving;
+    // Rising to a box edge about the planted rear paw; the head group nibbles, sniffs or looks up
+    const float rise = a.box() ? a.W * m : 0.0f;
+    const Affine B = M * Affine::translation (-2.4f, 3.7f) * Affine::scaling (1.0f, 1.0f + 0.32f * rise) * Affine::translation (2.4f, -3.7f);
+    const float J = a.eating() ? a.J * a.We * m : 0.0f;
+    CordPoint headOff { 0.9f * J, 0.65f * J };
+    if (rise > 0.0f)
+        headOff = { 0.8f * (0.5f + 0.5f * std::cos (tau * 6.0f * a.p)) * rise, -1.7f * rise };
+    const Affine H = B * Affine::translation (headOff.x, headOff.y);
+    const Affine tail = B * Affine::translation (-3.0f, 2.0f) * Affine::rotation (pose.tail + pose.flick + sit * 8.0f * degrees + 24.0f * degrees * rise)
+                      * Affine::translation (3.0f, -2.0f);
+    const float stride = std::sin (tau * pose.stride) * (a.sprinting() ? 1.5f : 0.85f) * moving;
+    const float swept = a.sprinting() ? -17.0f * degrees * a.run * m : 0.0f;  // ears back on a sprint
+    CordPoint front { 3.1f + stride, 3.45f };
+    if (a.eating())
+        front = { front.x + (7.3f - front.x) * a.We, front.y + (1.3f + 0.5f * J - front.y) * a.We };
+    else if (rise > 0.0f)
+        front = { front.x + (4.0f - front.x) * a.W, front.y + (1.0f - front.y) * a.W };
 
     const auto saved = g.saveState();
     g.setOpacity (g.getOpacity() * alpha);
     yup::Path tailPath, body, feet, belly, head, ears, cheek;
     addShape (tailPath, book.tail, tail);
-    addCircle (body, M * Affine::translation (-0.6f, 0.45f) * Affine::scaling (4.5f, 3.35f));
-    addCircle (body, M * Affine::translation (-2.6f, 1.45f) * Affine::scaling (2.5f, 2.35f));
+    addCircle (body, B * Affine::translation (-0.6f, 0.45f) * Affine::scaling (4.5f, 3.35f));
+    addCircle (body, B * Affine::translation (-2.6f, 1.45f) * Affine::scaling (2.5f, 2.35f));
     addCircle (feet, M * Affine::translation (-2.4f - stride, 3.7f) * Affine::scaling (1.6f, 0.64f));
-    addCircle (feet, M * Affine::translation (3.1f + stride, 3.45f) * Affine::scaling (1.6f, 0.64f));
-    addCircle (belly, M * Affine::translation (0.65f, 1.25f) * Affine::scaling (2.9f, 2.35f));
-    addShape (head, book.head, M);
-    addShape (ears, book.ear, M);
-    addShape (ears, book.ear, M * Affine::translation (2.1f, 0.0f));
-    addCircle (cheek, M * Affine::translation (5.6f, 0.0f) * Affine::scaling (1.77f, 0.83f));
+    addCircle (feet, (a.eating() || rise > 0.0f ? B : M) * Affine::translation (front.x, front.y) * Affine::scaling (1.6f, 0.64f));
+    addCircle (belly, B * Affine::translation (0.65f, 1.25f) * Affine::scaling (2.9f, 2.35f));
+    addShape (head, book.head, H);
+    addShape (ears, book.ear, H * Affine::translation (2.8f, -3.5f) * Affine::rotation (swept) * Affine::translation (-2.8f, 3.5f));
+    addShape (ears, book.ear, H * Affine::translation (4.9f, -3.5f) * Affine::rotation (swept) * Affine::translation (-2.8f, 3.5f));
+    addCircle (cheek, H * Affine::translation (5.6f, 0.0f) * Affine::scaling (1.77f, 0.83f * (1.0f + 0.32f * J)));
 
     // The silhouette: a doubled contour under the fills leaves its outer half
     const float line = std::max (0.5f / std::max (0.5f, f.displayScale), 0.55f * f.zoom);
@@ -163,7 +179,7 @@ void paintSquirrel (const BiomeFrame& f, const Field& field, const ecology::Crit
     g.fillPath (cheek);
     // Eye, its glint and the nose
     const float unit = k * f.zoom;
-    const auto e = M (5.35f, -1.94f), glint = M (5.13f, -2.17f), nose = M (8.35f, -0.69f);
+    const auto e = H (5.35f, -1.94f), glint = H (5.13f, -2.17f), nose = H (8.35f, -0.69f);
     g.setFillColor (rgb (eye));
     g.fillEllipse (e.x - 0.86f * unit, e.y - 0.86f * unit, 1.72f * unit, 1.72f * unit);
     g.fillEllipse (nose.x - 0.44f * unit, nose.y - 0.44f * unit, 0.88f * unit, 0.88f * unit);
@@ -174,36 +190,43 @@ void paintSquirrel (const BiomeFrame& f, const Field& field, const ecology::Crit
         yup::Path whiskers;
         for (const auto end : { CordPoint { 9.0f, -0.15f }, CordPoint { 9.0f, 0.75f } })
         {
-            whiskers.moveTo (point (M (7.0f, 0.0f)));
-            whiskers.lineTo (point (M (end)));
+            whiskers.moveTo (point (H (7.0f, 0.0f)));
+            whiskers.lineTo (point (H (end)));
         }
         g.setStrokeColor (rgb (contour, tiers.f2));
         g.setStrokeWidth (std::max (line * 0.5f, 0.26f * f.zoom));
         g.strokePath (whiskers);
     }
+    // Tapping a vine: a foreleg reaching from the shoulder to the cable's edge, sliding along it
+    if (a.cable() && a.W * a.b > 0.01f)
+    {
+        constexpr float c = ecology::inspectCableMargin;
+        const float t = 1.5f * a.w;
+        CordPoint target = critterfx::alongCable (geo, pose, t, c);
+        target = { target.x + a.U.x * 1.2f * m * std::sin (tau * 3.0f * a.p), target.y + a.U.y * 1.2f * m * std::sin (tau * 3.0f * a.p) };
+        const auto shoulder = point (B (3.5f, 1.5f)), tap = f.project (target);
+        const float reach = a.b * a.W;
+        const auto paw = shoulder + (tap - shoulder) * reach;
+        yup::Path leg, pawPath;
+        leg.moveTo (shoulder);
+        leg.lineTo (paw);
+        auto along = paw - shoulder;
+        const float len = std::hypot (along.getX(), along.getY());
+        along = len > 1.0e-3f ? along / len : yup::Point<float> (facing < 0.0f ? -1.0f : 1.0f, 0.0f);
+        addTurnedEllipse (pawPath, paw, 1.4f * unit, 0.7f * unit, along);
+        g.setStrokeCap (yup::StrokeCap::Round);
+        g.setStrokeColor (rgb (contour, std::min (1.0f, 3.0f * reach)));
+        g.setStrokeWidth (1.4f * unit + 2.0f * line);
+        g.strokePath (leg);
+        g.strokePath (pawPath);
+        g.setStrokeColor (rgb (fur, std::min (1.0f, 3.0f * reach)));
+        g.setStrokeWidth (1.4f * unit);
+        g.strokePath (leg);
+        g.setFillColor (rgb (fur, std::min (1.0f, 3.0f * reach)));
+        g.fillPath (pawPath);
+    }
     g.setStrokeCap (yup::StrokeCap::Butt);
     g.setStrokeJoin (yup::StrokeJoin::Miter);
-
-    // Gold four-point sparks from a boop
-    AlphaBatch stars;
-    for (const auto& p : sparks)
-    {
-        auto* path = stars.at (p.alpha);
-        if (path == nullptr)
-            continue;
-        const auto c = f.project (p.at);
-        const float r = p.radius * f.zoom * 1.4f, w = 0.32f * r;
-        path->moveTo (c.getX(), c.getY() - r);
-        path->lineTo (c.getX() + w, c.getY() - w);
-        path->lineTo (c.getX() + r, c.getY());
-        path->lineTo (c.getX() + w, c.getY() + w);
-        path->lineTo (c.getX(), c.getY() + r);
-        path->lineTo (c.getX() - w, c.getY() + w);
-        path->lineTo (c.getX() - r, c.getY());
-        path->lineTo (c.getX() - w, c.getY() - w);
-        path->closeSubPath();
-    }
-    stars.fill (g, dark ? 0xffe384u : 0xbf7812u);
 }
 } // namespace
 
@@ -479,10 +502,17 @@ void MossgroveBiome::paintBackgroundLife (const BiomeFrame& f, const CordGeometr
 {
     auto& g = f.g;
     const bool dark = isDark();
-    // The squirrel and its sparks, then the leaves fluttering down past it
-    if (const auto* pose = stepCritter (f, geo, field, ecology::CritterKind::squirrel, tiers))
-        paintSquirrel (f, field, *pose, critterParticles(), tiers, dark, critterFade (f));
-    if (tiers.f1 <= 0.0f)
+    // Its acorns, the squirrel's stars and crumbs, the squirrel; then the leaves fluttering down past it
+    constexpr auto kind = ecology::CritterKind::squirrel;
+    const auto* pose = stepCritter (f, geo, field, kind, tiers);
+    paintCritterFoods (f, field, kind);
+    if (pose != nullptr)
+    {
+        const std::uint32_t gold = dark ? 0xffe384u : 0xbf7812u;
+        paintCritterParticles (f, field, kind, gold, gold, critterFade (f) * pose->alpha);
+        paintSquirrel (f, field, *pose, critterAct (kind, clock), geo, tiers, dark, critterFade (f), clock.motion);
+    }
+    if (f.visuals || tiers.f1 <= 0.0f)
         return;
     const auto c = mossColours (dark);
     const auto& book = ecology::shapes();

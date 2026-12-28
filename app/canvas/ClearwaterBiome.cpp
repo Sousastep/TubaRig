@@ -149,8 +149,8 @@ void addMapped (yup::Path& p, const ecology::Shape& shape, const KoiFrame& k, co
 }
 
 /** The tiny sunlit koi: spine-bent pearl body, coral saddle, gold flank, fins and a forked tail. */
-void paintKoi (const BiomeFrame& f, const Field& field, const ecology::CritterPose& pose, std::span<const ecology::CritterParticle> bubbles,
-               const Tiers& tiers, const WaterColours& c, float fade, double t)
+void paintKoi (const BiomeFrame& f, const Field& field, const ecology::CritterPose& pose, const critterfx::Act& act, const Tiers& tiers,
+               const WaterColours& c, float fade, double t, float m, float glow)
 {
     auto& g = f.g;
     const float alpha = fade * pose.alpha;
@@ -159,6 +159,31 @@ void paintKoi (const BiomeFrame& f, const Field& field, const ecology::CritterPo
     const auto mid = pose.spine[4];
     const auto saved = g.saveState();
     g.setOpacity (g.getOpacity() * alpha);
+    // Each bite stirs one ring round the pellet (an overlay, under the koi)
+    if (act.eating() && act.We > 0.002f && field.sees (act.food.x, act.food.y, 10.0f))
+    {
+        const auto tune = ecology::critterTuning (ecology::CritterKind::koi);
+        const auto n = static_cast<float> (tune.bites);
+        yup::Path rings;
+        float ringAlpha = 0.0f;
+        for (int i = 0; i < tune.bites; ++i)
+        {
+            const float ei = 0.12f + 0.72f * (static_cast<float> (i) + 0.5f) / n;
+            const float u = (act.e - ei) * tune.eatSeconds / 0.5f;
+            if (u <= 0.0f || u >= 1.0f)
+                continue;
+            const auto at = f.project (act.food);
+            const float r = (2.0f + 6.0f * m * u) * f.zoom;
+            rings.addCenteredEllipse (at, r, r);
+            ringAlpha = std::max (ringAlpha, 0.48f * glow * envelope (u));
+        }
+        if (! rings.isEmpty())
+        {
+            g.setStrokeColor (rgb (c.foam, ringAlpha));
+            g.setStrokeWidth (hairline (f, 0.5f));
+            g.strokePath (rings);
+        }
+    }
     if (field.sees (mid.x, mid.y, 30.0f * pose.scale))
     {
         const auto& book = ecology::shapes();
@@ -274,9 +299,9 @@ void paintKoi (const BiomeFrame& f, const Field& field, const ecology::CritterPo
                         const float travel = 0.5f + 0.5f * std::sin (tau * static_cast<float> (std::fmod (t * 0.8 - static_cast<double> (s) / 10.0, 1.0)));
                         if (auto* path = scales.at ((0.25f + 0.35f * travel) * tiers.f2))
                         {
-                            const auto a = k.map (s, across - 0.8f), m = k.map (s + 0.8f, across), b = k.map (s, across + 0.8f);
+                            const auto a = k.map (s, across - 0.8f), apex = k.map (s + 0.8f, across), b = k.map (s, across + 0.8f);
                             path->moveTo (a);
-                            path->quadTo (b.getX(), b.getY(), m.getX(), m.getY());
+                            path->quadTo (b.getX(), b.getY(), apex.getX(), apex.getY());
                         }
                     }
                 scales.stroke (g, 0xffffffu, 0.26f * unit);
@@ -294,22 +319,21 @@ void paintKoi (const BiomeFrame& f, const Field& field, const ecology::CritterPo
             g.setFillColor (rgb (0xffffffu));
             g.fillEllipse (e.getX() - 0.36f * unit, e.getY() - 0.4f * unit, 0.42f * unit, 0.42f * unit);
         }
+        // Eating: the mouth opens at the nose with each bite, dark inside a gold lip
+        if (act.eating() && act.We > 0.002f)
+        {
+            const float J = act.J * m;
+            yup::Path mouth;
+            addTurnedEllipse (mouth, k.at[0], (0.32f + 0.65f * J) * unit, (0.65f + 0.6f * J) * unit, -k.aft[0]);
+            g.setFillColor (rgb (0x112339u, act.We));
+            g.fillPath (mouth);
+            g.setStrokeColor (rgb (c.gold, act.We));
+            g.setStrokeWidth (hairline (f, 0.35f * pose.scale));
+            g.strokePath (mouth);
+        }
         g.setStrokeCap (yup::StrokeCap::Butt);
         g.setStrokeJoin (yup::StrokeJoin::Miter);
     }
-    // Rising boop bubbles: hollow, with one pin glint
-    AlphaBatch rims, pins;
-    for (const auto& b : bubbles)
-    {
-        const auto at = f.project (b.at);
-        const float r = b.radius * f.zoom;
-        if (auto* p = rims.at (b.alpha))
-            p->addCenteredEllipse (at, r, r);
-        if (auto* p = pins.at (b.alpha))
-            p->addCenteredEllipse (at.getX() - 0.35f * r, at.getY() - 0.4f * r, 0.22f * f.zoom, 0.22f * f.zoom);
-    }
-    rims.stroke (g, c.foam, hairline (f, 0.32f));
-    pins.fill (g, 0xffffffu);
 }
 } // namespace
 
@@ -532,10 +556,16 @@ void ClearwaterBiome::paintBackgroundLife (const BiomeFrame& f, const CordGeomet
 {
     auto& g = f.g;
     const auto c = waterColours (isDark());
-    // The koi and its bubbles, then falling drops and the rings they make
-    if (const auto* pose = stepCritter (f, geo, field, ecology::CritterKind::koi, tiers))
-        paintKoi (f, field, *pose, critterParticles(), tiers, c, critterFade (f), clock.t);
-    if (tiers.f1 <= 0.0f)
+    // Its pellets, the koi's bubbles and ripples, the koi; then falling drops and the rings they make
+    constexpr auto kind = ecology::CritterKind::koi;
+    const auto* pose = stepCritter (f, geo, field, kind, tiers);
+    paintCritterFoods (f, field, kind);
+    if (pose != nullptr)
+    {
+        paintCritterParticles (f, field, kind, c.foam, c.foam, critterFade (f) * pose->alpha);
+        paintKoi (f, field, *pose, critterAct (kind, clock), tiers, c, critterFade (f), clock.t, clock.motion, clock.glow);
+    }
+    if (f.visuals || tiers.f1 <= 0.0f)
         return;
     const auto canvas = toScreen (f, { 0.0f, 0.0f });
     ecology::Shape shape;

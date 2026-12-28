@@ -143,15 +143,26 @@ void paintCap (const BiomeFrame& f, const CapDraw& cap, const FungusColours& c, 
 }
 
 /** The tiny luna moth: head up, wings mirrored about x = 0. */
-void paintMoth (const BiomeFrame& f, const Field& field, const ecology::CritterPose& pose, std::span<const ecology::CritterParticle> sparks,
-                const Tiers& tiers, const FungusColours& c, float fade)
+void paintMoth (const BiomeFrame& f, const Field& field, const ecology::CritterPose& pose, const critterfx::Act& act, const Tiers& tiers,
+                const FungusColours& c, float fade, float glow)
 {
     auto& g = f.g;
     const float alpha = fade * pose.alpha;
     if (alpha <= 0.0f)
         return;
     const float k = pose.scale;
-    if (field.sees (pose.at.x, pose.at.y, 14.0f * k))
+    // Inspecting a box: a soft cyan pool cast on its edge (an overlay, under the moth)
+    if (act.box() && act.W > 0.002f)
+    {
+        const CordPoint o = act.X (0.0f, 2.0f);
+        if (field.sees (o.x, o.y, 6.0f))
+        {
+            const auto saved = g.saveState();
+            g.setOpacity (g.getOpacity() * alpha);
+            pool (g, f.project (o), 6.0f * f.zoom, rgb (c.mothCyan, 0.18f * glow * act.b * act.W));
+        }
+    }
+    if (field.sees (pose.at.x, pose.at.y, 14.0f * k) || (act.eating() && field.sees (act.food.x, act.food.y, 6.0f)))
     {
         const auto& book = ecology::shapes();
         const Affine M = toScreen (f, pose.at) * Affine::rotation (pose.bank) * Affine::scaling (k);
@@ -159,7 +170,30 @@ void paintMoth (const BiomeFrame& f, const Field& field, const ecology::CritterP
         const auto saved = g.saveState();
         g.setOpacity (g.getOpacity() * alpha);
         const auto thorax = M (0.0f, 0.0f);
-        pool (g, point (thorax), 13.0f * unit, rgb (c.mothCyan, c.aura));
+        // The thorax aura brightens on a sprint
+        pool (g, point (thorax), 13.0f * unit, rgb (c.mothCyan, c.aura + (act.sprinting() ? 0.12f * glow * act.run : 0.0f)));
+        // Drinking: a cyan proboscis from the head to the drop, a rose pulse running up it
+        if (act.eating() && act.We > 0.002f)
+        {
+            const auto headAt = point (M (0.0f, -3.6f)), drop = f.project (act.food);
+            const auto tip = headAt + (drop - headAt) * act.We;
+            auto d = tip - headAt;
+            const float len = std::hypot (d.getX(), d.getY());
+            d = len > 1.0e-3f ? d / len : yup::Point<float> (0.0f, -1.0f);
+            const auto ctrl = (headAt + tip) * 0.5f + yup::Point<float> (-d.getY(), d.getX()) * (1.3f * unit);
+            yup::Path tube;
+            tube.moveTo (headAt);
+            tube.quadTo (tip.getX(), tip.getY(), ctrl.getX(), ctrl.getY());
+            g.setStrokeCap (yup::StrokeCap::Round);
+            g.setStrokeColor (rgb (c.mothCyan, act.We));
+            g.setStrokeWidth (std::max (0.5f / std::max (0.5f, f.displayScale), 0.42f * unit));
+            g.strokePath (tube);
+            const float s = 1.0f - (act.q - std::floor (act.q)), r = 1.0f - s;
+            const auto bead = headAt * (r * r) + ctrl * (2.0f * r * s) + tip * (s * s);  // s: 1 at the drop .. 0 at the head
+            g.setFillColor (rgb (c.mothRose, act.We));
+            g.fillEllipse (bead.getX() - 0.5f * unit, bead.getY() - 0.5f * unit, unit, unit);
+            g.setStrokeCap (yup::StrokeCap::Butt);
+        }
 
         struct Wing
         {
@@ -262,17 +296,6 @@ void paintMoth (const BiomeFrame& f, const Field& field, const ecology::CritterP
         g.setStrokeCap (yup::StrokeCap::Butt);
         g.setStrokeJoin (yup::StrokeJoin::Miter);
     }
-    // Takeoff sparks, pink and cyan by turns
-    std::array<AlphaBatch, 2> dots;
-    for (const auto& p : sparks)
-        if (auto* path = dots[p.tone % 2].at (p.alpha * alpha))
-        {
-            const auto at = f.project (p.at);
-            const float r = p.radius * f.zoom;
-            path->addCenteredEllipse (at, r, r);
-        }
-    dots[0].fill (g, c.sporePink);
-    dots[1].fill (g, c.sporeCyan);
 }
 } // namespace
 
@@ -471,10 +494,16 @@ void SporeglowBiome::paintBackgroundLife (const BiomeFrame& f, const CordGeometr
 {
     auto& g = f.g;
     const auto c = fungusColours (isDark());
-    // The moth, its takeoff sparks, then caps tumbling to the floor and their spores
-    if (const auto* pose = stepCritter (f, geo, field, ecology::CritterKind::moth, tiers))
-        paintMoth (f, field, *pose, critterParticles(), tiers, c, critterFade (f));
-    if (tiers.f1 <= 0.0f)
+    // Its nectar drops, the moth's dust, spores and stars, the moth; then caps tumbling to the floor
+    constexpr auto kind = ecology::CritterKind::moth;
+    const auto* pose = stepCritter (f, geo, field, kind, tiers);
+    paintCritterFoods (f, field, kind);
+    if (pose != nullptr)
+    {
+        paintCritterParticles (f, field, kind, c.sporePink, c.sporeCyan, critterFade (f) * pose->alpha);
+        paintMoth (f, field, *pose, critterAct (kind, clock), tiers, c, critterFade (f), clock.glow);
+    }
+    if (f.visuals || tiers.f1 <= 0.0f)
         return;
     const auto canvas = toScreen (f, { 0.0f, 0.0f });
     std::array<AlphaBatch, 2> spores;

@@ -3,6 +3,7 @@
 
 #include "app/canvas/CordGeometry.h"
 #include "app/ui/Biome.h"
+#include <array>
 #include <memory>
 #include <optional>
 #include <span>
@@ -117,6 +118,16 @@ struct OverlayState
     const CordRoute* wireRoute = nullptr;
 };
 
+/** Step 7E: where a biome's animal is and what food is still out, so a biome switch can hand
+    them to the next biome's animal (canvas units). */
+struct CritterSnapshot
+{
+    CordGeometry::Vec2 position {};
+    float heading = 0.0f;
+    std::array<CordGeometry::Vec2, 4> foods {};
+    int foodCount = 0;
+};
+
 // Canvas owns ordering, text, flashes, hit tests, live extras and tooltips.
 // Null renderer means PD. No geometry or stamp cache needed on that path.
 class CanvasBiome
@@ -142,6 +153,15 @@ public:
     virtual yup::String describe() const { return {}; }
     /** Clears per-run counters (canvas-fps measures after a settle). */
     virtual void resetStats() {}
+
+    // Step 7E: the animal, for biome-switch continuity, click-to-feed and the max-zoom follow
+    /** Where the animal was last painted; nullopt without one, when it isn't out (hidden, High
+        Contrast, zoom <= .55) or for a biome without animals. */
+    virtual std::optional<CritterSnapshot> critterSnapshot() const noexcept { return std::nullopt; }
+    /** Hands the animal (and the food still out) to this biome's animal before its first paint. */
+    virtual void placeCritterAt (const CritterSnapshot&) {}
+    /** Drops food at a canvas point at the biome clock's time; false when there is no animal. */
+    virtual bool dropCritterFood (CordGeometry::Vec2 /*canvasPos*/, double /*timeSeconds*/) { return false; }
 };
 
 std::unique_ptr<CanvasBiome> createCanvasBiome (biome::Id id);

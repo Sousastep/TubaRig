@@ -437,7 +437,7 @@ bool poseFinite (const CritterPose& p)
 
 bool particlesSane (const CritterState& st)
 {
-    if (st.particleCount < 0 || st.particleCount > 12)
+    if (st.particleCount < 0 || st.particleCount > static_cast<int> (st.particles.size()))
         return false;
     for (int k = 0; k < st.particleCount; ++k)
     {
@@ -665,5 +665,241 @@ TEST (LivingEcology, ExplorersAttenuateOnTheVisualsCanvas)
         if (st.pose.visible)
             EXPECT_TRUE (poseFinite (st.pose));
     }
+}
+
+namespace
+{
+constexpr CritterKind allKinds[] { CritterKind::squirrel, CritterKind::moth, CritterKind::koi, CritterKind::jellyfish, CritterKind::guineaPig,
+                                   CritterKind::inchworm, CritterKind::scoutRobot, CritterKind::cyberLadybug, CritterKind::surveyDrone };
+const EventSource noEvents = [] (double, double, CordRect, std::vector<WorldEvent>&) {};
+// A gap between box columns 0 and 1 and between rows 0 and 1 of Patch.
+constexpr CordPoint clearPoint { 205.0f, 100.0f };
+
+bool actionFinite (const CritterPose& p)
+{
+    return poseFinite (p) && finite (p.actionTarget) && finite (p.actionTangent) && std::isfinite (p.actionPhase) && std::isfinite (p.actionAge)
+           && std::isfinite (p.actionDuration);
+}
+} // namespace
+
+TEST (LivingEcology, SeededBiomeSwitchContinuity)
+{
+    const Patch patch;
+    for (const auto kind : allKinds)
+    {
+        auto in = patch.input (kind);
+        CritterState st;
+        seedCritter (st, clearPoint, 0.5f);
+        in.t = 24.5;
+        updateCritter (st, in, noEvents);
+        ASSERT_TRUE (st.pose.visible) << "kind " << int (kind);
+        EXPECT_LT (dist (st.pose.at, clearPoint), 2.0f) << "kind " << int (kind);
+        EXPECT_EQ (st.pose.alpha, 1.0f) << "kind " << int (kind);   // no fade blink
+        EXPECT_TRUE (actionFinite (st.pose));
+        EXPECT_TRUE (particlesSane (st));
+
+        // Smooth afterwards: no teleport across 0.1 s steps, and it moves on in the end
+        CordPoint prev = st.pose.at;
+        float farthest = 0.0f;
+        for (int i = 1; i <= 200; ++i)
+        {
+            in.t = 24.5 + 0.1 * i;
+            updateCritter (st, in, noEvents);
+            ASSERT_TRUE (actionFinite (st.pose)) << "kind " << int (kind) << " t=" << in.t;
+            ASSERT_TRUE (particlesSane (st));
+            EXPECT_EQ (st.pose.alpha, 1.0f) << "kind " << int (kind) << " t=" << in.t;
+            EXPECT_LT (dist (st.pose.at, prev), 60.0f) << "kind " << int (kind) << " t=" << in.t;
+            for (const auto& bx : patch.boxes)
+                EXPECT_FALSE (insideBox (st.pose.at, bx)) << "kind " << int (kind) << " t=" << in.t;
+            prev = st.pose.at;
+            farthest = std::max (farthest, dist (prev, clearPoint));
+        }
+        EXPECT_GT (farthest, 5.0f) << "kind " << int (kind);   // roaming resumes
+
+        // Seeded inside a box: nudged out of it
+        CritterState inBox;
+        seedCritter (inBox, { 110.0f, 57.0f }, 0.0f);
+        in.t = 24.5;
+        updateCritter (inBox, in, noEvents);
+        ASSERT_TRUE (inBox.pose.visible) << "kind " << int (kind);
+        for (const auto& bx : patch.boxes)
+            EXPECT_FALSE (insideBox (inBox.pose.at, bx)) << "kind " << int (kind);
+
+        // t = 0: a calm rest at the seeded point; unseeded stays on its own still home
+        CritterState rest, plain, plain2;
+        seedCritter (rest, clearPoint, 0.0f);
+        in.t = 0.0;
+        updateCritter (rest, in, noEvents);
+        updateCritter (plain, in, noEvents);
+        updateCritter (plain2, in, noEvents);
+        ASSERT_TRUE (rest.pose.visible);
+        EXPECT_LT (dist (rest.pose.at, clearPoint), 2.0f) << "kind " << int (kind);
+        EXPECT_EQ (rest.pose.rest, 1.0f);
+        EXPECT_EQ (rest.pose.speed, 0.0f);
+        EXPECT_EQ (rest.particleCount, 0);
+        EXPECT_EQ (plain.pose.at.x, plain2.pose.at.x);
+        EXPECT_EQ (plain.pose.at.y, plain2.pose.at.y);
+        if (isExplorer (kind))
+            EXPECT_EQ (plain.pose.at.x, plain.still.home.x);
+    }
+    CritterState bad;
+    seedCritter (bad, { std::nanf (""), 0.0f }, 0.0f);
+    EXPECT_FALSE (bad.hasSeed);
+}
+
+TEST (LivingEcology, ClickToFeedFullLifecycle)
+{
+    const Patch patch;
+    const CordPoint spots[] { { 205.0f, 100.0f }, { 205.0f, 230.0f }, { 395.0f, 100.0f }, { 395.0f, 230.0f }, { 585.0f, 100.0f } };
+    for (const auto kind : allKinds)
+        for (const double startT : { 10.0, 3599.0 })   // the second feeds across the clock wrap
+        {
+            auto in = patch.input (kind);
+            CritterState st;
+            in.t = startT;
+            updateCritter (st, in, noEvents);
+            ASSERT_TRUE (st.pose.visible) << "kind " << int (kind);
+
+            // The queue holds maxFood; one more replaces the oldest
+            for (int i = 0; i < CritterState::maxFood; ++i)
+                ASSERT_TRUE (dropCritterFood (st, spots[i], startT));
+            int active = 0;
+            for (const auto& f : st.foods)
+                active += f.active ? 1 : 0;
+            EXPECT_EQ (active, CritterState::maxFood);
+            ASSERT_TRUE (dropCritterFood (st, spots[4], startT + 0.5));
+            active = 0;
+            bool hasNew = false;
+            for (const auto& f : st.foods)
+            {
+                active += f.active ? 1 : 0;
+                hasNew = hasNew || (f.active && f.at.x == spots[4].x && f.at.y == spots[4].y);
+            }
+            EXPECT_EQ (active, CritterState::maxFood);
+            EXPECT_TRUE (hasNew);
+            EXPECT_FALSE (dropCritterFood (st, { std::nanf (""), 1.0f }, startT));
+
+            bool sprinted = false, ate = false, rampedEat = false;
+            CordPoint prev = st.pose.at;
+            double t = startT;
+            for (int i = 0; i < 2400; ++i)   // 4 minutes at 0.1 s
+            {
+                t = startT + 0.1 * i;
+                in.t = std::fmod (t, 3600.0);
+                updateCritter (st, in, noEvents);
+                const auto& p = st.pose;
+                ASSERT_TRUE (actionFinite (p)) << "kind " << int (kind) << " t=" << t;
+                ASSERT_TRUE (particlesSane (st));
+                for (int k = 0; k < CritterState::maxFood; ++k)
+                    if (st.foods[static_cast<std::size_t> (k)].active)
+                    {
+                        EXPECT_TRUE (finite (foodCentre (st, kind, k, 1.0f)));
+                        const float e = st.foods[static_cast<std::size_t> (k)].eaten;
+                        EXPECT_GE (e, 0.0f);
+                        EXPECT_LE (e, 1.0f);
+                        if (p.action == CritterAction::eatFood && e > 0.2f && e < 0.9f)
+                            rampedEat = true;
+                    }
+                sprinted = sprinted || p.action == CritterAction::sprintToFood;
+                ate = ate || p.action == CritterAction::eatFood;
+                if (p.visible)
+                {
+                    EXPECT_LT (dist (p.at, prev), 120.0f) << "kind " << int (kind) << " t=" << t;   // never teleports
+                    for (const auto& bx : patch.boxes)
+                        EXPECT_FALSE (insideBox (p.at, bx)) << "kind " << int (kind) << " t=" << t;
+                }
+                prev = p.at;
+            }
+            EXPECT_TRUE (sprinted) << "kind " << int (kind);
+            EXPECT_TRUE (ate) << "kind " << int (kind);
+            EXPECT_TRUE (rampedEat) << "kind " << int (kind);
+            for (const auto& f : st.foods)
+                EXPECT_FALSE (f.active) << "kind " << int (kind) << " start " << startT;   // all consumed
+            EXPECT_EQ (st.pose.action, CritterAction::roam) << "kind " << int (kind);
+        }
+}
+
+TEST (LivingEcology, ObjectAndCableInspections)
+{
+    const Patch patch;
+    for (const auto kind : allKinds)
+    {
+        auto in = patch.input (kind);
+        bool box = false, cable = false;
+        // Different homes (a hand-over point each) see different boxes and cables
+        for (const CordPoint seed : { CordPoint { 205.0f, 100.0f }, { 205.0f, 230.0f }, { 395.0f, 100.0f }, { 395.0f, 230.0f }, { 585.0f, 300.0f },
+                                      { 300.0f, 330.0f }, { 700.0f, 100.0f }, { 120.0f, 120.0f } })
+        {
+            CritterState st;
+            seedCritter (st, seed, 0.0f);
+            for (double t = 24.5; t <= 24.5 + 480.0 && ! (box && cable); t += 0.25)
+            {
+                in.t = t;
+                updateCritter (st, in, noEvents);
+                const auto& p = st.pose;
+                ASSERT_TRUE (actionFinite (p)) << "kind " << int (kind) << " t=" << t;
+                ASSERT_TRUE (particlesSane (st));
+                if (p.action != CritterAction::inspectBox && p.action != CritterAction::inspectCable)
+                    continue;
+                EXPECT_NEAR (std::hypot (p.actionTangent.x, p.actionTangent.y), 1.0f, 1.0e-3f) << "kind " << int (kind) << " t=" << t;
+                EXPECT_GE (p.actionAge, 0.0f);
+                box = box || p.action == CritterAction::inspectBox;
+                cable = cable || p.action == CritterAction::inspectCable;
+            }
+            if (box && cable)
+                break;
+        }
+        EXPECT_TRUE (box) << "kind " << int (kind);
+        EXPECT_TRUE (cable) << "kind " << int (kind);
+    }
+}
+
+TEST (LivingEcology, CriticallyDampedSpring)
+{
+    for (const CordPoint target : { CordPoint { 100.0f, 0.0f }, CordPoint { 60.0f, -40.0f } })
+    {
+        CordPoint pos { 0.0f, 0.0f }, vel {};
+        float prev = dist (pos, target);
+        for (int i = 0; i < 300; ++i)
+        {
+            pos = stepCriticallyDamped (pos, target, vel, 8.0f, 1.0f / 60.0f);
+            ASSERT_TRUE (finite (pos) && finite (vel));
+            const float d = dist (pos, target);
+            EXPECT_LE (d, prev + 1.0e-4f);   // monotonic, so no overshoot
+            // Never crosses the target along the start direction
+            EXPECT_GE (pos.x * target.x + pos.y * target.y, -1.0e-3f);
+            EXPECT_LE (pos.x * target.x + pos.y * target.y, target.x * target.x + target.y * target.y + 1.0e-2f);
+            prev = d;
+        }
+        EXPECT_LT (prev, 0.01f);
+    }
+
+    const CordPoint start { 3.0f, 4.0f }, target { 10.0f, -2.0f };
+    for (const float dt : { 0.0f, 1.0e-9f, 1.0e-4f, 1.0e6f, -1.0f, std::numeric_limits<float>::infinity(), std::nanf ("") })
+    {
+        CordPoint vel { 1.0f, 1.0f };
+        const auto out = stepCriticallyDamped (start, target, vel, 6.0f, dt);
+        EXPECT_TRUE (finite (out) && finite (vel)) << "dt " << dt;
+        EXPECT_LE (dist (out, target), dist (start, target) + 1.0e-3f) << "dt " << dt;
+    }
+    {
+        CordPoint vel {};
+        EXPECT_LT (dist (stepCriticallyDamped (start, target, vel, 6.0f, 1.0e6f), target), 1.0e-3f);   // huge dt lands on it
+    }
+    for (const float omega : { 0.0f, -3.0f, std::nanf (""), std::numeric_limits<float>::infinity() })
+    {
+        CordPoint vel {};
+        const auto out = stepCriticallyDamped (start, target, vel, omega, 0.1f);
+        EXPECT_TRUE (finite (out) && finite (vel)) << "omega " << omega;
+        EXPECT_EQ (out.x, start.x);
+        EXPECT_EQ (out.y, start.y);
+    }
+    CordPoint vel { 2.0f, 2.0f };
+    const float nan = std::nanf ("");
+    EXPECT_TRUE (finite (stepCriticallyDamped ({ nan, 0.0f }, target, vel, 6.0f, 0.1f)));
+    EXPECT_TRUE (finite (vel));
+    vel = { nan, 0.0f };
+    EXPECT_TRUE (finite (stepCriticallyDamped (start, target, vel, 6.0f, 0.1f)));
+    EXPECT_TRUE (finite (vel));
 }
 } // namespace tubarig

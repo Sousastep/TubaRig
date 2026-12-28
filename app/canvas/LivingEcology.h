@@ -345,6 +345,29 @@ struct CritterParticle
     std::uint8_t tone = 0;  // alternating colours
 };
 
+/** Step 7E (build/biome-evidence/step7e-critters-interactive/step7e-codex-spec.md): what an animal is
+    busy with. roam: its ordinary minute (strolls, rests, ornament encounters). */
+enum class CritterAction : std::uint8_t { roam, inspectBox, inspectCable, sprintToFood, eatFood };
+
+/** Each kind's interactive numbers (spec §3, §4, §5). */
+struct CritterTuning
+{
+    float dash;            // sprint speed, x traitsOf (kind).chase
+    float standOff;        // d: the sprint stops k d before the food
+    float period;          // P: seconds per sprint gait cycle
+    float eatSeconds;      // how long a meal lasts
+    int bites;             // n
+    int eatBurst;          // particles per bite
+    float trailInterval, trailLife;  // one trail particle per interval while sprinting
+    float boxStandOff, cableStandOff; // d of inspectBox / inspectCable (canvas units, not scaled)
+};
+CritterTuning critterTuning (CritterKind) noexcept;
+
+/** How long a box or cable inspection holds (seconds). */
+inline constexpr double inspectionHold = 2.4;
+/** A cable inspection's travelling marks sit this far off the cable's centre (half width + .8). */
+inline constexpr float inspectCableMargin = 2.6f;
+
 struct CritterPose
 {
     bool visible = false;
@@ -366,6 +389,16 @@ struct CritterPose
     float pulse = 0.0f, arch = 0.0f, hop = 0.0f, wingOpen = 0.0f, lookAngle = 0.0f, blink = 0.0f;
     float scanPhase = -1.0f;  // 0 .. 1 through a scan, else -1
     float attention = 0.0f;   // W: how strongly it attends to its landmark (0 outside a visit)
+    // Step 7E, reset each sample
+    CritterAction action = CritterAction::roam;
+    float actionPhase = 0.0f;      // 0 .. 1: sprint progress, food.eaten while eating, p through an inspection
+    float actionAge = 0.0f;        // seconds into the action
+    float actionDuration = 0.0f;   // its whole length when known
+    CordPoint actionTarget {};     // the food's centre, the inspected box edge point or cable point
+    CordPoint actionTangent { 1.0f, 0.0f };  // to the food (D), the box edge's outward normal, the cable's tangent
+    int actionCordIndex = -1;      // inspectCable: the run (so a painter may resample Y (t, n))
+    float actionCordDist = 0.0f;   // inspectCable: arc distance of T on that run
+    float actionCordSide = 1.0f;   // inspectCable: +1 / -1, the side of the run's left normal it is on
 };
 
 /** The koi's spine stations (drawing units aft of the nose) and half widths. */
@@ -403,6 +436,28 @@ struct CritterPlan
     double visitStart = -1.0, visitEnd = -1.0;
     bool visitLandmark = false, visitScan = false;
     std::vector<CordRect> obstacles;  // the padded boxes the plan was checked against (particle births)
+
+    /** Step 7E: up to two inspections this minute (a box edge, a cable), each at an interior stop. */
+    struct Inspection
+    {
+        CritterAction type = CritterAction::inspectBox;
+        int leg = -1;                     // the leg arriving at its viewpoint
+        double t0 = -1.0, t1 = -1.0;      // the hold (minute seconds)
+        CordPoint target {};              // T
+        CordPoint tangent { 1.0f, 0.0f }; // U: the edge's outward normal, or the cable's unit tangent
+        CordPoint viewpoint {};           // V
+        float standOff = 0.0f;            // d
+        int boxIndex = -1;                // inspectBox: the box (geometry index)
+        CordRect box {};                  // inspectBox: its bounds when planned
+        int cordIndex = -1;               // inspectCable: the run
+        float cordDist = 0.0f, cordSide = 1.0f;
+        /** inspectCable: Y (t, 0) and the side's unit normal at t = -9 .. 9 (canvas units). */
+        std::array<CordPoint, 19> along {}, normals {};
+    };
+    std::array<Inspection, 2> inspections {};
+    int inspectionCount = 0;
+    CritterKind kind = CritterKind::squirrel;  // what it was built for (inspection offsets)
+    float motion = 1.0f;
 };
 
 struct CritterState
@@ -420,8 +475,44 @@ struct CritterState
     CritterPlan plan;
 
     CritterPose pose;
-    std::array<CritterParticle, 12> particles {};
+    std::array<CritterParticle, 16> particles {};
     int particleCount = 0;
+
+    /** Step 7E: food dropped by a click, eaten nearest first. dropTime < 0: it has already landed
+        (handed over from another biome). */
+    struct FoodItem
+    {
+        bool active = false;
+        CordPoint at {};
+        double dropTime = 0.0;
+        float eaten = 0.0f;
+        bool settled = false;  // nudged clear of the boxes
+    };
+    static constexpr int maxFood = 4;
+    std::array<FoodItem, maxFood> foods {};
+
+    // The sprint to one food and the meal (absolute clock seconds; elapsed through wrapDelta)
+    std::vector<CordPoint> feedPath;
+    std::vector<float> feedArc;
+    std::vector<CordRect> feedRects;  // scratch: the boxes a sprint is checked against
+    bool feeding = false, feedRetarget = false;
+    int feedIndex = -1;
+    double feedStart = 0.0, feedArrive = 0.0, feedEatEnd = 0.0;
+    CordPoint feedStop {}, feedDir { 1.0f, 0.0f };
+    float feedLength = 0.0f, feedSpeed = 0.0f, feedRamp = 0.0f, feedHeading0 = 0.0f;
+    int feedCycles = 0;
+    float feedPeriod = 0.0f;
+    std::uint64_t feedSignature = 0;
+    bool feedFromPlan = false;  // the sprint broke off this minute's plan at feedPlanTm (the koi's trail)
+    double feedPlanTm = 0.0;
+
+    // A biome switch hands the animal over at this point (placeCritterAt)
+    bool hasSeed = false;
+    CordPoint seedPos {};
+    float seedHeading = 0.0f;
+    /** Added to the clock for planning: the minute restarts calmly where the animal was seeded or
+        finished eating. 0 otherwise (the plan is then a pure function of the time). */
+    double phaseOffset = 0.0;
     std::array<CordPoint, 24> history {};  // the koi's recent path by arc length, nose first
     int historyCount = 0;
 
@@ -455,7 +546,26 @@ float critterReach (CritterKind, float scale) noexcept;
 
 /** Moves an animal to time t: keeps or picks its home, plans its minute's stroll and encounters,
     and fills its pose and particles. Deterministic: the same patch, view and t give the same pose,
-    whatever came before (only its home persists while it stays valid and in view). */
+    whatever came before (only its home persists while it stays valid and in view), until it is
+    seeded or fed. Food preempts everything; t = 0 never touches the food. */
 void updateCritter (CritterState&, const CritterInput&, const EventSource&);
+
+/** Hands an animal over at a canvas point (a biome switch): at t = 0 it rests there; the first
+    live sample makes it home and starts a calm minute from it, with no fade. */
+void seedCritter (CritterState&, CordPoint pos, float heading) noexcept;
+
+/** Queues food at a canvas point: the first free slot, else the oldest is replaced. False when the
+    point isn't finite. timeSeconds < 0: already landed. */
+bool dropCritterFood (CritterState&, CordPoint pos, double timeSeconds) noexcept;
+
+/** Seconds since a food landed began (large when it was handed over already landed). */
+float foodAge (const CritterState::FoodItem&, double timeSeconds) noexcept;
+
+/** Where food `index` is drawn now (canvas units): where it landed, or on its way into the animal's
+    intake while it is eaten (spec §2, §4). */
+CordPoint foodCentre (const CritterState&, CritterKind, int index, float motion) noexcept;
+
+/** One exact step of a critically damped spring of angular frequency omega toward target. */
+CordPoint stepCriticallyDamped (CordPoint current, CordPoint target, CordPoint& vel, float omega, float dt) noexcept;
 
 } // namespace tubarig::ecology

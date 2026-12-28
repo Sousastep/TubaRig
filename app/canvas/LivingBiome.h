@@ -16,6 +16,7 @@
 // - Decoration emerges with the zoom (Tiers); endpoints, states, labels and cable styles never fade.
 // High Contrast paints flat, opaque, still geometry only.
 
+#include "app/canvas/BiomeCritters.h"
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
 #include "app/canvas/CrossingClip.h"
@@ -199,6 +200,9 @@ public:
     void paintOverlayFeedback (const BiomeFrame&, const OverlayState&) const override;
     yup::String describe() const override;
     void resetStats() override;
+    std::optional<CritterSnapshot> critterSnapshot() const noexcept override;
+    void placeCritterAt (const CritterSnapshot&) override;
+    bool dropCritterFood (CordGeometry::Vec2 canvasPos, double timeSeconds) override;
 
     /** The palette the drawings read (custom colour names as listed in each living .yui). */
     static yup::ThemePalette paletteFor (const biome::BiomeColors& c, bool dark);
@@ -255,8 +259,9 @@ protected:
 
     /** Which ecology grows here (seats, lifecycles, the animal). */
     virtual ecology::World world() const noexcept = 0;
-    /** The animal, what was shed, puffs and ripples: behind every cable and box. Called from
-        paintCords() before any cable, outside High Contrast and Visuals, clipped to the view. */
+    /** The animal, its food, what was shed, puffs and ripples: behind every cable and box. Called
+        from paintCords() before any cable, outside High Contrast, clipped to the view. On the
+        Visuals canvas a world paints its animal only (no shed pieces). */
     virtual void paintBackgroundLife (const BiomeFrame&, const CordGeometry&, const living::Field&, const living::Clock&, const living::Tiers&) const {}
     /** What grows on a body: after its face and rim, before states, sockets and labels. Called
         outside High Contrast once tier 1 shows (in Visuals too, where it rests). */
@@ -274,6 +279,14 @@ protected:
     {
         return { critterState.particles.data(), static_cast<std::size_t> (critterState.particleCount) };
     }
+    /** Step 7E: the food queued for the animal (inactive slots included). */
+    std::span<const ecology::CritterState::FoodItem> critterFoods() const noexcept { return critterState.foods; }
+    /** The action under way, as the painters read it (after stepCritter). */
+    critterfx::Act critterAct (ecology::CritterKind kind, const living::Clock& clock) const noexcept { return critterfx::actOf (critterState, kind, clock.motion); }
+    /** The queued food, behind the animal, under the zoom fade only; nothing at t = 0 or in High Contrast. */
+    void paintCritterFoods (const BiomeFrame&, const living::Field&, ecology::CritterKind) const;
+    /** The animal's particles in the shared glyphs (by action); alpha: the zoom fade times its own. */
+    void paintCritterParticles (const BiomeFrame&, const living::Field&, ecology::CritterKind, std::uint32_t tone0, std::uint32_t tone1, float alpha) const;
     /** The animals' zoom fade, S (.55, .75, z). */
     static float critterFade (const BiomeFrame& f) noexcept { return living::smoothstep (0.55f, 0.75f, f.zoom); }
 
@@ -328,6 +341,9 @@ private:
     mutable int shadowCount = 0;
     mutable ecology::SiteTable siteTable;
     mutable ecology::CritterState critterState;
+    mutable critterfx::Scratch critterScratch;  // the shared food and particle painters' paths
+    mutable float lastZoom = 1.0f;  // of the last paintCords (the animal's snapshot eligibility)
+    mutable bool lastHC = false;
     mutable std::unordered_map<std::uint64_t, float> clearances;  // per cable and seat, kept with the geometry
     mutable std::uint64_t clearanceSignature = 0;
     mutable std::int64_t nativeFaces = 0, stampedParts = 0, shadowShapes = 0, cordBuilds = 0;
