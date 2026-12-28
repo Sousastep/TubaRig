@@ -582,3 +582,22 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
 - In `ObjectAndCableInspections`, some homes on a sparse patch only see box or cable inspections unless varied across homes; the test seeds 8 homes to exercise both for all 9 kinds.
 - Living critters can now paint (still, without shed leaves/caps) on flagged Visuals canvases per spec; unrelated to active app mode since Visuals view runs full fidelity.
 - Deferred minor items noted during Step 3/review: inchworm sprint arch uses `5.2` (vs `5.7` in spec); koi box inspection omits the tiny secondary body wave; Codex noted Dark Gallery inchworm segment separation and Light Gallery drone beacon could be subtly crisper if revisited later.
+
+## Layer presses and SousaFX's ABXY layers — 2026-12-28
+
+Start of rebuilding SousaFX's bindings and effects from `~/Documents/SousaFX-rnbo-docs/docs/bindings.md` (checked out at an older commit on purpose).
+
+**Built.**
+- **Layer** takes a button (Gates and Indexes now connect both ways). `on_switch` press: a press stays with the bank it began in. When the layer changes before the release, each bank's `none_change` / `a_change` / `b_change` / `ab_change` decides: `keep` (on until released), `latch` (stays on; SousaFX's "perma-enable"; press again in its layer to turn it off) or `off`.
+- **MultiTap** counts to 16 and has a `decided` trigger; **Transport** has `beats_per_bar` with a `value` inlet.
+- The user's live bindings (not a factory preset) have the ABXY layers: Start = `mod_a`, Select (`back`) = `mod_b`.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards; `BellPort.ReplugReconnectsByItself` failed once under load, passed alone). The saved live bindings were ticked headless with every wired button and layer. Not tried with the real gamepad or by ear.
+
+**Try.** Hold A, press Select, let go of A, then Select: the bassline stutter stays on; tap A to stop it. Start+Select, five taps of Y: 5 beats per bar; hold Y: back to 4.
+
+**Gotchas.**
+- `latch` looks at the layer at the moment of release: if it is back to where the press began, nothing latches.
+- Not wired yet: Start+Y (power chord), Start+B (kick ducker) and Start+Select+A (octaver) need effects the rig lacks; Select+X (release feedback holds) needs the Select + right stick hold. Their Layer outlets are free, with latch set on the first three.
+- Start+X (talkback, CC 50) sends to TubaRig's virtual MIDI port, which is off until switched on in MIDI....
+- The looper lengths are now driven by bindings and start at 8 and 16 bars each launch.
