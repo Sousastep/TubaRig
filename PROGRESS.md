@@ -598,6 +598,19 @@ Start of rebuilding SousaFX's bindings and effects from `~/Documents/SousaFX-rnb
 
 **Gotchas.**
 - `latch` looks at the layer at the moment of release: if it is back to where the press began, nothing latches.
-- Not wired yet: Start+Y (power chord), Start+B (kick ducker) and Start+Select+A (octaver) need effects the rig lacks; Select+X (release feedback holds) needs the Select + right stick hold. Their Layer outlets are free, with latch set on the first three.
+- Not wired yet: Start+Y (power chord), Start+B (kick ducker) and Start+Select+A (octaver) need effects the rig lacks. Their Layer outlets are free, with latch set.
 - Start+X (talkback, CC 50) sends to TubaRig's virtual MIDI port, which is off until switched on in MIDI....
 - The looper lengths are now driven by bindings and start at 8 and 16 bars each launch.
+
+## Delay feedback holds — 2026-12-28
+
+**Built.** In the user's live bindings only (no code): pressing Select while the right stick is up (past 0.1) turns `latch7` on, which turns on Freeze and holds the feedback amount on all four Delays; Select+X (`layer3.b`) releases it. While held, the stick's flick-to-kill is blocked.
+
+**Checked.** The saved bindings, ticked headless with a Delay JB at 1/8 (140 BPM), stick at 96 %: easing or flicking the stick back, the echoes drop about 7 dB between the 1st and 28th second; released, they fade out over about 4 s. Not tried with the real gamepad or by ear.
+
+**Try.** Play with the stick up and left, press Select, let everything go: the echoes keep ringing. Select+X lets them fade.
+
+**Gotchas.**
+- Freeze alone isn't a hold: with the feedback back at 0 the echoes are gone in seconds, and turning Freeze off doesn't unlatch the Delay. The held feedback keeps it going, and dropping it is the release.
+- The held amount counts: at half stick each echo is still about 6 dB quieter.
+- The hold stays on after the echoes have died (SousaFX ended it by itself): until Select+X the stick moves no Delay's feedback.
