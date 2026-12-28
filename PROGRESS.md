@@ -619,7 +619,7 @@ Start of rebuilding SousaFX's bindings and effects from `~/Documents/SousaFX-rnb
 
 **Built.** Right-clicking a VFX Send on the Rig canvas shows the FromRig block(s) that read it on the Visuals canvas, selected and flashing (`visuals::fromRigReading`, `RigEditor::onShowFromRig`). Without one, the box's menu says so.
 
-**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards), except 6 Link tests, skipped because another Link app was on the network. New: `VisualsCanvas.AVfxSendFindsTheFromRigsThatReadIt`. The click itself wasn't tried by hand.
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards), except 6 Link tests, skipped because another Link app was on the network. New: `VisualsCanvas.AVfxSendFindsTheFromRigsThatReadIt`. Clicked by hand in a scratch copy: the right FromRig came up selected and flashing.
 
 **Try.** Right-click a VFX Send, then its FromRig to come back.
 
