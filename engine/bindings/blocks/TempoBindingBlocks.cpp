@@ -483,23 +483,28 @@ private:
 class TransportBlock final : public BindingBlock
 {
 public:
-    TUBARIG_BINDING_INFO ("Transport", { { "trigger", P::trigger } }, {},
-                          { { "action", K::choice, "tap|play|stop|toggle_play|align_beat_1", 0, "", true } },
-                          "on a trigger: tap, play, stop or align beat 1 on the engine clock", "Tempo")
+    TUBARIG_BINDING_INFO ("Transport", { { "trigger", P::trigger }, { "value", P::index } }, {},
+                          { { "action", K::choice, "tap|play|stop|toggle_play|align_beat_1|beats_per_bar", 0, "", true } },
+                          "on a trigger: tap, play, stop, align beat 1 or set the beats per bar on the engine clock", "Tempo")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
         std::string e;
         static constexpr TempoCommand::Type types[] = { TempoCommand::Type::tap, TempoCommand::Type::play, TempoCommand::Type::stop,
-                                                        TempoCommand::Type::togglePlay, TempoCommand::Type::alignBeatOne };
-        c.num[0] = static_cast<float> (types[choice (s, "action", { "tap", "play", "stop", "toggle_play", "align_beat_1" }, "tap", e)]);
+                                                        TempoCommand::Type::togglePlay, TempoCommand::Type::alignBeatOne, TempoCommand::Type::setBeatsPerBar };
+        c.num[0] = static_cast<float> (types[choice (s, "action", { "tap", "play", "stop", "toggle_play", "align_beat_1", "beats_per_bar" }, "tap", e)]);
         return e;
     }
 
     void tick (const BlockConfig& c, const Signal* const* in, Signal*, const TickContext& ctx) noexcept override
     {
-        if (in[0]->on())
-            ctx.sendTempo ({ static_cast<TempoCommand::Type> (static_cast<int> (c.num[0])), 0.0 });
+        if (! in[0]->on())
+            return;
+        const auto type = static_cast<TempoCommand::Type> (static_cast<int> (c.num[0]));
+        const int value = in[1]->index();
+        if (type == TempoCommand::Type::setBeatsPerBar && (value < minBeatsPerBar || value > maxBeatsPerBar))
+            return;  // unwired reads 0
+        ctx.sendTempo ({ type, static_cast<double> (value) });
     }
 };
 

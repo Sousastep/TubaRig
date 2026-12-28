@@ -203,6 +203,33 @@ TEST (MultiTapBinding, CountsOneToFourTaps)
         }
 }
 
+TEST (MultiTapBinding, DecidedFiresWithEachCountUpToSixteen)
+{
+    Harness h;
+    h.add ("a", "Button");
+    h.add ("mt", "MultiTap", { { "max_taps", "16" }, { "min_taps", "3" }, { "default_value", "4" } });
+    h.wire ("a", 0, "mt", 0);
+    h.compile();
+    int decided = 0;
+    const auto ticks = [&] (int n) { for (int i = 0; i < n; ++i) { h.tick(); decided += h.on ("mt", 7) ? 1 : 0; } };
+    const auto taps = [&] (int n) { for (int i = 0; i < n; ++i) { h.hold (B::south, true); ticks (10); h.hold (B::south, false); ticks (10); } ticks (600); };
+    ticks (10);
+    EXPECT_EQ (decided, 0);
+    taps (7);
+    EXPECT_EQ (h.out ("mt", 5), 7.0f);
+    EXPECT_EQ (decided, 1);
+    taps (2);  // too few
+    EXPECT_EQ (h.out ("mt", 5), 7.0f);
+    EXPECT_EQ (decided, 1);
+    taps (16);
+    EXPECT_EQ (h.out ("mt", 5), 16.0f);
+    EXPECT_EQ (decided, 2);
+    h.hold (B::south, true);
+    ticks (600);
+    EXPECT_EQ (h.out ("mt", 5), 4.0f);
+    EXPECT_EQ (decided, 3);
+}
+
 TEST (MultiTapBinding, MaxAnswersAtOnceAndMinIgnoresFewer)
 {
     Taps t ({ { "max_taps", "2" }, { "min_taps", "2" }, { "offset", "-1" } });

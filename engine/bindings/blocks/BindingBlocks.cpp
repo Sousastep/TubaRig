@@ -439,7 +439,7 @@ private:
 
 /** Counts quick presses of one Gate. Each press restarts the `window_ms` wait; when it runs out (or
     at once on reaching `max_taps`) the taps are decided: tap1..tap4 fire, `count` becomes taps +
-    `offset` and keeps it. Fewer than `min_taps`: nothing. A first press held for `hold_ms` (0 = off)
+    `offset` and keeps it, and `decided` fires (also on a hold). Fewer than `min_taps`: nothing. A first press held for `hold_ms` (0 = off)
     is a hold instead: `hold` fires and `count` goes back to `default_value`; until it is released
     or becomes a hold, it isn't decided. The first tick only looks. */
 class MultiTapBlock final : public BindingBlock
@@ -447,7 +447,7 @@ class MultiTapBlock final : public BindingBlock
 public:
     TUBARIG_BINDING_INFO ("MultiTap", { { "gate", P::gate } },
                           { { "tap1", P::trigger }, { "tap2", P::trigger }, { "tap3", P::trigger }, { "tap4", P::trigger },
-                            { "hold", P::trigger }, { "count", P::index }, { "live", P::index } },
+                            { "hold", P::trigger }, { "count", P::index }, { "live", P::index }, { "decided", P::trigger } },
                           { { "window_ms", SettingSpec::Kind::number, "", 300.0f }, { "max_taps", SettingSpec::Kind::number, "", 3.0f },
                             { "min_taps", SettingSpec::Kind::number, "", 1.0f }, { "offset", SettingSpec::Kind::number, "", 0.0f },
                             { "hold_ms", SettingSpec::Kind::number, "", 500.0f }, { "default_value", SettingSpec::Kind::number, "", 0.0f } },
@@ -456,7 +456,7 @@ public:
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
         c.num[0] = std::clamp (s.num ("window_ms", 300.0f), 1.0f, 5000.0f) * 0.001f;
-        c.num[1] = std::clamp (std::round (s.num ("max_taps", 3.0f)), 1.0f, 8.0f);
+        c.num[1] = std::clamp (std::round (s.num ("max_taps", 3.0f)), 1.0f, 16.0f);
         c.num[2] = std::clamp (std::round (s.num ("min_taps", 1.0f)), 1.0f, c.num[1]);
         c.num[3] = std::round (s.num ("offset", 0.0f));
         c.num[4] = std::clamp (s.num ("hold_ms", 500.0f), 0.0f, 60000.0f) * 0.001f;
@@ -471,6 +471,7 @@ public:
             value = c.num[5], was = down, started = true;
         for (int i = 0; i < 5; ++i)
             out[i].x = 0.0f;
+        out[7].x = 0.0f;
 
         since += ctx.dt;
         if (down && ! was)
@@ -481,13 +482,14 @@ public:
         if (taps == 1 && down && c.num[4] > 0.0f)
         {
             if (since >= c.num[4])
-                out[4].x = 1.0f, value = c.num[5], taps = 0;
+                out[4].x = out[7].x = 1.0f, value = c.num[5], taps = 0;
         }
         else if (taps > 0 && (taps >= static_cast<int> (c.num[1]) || since >= c.num[0]))
         {
             if (taps >= static_cast<int> (c.num[2]))
             {
                 value = static_cast<float> (taps) + c.num[3];
+                out[7].x = 1.0f;
                 if (taps <= 4)
                     out[taps - 1].x = 1.0f;
             }
@@ -738,37 +740,88 @@ public:
     }
 };
 
-/** Routes an Index to one of four outputs by two held modifiers: `none`, `a` (mod_a only),
-    `b` (mod_b only), `ab` (both). Unwired mod_b = a two-way shift. `on_switch` zero (default):
-    the outputs not selected read 0 (a released D-pad, so nothing stays pressed in a bank you
-    left); hold: they keep their last value. */
+/** Routes an Index (a D-pad direction) or a Gate (a button) to one of four outputs by two held
+    modifiers: `none`, `a` (mod_a only), `b` (mod_b only), `ab` (both). Unwired mod_b = a two-way
+    shift. `on_switch` says what a modifier does while `in` is held:
+      zero (default): the held value moves to the new bank, the old one reads 0;
+      hold: it moves to the new bank, the old one keeps its last value;
+      press: a press belongs to the bank it began in, and no other bank ever sees it. Each bank's
+      `*_change` then says what a layer change before the release does to it:
+        keep: nothing, it follows `in` until the release;
+        latch: released in another layer, it stays on (SousaFX's "perma-enable"); pressing and
+        releasing it in its own layer turns it off;
+        off: it goes to 0 at once, and stays there until the next press. */
 class LayerBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("Layer", { { "in", P::index }, { "mod_a", P::gate }, { "mod_b", P::gate } },
                           { { "none", P::index }, { "a", P::index }, { "b", P::index }, { "ab", P::index } },
-                          { { "on_switch", SettingSpec::Kind::choice, "zero|hold", 0, "", false } },
-                          "routes an index to one of four banks by two held modifiers", "Logic")
+                          { { "on_switch", SettingSpec::Kind::choice, "zero|hold|press", 0, "", false },
+                            { "none_change", SettingSpec::Kind::choice, "keep|latch|off" },
+                            { "a_change", SettingSpec::Kind::choice, "keep|latch|off" },
+                            { "b_change", SettingSpec::Kind::choice, "keep|latch|off" },
+                            { "ab_change", SettingSpec::Kind::choice, "keep|latch|off" } },
+                          "routes a button or an index to one of four banks by two held modifiers", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
         std::string e;
-        c.num[0] = static_cast<float> (choice (s, "on_switch", { "zero", "hold" }, "zero", e));
+        c.num[0] = static_cast<float> (choice (s, "on_switch", { "zero", "hold", "press" }, "zero", e));
+        const char* keys[] = { "none_change", "a_change", "b_change", "ab_change" };
+        for (std::size_t i = 0; i < 4; ++i)
+            c.num[1 + i] = static_cast<float> (choice (s, keys[i], { "keep", "latch", "off" }, "keep", e));
         return e;
     }
 
     void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext&) noexcept override
     {
-        const bool holdMode = c.num[0] > 0.5f;
-        const std::size_t active = (in[1]->on() ? 1u : 0u) + (in[2]->on() ? 2u : 0u);
+        const int mode = static_cast<int> (c.num[0]);
+        const int active = (in[1]->on() ? 1 : 0) + (in[2]->on() ? 2 : 0);
         const float v = static_cast<float> (in[0]->index());
-        held[active] = v;
+        if ((mode == 2) != pressMode)
+            held = {}, owner = -1, pressMode = mode == 2;  // the setting changed: start clean
+        if (pressMode)
+        {
+            tickPress (c, active, v);
+            for (std::size_t i = 0; i < 4; ++i)
+                out[i].x = held[i];
+            return;
+        }
+        held[static_cast<std::size_t> (active)] = v;
         for (std::size_t i = 0; i < 4; ++i)
-            out[i].x = i == active ? v : (holdMode ? held[i] : 0.0f);
+            out[i].x = static_cast<int> (i) == active ? v : (mode == 1 ? held[i] : 0.0f);
     }
 
 private:
-    std::array<float, 4> held {};
+    enum Change { keep = 0, latch = 1, off = 2 };
+
+    void tickPress (const BlockConfig& c, int active, float v) noexcept
+    {
+        const auto change = [&c] (int bank) { return static_cast<int> (c.num[static_cast<std::size_t> (bank) + 1]); };
+        // Only a latch outlives its press (a bank changed from latch lets go)
+        for (int i = 0; i < 4; ++i)
+            if (i != owner && change (i) != latch)
+                held[static_cast<std::size_t> (i)] = 0.0f;
+
+        if (v != 0.0f)
+        {
+            if (owner < 0)
+                owner = active, cancelled = false;
+            cancelled = change (owner) == off && (cancelled || active != owner);
+            held[static_cast<std::size_t> (owner)] = cancelled ? 0.0f : v;
+        }
+        else if (owner >= 0)
+        {
+            if (change (owner) != latch || active == owner)
+                held[static_cast<std::size_t> (owner)] = 0.0f;
+            owner = -1;
+        }
+    }
+
+    std::array<float, 4> held {};  // press: what each bank reads; else its last value
+    int owner = -1;                // press: the bank the held press began in, -1 = released
+    bool pressMode = false;
+    bool cancelled = false;        // press, off: the layer has changed since
 };
 
 /** Passes `in` while `open` is high (or unwired). Closed, `when_closed` decides: ignore
@@ -1158,7 +1211,8 @@ const char* toString (PortType t) noexcept
 bool canConnect (PortType from, PortType to) noexcept
 {
     return from == to || (from == PortType::gate && to == PortType::value) || (from == PortType::value && to == PortType::gate)
-        || (from == PortType::trigger && to == PortType::gate) || (from == PortType::index && to == PortType::value);
+        || (from == PortType::trigger && to == PortType::gate) || (from == PortType::index && to == PortType::value)
+        || (from == PortType::gate && to == PortType::index) || (from == PortType::index && to == PortType::gate);  // a button through a Layer
 }
 
 float BindingSettings::num (const std::string& key, float fallback) const

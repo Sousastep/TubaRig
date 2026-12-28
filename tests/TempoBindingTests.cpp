@@ -477,6 +477,34 @@ TEST (TempoBindings, ControlLfoFreeShapesResetAndStateSurvivesRecompile)
 }
 
 //==============================================================================
+TEST (TempoBindings, TransportSetsBeatsPerBarFromItsValue)
+{
+    Harness h;
+    h.add ("a", "Button");
+    h.add ("mt", "MultiTap", { { "max_taps", "7" }, { "min_taps", "3" }, { "default_value", "4" } });
+    h.add ("t", "Transport", { { "action", "beats_per_bar" } });
+    h.wire ("a", 0, "mt", 0);
+    h.wire ("mt", 7, "t", 0);
+    h.wire ("mt", 5, "t", 1);
+    h.compile();
+    h.ticks (10, 64);
+    for (int i = 0; i < 5; ++i)
+    {
+        h.tap (GamepadButton::south, 64);
+        h.ticks (20, 64);
+    }
+    EXPECT_EQ (h.clock.peek (64).beatsPerBar, 4.0);
+    h.ticks (400, 64);
+    EXPECT_EQ (h.clock.peek (64).beatsPerBar, 5.0);
+
+    h.d.wires.pop_back();  // no value: nothing to set
+    h.compile();
+    h.press (GamepadButton::south, true);
+    h.ticks (600, 64);
+    EXPECT_EQ (h.clock.peek (64).beatsPerBar, 5.0);
+}
+
+//==============================================================================
 TEST (TempoBindings, TransportActionsOnSampleZero)
 {
     Harness h;

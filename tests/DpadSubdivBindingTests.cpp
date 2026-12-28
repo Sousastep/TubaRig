@@ -370,6 +370,110 @@ TEST (DpadSubdiv, LayerRoutesByModifiers)
 }
 
 //==============================================================================
+namespace
+{
+/** Button A through a Layer: Start = mod_a, Select (back) = mod_b, on_switch press. */
+struct ButtonLayer : Harness
+{
+    explicit ButtonLayer (const char* change)
+    {
+        add ("btn", "Button", { { "button", "a" } });
+        add ("start", "Button", { { "button", "start" } });
+        add ("select", "Button", { { "button", "back" } });
+        add ("layer", "Layer", { { "on_switch", "press" }, { "none_change", change }, { "a_change", change }, { "b_change", change }, { "ab_change", change } });
+        add ("either", "Logic", { { "op", "or" } });
+        wire ("btn", 0, "layer", 0);  // Gate -> Index
+        wire ("start", 0, "layer", 1);
+        wire ("select", 0, "layer", 2);
+        wire ("layer", 0, "either", 0);  // Index -> Gate
+        wire ("layer", 1, "either", 1);
+        compile();
+    }
+
+    /** Sets the three buttons, ticks, and returns the banks on, as none + 2 a + 4 b + 8 ab. */
+    int with (bool button, bool startHeld, bool selectHeld)
+    {
+        hold (B::south, button);
+        hold (B::start, startHeld);
+        hold (B::back, selectHeld);
+        tick();
+        int banks = 0;
+        for (int i = 0; i < 4; ++i)
+            banks += x ("layer", i) > 0.5f ? 1 << i : 0;
+        EXPECT_EQ (x ("either", 0) > 0.5f, (banks & 3) != 0);
+        return banks;
+    }
+};
+} // namespace
+
+TEST (DpadSubdiv, LayerPressGoesToTheBankItBeganIn)
+{
+    for (const char* change : { "keep", "latch", "off" })
+        for (int bank = 0; bank < 4; ++bank)
+        {
+            ButtonLayer h (change);
+            const bool s = (bank & 1) != 0, b = (bank & 2) != 0;
+            EXPECT_EQ (h.with (false, s, b), 0);
+            EXPECT_EQ (h.with (true, s, b), 1 << bank) << change;
+            EXPECT_EQ (h.with (true, s, b), 1 << bank) << change;
+            EXPECT_EQ (h.with (false, s, b), 0) << change;  // no layer change: momentary in every mode
+        }
+}
+
+TEST (DpadSubdiv, LayerChangeKeepLatchOff)
+{
+    // Every start bank and every other bank it can change to; the new bank never sees the press
+    for (int from = 0; from < 4; ++from)
+        for (int to = 0; to < 4; ++to)
+        {
+            if (to == from)
+                continue;
+            const bool fs = (from & 1) != 0, fb = (from & 2) != 0, ts = (to & 1) != 0, tb = (to & 2) != 0;
+            const int on = 1 << from;
+
+            ButtonLayer keep ("keep");
+            EXPECT_EQ (keep.with (true, fs, fb), on);
+            EXPECT_EQ (keep.with (true, ts, tb), on);
+            EXPECT_EQ (keep.with (false, ts, tb), 0);
+
+            ButtonLayer off ("off");
+            EXPECT_EQ (off.with (true, fs, fb), on);
+            EXPECT_EQ (off.with (true, ts, tb), 0);
+            EXPECT_EQ (off.with (true, fs, fb), 0);  // back in its layer: still off until the next press
+            EXPECT_EQ (off.with (false, fs, fb), 0);
+            EXPECT_EQ (off.with (true, fs, fb), on);
+
+            ButtonLayer latch ("latch");
+            EXPECT_EQ (latch.with (true, fs, fb), on);
+            EXPECT_EQ (latch.with (true, ts, tb), on);
+            EXPECT_EQ (latch.with (false, ts, tb), on);
+            EXPECT_EQ (latch.with (false, false, false), on);
+            EXPECT_EQ (latch.with (false, ts, tb), on);
+            EXPECT_EQ (latch.with (true, ts, tb), on | 1 << to);  // another bank's press leaves it on
+            EXPECT_EQ (latch.with (false, ts, tb), on);
+            latch.compile();  // a recompile keeps it
+            EXPECT_EQ (latch.with (false, fs, fb), on);
+            EXPECT_EQ (latch.with (true, fs, fb), on);
+            EXPECT_EQ (latch.with (false, fs, fb), 0);  // pressed and released in its own layer
+        }
+
+    ButtonLayer back ("latch");  // the layer is back by the release: not a latch
+    EXPECT_EQ (back.with (true, true, false), 2);
+    EXPECT_EQ (back.with (true, false, false), 2);
+    EXPECT_EQ (back.with (true, true, false), 2);
+    EXPECT_EQ (back.with (false, true, false), 0);
+
+    ButtonLayer changed ("latch");  // choosing another mode lets a latched bank go
+    EXPECT_EQ (changed.with (true, true, false), 2);
+    EXPECT_EQ (changed.with (false, false, false), 2);
+    for (auto& block : changed.d.blocks)
+        if (block.id == "layer")
+            block.settings.values["a_change"] = "keep";
+    changed.compile();
+    EXPECT_EQ (changed.with (false, false, false), 0);
+}
+
+//==============================================================================
 TEST (DpadSubdiv, ValueGateModes)
 {
     // The input is an AnalogTrigger (RT), the gate a Button (a)

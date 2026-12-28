@@ -106,7 +106,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | ◆ Long Press | Trigger after N ms held, plus "released before N ms" Trigger |
 | Double Press | same input twice in a row |
 | ★ Chord | N inputs within a window → Trigger/Gate; suppresses the individual presses |
-| ★ Layer (Modifier) | routes one input to one of K outputs by held modifiers (none / Start / Select / Start+Select). Built 2026-12-10: an Index to none / a / b / ab, `on_switch` zero or hold |
+| ★ Layer (Modifier) | routes one input to one of K outputs by held modifiers (none / Start / Select / Start+Select). Built 2026-12-10: an Index to none / a / b / ab, `on_switch` zero or hold. 2026-12-28: a Gate too, and `on_switch` press with keep / latch / off per bank (latch is SousaFX's "perma-enable", so it also covers Momentary/Latch) |
 
 **D. Logic & routing**
 
