@@ -10,6 +10,7 @@
 
 #include <functional>
 #include <map>
+#include <utility>
 #include <vector>
 
 namespace tubarig
@@ -38,6 +39,9 @@ namespace tubarig
     sounds, a WAV file or a folder of them chosen from disk. A folder shows which of its samples
     plays now. A file that can't be read is shown in red (the block plays a built-in sound); its
     help panel says so, and which files of a folder were left out.
+
+    A Pitch Tracker's live values follow its parameters: the note it hears (and cents), its
+    frequency, how sure it is and the level, dimmed while nothing plays.
 
     Hover help: a panel at the bottom (the rows scroll above it) shows what the hovered row
     does (its range and default too), or, over the header, what the block does and where its
@@ -108,6 +112,8 @@ private:
     void chooseFile (int slot, yup::Rectangle<float> area);
     float valueOf (const ParamSpec& spec) const;
     void refreshBound();
+    void refreshReadout();
+    float contentHeight() const;  // the rows and the live values
     void write (const ParamSpec& spec, float value, bool newTransaction);
     int rowAt (yup::Point<float> p) const;
     yup::Rectangle<float> rowBounds (int row) const;
@@ -131,6 +137,14 @@ private:
     std::string id;
     int shownRevision = -1;
     std::map<std::string, float> bound;  // param id -> the live value, for params a Target drives
+    /** A Pitch Tracker's live values: name, value. Empty for other blocks and in a candidate (it
+        isn't playing). */
+    struct Readout
+    {
+        std::vector<std::pair<yup::String, yup::String>> lines;
+        bool playing = false;
+        bool operator== (const Readout&) const = default;
+    } readout;
     float scroll = 0.0f;
     int hoverRow = -1;         // the row under the pointer (-1: none)
     bool hoverHeader = false;  // the pointer is over the block's name

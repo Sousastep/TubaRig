@@ -375,7 +375,7 @@ void RigEditor::update (bool live)
     const auto& sel = canvas.getSelection();
     inspector.show (sel.size() == 1 ? *sel.begin() : std::string());
     if (live)
-        canvas.repaint();  // meters, analysis, looper readouts
+        canvas.repaint();  // meters, onsets, looper readouts
 }
 
 void RigEditor::updateHover (bool allowed)
@@ -509,10 +509,10 @@ bool RigEditor::handleKey (const yup::KeyPress& key)
     return true;
 }
 
-void RigEditor::paintAnalysis (yup::Graphics& g, const std::string& id, yup::Rectangle<float> r)
+void RigEditor::paintOnset (yup::Graphics& g, const std::string& id, yup::Rectangle<float> r)
 {
-    // Under the Pitch Tracker box: note and cents, Hz, confidence, envelope, playing/onset
-    // (of the sound wired into it, else the engine's analysis of the tuba)
+    // Beside the Pitch Tracker box: a square that flashes on each note attack (of the sound wired
+    // into it, else the tuba). What it hears is in the Inspector.
     auto a = engine.getAnalysis();
     auto onsets = engine.getOnsetCount();
     if (const auto* m = meters.find (id); m != nullptr && m->node != nullptr)
@@ -525,27 +525,7 @@ void RigEditor::paintAnalysis (yup::Graphics& g, const std::string& id, yup::Rec
         flash.until = now + 150.0;
     }
 
-    yup::String text = "-";
-    if (a.pitchHz > 0.0f)
-    {
-        static const char* names[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
-        const double midi = 69.0 + 12.0 * std::log2 (static_cast<double> (a.pitchHz) / 440.0);
-        const int note = static_cast<int> (std::lround (midi));
-        const int cents = static_cast<int> (std::lround ((midi - note) * 100.0));
-        text = yup::String (names[((note % 12) + 12) % 12]) + yup::String (note / 12 - 1) + (cents >= 0 ? " +" : " ") + yup::String (cents)
-             + "c  " + yup::String (a.pitchHz, 1) + " Hz";
-    }
-    const float envDb = a.envelope > 1.0e-6f ? 20.0f * std::log10 (a.envelope) : -120.0f;
-    text << "\nconf " << yup::String (a.confidence, 2) << "  env " << yup::String (std::max (envDb, -99.0f), 0) << " dB";
-
     const float z = canvas.getZoom();
-    const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f * z);
-    const yup::Rectangle<float> area { r.getX(), r.getBottom() + 3.0f * z, 190.0f * z, 30.0f * z };
-    backing (g, area);
-    g.setFillColor (a.isPlaying ? ink : inactive (ink));
-    g.fillFittedText (text, font, area, yup::Justification::topLeft);
-
-    // Onset: a square that flashes on each note attack
     const float s = 8.0f * z;
     const yup::Rectangle<float> dot { r.getRight() + 12.0f * z, r.getY() + (r.getHeight() - s) * 0.5f, s, s };
     backing (g, dot);
@@ -564,7 +544,7 @@ void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectan
     if (preview != nullptr)
         return;  // a candidate isn't playing
     if (box.label == "Pitch Tracker")
-        paintAnalysis (g, box.id, r);
+        paintOnset (g, box.id, r);
     const auto* m = meters.find (box.id);
     if (m == nullptr)
         return;

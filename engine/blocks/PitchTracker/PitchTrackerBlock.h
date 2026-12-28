@@ -16,8 +16,8 @@ namespace tubarig
     - Wired (`in`), it tracks that sound with an analyser of its own.
     - Unwired, it passes on the engine-wide analysis (PLAN_EFFECTS 7b) of the first Input
       block's channel, which runs whether this block exists or not.
-    Its box shows what it hears (pitch, confidence, envelope, playing, onsets). The pitch is
-    held between notes, 0 before the first one. */
+    The Inspector shows what it hears (pitch, confidence, envelope, playing); its box flashes
+    on onsets. The pitch is held between notes, 0 before the first one. */
 class PitchTrackerBlock final : public EffectNode
 {
 public:

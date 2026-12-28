@@ -114,7 +114,7 @@ private:
     bool handleKey (const yup::KeyPress& key);
     void paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
 
-    void paintAnalysis (yup::Graphics& g, const std::string& id, yup::Rectangle<float> r);
+    void paintOnset (yup::Graphics& g, const std::string& id, yup::Rectangle<float> r);
     /** Beside a Looper box (after its meters, from xStart): its state and progress bars. */
     void paintLooperStatus (yup::Graphics& g, yup::Rectangle<float> r, const LooperStatus& status, float xStart, bool overdub);
 

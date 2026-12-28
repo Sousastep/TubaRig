@@ -112,6 +112,7 @@ void Inspector::show (const std::string& blockId)
     }
     shownRevision = session.getRevision();
     refreshBound();
+    refreshReadout();
 }
 
 void Inspector::showParam (const std::string& paramId)
@@ -260,6 +261,44 @@ void Inspector::refreshBound()
         bound = std::move (now);
         repaint();
     }
+}
+
+void Inspector::refreshReadout()
+{
+    Readout now;
+    if (const auto* e = preview == nullptr ? entry() : nullptr; e != nullptr && e->type == "Pitch Tracker")
+    {
+        // Of the sound wired into it, else the engine's analysis of the tuba
+        auto a = engine.getAnalysis();
+        auto onsets = engine.getOnsetCount();
+        if (const auto node = liveNode())
+            node->readAnalysis (a, onsets);
+
+        yup::String note ("-"), hz ("-");
+        if (a.pitchHz > 0.0f)
+        {
+            static const char* names[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+            const double midi = 69.0 + 12.0 * std::log2 (static_cast<double> (a.pitchHz) / 440.0);
+            const int nearest = static_cast<int> (std::lround (midi));
+            const int cents = static_cast<int> (std::lround ((midi - nearest) * 100.0));
+            note = yup::String (names[((nearest % 12) + 12) % 12]) + yup::String (nearest / 12 - 1) + (cents >= 0 ? " +" : " ") + yup::String (cents) + "c";
+            hz = yup::String (a.pitchHz, 1) + " Hz";
+        }
+        const float envDb = a.envelope > 1.0e-6f ? 20.0f * std::log10 (a.envelope) : -120.0f;
+        now.lines = { { "Note", note }, { "Frequency", hz }, { "Confidence", yup::String (a.confidence, 2) },
+                      { "Envelope", yup::String (std::max (envDb, -99.0f), 0) + " dB" } };
+        now.playing = a.isPlaying;
+    }
+    if (now != readout)
+    {
+        readout = std::move (now);
+        repaint();
+    }
+}
+
+float Inspector::contentHeight() const
+{
+    return (specs() != nullptr ? rowTops().back() : 0.0f) + static_cast<float> (readout.lines.size()) * rowHeight;
 }
 
 const CatalogEntry* Inspector::entry() const
@@ -565,6 +604,20 @@ void Inspector::paint (yup::Graphics& g)
             g.strokeRect (bar);
         }
 
+    // Live values, after the rows
+    float y = headerHeight + rowTops().back() - scroll;
+    for (const auto& [name, value] : readout.lines)
+    {
+        const yup::Rectangle<float> r { 10.0f, y, getWidth() - 20.0f, rowHeight };
+        y += rowHeight;
+        if (r.getY() < headerHeight || r.getY() > listBottom())
+            continue;
+        g.setFillColor (ink);
+        text::fillLine (g, name, font, r.withWidth (labelWidth - 12.0f), yup::Justification::centerLeft);
+        g.setFillColor (readout.playing ? ink : dim);
+        text::fillLine (g, value, font, r.withTrimmedLeft (labelWidth - 10.0f), yup::Justification::centerLeft);
+    }
+
     paintHelp (g, font);
 }
 
@@ -865,9 +918,7 @@ void Inspector::openValueEditor (int row)
 bool Inspector::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel)
 {
     valueEditor.close();  // its row scrolls away
-    const auto* s = specs();
-    const float content = s != nullptr ? rowTops().back() : 0.0f;
-    scroll = std::clamp (scroll - wheel.getDeltaY() * 20.0f, 0.0f, std::max (0.0f, content - (listBottom() - headerHeight)));
+    scroll = std::clamp (scroll - wheel.getDeltaY() * 20.0f, 0.0f, std::max (0.0f, contentHeight() - (listBottom() - headerHeight)));
     setHover (rowAt (e.getPosition()), hoverHeader);  // the row now under the pointer
     repaint();
     return true;
