@@ -185,6 +185,7 @@ void MechaHudBiome::syncAppearance (const BiomeFrame& f) const
 //==============================================================================
 void MechaHudBiome::paintSurface (const BiomeFrame& f, const CanvasViewport& view) const
 {
+    critter.viewport = view.bounds;  // before any early return
     syncAppearance (f);
     auto& g = f.g;
     g.setFillColor (f.colors.paper);
@@ -256,6 +257,7 @@ void MechaHudBiome::paintSurface (const BiomeFrame& f, const CanvasViewport& vie
 void MechaHudBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, const CordFeedback& fb) const
 {
     auto& g = f.g;
+    critter.paint (f, geo);  // under every cable, even with none
     const auto& runs = geo.runs();
     const auto& wires = geo.cords();
     const float z = f.zoom, s = strokeScale (z);

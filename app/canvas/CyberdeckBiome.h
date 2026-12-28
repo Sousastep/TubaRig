@@ -7,6 +7,7 @@
 // are the `CyberdeckFace` drawing of app/ui/yui/cyberdeck.yui, stamped through YuiStampCache; a
 // native copy of the same artwork paints them when YUI is unavailable or a box has > 30 ports.
 
+#include "app/canvas/BiomeCritters.h"
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
 #include "app/canvas/CrossingClip.h"
@@ -21,6 +22,8 @@ class CyberdeckBiome final : public CanvasBiome
 {
 public:
     CyberdeckBiome();
+    /** The background explorer moves on the biome clock. */
+    bool isAnimated() const noexcept override { return true; }
 
     BoxMetrics boxMetrics() const noexcept override { return { 28.0f, 14.0f, 0.0f, 2.5f, 8.0f }; }
     std::optional<BoxTypography> boxTypography() const noexcept override
@@ -52,6 +55,7 @@ private:
     void paintPortsNative (const BiomeFrame&, const BoxPaintState&, const BoxPorts&) const;
 
     std::shared_ptr<YuiStampCache> faces;
+    mutable BiomeCritterLayer critter { ecology::CritterKind::cyberLadybug };  // painted first in paintCords
     yup::Font font;
     mutable bool lastStamped = false;
     mutable std::int64_t nativeFaces = 0;

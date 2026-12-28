@@ -315,7 +315,11 @@ float dropFallRoom (const Site&, const CordGeometry::Box& owner, std::span<const
 //==============================================================================
 // The animals
 
-enum class CritterKind : std::uint8_t { squirrel, moth, koi };
+enum class CritterKind : std::uint8_t { squirrel, moth, koi, jellyfish, guineaPig, inchworm, scoutRobot, cyberLadybug, surveyDrone };
+
+/** True for the six background explorers of Step 7D (Black Tide .. Callout): they visit static
+    geometry (a crossing or a box corner), prefer cable-free homes and rest still at t = 0. */
+constexpr bool isExplorer (CritterKind k) noexcept { return static_cast<int> (k) >= static_cast<int> (CritterKind::jellyfish); }
 
 /** Something an animal may visit: a shed leaf, a mature cap, a falling cap or a splash. */
 struct WorldEvent
@@ -358,6 +362,10 @@ struct CritterPose
     bool perched = false;
     float fin = 0.0f, sweep = 0.0f, wave = 0.0f;  // koi: pectorals, tail, body wave amplitude
     std::array<CordPoint, 8> spine {};            // koi stations s = 0, 1, 3, 6, 10, 14, 17, 18 (scaled)
+    // The explorers (step7d-codex-critters-spec.md), reset each sample
+    float pulse = 0.0f, arch = 0.0f, hop = 0.0f, wingOpen = 0.0f, lookAngle = 0.0f, blink = 0.0f;
+    float scanPhase = -1.0f;  // 0 .. 1 through a scan, else -1
+    float attention = 0.0f;   // W: how strongly it attends to its landmark (0 outside a visit)
 };
 
 /** The koi's spine stations (drawing units aft of the nose) and half widths. */
@@ -370,6 +378,8 @@ struct CritterPlan
     {
         double t0, t1;  // minute seconds
         float s0, s1;   // path arc
+        float period = 0.0f;  // the inchworm: seconds per reach-arch-pull cycle (0: ramped glide)
+        int cycles = 0;
     };
     struct Encounter
     {
@@ -385,6 +395,14 @@ struct CritterPlan
     std::vector<Encounter> encounters;
     double start = 0.0;
     float length = 0.0f;
+    // The explorers' one visit: the leg arriving at it (-1 absent), what it looks at, and its span
+    // [tc, tl] (minute seconds). A gesture stop (the pig's or beetle's first ordinary stop when there
+    // is no landmark) has a span but no landmark: W stays 0 there.
+    int visitLeg = -1;
+    CordPoint visitTarget {};
+    double visitStart = -1.0, visitEnd = -1.0;
+    bool visitLandmark = false, visitScan = false;
+    std::vector<CordRect> obstacles;  // the padded boxes the plan was checked against (particle births)
 };
 
 struct CritterState
@@ -406,6 +424,16 @@ struct CritterState
     int particleCount = 0;
     std::array<CordPoint, 24> history {};  // the koi's recent path by arc length, nose first
     int historyCount = 0;
+
+    /** The explorers' still frame (t = 0): a fresh home picked for this kind, geometry, view and zoom,
+        kept apart from the live home, serial, plan and fade. */
+    struct Still
+    {
+        std::uint64_t key = 0;
+        bool valid = false, found = false;
+        CordPoint home {};
+        float heading = 0.0f;
+    } still;
 };
 
 struct CritterInput
@@ -417,6 +445,7 @@ struct CritterInput
     const CordGeometry* geo = nullptr;
     std::uint64_t signature = 0;           // geometrySignature
     bool ornaments = true;                 // shed pieces show (F1 > 0): encounters are allowed
+    float motion = 1.0f;                   // Clock::motion: .5 on the Visuals canvas
 };
 
 using EventSource = std::function<void (double from, double to, CordRect region, std::vector<WorldEvent>&)>;

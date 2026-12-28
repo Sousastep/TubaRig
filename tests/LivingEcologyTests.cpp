@@ -3,7 +3,9 @@
 #include "app/canvas/LivingEcology.cpp"
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 #include <string>
 
@@ -383,6 +385,285 @@ TEST (LivingEcology, CrittersHandleEmptyAndDegenerateViews)
         in.t = std::numeric_limits<double>::quiet_NaN();
         updateCritter (st, in, none);
         EXPECT_TRUE (finite (st.pose.at));
+    }
+}
+// ---------------------------------------------------------------------------------------------
+// The six background explorers (Step 7D): jellyfish, guineaPig, inchworm, scoutRobot, cyberLadybug, surveyDrone
+namespace
+{
+constexpr CritterKind explorerKinds[] { CritterKind::jellyfish, CritterKind::guineaPig, CritterKind::inchworm,
+                                        CritterKind::scoutRobot, CritterKind::cyberLadybug, CritterKind::surveyDrone };
+
+struct Patch
+{
+    std::vector<G::Box> boxes;
+    G geo;
+    CordRect view { 0.0f, 0.0f, 900.0f, 560.0f };
+    Patch()
+    {
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c)
+                boxes.push_back (box ("b" + std::to_string (r * 4 + c), 40.0f + 190.0f * static_cast<float> (c), 40.0f + 120.0f * static_cast<float> (r), 140.0f));
+        std::vector<G::Cord> cords;
+        for (int i = 0; i < 15; ++i)
+            cords.push_back ({ "b" + std::to_string (i), 0, "b" + std::to_string (i + 1), 0 });
+        // Long diagonals and verticals, so there are crossings to visit
+        for (const auto& [a, b] : { std::pair { 0, 13 }, { 3, 12 }, { 1, 14 }, { 2, 8 }, { 4, 11 }, { 7, 9 } })
+            cords.push_back ({ "b" + std::to_string (a), 0, "b" + std::to_string (b), 0 });
+        geo.rebuild (boxes, cords);
+    }
+    CritterInput input (CritterKind k) const
+    {
+        CritterInput in;
+        in.kind = k;
+        in.view = view;
+        in.geo = &geo;
+        in.signature = geometrySignature (geo);
+        return in;
+    }
+};
+
+bool poseFinite (const CritterPose& p)
+{
+    for (const float v : { p.at.x, p.at.y, p.alpha, p.scale, p.facing, p.heading, p.speed, p.rest, p.stride, p.bob, p.bank, p.pulse,
+                           p.arch, p.hop, p.wingOpen, p.lookAngle, p.blink, p.scanPhase, p.attention })
+        if (! std::isfinite (v))
+            return false;
+    for (const auto& s : p.spine)
+        if (! finite (s))
+            return false;
+    return true;
+}
+
+bool particlesSane (const CritterState& st)
+{
+    if (st.particleCount < 0 || st.particleCount > 12)
+        return false;
+    for (int k = 0; k < st.particleCount; ++k)
+    {
+        const auto& q = st.particles[static_cast<std::size_t> (k)];
+        if (! finite (q.at) || ! std::isfinite (q.radius) || ! std::isfinite (q.angle) || ! std::isfinite (q.alpha) || q.alpha < 0.0f || q.alpha > 1.0f)
+            return false;
+    }
+    return true;
+}
+
+float dist (CordPoint a, CordPoint b) { return std::hypot (a.x - b.x, a.y - b.y); }
+} // namespace
+
+TEST (LivingEcology, ExplorersStayFiniteClearAndMoveForFifteenMinutes)
+{
+    const Patch patch;
+    const EventSource none = [] (double, double, CordRect, std::vector<WorldEvent>&) {};
+    std::vector<double> times;
+    for (double t = 0.0; t <= 900.0; t += 2.5)
+        times.push_back (t);
+    for (int m = 1; m <= 15; ++m)
+        for (const double d : { -0.01, 0.0, 0.01 })
+            times.push_back (60.0 * m + d);
+    std::sort (times.begin(), times.end());
+
+    for (const auto kind : explorerKinds)
+    {
+        ASSERT_TRUE (isExplorer (kind));
+        CritterState st;
+        auto in = patch.input (kind);
+        int movedMinutes = 0;
+        std::set<long long> minutesMoved;
+        CordPoint prev {};
+        double prevT = 0.0;
+        bool havePrev = false;
+        float maxSpeed = 0.0f;
+        for (const double t : times)
+        {
+            in.t = t;
+            updateCritter (st, in, none);
+            const auto& p = st.pose;
+            ASSERT_TRUE (poseFinite (p)) << "kind " << int (kind) << " t=" << t;
+            ASSERT_TRUE (particlesSane (st)) << "kind " << int (kind) << " t=" << t;
+            if (! p.visible)
+            {
+                havePrev = false;
+                continue;
+            }
+            for (const auto& bx : patch.boxes)
+                EXPECT_FALSE (insideBox (p.at, bx)) << "kind " << int (kind) << " t=" << t;
+            EXPECT_LE (p.speed, 1000.0f);
+            if (havePrev && t > prevT)
+            {
+                const float d = dist (p.at, prev);
+                if (d > 0.5f)
+                    minutesMoved.insert (static_cast<long long> (t / 60.0));
+                if (t - prevT <= 0.25)   // only the dense steps around the minute boundaries
+                    maxSpeed = std::max (maxSpeed, d / static_cast<float> (t - prevT));
+            }
+            prev = p.at;
+            prevT = t;
+            havePrev = true;
+        }
+        movedMinutes = static_cast<int> (minutesMoved.size());
+        EXPECT_GT (movedMinutes, 3) << "kind " << int (kind);
+        EXPECT_LT (maxSpeed, 2000.0f) << "kind " << int (kind);   // no teleporting across a minute boundary
+    }
+}
+
+TEST (LivingEcology, ExplorersRestDeterministicallyAtTimeZero)
+{
+    const Patch patch;
+    const EventSource none = [] (double, double, CordRect, std::vector<WorldEvent>&) {};
+    for (const auto kind : explorerKinds)
+    {
+        auto in = patch.input (kind);
+        in.t = 0.0;
+        CritterState a, b;
+        updateCritter (a, in, none);
+        updateCritter (b, in, none);
+        ASSERT_TRUE (a.pose.visible) << "kind " << int (kind);
+        EXPECT_EQ (a.pose.at.x, b.pose.at.x);
+        EXPECT_EQ (a.pose.at.y, b.pose.at.y);
+        EXPECT_EQ (a.pose.at.x, a.still.home.x);
+        EXPECT_EQ (a.pose.at.y, a.still.home.y);
+        EXPECT_EQ (a.pose.rest, 1.0f);
+        EXPECT_EQ (a.pose.speed, 0.0f);
+        EXPECT_EQ (a.particleCount, 0);
+        EXPECT_EQ (a.pose.scanPhase, -1.0f);
+        EXPECT_TRUE (poseFinite (a.pose));
+        for (const auto& bx : patch.boxes)
+            EXPECT_FALSE (insideBox (a.pose.at, bx));
+
+        // After live motion, going back to 0 gives the same still frame
+        for (const double t : { 5.0, 14.0, 23.5 })
+        {
+            in.t = t;
+            updateCritter (a, in, none);
+        }
+        in.t = 0.0;
+        updateCritter (a, in, none);
+        EXPECT_EQ (a.pose.at.x, b.pose.at.x) << "kind " << int (kind);
+        EXPECT_EQ (a.pose.at.y, b.pose.at.y);
+        EXPECT_EQ (a.pose.heading, b.pose.heading);
+        EXPECT_EQ (a.pose.rest, 1.0f);
+        EXPECT_EQ (a.pose.speed, 0.0f);
+        EXPECT_EQ (a.particleCount, 0);
+        EXPECT_EQ (a.pose.scanPhase, -1.0f);
+
+        // Time 60 starts the next minute where the first began
+        CritterState c;
+        in.t = 60.0;
+        updateCritter (c, in, none);
+        ASSERT_TRUE (c.pose.visible);
+        EXPECT_LT (dist (c.pose.at, b.pose.at), 2.0f) << "kind " << int (kind);
+        EXPECT_TRUE (poseFinite (c.pose));
+    }
+}
+
+TEST (LivingEcology, SpinesOfInchwormAndJellyfishStayNearTheBody)
+{
+    const Patch patch;
+    const EventSource none = [] (double, double, CordRect, std::vector<WorldEvent>&) {};
+    for (const auto kind : { CritterKind::inchworm, CritterKind::jellyfish })
+    {
+        CritterState st;
+        auto in = patch.input (kind);
+        bool sawMoving = false, sawResting = false;
+        for (double t = 0.0; t <= 300.0; t += 0.5)
+        {
+            in.t = t;
+            updateCritter (st, in, none);
+            if (! st.pose.visible)
+                continue;
+            const float limit = 3.0f * critterReach (kind, st.pose.scale) + 20.0f;
+            for (const auto& s : st.pose.spine)
+            {
+                ASSERT_TRUE (finite (s)) << "t=" << t;
+                EXPECT_LE (dist (s, st.pose.at), limit) << "kind " << int (kind) << " t=" << t;
+            }
+            (st.pose.rest > 0.99f ? sawResting : sawMoving) = true;
+        }
+        EXPECT_TRUE (sawMoving) << "kind " << int (kind);
+        EXPECT_TRUE (sawResting) << "kind " << int (kind);
+    }
+}
+
+TEST (LivingEcology, ExplorersHandleEmptyAndDegenerateInput)
+{
+    G empty;
+    empty.rebuild ({}, {});
+    const EventSource none = [] (double, double, CordRect, std::vector<WorldEvent>&) {};
+    const float nan = std::nanf ("");
+    for (const auto kind : explorerKinds)
+    {
+        CritterInput in;
+        in.kind = kind;
+        in.geo = &empty;
+        in.signature = geometrySignature (empty);
+        for (const CordRect view : { CordRect { 0.0f, 0.0f, 800.0f, 600.0f }, CordRect { 0.0f, 0.0f, 8.0f, 8.0f } })
+        {
+            in.view = view;
+            for (const double t : { 0.0, 1.0, 59.99, 60.0, 60.01, 3599.0, std::numeric_limits<double>::quiet_NaN() })
+            {
+                CritterState st;
+                in.t = t;
+                updateCritter (st, in, none);
+                if (st.pose.visible)
+                    EXPECT_TRUE (poseFinite (st.pose)) << "kind " << int (kind) << " t=" << t;
+                EXPECT_TRUE (particlesSane (st));
+            }
+        }
+        in.view = { 0.0f, 0.0f, 800.0f, 600.0f };
+        for (const float zoom : { 0.0f, -1.0f, nan })
+        {
+            CritterState st;
+            in.zoom = zoom;
+            in.t = 12.0;
+            updateCritter (st, in, none);
+            EXPECT_FALSE (st.pose.visible) << "zoom " << zoom;
+            EXPECT_TRUE (particlesSane (st));
+        }
+        in.zoom = 1.0f;
+        in.geo = nullptr;   // no geometry at all
+        CritterState st;
+        in.t = 30.0;
+        updateCritter (st, in, none);
+        if (st.pose.visible)
+            EXPECT_TRUE (poseFinite (st.pose));
+    }
+}
+
+TEST (LivingEcology, ExplorersAttenuateOnTheVisualsCanvas)
+{
+    const Patch patch;
+    const EventSource none = [] (double, double, CordRect, std::vector<WorldEvent>&) {};
+    for (const auto kind : explorerKinds)
+    {
+        for (const float motion : { 1.0f, 0.5f })
+        {
+            CritterState st;
+            auto in = patch.input (kind);
+            in.motion = motion;
+            float peak = 0.0f;
+            for (double t = 1.0; t <= 240.0; t += 0.75)
+            {
+                in.t = t;
+                updateCritter (st, in, none);
+                ASSERT_TRUE (poseFinite (st.pose)) << "kind " << int (kind) << " motion " << motion << " t=" << t;
+                ASSERT_TRUE (particlesSane (st));
+                for (const float v : { st.pose.pulse, st.pose.arch, st.pose.hop, st.pose.bob })
+                {
+                    EXPECT_LE (std::abs (v), 64.0f);
+                    peak = std::max (peak, std::abs (v));
+                }
+            }
+            EXPECT_TRUE (std::isfinite (peak));
+        }
+        // Nonsense motion falls back to something finite
+        CritterState st;
+        auto in = patch.input (kind);
+        in.t = 31.0;
+        in.motion = std::nanf ("");
+        updateCritter (st, in, none);
+        if (st.pose.visible)
+            EXPECT_TRUE (poseFinite (st.pose));
     }
 }
 } // namespace tubarig

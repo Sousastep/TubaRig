@@ -21,7 +21,8 @@ const GlassLook& IonKilnBiome::lookOf() noexcept
         7.0f, 4.5f, 0.8f, 10.0f, 0.13f,
         0xff2a312au, 0xff38433au,
         0.52f, 1.0f, 6.0f, 0.0f,
-        0.0f, 2
+        0.0f, 2,
+        ecology::CritterKind::inchworm
     };
     return look;
 }

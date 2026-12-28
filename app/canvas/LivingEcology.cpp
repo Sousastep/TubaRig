@@ -1126,17 +1126,25 @@ struct Traits
     float lift;            // above a cable's centre while following it
     float sizeLo, sizeHi, nominal;
     float reach;           // drawing units from its position
+    float dashLo;          // the slowest dash (the explorers' visit approach; chase is the fastest)
 };
 
 Traits traitsOf (CritterKind k) noexcept
 {
     switch (k)
     {
-        case CritterKind::moth: return { 14.0f, 26.0f, 26.0f, 8.0f, 18.0f, 22.0f, 20.0f, 11.5f };
-        case CritterKind::koi: return { 12.0f, 22.0f, 42.0f, 0.0f, 20.0f, 26.0f, 24.0f, 14.0f };
+        case CritterKind::moth: return { 14.0f, 26.0f, 26.0f, 8.0f, 18.0f, 22.0f, 20.0f, 11.5f, 26.0f };
+        case CritterKind::koi: return { 12.0f, 22.0f, 42.0f, 0.0f, 20.0f, 26.0f, 24.0f, 14.0f, 42.0f };
+        // The explorers (step7d-codex-critters-spec.md, Size and movement)
+        case CritterKind::jellyfish: return { 10.0f, 16.0f, 24.0f, 11.0f, 20.0f, 23.0f, 21.0f, 14.0f, 18.0f };
+        case CritterKind::guineaPig: return { 16.0f, 24.0f, 36.0f, 10.0f, 18.0f, 21.0f, 19.0f, 13.0f, 28.0f };
+        case CritterKind::inchworm: return { 6.0f, 10.0f, 18.0f, 0.0f, 18.0f, 20.0f, 19.0f, 13.0f, 12.0f };
+        case CritterKind::scoutRobot: return { 20.0f, 30.0f, 42.0f, 10.0f, 16.0f, 18.0f, 16.0f, 12.0f, 34.0f };
+        case CritterKind::cyberLadybug: return { 18.0f, 28.0f, 40.0f, 10.0f, 17.0f, 20.0f, 18.0f, 13.0f, 32.0f };
+        case CritterKind::surveyDrone: return { 12.0f, 20.0f, 32.0f, 12.0f, 17.0f, 20.0f, 18.0f, 12.0f, 24.0f };
         case CritterKind::squirrel: break;
     }
-    return { 18.0f, 32.0f, 46.0f, 7.4f, 16.0f, 20.0f, 19.0f, 12.5f };
+    return { 18.0f, 32.0f, 46.0f, 7.4f, 16.0f, 20.0f, 19.0f, 12.5f, 46.0f };
 }
 
 const char* nameOf (CritterKind k) noexcept
@@ -1145,6 +1153,12 @@ const char* nameOf (CritterKind k) noexcept
     {
         case CritterKind::moth: return "luna-moth";
         case CritterKind::koi: return "koi";
+        case CritterKind::jellyfish: return "jellyfish";
+        case CritterKind::guineaPig: return "guineaPig";
+        case CritterKind::inchworm: return "inchworm";
+        case CritterKind::scoutRobot: return "scoutRobot";
+        case CritterKind::cyberLadybug: return "cyberLadybug";
+        case CritterKind::surveyDrone: return "surveyDrone";
         case CritterKind::squirrel: break;
     }
     return "squirrel";
@@ -1268,7 +1282,7 @@ CordPoint positionAt (const CritterPlan& plan, double tm) noexcept
 /** A dense closed Catmull-Rom through the control points, the home tangent fixed to `heading`, each
     span checked against the boxes (a span that strays is drawn straight; its chord was checked). */
 void sampleLoop (CritterPlan& plan, const std::vector<CordPoint>& ctrl, float heading, const std::vector<CordRect>& rects, float pad,
-                 std::vector<float>& ctrlArc)
+                 std::vector<float>& ctrlArc, bool straight = false)
 {
     const std::size_t n = ctrl.size();
     plan.path.clear();
@@ -1296,7 +1310,7 @@ void sampleLoop (CritterPlan& plan, const std::vector<CordPoint>& ctrl, float he
         const RouteCurve curve { a, a + m[i] * (1.0f / 3.0f), b - m[(i + 1) % n] * (1.0f / 3.0f), b };
         const float chord = length (b - a);
         const int steps = std::clamp (static_cast<int> (chord / 3.0f), 4, 48);
-        bool clear = true;
+        bool clear = ! straight;
         for (int k = 1; k <= steps && clear; ++k)
         {
             const auto p0 = curve.at (static_cast<float> (k - 1) / static_cast<float> (steps)), p1 = curve.at (static_cast<float> (k) / static_cast<float> (steps));
@@ -1492,7 +1506,7 @@ void buildPlan (CritterState& st, const CritterInput& in, long long minute, cons
             if (j > 0 && wsum > 0.0)
                 t += spare * weights[j - 1] / wsum;
             const double T = static_cast<double> (stops[j + 1] - stops[j]) / v + ramp;
-            plan.legs.push_back ({ t, t + T, stops[j], stops[j + 1] });
+            plan.legs.push_back ({ t, t + T, stops[j], stops[j + 1], 0.0f, 0 });
             t += T;
         }
         if (t > restOut)
@@ -1548,6 +1562,12 @@ void buildPlan (CritterState& st, const CritterInput& in, long long minute, cons
             case CritterKind::squirrel: e.offset = CordPoint { -8.35f * facing, 0.69f } * st.scale; break;
             case CritterKind::moth: e.offset = CordPoint { 0.0f, -4.5f * st.scale }; break;
             case CritterKind::koi: e.offset = {}; break;
+            case CritterKind::jellyfish:
+            case CritterKind::guineaPig:
+            case CritterKind::inchworm:
+            case CritterKind::scoutRobot:
+            case CritterKind::cyberLadybug:
+            case CritterKind::surveyDrone: break;  // explorers have their own plans
         }
         if (e.circle)
         {
@@ -1636,6 +1656,15 @@ bool pickHome (CritterState& st, const CritterInput& in, float reach)
     const int y0 = static_cast<int> (std::ceil (inner.y / step)), y1 = static_cast<int> (std::floor ((inner.y + inner.height) / step));
     if (x1 - x0 > 400 || y1 - y0 > 400)
         return false;
+    // The explorers rank every box-clear point, then take the best of the first eight off every cable
+    struct Spot
+    {
+        float score;
+        CordPoint p;
+        float clear;
+    };
+    const bool explorer = isExplorer (in.kind);
+    std::vector<Spot> spots;
     for (int gy = y0; gy <= y1; ++gy)
         for (int gx = x0; gx <= x1; ++gx)
         {
@@ -1644,6 +1673,8 @@ bool pickHome (CritterState& st, const CritterInput& in, float reach)
             if (c < reach + 2.0f)
                 continue;
             const float score = std::min (c, 80.0f) + (c >= 24.0f ? 20.0f : 0.0f) + (contains (central, p) ? 45.0f : 0.0f) + 6.0f * hashUnit (id, { gx, gy });
+            if (explorer)
+                spots.push_back ({ score, p, c });
             if (score > best)
             {
                 best = score;
@@ -1653,11 +1684,25 @@ bool pickHome (CritterState& st, const CritterInput& in, float reach)
         }
     if (best < 0.0f)
         return false;
+    if (explorer && in.geo != nullptr)
+    {
+        std::stable_sort (spots.begin(), spots.end(), [] (const Spot& a, const Spot& b) { return a.score > b.score; });
+        for (std::size_t i = 0; i < std::min<std::size_t> (8, spots.size()); ++i)
+            if (in.geo->nearestCord (spots[i].p, reach + 2.0f, 0.0f) < 0)
+            {
+                home = spots[i].p;
+                bestClear = spots[i].clear;
+                break;
+            }
+    }
     st.home = home;
     st.hasHome = true;
     ++st.serial;
     const float hh = hashUnit (id, { static_cast<int> (std::floor (home.x / 16.0f)), static_cast<int> (std::floor (home.y / 16.0f)), 1 });
-    st.homeHeading = in.kind == CritterKind::koi ? tau * hh : (in.kind == CritterKind::moth ? -0.25f * tau + (hh - 0.5f) : (hh < 0.5f ? 0.0f : 0.5f * tau));
+    if (explorer)
+        st.homeHeading = in.kind == CritterKind::jellyfish ? -0.25f * tau : 0.0f;  // crown up; the rest face +x
+    else
+        st.homeHeading = in.kind == CritterKind::koi ? tau * hh : (in.kind == CritterKind::moth ? -0.25f * tau + (hh - 0.5f) : (hh < 0.5f ? 0.0f : 0.5f * tau));
     st.area = inflate (v, -(reach + 2.0f));
     st.roam = std::clamp (0.3f * std::min (v.width, v.height), 80.0f, 220.0f);
     st.roam = std::min (st.roam, std::max (60.0f, 3.0f * bestClear));
@@ -1750,6 +1795,844 @@ void addParticle (CritterState& st, CordPoint at, float radius, float alpha, flo
         return;
     st.particles[static_cast<std::size_t> (st.particleCount++)] = { at, radius, alpha, angle, tone };
 }
+
+//------------------------------------------------------------------------------
+// The explorers (build/biome-evidence/step7d-critters/step7d-codex-critters-spec.md): one visit to a
+// landmark (a crossing or a box corner), an optional stretch along a cable, ordinary open waypoints,
+// gaits and gestures as pure functions of the plan and the clock.
+
+constexpr double visitHold = 2.4, stopHold = 1.0, legRamp = 0.35;
+
+/** B (x) = sin^2 (pi x) on [0, 1], zero outside. */
+float bumpIn (float x) noexcept { return x > 0.0f && x < 1.0f ? bump (x) : 0.0f; }
+float sin1 (float x) noexcept { return std::sin (tau * x); }
+/** The signed shortest turn from one angle to another. */
+float turnTo (float from, float to) noexcept { return std::remainder (to - from, tau); }
+float angleOf (CordPoint v) noexcept { return std::atan2 (v.y, v.x); }
+CordPoint unitAt (float a) noexcept { return { std::cos (a), std::sin (a) }; }
+CordPoint rotated (CordPoint p, float a) noexcept
+{
+    const float c = std::cos (a), s = std::sin (a);
+    return { c * p.x - s * p.y, s * p.x + c * p.y };
+}
+float clampAngle (float a, float limitDegrees) noexcept { return std::clamp (a, -limitDegrees * degrees, limitDegrees * degrees); }
+
+/** The pig and the beetle gesture at a plain stop when no landmark can be visited. */
+bool gesturesAnywhere (CritterKind k) noexcept { return k == CritterKind::guineaPig || k == CritterKind::cyberLadybug; }
+bool scans (CritterKind k) noexcept { return k == CritterKind::scoutRobot || k == CritterKind::surveyDrone; }
+bool sideView (CritterKind k) noexcept { return k == CritterKind::guineaPig || k == CritterKind::scoutRobot; }
+
+/** The inchworm's reach -> arch -> pull: front and rear (local x from the cycle's starting midpoint). */
+struct WormStep
+{
+    float front = 6.6f, rear = -6.6f, arch = 0.0f;
+};
+
+WormStep wormStep (float d, float q) noexcept
+{
+    WormStep w;
+    w.front = 6.6f + 0.8f * smooth (0.0f, 0.20f, q) + (d - 0.8f) * smooth (0.62f, 1.0f, q);
+    w.rear = -6.6f + d * smooth (0.20f, 0.62f, q);
+    w.arch = std::clamp (std::max (0.0f, 13.2f - (w.front - w.rear)) / std::max (0.05f, d - 0.8f), 0.0f, 1.0f);
+    return w;
+}
+
+/** An explorer's plan sampled at any minute time: where it is, which way it heads and faces. */
+struct Explorer
+{
+    const CritterPlan& plan;
+    CritterKind kind;
+    float k, m, homeHeading;
+
+    /** The leg under way at tm, or null. */
+    const CritterPlan::Leg* legAt (double tm) const noexcept
+    {
+        for (const auto& leg : plan.legs)
+            if (tm >= leg.t0 && tm < leg.t1)
+                return &leg;
+        return nullptr;
+    }
+
+    /** The inchworm's step at tm (rest when not under way). */
+    WormStep worm (double tm) const noexcept
+    {
+        const auto* leg = legAt (tm);
+        if (leg == nullptr || leg->cycles <= 0 || leg->period <= 0.0f)
+            return {};
+        const double P = static_cast<double> (leg->period), x = tm - leg->t0;
+        const double c = std::clamp (std::floor (x / P), 0.0, static_cast<double> (leg->cycles - 1));
+        const auto q = static_cast<float> (std::clamp ((x - c * P) / P, 0.0, 1.0));
+        const float d = (leg->s1 - leg->s0) / static_cast<float> (leg->cycles) / std::max (1.0e-3f, k);
+        return wormStep (d, q);
+    }
+
+    float arc (double tm) const noexcept
+    {
+        float s = 0.0f;
+        for (const auto& leg : plan.legs)
+        {
+            if (tm < leg.t0)
+                break;
+            if (tm >= leg.t1)
+            {
+                s = leg.s1;
+                continue;
+            }
+            const double T = leg.t1 - leg.t0;
+            double x = tm - leg.t0;
+            if (leg.cycles > 0 && leg.period > 0.0f)
+            {
+                // Whole reach-arch-pull cycles: the midpoint advances (F + rear) / 2 from each cycle's start
+                const double P = static_cast<double> (leg.period);
+                const double c = std::clamp (std::floor (x / P), 0.0, static_cast<double> (leg.cycles - 1));
+                const auto q = static_cast<float> (std::clamp ((x - c * P) / P, 0.0, 1.0));
+                const float step = (leg.s1 - leg.s0) / static_cast<float> (leg.cycles);
+                const auto w = wormStep (step / std::max (1.0e-3f, k), q);
+                return leg.s0 + step * static_cast<float> (c) + k * 0.5f * (w.front + w.rear);
+            }
+            if (kind == CritterKind::jellyfish && T > 0.0)
+            {
+                // Surge on each contraction; the leg's ends stay put
+                const float q = cycle (plan.start + tm, 2.4, 0.0f);
+                x += static_cast<double> (0.05f * m * 2.4f * bumpIn (static_cast<float> (x / T)) * sin1 (q - 0.30f));
+                x = std::clamp (x, 0.0, T);
+            }
+            const double ramp = std::min (legRamp, 0.5 * T);
+            const double v = 1.0 / std::max (1.0e-6, T - ramp);
+            double f = 0.0;
+            if (x < ramp)
+                f = 0.5 * v * x * x / ramp;
+            else if (x > T - ramp)
+                f = 1.0 - 0.5 * v * (T - x) * (T - x) / ramp;
+            else
+                f = v * (x - 0.5 * ramp);
+            return leg.s0 + (leg.s1 - leg.s0) * static_cast<float> (std::clamp (f, 0.0, 1.0));
+        }
+        return s;
+    }
+
+    CordPoint at (double tm) const noexcept { return pathAt (plan, arc (tm)); }
+
+    CordPoint velocity (double tm) const noexcept
+    {
+        constexpr double dt = 0.05;
+        const double ta = tm >= dt ? tm - dt : tm, tb = tm >= dt ? tm : tm + dt;
+        return (at (tb) - at (ta)) * static_cast<float> (1.0 / dt);
+    }
+
+    /** M = 1 - rest: 0 still .. 1 under way. */
+    float moving (double tm) const noexcept
+    {
+        const auto v = velocity (tm);
+        return finite (v) ? smooth (0.6f, 6.0f, length (v)) : 0.0f;
+    }
+
+    /** The path's direction just before (or after) arc s. */
+    float tangent (float s, bool after) const noexcept
+    {
+        const auto& p = plan.path;
+        const auto& a = plan.arc;
+        if (p.size() < 2 || a.size() != p.size())
+            return homeHeading;
+        const auto it = after ? std::upper_bound (a.begin(), a.end(), s) : std::lower_bound (a.begin(), a.end(), s);
+        auto i = static_cast<std::size_t> (std::clamp<std::ptrdiff_t> (it - a.begin(), 1, static_cast<std::ptrdiff_t> (p.size()) - 1));
+        // Step over any zero-length piece, the way it travels
+        for (int guard = 0; guard < 8 && length (p[i] - p[i - 1]) < 1.0e-4f; ++guard)
+        {
+            if (after && i + 1 < p.size())
+                ++i;
+            else if (! after && i > 1)
+                --i;
+            else
+                break;
+        }
+        const auto dv = p[i] - p[i - 1];
+        return length (dv) < 1.0e-4f ? homeHeading : angleOf (dv);
+    }
+
+    /** Along the path while moving; the incoming direction held through a stop, turning to the
+        departure over its last .35 s; easing from and to the home heading next to home. */
+    float heading (double tm) const noexcept
+    {
+        const auto& legs = plan.legs;
+        if (legs.empty())
+            return homeHeading;
+        for (std::size_t j = 0; j < legs.size(); ++j)
+        {
+            const auto& leg = legs[j];
+            if (tm < leg.t0)
+            {
+                const float hold = j == 0 ? homeHeading : tangent (leg.s0, false);
+                const float depart = tangent (leg.s0, true);
+                const float w = smooth (static_cast<float> (leg.t0 - legRamp), static_cast<float> (leg.t0), static_cast<float> (tm));
+                return hold + w * turnTo (hold, depart);
+            }
+            if (tm <= leg.t1)
+            {
+                const float s = arc (tm);
+                return tangent (s, s < leg.s1 - 1.0e-3f);
+            }
+        }
+        const auto& last = legs.back();
+        const float incoming = tangent (last.s1, false);
+        const float w = smooth (static_cast<float> (last.t1), static_cast<float> (last.t1 + legRamp), static_cast<float> (tm));
+        return incoming + w * turnTo (incoming, homeHeading);
+    }
+
+    /** A side view's x mirror: the latest decisive sideways heading, easing through a turn. */
+    float facing (double tm) const noexcept
+    {
+        const auto side = [&] (double at) { return std::cos (heading (at)); };
+        float sign = std::cos (homeHeading) >= 0.0f ? 1.0f : -1.0f;
+        double since = 10.0;
+        for (int i = 0; i < 40; ++i)
+        {
+            const double at = tm - 0.12 * static_cast<double> (i);
+            if (at < 0.0)
+                break;
+            if (const float c = side (at); std::abs (c) > 0.3f)
+            {
+                sign = c > 0.0f ? 1.0f : -1.0f;
+                for (int j = 1; j <= 4; ++j)
+                    if (const float cb = side (at - 0.06 * static_cast<double> (j)); std::abs (cb) > 0.3f && (cb > 0.0f) != (sign > 0.0f))
+                    {
+                        since = tm - at + 0.06 * static_cast<double> (j) - 0.03;
+                        break;
+                    }
+                break;
+            }
+        }
+        return sign * (0.2f + 0.8f * smooth (0.0f, 0.18f, static_cast<float> (since)));
+    }
+
+    /** a: seconds into the visit (or gesture) stop, -1 without one. */
+    double visitAge (double tm) const noexcept { return plan.visitStart >= 0.0 ? tm - plan.visitStart : -1.0; }
+
+    /** W: attention to the landmark, 0 outside the visit and at a gesture stop. */
+    float attention (double tm) const noexcept
+    {
+        if (! plan.visitLandmark || plan.visitStart < 0.0)
+            return 0.0f;
+        const auto a = static_cast<float> (tm - plan.visitStart);
+        if (a < 0.0f || a > static_cast<float> (visitHold))
+            return 0.0f;
+        return smooth (0.0f, 0.35f, a) * (1.0f - smooth (1.9f, 2.4f, a));
+    }
+
+    /** I: idle waves vanish at both ends of the minute. */
+    static float idle (double tm) noexcept
+    {
+        const auto x = static_cast<float> (tm);
+        return smooth (0.0f, 1.0f, x) * smooth (0.0f, 1.0f, minuteLength - x);
+    }
+};
+
+/** Stores the explorer's spine (canvas positions): the jellyfish's thread stations, the inchworm's
+    rings and nose. */
+void fillSpine (CritterPose& pose, CritterKind kind, float k, float m, float q, float I, const WormStep& w, float mirrorY)
+{
+    if (kind == CritterKind::jellyfish)
+    {
+        for (std::size_t j = 0; j < pose.spine.size(); ++j)
+        {
+            const float r = static_cast<float> (j) / 7.0f;
+            const CordPoint local { 1.0f - 12.0f * r, 1.05f * m * I * r * sin1 (q - 0.32f * r) };
+            pose.spine[j] = pose.at + rotated (local * k, pose.heading + pose.bank);
+        }
+    }
+    else if (kind == CritterKind::inchworm)
+    {
+        const float span = w.front - w.rear;
+        for (std::size_t j = 0; j < 7; ++j)
+        {
+            const float r = static_cast<float> (j) / 6.0f, sr = std::sin (0.5f * tau * r);
+            const CordPoint local { (r - 0.5f) * span, mirrorY * -5.2f * m * w.arch * sr * sr };
+            pose.spine[j] = pose.at + rotated (local * k, pose.heading);
+        }
+        pose.spine[7] = pose.at + rotated (CordPoint { 0.5f * span + 2.6f, 0.0f } * k, pose.heading);
+    }
+}
+
+/** One analytical burst (N / life / radius / peak / drift) born at birthTm (minute seconds), its
+    drift in canvas axes; rejected in the home rests or when its full drift would touch a box. */
+void emitBurst (CritterState& st, double tm, double birthTm, CordPoint birth, float angle, int N, float life, float radius, float peak,
+                CordPoint drift, float k, float m)
+{
+    const auto age = static_cast<float> (tm - birthTm);
+    if (age <= 0.0f || age >= life || birthTm < restIn || birthTm > restOut || ! finite (birth) || N < 2)
+        return;
+    for (int i = 0; i < N; ++i)
+    {
+        const float b = 2.0f * static_cast<float> (i) / static_cast<float> (N - 1) - 1.0f;
+        const CordPoint end = birth + CordPoint { b * drift.x, drift.y } * (k * m);
+        for (const auto& r : st.plan.obstacles)
+            if (segmentHitsRect (birth, end, inflate (r, k * radius)))
+                return;
+    }
+    const float u = age / life;
+    for (int i = 0; i < N; ++i)
+    {
+        const float b = 2.0f * static_cast<float> (i) / static_cast<float> (N - 1) - 1.0f;
+        addParticle (st, birth + CordPoint { b * drift.x, drift.y } * (k * m * u), k * radius, peak * bumpIn (u), angle, static_cast<std::uint8_t> (i % 2));
+    }
+}
+
+/** A stretch along a clear cable, routed or straight (sampled through geo.sampleAtDistance), lifted
+    above it; appended to ctrl with only its last point a stop (role 2, interior points -1). */
+bool appendExplorerCable (const CritterInput& in, const CritterState& st, const std::vector<CordRect>& rects, const Traits& tr, float pad,
+                          CordPoint from, float h0, float h1, float h2, std::vector<CordPoint>& ctrl, std::vector<int>& role)
+{
+    if (in.geo == nullptr || tr.lift <= 0.0f)
+        return false;
+    const auto& runs = in.geo->runs();
+    const std::size_t count = runs.size();
+    if (count == 0)
+        return false;
+    const auto first = static_cast<std::size_t> (h0 * static_cast<float> (count)) % count;
+    const float lift = tr.lift * st.scale;
+    std::vector<CordPoint> pts;
+    for (std::size_t n = 0; n < std::min<std::size_t> (count, 24); ++n)
+    {
+        const std::size_t i = (first + n) % count;
+        const auto& run = runs[i];
+        const auto* route = in.geo->route (static_cast<int> (i));
+        const float L = route != nullptr ? route->length : run.length;
+        if (! std::isfinite (L) || L < 60.0f)
+            continue;
+        const CordRect bounds = route != nullptr ? route->bounds
+                                                 : CordRect { std::min (run.a.x, run.b.x), std::min (run.a.y, run.b.y), std::abs (run.b.x - run.a.x), std::abs (run.b.y - run.a.y) };
+        if (! finite (bounds) || rectDistance (st.home, bounds) > st.roam)
+            continue;
+        const float want = std::min (40.0f + 50.0f * h1, L - 30.0f);
+        if (want < 30.0f)
+            continue;
+        const float d0 = 15.0f + (L - 30.0f - want) * h2;
+        pts.clear();
+        bool ok = true;
+        for (float d = d0; d <= d0 + want + 0.01f && ok; d += 8.0f)
+        {
+            const auto sample = in.geo->sampleAtDistance (static_cast<int> (i), d);
+            if (! finite (sample.position) || ! finite (sample.tangent) || length (sample.tangent) < 0.5f)
+            {
+                ok = false;
+                break;
+            }
+            const CordPoint tangent = normalised (sample.tangent);
+            CordPoint up { -tangent.y, tangent.x };
+            if (up.y > 0.0f)
+                up = up * -1.0f;
+            if (in.kind == CritterKind::guineaPig && std::abs (tangent.y) > 0.55f)
+                ok = false;
+            const float t = d / L;
+            for (const auto o : run.occlusions)
+                if (t >= o.enter - 0.02f && t <= o.exit + 0.02f)
+                    ok = false;
+            const CordPoint p = sample.position + up * lift;
+            if (! finite (p) || ! contains (st.area, p) || clearanceAt (p, rects, 100.0f) < pad || length (p - st.home) > st.roam * 1.2f)
+                ok = false;
+            if (ok && ! pts.empty() && ! segmentClear (pts.back(), p, rects, pad))
+                ok = false;
+            pts.push_back (p);
+        }
+        if (! ok || pts.size() < 3 || ! segmentClear (from, pts.front(), rects, pad))
+            continue;
+        for (std::size_t j = 0; j < pts.size(); ++j)
+        {
+            ctrl.push_back (pts[j]);
+            role.push_back (j + 1 == pts.size() ? 2 : -1);
+        }
+        return true;
+    }
+    return false;
+}
+
+/** The landmark viewpoint: crossings first, then box corners; nearest home first; the first of the
+    best 16 that is off every cable. */
+struct Viewpoint
+{
+    bool found = false;
+    CordPoint at {}, target {};
+    float clear = 0.0f;
+};
+
+Viewpoint findViewpoint (const CritterInput& in, const CritterState& st, const std::vector<CordRect>& rects, float pad)
+{
+    Viewpoint out;
+    if (in.geo == nullptr)
+        return out;
+    struct Candidate
+    {
+        int type;
+        float distance;
+        int a, b, ray;
+        CordPoint at, target;
+        float clear;
+    };
+    std::vector<Candidate> candidates;
+    const auto consider = [&] (int type, int a, int b, int ray, CordPoint target, CordPoint dir)
+    {
+        const CordPoint p = target + dir * 26.0f;
+        if (! finite (p) || ! contains (st.area, p))
+            return;
+        const float distance = length (p - st.home);
+        if (distance > 1.2f * st.roam || distance < 16.0f)
+            return;
+        const float c = clearanceAt (p, rects, 100.0f);
+        if (c < pad || ! segmentClear (st.home, p, rects, pad))  // the approach and the way back
+            return;
+        candidates.push_back ({ type, distance, a, b, ray, p, target, c });
+    };
+    const auto& runs = in.geo->runs();
+    const auto hiddenAt = [] (const CordGeometry::Run& run, float t)
+    {
+        for (const auto o : run.occlusions)
+            if (t >= o.enter && t <= o.exit)
+                return true;
+        return false;
+    };
+    for (std::size_t i = 0; i < runs.size(); ++i)
+    {
+        const auto& run = runs[i];
+        for (std::size_t c = 0; c < run.crossings.size(); ++c)
+        {
+            const auto& x = run.crossings[c];
+            if (x.other <= i || x.other >= runs.size() || hiddenAt (run, x.t) || hiddenAt (runs[x.other], x.otherT))
+                continue;
+            const CordPoint target = in.geo->sampleAtDistance (static_cast<int> (i), x.t * run.length).position;
+            if (! finite (target) || rectDistance (target, inflate (st.area, 26.0f)) > 0.0f)
+                continue;
+            for (int ray = 0; ray < 8; ++ray)
+                consider (0, static_cast<int> (i), static_cast<int> (c), ray, target, unitAt (static_cast<float> (ray) * 0.125f * tau));
+        }
+    }
+    const auto& boxes = in.geo->boxes();
+    constexpr float diag = 0.70710678f;
+    for (std::size_t i = 0; i < boxes.size(); ++i)
+    {
+        const auto& r = boxes[i].bounds;
+        if (! finite (r) || rectDistance (st.home, r) > 1.4f * st.roam)
+            continue;
+        const CordPoint corners[] { { r.x, r.y }, { r.x + r.width, r.y }, { r.x + r.width, r.y + r.height }, { r.x, r.y + r.height } };
+        const CordPoint out4[] { { -diag, -diag }, { diag, -diag }, { diag, diag }, { -diag, diag } };
+        for (int c = 0; c < 4; ++c)
+            consider (1, static_cast<int> (i), c, 0, corners[c], out4[c]);
+    }
+    std::sort (candidates.begin(), candidates.end(), [] (const Candidate& x, const Candidate& y)
+    {
+        if (x.type != y.type) return x.type < y.type;
+        if (x.distance != y.distance) return x.distance < y.distance;
+        if (x.a != y.a) return x.a < y.a;
+        if (x.b != y.b) return x.b < y.b;
+        return x.ray < y.ray;
+    });
+    for (std::size_t i = 0; i < std::min<std::size_t> (16, candidates.size()); ++i)
+        if (in.geo->nearestCord (candidates[i].at, pad, 0.0f) < 0)
+        {
+            out.found = true;
+            out.at = candidates[i].at;
+            out.target = candidates[i].target;
+            out.clear = candidates[i].clear;
+            break;
+        }
+    return out;
+}
+
+void buildExplorerPlan (CritterState& st, const CritterInput& in, long long minute)
+{
+    auto& plan = st.plan;
+    plan = {};
+    plan.start = static_cast<double> (minute) * static_cast<double> (minuteLength);
+    const auto tr = traitsOf (in.kind);
+    const float k = st.scale;
+    const float reach = critterReach (in.kind, k), pad = reach + 2.0f;
+    const std::string_view id = nameOf (in.kind);
+    const int mi = static_cast<int> (minute % 1000000);
+    const auto h = [&] (int a) { return hashUnit (id, { mi, st.serial, a }); };
+    const float far = 2.4f * st.roam + 60.0f;
+    plan.obstacles = obstaclesNear (in.geo, { st.home.x - far, st.home.y - far, 2.0f * far, 2.0f * far });
+    const auto& rects = plan.obstacles;
+    const bool worm = in.kind == CritterKind::inchworm;
+
+    // Waypoint 1 the visit, 2 a cable stretch where it has one, then ordinary open waypoints.
+    // Roles: 0 ordinary stop, 1 the visit, 2 the end of the cable stretch, -1 along it (no stop)
+    std::vector<CordPoint> ctrl { st.home };
+    std::vector<int> role { 0 };
+    const auto view = findViewpoint (in, st, rects, pad);
+    const int W = 5 + std::min (3, static_cast<int> (h (0) * 4.0f));
+    const float theta0 = tau * h (1);
+    CordPoint prev = st.home;
+    for (int n = 1; n <= W; ++n)
+    {
+        if (n == 1 && view.found)
+        {
+            ctrl.push_back (view.at);
+            role.push_back (1);
+            prev = view.at;
+            plan.visitTarget = view.target;
+            plan.visitScan = scans (in.kind) && view.clear >= 20.0f * k;
+            continue;
+        }
+        if (n == 2 && ! worm && appendExplorerCable (in, st, rects, tr, pad, prev, h (4), h (5), h (6), ctrl, role))
+        {
+            prev = ctrl.back();
+            continue;
+        }
+        const float theta = theta0 + tau * (static_cast<float> (n) + 0.5f * (h (10 + n) - 0.5f)) / static_cast<float> (W + 1);
+        const float r = st.roam * (0.4f + 0.6f * h (20 + n));
+        const CordPoint target = st.home + unitAt (theta) * r;
+        bool found = false;
+        CordPoint best {};
+        for (int ring = 0; ring <= 3 && ! found; ++ring)
+        {
+            float bestD = std::numeric_limits<float>::max();
+            for (int gy = -ring; gy <= ring; ++gy)
+                for (int gx = -ring; gx <= ring; ++gx)
+                {
+                    if (std::max (std::abs (gx), std::abs (gy)) != ring)
+                        continue;
+                    const CordPoint p { std::round (target.x / 16.0f + static_cast<float> (gx)) * 16.0f, std::round (target.y / 16.0f + static_cast<float> (gy)) * 16.0f };
+                    const float d = length (p - target);
+                    if (d >= bestD || length (p - st.home) > st.roam * 1.15f || length (p - prev) < 12.0f || ! contains (st.area, p))
+                        continue;
+                    if (clearanceAt (p, rects, 100.0f) < pad || ! segmentClear (prev, p, rects, pad))
+                        continue;
+                    bestD = d;
+                    best = p;
+                    found = true;
+                }
+        }
+        if (found)
+        {
+            ctrl.push_back (best);
+            role.push_back (0);
+            prev = best;
+        }
+    }
+    const auto closeLoop = [&]
+    {
+        while (ctrl.size() > 1 && ! segmentClear (ctrl.back(), st.home, rects, pad))
+        {
+            ctrl.pop_back();
+            role.pop_back();
+        }
+        if (ctrl.size() > 1 && role.back() < 0)
+            role.back() = 2;
+    };
+    closeLoop();
+
+    // Fit the minute: legs at their own pace, 2.4 s at the visit (or gesture), 1 s at other stops.
+    // What doesn't fit loses trailing waypoints; the minute is never compressed.
+    std::vector<float> ctrlArc, stops;
+    std::vector<int> stopRole;
+    std::vector<double> durations, holds;
+    std::vector<float> periods;
+    std::vector<int> cycleCounts;
+    for (;;)
+    {
+        plan.legs.clear();
+        sampleLoop (plan, ctrl, st.homeHeading, rects, pad, ctrlArc, worm);
+        if (ctrl.size() < 2 || plan.length <= 0.0f)
+            break;
+        stops.assign (1, 0.0f);
+        stopRole.assign (1, 0);
+        for (std::size_t i = 1; i < ctrl.size(); ++i)
+            if (role[i] >= 0)
+            {
+                stops.push_back (ctrlArc[i]);
+                stopRole.push_back (role[i]);
+            }
+        stops.push_back (plan.length);
+        stopRole.push_back (0);
+        const std::size_t legs = stops.size() - 1;
+        // The landmark is the first stop when there is one; else the pig and beetle gesture at their
+        // first ordinary stop
+        int visitLeg = -1;
+        bool landmark = false;
+        for (std::size_t j = 0; j + 1 < legs; ++j)
+            if (stopRole[j + 1] == 1)
+            {
+                visitLeg = static_cast<int> (j);
+                landmark = true;
+                break;
+            }
+        if (visitLeg < 0 && gesturesAnywhere (in.kind))
+            for (std::size_t j = 0; j + 1 < legs; ++j)
+                if (stopRole[j + 1] == 0)
+                {
+                    visitLeg = static_cast<int> (j);
+                    break;
+                }
+        durations.assign (legs, 0.0);
+        periods.assign (legs, 0.0f);
+        cycleCounts.assign (legs, 0);
+        holds.assign (legs, 0.0);
+        bool feasible = true;
+        double total = 0.0;
+        for (std::size_t j = 0; j < legs; ++j)
+        {
+            const bool dash = landmark && static_cast<int> (j) == visitLeg;  // a dash only on the visit approach
+            const float lo = dash ? tr.dashLo : tr.lo, hi = dash ? tr.chase : tr.hi;
+            const float v = lo + (hi - lo) * h (80 + static_cast<int> (j));
+            const float L = stops[j + 1] - stops[j];
+            if (worm)
+            {
+                const float P = dash ? 0.4f : 0.8f;
+                const auto nLo = std::max (1.0f, std::ceil (L / (P * hi) - 1.0e-4f)), nHi = std::floor (L / (P * lo) + 1.0e-4f);
+                if (! (L > 0.0f) || nLo > nHi)
+                {
+                    feasible = false;
+                    break;
+                }
+                const float n = std::clamp (std::ceil (L / (P * v) - 0.5f), nLo, nHi);  // nearest, ties lower
+                periods[j] = P;
+                cycleCounts[j] = static_cast<int> (n);
+                durations[j] = static_cast<double> (n * P);
+            }
+            else
+            {
+                durations[j] = static_cast<double> (L / v) + legRamp;
+            }
+            if (j + 1 < legs)
+                holds[j] = static_cast<int> (j) == visitLeg ? visitHold : stopHold;
+            total += durations[j] + holds[j];
+        }
+        if (feasible && total <= restOut - restIn)
+        {
+            const double spare = legs > 1 ? (restOut - restIn - total) / static_cast<double> (legs - 1) : 0.0;
+            double t = restIn;
+            for (std::size_t j = 0; j < legs; ++j)
+            {
+                plan.legs.push_back ({ t, t + durations[j], stops[j], stops[j + 1], periods[j], cycleCounts[j] });
+                t += durations[j];
+                if (j + 1 < legs)
+                    t += holds[j] + spare;
+            }
+            if (visitLeg >= 0 && static_cast<std::size_t> (visitLeg) < plan.legs.size())
+            {
+                plan.visitLeg = visitLeg;
+                plan.visitLandmark = landmark;
+                plan.visitStart = plan.legs[static_cast<std::size_t> (visitLeg)].t1;
+                plan.visitEnd = plan.visitStart + visitHold;
+            }
+            break;
+        }
+        // Too long: drop the last waypoint and close the loop again
+        ctrl.pop_back();
+        role.pop_back();
+        closeLoop();
+    }
+    if (! plan.visitLandmark)
+        plan.visitScan = false;
+    if (plan.legs.empty())
+    {
+        // Rests at home all minute
+        plan.path.assign (1, st.home);
+        plan.arc.assign (1, 0.0f);
+        plan.length = 0.0f;
+        plan.visitLeg = -1;
+        plan.visitStart = plan.visitEnd = -1.0;
+        plan.visitLandmark = plan.visitScan = false;
+    }
+}
+
+/** The explorer's pose and effects at minute time tm (the plan is this minute's). */
+void poseExplorer (CritterState& st, const CritterInput& in, double tm)
+{
+    auto& pose = st.pose;
+    const auto& plan = st.plan;
+    const auto kind = in.kind;
+    const float k = st.scale, m = std::clamp (std::isfinite (in.motion) ? in.motion : 1.0f, 0.0f, 1.0f);
+    const Explorer ex { plan, kind, k, m, st.homeHeading };
+    const double t = in.t;
+    pose.perched = false;
+    pose.flick = pose.tail = pose.fin = pose.sweep = pose.wave = 0.0f;
+    pose.at = ex.at (tm);
+    if (! finite (pose.at))
+    {
+        pose.visible = false;
+        return;
+    }
+    const CordPoint vel = ex.velocity (tm);
+    pose.speed = finite (vel) ? length (vel) : 0.0f;
+    pose.rest = 1.0f - smooth (0.6f, 6.0f, pose.speed);
+    const float M = 1.0f - pose.rest;
+    pose.heading = ex.heading (tm);
+    pose.facing = sideView (kind) ? ex.facing (tm) : (kind == CritterKind::inchworm && std::cos (pose.heading) < 0.0f ? -1.0f : 1.0f);
+    pose.stride = 0.0f;
+    pose.bob = pose.bank = 0.0f;
+    const float I = Explorer::idle (tm);
+    const double a = ex.visitAge (tm);
+    const auto af = static_cast<float> (a);
+    const float W = ex.attention (tm);
+    pose.attention = W;
+    const bool visiting = plan.visitLandmark && a >= 0.0 && a <= visitHold && finite (plan.visitTarget);
+    pose.lookAngle = visiting && length (plan.visitTarget - pose.at) > 1.0e-3f ? angleOf (plan.visitTarget - pose.at) : pose.heading;
+    const float D = turnTo (pose.heading, pose.lookAngle);
+    const bool scanning = plan.visitScan && plan.visitLandmark && plan.visitStart >= 0.0;
+
+    switch (kind)
+    {
+        case CritterKind::jellyfish:
+        {
+            const float q = cycle (t, 2.4, 0.0f);
+            pose.pulse = m * (M + 0.35f * I * pose.rest) * bumpIn (q / 0.60f);
+            pose.bank = m * W * clampAngle (D, 25.0f);
+            fillSpine (pose, kind, k, m, q, I, {}, 1.0f);
+            // Plankton released at q = .30 while moving, from the pivot
+            const double period = 2.4;
+            const double birth = period * (std::floor (t / period - 0.30) + 0.30);
+            const double birthTm = tm - (t - birth);
+            if (birthTm >= 0.0 && ex.moving (birthTm) >= 0.5f)
+                emitBurst (st, tm, birthTm, ex.at (birthTm), ex.heading (birthTm), 4, 0.85f, 0.48f, 0.34f, { 4.0f, -3.0f }, k, m);
+            break;
+        }
+        case CritterKind::guineaPig:
+        {
+            pose.stride = cycle (t, 0.4, 0.0f);
+            const float d = m * M * sin1 (pose.stride);
+            pose.bob = -0.45f * std::abs (d);
+            pose.hop = m * bumpIn ((af - 0.55f) / 0.48f);
+            pose.bank = -9.0f * degrees * pose.hop;
+            // Sugar from just above the lifted back at a = .79
+            if (plan.visitStart >= 0.0)
+            {
+                const double birthTm = plan.visitStart + 0.79;
+                const float hop = m * bumpIn ((0.79f - 0.55f) / 0.48f), bank = -9.0f * degrees * hop;
+                const CordPoint lifted = rotated ({ -2.0f, -8.0f }, bank) + CordPoint { 0.0f, -3.8f * hop };
+                const CordPoint birth = ex.at (birthTm) + CordPoint { ex.facing (birthTm) * lifted.x, lifted.y } * k;
+                emitBurst (st, tm, birthTm, birth, bank, 5, 0.62f, 0.65f, 0.46f, { 5.0f, -3.0f }, k, m);
+            }
+            break;
+        }
+        case CritterKind::inchworm:
+        {
+            const auto w = ex.worm (tm);
+            pose.arch = w.arch;
+            pose.bank = m * W * clampAngle (D, 22.0f);
+            fillSpine (pose, kind, k, m, 0.0f, I, w, pose.facing);
+            // Amber shed from the tail at q = .62 of each cycle
+            for (const auto& leg : plan.legs)
+            {
+                if (leg.cycles <= 0 || leg.period <= 0.0f || tm < leg.t0 || tm > leg.t1 + 0.6)
+                    continue;
+                const double P = static_cast<double> (leg.period);
+                const double last = std::min (static_cast<double> (leg.cycles - 1), std::floor ((tm - leg.t0) / P - 0.62));
+                for (double c = last; c >= std::max (0.0, last - 1.0); c -= 1.0)
+                {
+                    const double birthTm = leg.t0 + (c + 0.62) * P;
+                    const float d = (leg.s1 - leg.s0) / static_cast<float> (leg.cycles) / std::max (1.0e-3f, k);
+                    const float span = 14.0f - d;  // F - rear at q = .62
+                    const CordPoint tail = ex.at (birthTm) + rotated ({ -0.5f * span * k, 0.0f }, ex.heading (birthTm));
+                    emitBurst (st, tm, birthTm, tail, ex.heading (birthTm), 2, 0.55f, 0.42f, 0.30f, { 1.6f, -2.3f }, k, m);
+                }
+            }
+            break;
+        }
+        case CritterKind::scoutRobot:
+        {
+            pose.stride = cycle (t, 0.30, 0.0f);
+            const float d = m * M * sin1 (pose.stride);
+            pose.bob = -0.55f * std::abs (d);
+            pose.blink = I * bumpIn (cycle (t, 3.0, 0.0f) / 0.18f);
+            if (scanning)
+            {
+                if (af >= 0.5f && af <= 1.7f)
+                    pose.scanPhase = std::clamp ((af - 0.5f) / 1.2f, 0.0f, 1.0f);
+                // Two dots ride the arc's ends outward
+                const double birthTm = plan.visitStart + 0.5;
+                const auto age = static_cast<float> (tm - birthTm);
+                if (age > 0.0f && age < 1.2f)
+                {
+                    const float u = age / 1.2f;
+                    const CordPoint centre = ex.at (birthTm);
+                    const float look = angleOf (plan.visitTarget - centre), r = k * (8.0f + 9.0f * m * u);
+                    for (int i = 0; i < 2; ++i)
+                    {
+                        const float angle = look + static_cast<float> (2 * i - 1) * 32.0f * degrees;
+                        addParticle (st, centre + unitAt (angle) * r, k * 0.55f, 0.42f * bumpIn (u), angle, static_cast<std::uint8_t> (i));
+                    }
+                }
+            }
+            break;
+        }
+        case CritterKind::cyberLadybug:
+        {
+            pose.stride = cycle (t, 0.24, 0.0f);
+            pose.bank = m * W * clampAngle (D, 18.0f);
+            pose.wingOpen = m * (bumpIn ((af - 0.45f) / 0.30f) + 0.7f * bumpIn ((af - 0.75f) / 0.30f));
+            if (plan.visitStart >= 0.0)
+            {
+                const double birthTm = plan.visitStart + 0.60;
+                const float heading = ex.heading (birthTm);
+                emitBurst (st, tm, birthTm, ex.at (birthTm) + rotated ({ -7.0f * k, 0.0f }, heading), 0.0f, 4, 0.5f, 0.48f, 0.48f, { 3.0f, -3.5f }, k, m);
+            }
+            break;
+        }
+        case CritterKind::surveyDrone:
+        {
+            pose.bob = 0.85f * m * I * sin1 (cycle (t, 3.0, 0.0f));
+            pose.bank = 5.0f * degrees * m * I * sin1 (cycle (t, 3.0, -0.25f));
+            if (scanning)
+            {
+                if (af >= 0.6f && af <= 2.1f)
+                    pose.scanPhase = std::clamp ((af - 0.60f) / 1.5f, 0.0f, 1.0f);
+                // Four ticks on the cardinal axes, riding out with the lock's radius
+                const double birthTm = plan.visitStart + 0.60;
+                const auto age = static_cast<float> (tm - birthTm);
+                if (age > 0.0f && age < 1.5f)
+                {
+                    const float u = age / 1.5f, r = k * (10.0f + 7.0f * m * u);
+                    const CordPoint centre = ex.at (birthTm);
+                    for (int i = 0; i < 4; ++i)
+                    {
+                        const float angle = static_cast<float> (i) * 0.25f * tau;
+                        addParticle (st, centre + unitAt (angle) * r, k * 0.45f, 0.38f * bumpIn (u), angle, static_cast<std::uint8_t> (i % 2));
+                    }
+                }
+            }
+            break;
+        }
+        case CritterKind::squirrel:
+        case CritterKind::moth:
+        case CritterKind::koi:
+            break;
+    }
+}
+
+/** The still frame (t = 0): a fresh cable-free home for this kind, geometry, view and zoom, at rest. */
+void stillExplorer (CritterState& st, const CritterInput& in, float reach)
+{
+    auto& pose = st.pose;
+    std::uint64_t key = 1469598103934665603ull;
+    for (const std::uint64_t v : { static_cast<std::uint64_t> (in.kind), in.signature, static_cast<std::uint64_t> (std::bit_cast<std::uint32_t> (in.view.x)),
+                                   static_cast<std::uint64_t> (std::bit_cast<std::uint32_t> (in.view.y)), static_cast<std::uint64_t> (std::bit_cast<std::uint32_t> (in.view.width)),
+                                   static_cast<std::uint64_t> (std::bit_cast<std::uint32_t> (in.view.height)), static_cast<std::uint64_t> (std::bit_cast<std::uint32_t> (in.zoom)),
+                                   static_cast<std::uint64_t> (std::bit_cast<std::uint32_t> (st.scale)) })
+        key = (key ^ v) * 1099511628211ull;
+    if (! st.still.valid || st.still.key != key)
+    {
+        CritterState fresh;
+        fresh.scale = st.scale;
+        st.still.found = pickHome (fresh, in, reach);
+        st.still.home = fresh.home;
+        st.still.heading = fresh.homeHeading;
+        st.still.key = key;
+        st.still.valid = true;
+    }
+    pose.visible = st.still.found;
+    if (! pose.visible)
+        return;
+    pose.at = st.still.home;
+    pose.scale = st.scale;
+    pose.alpha = 1.0f;
+    pose.rest = 1.0f;
+    pose.facing = 1.0f;
+    pose.speed = pose.stride = pose.bob = pose.bank = 0.0f;
+    pose.flick = pose.tail = pose.fin = pose.sweep = pose.wave = 0.0f;
+    pose.perched = false;
+    pose.heading = pose.lookAngle = st.still.heading;
+    fillSpine (pose, in.kind, st.scale, 1.0f, 0.0f, 0.0f, {}, 1.0f);
+}
 } // namespace
 
 float critterReach (CritterKind k, float scale) noexcept { return traitsOf (k).reach * scale; }
@@ -1761,6 +2644,9 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
         in.t = 0.0;
     auto& pose = st.pose;
     st.particleCount = 0;
+    pose.pulse = pose.arch = pose.hop = pose.wingOpen = pose.lookAngle = pose.blink = pose.attention = 0.0f;
+    pose.scanPhase = -1.0f;
+    const bool explorer = isExplorer (in.kind);
     const auto tr = traitsOf (in.kind);
     if (! finite (in.view) || in.view.width <= 1.0f || in.view.height <= 1.0f || ! std::isfinite (in.zoom) || in.zoom <= 0.0f)
     {
@@ -1770,6 +2656,12 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
     const auto id = std::string (nameOf (in.kind));
     st.scale = (tr.sizeLo + (tr.sizeHi - tr.sizeLo) * hashUnit (id, { 3 })) / tr.nominal;
     const float reach = critterReach (in.kind, st.scale);
+    if (explorer && in.t == 0.0)
+    {
+        // The resting composition (Reduce Motion, previews, snapshots): independent of the live state
+        stillExplorer (st, in, reach);
+        return;
+    }
     const bool advancing = st.lastT >= 0.0 && in.t != st.lastT;
     if (in.t < st.fadeStart)
         st.fadeStart = -1.0e9;
@@ -1807,14 +2699,18 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
     // This minute's plan
     const auto minute = static_cast<long long> (std::floor (in.t / static_cast<double> (minuteLength)));
     std::uint64_t key = 1469598103934665603ull;
-    for (const std::uint64_t v : { static_cast<std::uint64_t> (minute), static_cast<std::uint64_t> (st.serial), in.signature, static_cast<std::uint64_t> (in.ornaments ? 1 : 0),
-                                   static_cast<std::uint64_t> (static_cast<std::int64_t> (std::floor ((in.view.y + in.view.height) / 32.0f))) })
+    // The explorers replan on geometry, home and minute changes only
+    for (const std::uint64_t v : { static_cast<std::uint64_t> (minute), static_cast<std::uint64_t> (st.serial), in.signature, static_cast<std::uint64_t> (! explorer && in.ornaments ? 1 : 0),
+                                   static_cast<std::uint64_t> (explorer ? 0 : static_cast<std::int64_t> (std::floor ((in.view.y + in.view.height) / 32.0f))) })
         key = (key ^ v) * 1099511628211ull;
     if (minute != st.planMinute || key != st.planKey)
     {
         st.planMinute = minute;
         st.planKey = key;
-        buildPlan (st, in, minute, events);
+        if (explorer)
+            buildExplorerPlan (st, in, minute);
+        else
+            buildPlan (st, in, minute, events);
     }
     const auto& plan = st.plan;
     const double tm = std::clamp (in.t - plan.start, 0.0, static_cast<double> (minuteLength));
@@ -1822,6 +2718,11 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
     pose.visible = true;
     pose.scale = st.scale;
     pose.alpha = st.fadeStart > -1.0e8 ? smooth (0.0f, 0.8f, static_cast<float> (in.t - st.fadeStart)) : 1.0f;
+    if (explorer)
+    {
+        poseExplorer (st, in, tm);
+        return;
+    }
     pose.at = positionAt (plan, tm);
     const double dt = 0.05;
     const double ta = tm >= dt ? tm - dt : tm, tb = tm >= dt ? tm : tm + dt;
@@ -1960,6 +2861,12 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
             }
             break;
         }
+        case CritterKind::jellyfish:
+        case CritterKind::guineaPig:
+        case CritterKind::inchworm:
+        case CritterKind::scoutRobot:
+        case CritterKind::cyberLadybug:
+        case CritterKind::surveyDrone: break;  // posed by poseExplorer
     }
 }
 

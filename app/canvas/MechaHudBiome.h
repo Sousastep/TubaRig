@@ -10,6 +10,7 @@
 // a box exceeds the 30-port stamp mask capacity. Harness cords, crossings, ticks, key caps and
 // live overlays are painted natively.
 
+#include "app/canvas/BiomeCritters.h"
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
 #include "app/canvas/CrossingClip.h"
@@ -25,6 +26,8 @@ class MechaHudBiome final : public CanvasBiome
 {
 public:
     MechaHudBiome();
+    /** The background explorer moves on the biome clock. */
+    bool isAnimated() const noexcept override { return true; }
 
     CordRouteProvider* routeProvider() noexcept override { return &router; }
     BoxMetrics boxMetrics() const noexcept override { return { 30.0f, 12.0f, 0.5f, 2.0f, 10.0f }; }
@@ -66,6 +69,7 @@ private:
 
     LoomRouter router;
     std::shared_ptr<YuiStampCache> faces;
+    mutable BiomeCritterLayer critter { ecology::CritterKind::scoutRobot };  // painted first in paintCords
     yup::Font font;
     mutable bool lastStamped = false;
     mutable std::int64_t nativeFaces = 0;

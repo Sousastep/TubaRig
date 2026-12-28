@@ -13,6 +13,7 @@
 // text) is native. High Contrast paints flat opaque faces natively; a native copy of each body
 // paints when YUI is missing, broken or fails to compile.
 
+#include "app/canvas/BiomeCritters.h"
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
 #include "app/canvas/CrossingClip.h"
@@ -49,6 +50,7 @@ struct GlassLook
     float keyRadius;                              // overlay port-area corner radius (px)
     float taper;                                  // solid cores: this much wider at the outlet, narrower at the inlet
     int detailLod;                                // paintCableDetail from this LOD on
+    ecology::CritterKind critter;                 // the background explorer (Step 7D)
 };
 
 class GlassBiome : public CanvasBiome
@@ -57,6 +59,8 @@ public:
     explicit GlassBiome (const GlassLook& lookIn);
 
     CordRouteProvider* routeProvider() noexcept override { return &router; }
+    /** The background explorer moves on the biome clock. */
+    bool isAnimated() const noexcept override { return true; }
     BoxMetrics boxMetrics() const noexcept override { return look.metrics; }
     std::optional<BoxTypography> boxTypography() const noexcept override { return look.typography; }
 
@@ -148,6 +152,7 @@ private:
 
     CurveRouter router;
     std::shared_ptr<YuiStampCache> faces;
+    mutable BiomeCritterLayer critter;            // painted first in paintCords, under every cable
     mutable std::int64_t nativeFaces = 0, stampedParts = 0, shadowShapes = 0;
     mutable SocketPaths socketPaths;
     mutable std::vector<CordGeometry::Interval> hidden, visible, exposed, covered;

@@ -202,6 +202,7 @@ GlassBiome::GlassBiome (const GlassLook& lookIn)
     , font (yup::ApplicationTheme::getGlobalTheme()->getDefaultFont())
     , router (lookIn.mode)
     , faces (YuiStampCache::shared (lookIn.resource, lookIn.drawing))
+    , critter (lookIn.critter)
 {
 }
 
@@ -272,6 +273,7 @@ void GlassBiome::paintSurface (const BiomeFrame& f, const CanvasViewport& view) 
 {
     syncAppearance (f);
     viewport = view.bounds;
+    critter.viewport = view.bounds;
     f.g.setFillColor (f.colors.paper);
     f.g.fillAll();
     if (! f.highContrast && ! f.visuals)
@@ -411,6 +413,8 @@ void GlassBiome::emit (yup::Path& p, yup::Color colour, float width, yup::Stroke
 void GlassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, const CordFeedback& fb) const
 {
     auto& g = f.g;
+    // The explorer lives under every cable; the time is never part of the cable cache's key
+    critter.paint (f, geo);
     segments = geo.routeSegmentCount();
     crossings = geo.crossingCount();
     rebuildMs = geo.lastRebuildMs();

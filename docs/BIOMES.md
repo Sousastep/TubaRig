@@ -110,6 +110,25 @@ sometimes visiting what the ornaments shed: the **Woodland Squirrel** (Mossgrove
 of box interiors and route around them, and are hidden in **High Contrast**. At `t = 0.0` (the resting
 picture, **Reduce Motion**, snapshots) each stands in an unoccluded open spot, deterministically.
 
+Six more animals keep the other biomes company. They are quiet explorers: each strolls the open
+floor, now and then stops at a cable crossing or a box corner to look at it, and rests still when
+the picture is frozen.
+
+| Biome | Animal | What it does |
+| --- | --- | --- |
+| **Black Tide** | Bioluminescent Moon Jellyfish | Drifts and pulses its bell, trailing glowing tentacles. |
+| **Jellybean** | Confectionery Guinea Pig | Trundles along, sniffs and hops in small bursts. |
+| **Ion Kiln** | Molten-Glass Inchworm | Reaches, arches and pulls itself forward, glowing at the joints. |
+| **Mecha HUD** | Tactical Scout Robot | Sweeps its sensor and scans a landmark in short steps. |
+| **Cyberdeck** | Neon Cyber-Ladybug | Scuttles, opens its wing cases and blinks its status light. |
+| **Callout** | Companion Survey Drone | Hovers, banks and scans a landmark with a thin beam. |
+
+These six biomes now join Mossgrove, Sporeglow and Clearwater on the throttled ~30 Hz animation
+clock, with the same accessibility rules: the animals are hidden in **High Contrast**, and frozen
+at `t = 0.0` (the deterministic resting picture, in an open spot clear of cables) under **Reduce
+Motion**, in Gallery previews, in `--snapshot` captures and while the canvas is hidden. On the
+Visuals canvas their motion is gently attenuated (half strength).
+
 The three HUD/FUI biomes use thicker borders, custom fonts, and taller boxes (`28–32 u` vs. the
 classic `20 u`). Switching biomes never rewrites your saved model coordinates—if a dense patch
 becomes snug under a taller HUD biome, you can space boxes out without affecting any other biome.

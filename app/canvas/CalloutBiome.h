@@ -7,6 +7,7 @@
 // `CalloutFace` drawing of app/ui/yui/callout.yui, stamped through YuiStampCache; a native copy of
 // the same artwork paints them when YUI is unavailable or a box exceeds the 30-port mask limit.
 
+#include "app/canvas/BiomeCritters.h"
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
 #include "app/canvas/CrossingClip.h"
@@ -21,6 +22,8 @@ class CalloutBiome final : public CanvasBiome
 {
 public:
     CalloutBiome();
+    /** The background explorer moves on the biome clock. */
+    bool isAnimated() const noexcept override { return true; }
 
     BoxMetrics boxMetrics() const noexcept override { return { 32.0f, 12.0f, 2.0f, 1.5f, 12.0f }; }
     std::optional<BoxTypography> boxTypography() const noexcept override
@@ -52,6 +55,7 @@ private:
     void paintPortsNative (const BiomeFrame&, const BoxPaintState&, const BoxPorts&) const;
 
     std::shared_ptr<YuiStampCache> faces;
+    mutable BiomeCritterLayer critter { ecology::CritterKind::surveyDrone };  // painted first in paintCords
     yup::Font font;
     mutable bool lastStamped = false;
     mutable std::int64_t nativeFaces = 0;

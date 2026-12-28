@@ -22,7 +22,8 @@ const GlassLook& JellybeanBiome::lookOf() noexcept
         5.5f, 3.8f, 1.0f, 8.0f, 0.12f,
         0xff4a1840u, 0xff5e1c44u,
         0.58f, 1.15f, 6.0f, 4.0f,
-        0.0f, 2
+        0.0f, 2,
+        ecology::CritterKind::guineaPig
     };
     return look;
 }

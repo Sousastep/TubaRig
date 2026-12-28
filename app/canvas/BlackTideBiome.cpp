@@ -19,7 +19,8 @@ const GlassLook& BlackTideBiome::lookOf() noexcept
         6.0f, 3.6f, 0.85f, 9.0f, 0.15f,
         0xff03101eu, 0xff12384bu,
         0.62f, 1.0f, 5.0f, 3.0f,
-        0.24f, 1
+        0.24f, 1,
+        ecology::CritterKind::jellyfish
     };
     return look;
 }
