@@ -1,0 +1,186 @@
+// Step 7 · Mossgrove. The app stamps only the static body. The sheet also models native overlays.
+// Custom colors mirror GlassBiome::paletteFor and biome_sheet_living.yui exactly:
+// paper, face, ink, detail, edge, audio, control, mod, selection, focus, error, valid, grid, recess, socket.
+
+drawing MossgroveFace {
+    property z: number = 1;
+    property px: number = 0.5;
+    property part: integer = 0;
+    property mx: number = 0;
+    property my: number = 0;
+    property selected: boolean = false;
+    property error: boolean = false;
+    property marked: boolean = false;
+    property awaitingKey: boolean = false;
+    property highContrast: boolean = false;
+    property nonColor: boolean = false;
+    property visuals: boolean = false;
+    property lod: integer = 1;
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;
+    property label: string = "";
+    property labelFont: font = defaultFont;
+    property sheet: boolean = false;
+
+    // Work in canvas units. A snapped slice still spans exactly 18, 8 or 18 u.
+    // The sheet uses part 0. Live parts use a virtual 44 u body and exterior margins only.
+    let sx: part == 0 ? z : (part == 2 ? bounds.width / 8 : (bounds.width - mx) / 18);
+    let w: part == 0 ? bounds.width / z : 44;
+    let h: (bounds.height - 2 * my) / z;
+    let ox: part == 0 ? 0 : (part == 1 ? mx : (part == 2 ? -18 * sx : -26 * sx));
+    let lit: visuals ? min (lod, 1) : lod;
+    let rad: 6;
+    let hair: max (px / z, 0.6);
+    let rim: highContrast ? max (1.25 / z, 1) : hair;
+    let accent: highContrast || nonColor ? palette.ink : palette.selection;
+
+    group {
+        transform: transform.translation (ox, my);
+        group {
+            transform: transform.scaling (sx, z);
+            rect { visible: highContrast; bounds: rect (0, 0, w, h); cornerRadius: rad; fill: palette.face; }
+            group {
+                visible: ! highContrast;
+                // Cut sapwood, a dark undercut and two unbroken moss beds.
+                let wood: palette.dark ? #8d5024 : #b76a31;
+                let root: palette.dark ? #421f12 : #673314;
+                let moss: palette.dark ? #659a1b : #4e851c;
+                let sun: palette.dark ? #e3f863 : #b4db33;
+                rect { bounds: rect (0, 0, w, h); cornerRadius: rad;
+                       fillGradient: linearGradient (#f0ac50, point (0, 0), root, point (0, h))
+                                     .withStop (wood, 0.29).withStop (root, 0.58).withStop (wood, 0.80); }
+                rect { bounds: rect (3, 3, w - 6, h - 6); cornerRadius: 4.5; fill: root; }
+                rect { bounds: rect (4.6, 4.6, w - 9.2, h - 9.2); cornerRadius: 3.4; fill: palette.face; }
+                rect { bounds: rect (3, -1.1, w - 6, 4.7); cornerRadius: 2.35;
+                       fillGradient: linearGradient (sun, point (0, -1.1), #305419, point (0, 3.6)).withStop (moss, 0.55); }
+                rect { bounds: rect (5, h - 2.9, w - 10, 4); cornerRadius: 2;
+                       fillGradient: linearGradient (moss, point (0, h - 2.9), #283d0d, point (0, h + 1.1)); }
+
+                // Broad leaf, folded tip and a tender shoot on the opposite shoulder.
+                group {
+                    visible: lit >= 1;
+                    path { data: "M 13 0 C 12 -4 6 -4 7 -10 C 13 -10 14 -6 13 0 Z";
+                           fillGradient: linearGradient (#f6fa76, point (7, -10), #398026, point (13, 0)); }
+                    path { data: "M 13 -2 C 12 -5 14 -8 17 -8 C 17 -4 16 -3 13 -2 Z"; fill: #88bd21; }
+                    path { data: "M 13 0 C 12 -5 10 -6 8 -9 M 13 -2 L 16 -7"; stroke: #437417; strokeWidth: 0.6; fill: none; }
+                    path { visible: lit >= 3; data: "M 11 -5 L 10.7 -7 M 11 -5 L 8.7 -5.7 M 14 -4 L 15.7 -4.8";
+                           fill: none; stroke: #e8f988; strokeWidth: 0.32; }
+                    group {
+                        transform: transform.translation (w, 0);
+                        path { data: "M -14 0 C -16 -6 -11 -10 -9 -12 C -8 -6 -9 -4 -14 0 Z";
+                               fillGradient: linearGradient (#efff75, point (-9, -12), #549619, point (-14, 0)); }
+                        path { data: "M -14 -1 C -11 -6 -6 -7 -4 -6 C -6 -2 -10 -1 -14 -1 Z"; fill: #87c920; }
+                        path { data: "M -14 -1 L -10 -10 M -14 -1 L -6 -5"; fill: none; stroke: #416512; strokeWidth: 0.6; }
+                    }
+                }
+                repeat j in 0 .. 2 {
+                    group {
+                        transform: transform.translation (j == 0 ? 0 : w, 0);
+                        group {
+                            transform: transform.scaling (j == 0 ? 1 : -1, 1);
+                            // Uneven cushions taper before the uniform field.
+                            path { data: "M 1 8 C 0 3 3 0 6 1 C 7 -2 9 -2 11 -1 C 12 -4 16 -3 17 1 C 15 4 13 2 11 3 C 7 5 5 2 4 6 L 3 9 Z";
+                                   fillGradient: linearGradient (sun, point (0, -2.6), #24531b, point (0, 6)).withStop (moss, 0.52); }
+                            path { data: "M 2 28 C 6 31 6 29 8 31 C 12 29 14 32 17 32 L 17 34 C 13 35 12 33 10 36 C 6 33 3 36 2 28 Z";
+                                   fillGradient: linearGradient (#9ebb28, point (0, 29), #285118, point (0, 35)); }
+                            group {
+                                visible: lit >= 1;
+                                path { data: "M 9 33 C 9 37 10 36 10 40 C 12 38 11 36 13 35 L 14 38 L 15 33 Z"; fill: moss; }
+                                path { data: "M 2 7 C 0 14 4 17 2 24"; fill: none; stroke: #efae55; strokeWidth: 0.85; }
+                                circle { center: point (9, 0); radius: 1.25; fill: sun; }
+                                circle { center: point (14, -1.6); radius: 0.88; fill: sun; }
+                                circle { center: point (7.7, 32); radius: 1.1; fill: moss; }
+                            }
+                            group {
+                                visible: lit >= 2;
+                                path { data: "M 2.7 8 C 5 5 3 1 8 2 C 11 2 10 -1 15 0 M 6 32 C 12 33 14 34 12 38 C 11 42 15 43 15 40";
+                                       fill: none; stroke: #2c6413; strokeWidth: 1.5; cap: round; }
+                                path { data: "M 2.4 8 C 4.7 5 2.7 1 8 1.7 C 11 1.7 10 -1.3 15 -0.3 M 6 31.7 C 12 32.7 13.7 34 11.7 38 C 10.7 42 14.7 43 14.7 40";
+                                       fill: none; stroke: #bcd939; strokeWidth: 0.6; cap: round; }
+                                path { data: "M 13 37 C 15 36 16 36 17 35 C 17 38 15 39 13 37 Z"; fill: #86b526; }
+                                path { data: "M 3.5 10 C 1.2 16 5 16 3.3 22 L 2.7 28 M 1 18 C 3 21 0 23 1.6 27 M 6 4 C 9 3 10 5 16.5 3.6";
+                                       fill: none; stroke: root; strokeWidth: 0.65; }
+                                path { data: "M 2 17 C 0 12 3 11 2 17 Z M 6 29 C 8 30 13 30 16 31";
+                                       fill: none; stroke: #ffce75; strokeWidth: 0.46; }
+                                path { data: "M 11 1 L 10 -2 M 13 1 L 14 -2 M 7 2 L 5 -1 M 8 33 L 7 35 M 11 33 L 10 37";
+                                       fill: none; stroke: sun; strokeWidth: 0.65; cap: round; }
+                            }
+                            group {
+                                visible: lit >= 3;
+                                path { data: "M 4 8 L 2.5 11 L 3.1 13 L 1 15 M 4 23 L 2.8 24 L 3 26 L 1.3 28 M 8 29.5 L 10 30.6 L 12 30.2 L 15 31.6";
+                                       fill: none; stroke: #371b10; strokeWidth: 0.37; }
+                                path { data: "M 8 -1 C 5 -2 4 -5 4 -6 C 7 -6 9 -4 8 -1 Z"; fill: moss; }
+                                path { data: "M 8 -1 L 5 -5";
+                                       fill: none; stroke: #e8f988; strokeWidth: 0.32; }
+                                repeat k in 0 .. 6 {
+                                    circle { center: point (6 + 1.9 * k, 1.7 - k % 3); radius: 0.35; fill: #fff18d; }
+                                    circle { center: point (5 + 2.1 * k, 32 + k % 2); radius: 0.42; fill: sun; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Tool-only state cues. Keep the two side gutters clear of the label.
+            group {
+                visible: sheet;
+                rect { bounds: rect (0, 0, w, h); cornerRadius: rad; fill: none;
+                       stroke: highContrast ? palette.ink : palette.edge; strokeWidth: rim; strokePosition: inside; }
+                rect { visible: highContrast && lit >= 1; bounds: rect (2.6, 2.6, w - 5.2, h - 5.2);
+                       cornerRadius: rad - 2.6; fill: none; stroke: palette.detail; strokeWidth: rim; }
+                rect { visible: selected; bounds: rect (-2, -2, w + 4, h + 4); cornerRadius: rad + 2;
+                       fill: none; stroke: accent; strokeWidth: max (rim, 1.5); }
+                rect { visible: selected; bounds: rect (-4, -4, 5, 2); fill: accent; }
+                rect { visible: selected; bounds: rect (w - 1, h + 2, 5, 2); fill: accent; }
+                rect { visible: marked; bounds: rect (6, 12, 1.6, 10); fill: accent; }
+                rect { visible: marked; bounds: rect (9.5, 12, 1.6, 10); fill: accent; }
+                group {
+                    visible: error; transform: transform.translation (w - 8.6, h / 2);
+                    path { data: "M 0 -5 L 4.5 4 L -4.5 4 Z"; fill: highContrast ? palette.ink : palette.error; }
+                    rect { bounds: rect (-0.65, -2, 1.3, 3.1); fill: palette.face; }
+                    circle { center: point (0, 2.55); radius: 0.73; fill: palette.face; }
+                }
+                group {
+                    visible: awaitingKey; transform: transform.translation (-17, h / 2 - 7);
+                    rect { bounds: rect (0, 0, 14, 14); cornerRadius: 4; fill: palette.paper; stroke: accent; strokeWidth: 1.4; }
+                    text { bounds: rect (0, 0, 14, 11); text: "?"; font: labelFont.withHeight (12); justification: center; fill: palette.ink; }
+                    rect { bounds: rect (4, 10.6, 6, 0.8); fill: palette.ink; }
+                    rect { bounds: rect (4, 12.2, 6, 0.8); fill: palette.ink; }
+                }
+
+                // Terminals win over foliage. Dense rows lose ornament before the open/filled cut.
+                repeat side in 0 .. 2 {
+                    let count: side == 0 ? numInputs : numOutputs;
+                    let pitch: count <= 1 ? 1000 : (w - 9) / (count - 1.0);
+                    let radius: max (px / z, min (3.6, (pitch - rim - px / z) / 2));
+                    repeat i in 0 .. count {
+                        let isMod: int ((side == 0 ? modInMask : modOutMask) / pow (2, i)) % 2 == 1;
+                        let isOn: int ((side == 0 ? connInMask : connOutMask) / pow (2, i)) % 2 == 1;
+                        let tone: highContrast || nonColor ? palette.ink : (isMod ? palette.mod : palette.socket);
+                        let r: 0.55 * radius;
+                        let bore: min (0.72 * r, rim);
+                        group {
+                            transform: transform.translation (4.5 + pitch * i, side == 0 ? 0 : h);
+                            circle { center: point (0, 0); radius: radius; fill: highContrast ? palette.face : palette.recess;
+                                     stroke: highContrast ? palette.ink : palette.edge; strokeWidth: rim; }
+                            circle { visible: ! isMod; center: point (0, 0); radius: r;
+                                     fill: isOn ? tone : palette.face; stroke: tone; strokeWidth: bore; }
+                            path { visible: isMod; data: path ().moveTo (0, -1.2 * r).lineTo (1.2 * r, 0).lineTo (0, 1.2 * r).lineTo (-1.2 * r, 0).close ();
+                                   fill: isOn ? tone : palette.face; stroke: tone; strokeWidth: bore; }
+                            path { visible: ! highContrast && lit >= 2 && pitch > 9; data: "M -3 1 C -2 3 0 3.5 1 3"; fill: none; stroke: #99c739; strokeWidth: 0.75; }
+                            circle { visible: ! highContrast && lit >= 3 && isOn && pitch > 9; center: point (0.8, 0.75); radius: 0.42; fill: palette.face; }
+                        }
+                    }
+                }
+                text { visible: showLabel; bounds: rect (14, 0, max (0, w - 28), h);
+                       text: label; justification: centerLeft; font: labelFont.withHeight (15); fill: palette.ink; }
+            }
+        }
+    }
+}

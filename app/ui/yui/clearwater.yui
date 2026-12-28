@@ -1,0 +1,172 @@
+// Step 7 · Clearwater. The app stamps only the static body. The sheet also models native overlays.
+// Custom colors mirror GlassBiome::paletteFor and biome_sheet_living.yui exactly:
+// paper, face, ink, detail, edge, audio, control, mod, selection, focus, error, valid, grid, recess, socket.
+
+drawing ClearwaterFace {
+    property z: number = 1;
+    property px: number = 0.5;
+    property part: integer = 0;
+    property mx: number = 0;
+    property my: number = 0;
+    property selected: boolean = false;
+    property error: boolean = false;
+    property marked: boolean = false;
+    property awaitingKey: boolean = false;
+    property highContrast: boolean = false;
+    property nonColor: boolean = false;
+    property visuals: boolean = false;
+    property lod: integer = 1;
+    property numInputs: integer = 0;
+    property numOutputs: integer = 0;
+    property modInMask: integer = 0;
+    property modOutMask: integer = 0;
+    property connInMask: integer = 0;
+    property connOutMask: integer = 0;
+    property showLabel: boolean = false;
+    property label: string = "";
+    property labelFont: font = defaultFont;
+    property sheet: boolean = false;
+
+    // Work in canvas units. A snapped slice still spans exactly 18, 8 or 18 u.
+    // The sheet uses part 0. Live parts use a virtual 44 u body and exterior margins only.
+    let sx: part == 0 ? z : (part == 2 ? bounds.width / 8 : (bounds.width - mx) / 18);
+    let w: part == 0 ? bounds.width / z : 44;
+    let h: (bounds.height - 2 * my) / z;
+    let ox: part == 0 ? 0 : (part == 1 ? mx : (part == 2 ? -18 * sx : -26 * sx));
+    let lit: visuals ? min (lod, 1) : lod;
+    let rad: 9;
+    let hair: max (px / z, 0.6);
+    let rim: highContrast ? max (1.25 / z, 1) : hair;
+    let accent: highContrast || nonColor ? palette.ink : palette.selection;
+
+    group {
+        transform: transform.translation (ox, my);
+        group {
+            transform: transform.scaling (sx, z);
+            rect { visible: highContrast; bounds: rect (0, 0, w, h); cornerRadius: rad; fill: palette.face; }
+            group {
+                visible: ! highContrast;
+                // Source-over with the same RGB twice. The second coat brings total coverage to 0.84 / 0.94.
+                let coat: palette.dark ? 0.94 : 0.84;
+                let skirt: palette.dark ? 0.55 : 0.48;
+                let lift: (coat - skirt) / (1 - skirt);
+                let sea: palette.dark ? #12dced : #00b9cd;
+                let deep: palette.dark ? #0579c5 : #0c94cc;
+                let foam: palette.dark ? #bafffc : #eeffff;
+                rect { bounds: rect (0, 0, w, h); cornerRadius: rad; fill: palette.face.withAlpha (skirt); }
+                clip {
+                    clipPath { rect { bounds: rect (0, 0, w, h); cornerRadius: rad; } }
+                    rect { bounds: rect (4, 5, w - 8, h - 9); fill: palette.face.withAlpha (lift); }
+                    rect { bounds: rect (0, 0, w, 4.8);
+                           fillGradient: linearGradient (deep, point (0, 0), sea.withAlpha (0.12), point (0, 4.8))
+                                         .withStop (foam, 0.38).withStop (sea.withAlpha (0.82), 0.6); }
+                    rect { bounds: rect (0, h - 3.8, w, 3.8);
+                           fillGradient: linearGradient (sea.withAlpha (0.08), point (0, h - 3.8), deep, point (0, h))
+                                         .withStop (sea, 0.57).withStop (foam, 0.78); }
+                    rect { bounds: rect (0, 0, w, h); cornerRadius: rad; fill: none; strokePosition: inside;
+                           strokeGradient: linearGradient (sea, point (0, 0), deep, point (0, h)).withStop (sea.withAlpha (0.35), 0.58);
+                           strokeWidth: 1.5; }
+                    rect { bounds: rect (7, 1.25, w - 14, 1.1); cornerRadius: 0.55; fill: colors.white; }
+                }
+                repeat j in 0 .. 2 {
+                    group {
+                        transform: transform.translation (j == 0 ? 0 : w, 0);
+                        group {
+                            transform: transform.scaling (j == 0 ? 1 : -1, 1);
+                            path { data: "M 1.8 15 C 1 6 4 1 16.8 2 C 3.5 3 3 7 1.8 15 Z"; fill: colors.white; }
+                            path { data: "M 1 21 C 3 25 1 32 16 32 C 5 34 1 29 1 21 Z"; fill: sea; }
+                            group {
+                                visible: lit >= 1;
+                                // A thin neck and a convex underside, continuous with the lower film.
+                                transform: transform.translation (12, h - 1);
+                                group {
+                                    transform: transform.scaling (j == 0 ? 0.73 : 1, j == 0 ? 0.66 : 1);
+                                    path { data: "M -5 0 C -1.1 0 -2.1 3.2 -2.8 5 C -4.6 11 4.3 11 2.8 5 C 2.1 3.2 1.1 0 5 0 Z";
+                                           fillGradient: radialGradient (foam, point (1, 7.8), deep.withAlpha (0.52), 7)
+                                                         .withStop (sea.withAlpha (0.78), 0.55);
+                                           stroke: sea; strokeWidth: 0.5; }
+                                    path { data: "M -3.7 0 C -0.4 0 -1.2 3 -2 5.8 M -1.6 8 C -0.3 9.1 1.3 8.4 2 7.4";
+                                           fill: none; stroke: colors.white; strokeWidth: 0.72; cap: round; }
+                                    circle { visible: lit >= 2; center: point (0.9, 5.2); radius: 0.66; fill: foam; }
+                                }
+                            }
+                            group {
+                                visible: lit >= 2;
+                                path { data: "M 5 4.1 C 10 1 12 5.3 16.8 2 M 1.5 24 C 4 20 1 16 3.4 11 M 6 31 C 11 34 14 29.5 17 31.4";
+                                       fill: none; stroke: foam; strokeWidth: 0.63; }
+                                circle { center: point (2.2, 20); radius: 1.05; fill: sea.withAlpha (0.28); stroke: colors.white; strokeWidth: 0.42; }
+                                circle { center: point (2.5, 16.3); radius: 0.65; fill: foam; }
+                                ellipse { bounds: rect (8, 1, 8.7, 1.5); fill: colors.white; }
+                            }
+                            group {
+                                visible: lit >= 3;
+                                circle { center: point (15.8, 37); radius: 1.1; fill: sea.withAlpha (0.3); stroke: deep; strokeWidth: 0.34; }
+                                circle { center: point (15.5, 36.7); radius: 0.38; fill: colors.white; }
+                                path { data: "M 3.2 9 C 0.8 13 4.5 14 1.3 19 M 7 2.2 C 13 5.4 13 1.6 17 3.8 M 8 32.5 C 11 29 13 34.2 17 32";
+                                       fill: none; stroke: #7bffff; strokeWidth: 0.34; }
+                                circle { center: point (2.9, 23.6); radius: 0.48; fill: colors.white; }
+                                circle { center: point (1.8, 19.7); radius: 0.27; fill: colors.white; }
+                                path { data: "M 10 2 L 11 1.5 L 11.4 -1 L 11.9 1.5 L 15 2 L 11.9 2.5 L 11.4 4.5 L 11 2.5 Z"; fill: colors.white; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Tool-only state cues. Keep the two side gutters clear of the label.
+            group {
+                visible: sheet;
+                rect { bounds: rect (0, 0, w, h); cornerRadius: rad; fill: none;
+                       stroke: highContrast ? palette.ink : palette.edge; strokeWidth: rim; strokePosition: inside; }
+                rect { visible: highContrast && lit >= 1; bounds: rect (2.6, 2.6, w - 5.2, h - 5.2);
+                       cornerRadius: rad - 2.6; fill: none; stroke: palette.detail; strokeWidth: rim; }
+                rect { visible: selected; bounds: rect (-2, -2, w + 4, h + 4); cornerRadius: rad + 2;
+                       fill: none; stroke: accent; strokeWidth: max (rim, 1.5); }
+                rect { visible: selected; bounds: rect (-4, -4, 5, 2); fill: accent; }
+                rect { visible: selected; bounds: rect (w - 1, h + 2, 5, 2); fill: accent; }
+                rect { visible: marked; bounds: rect (6, 12, 1.6, 10); fill: accent; }
+                rect { visible: marked; bounds: rect (9.5, 12, 1.6, 10); fill: accent; }
+                group {
+                    visible: error; transform: transform.translation (w - 8.6, h / 2);
+                    path { data: "M 0 -5 L 4.5 4 L -4.5 4 Z"; fill: highContrast ? palette.ink : palette.error; }
+                    rect { bounds: rect (-0.65, -2, 1.3, 3.1); fill: palette.face; }
+                    circle { center: point (0, 2.55); radius: 0.73; fill: palette.face; }
+                }
+                group {
+                    visible: awaitingKey; transform: transform.translation (-17, h / 2 - 7);
+                    rect { bounds: rect (0, 0, 14, 14); cornerRadius: 4; fill: palette.paper; stroke: accent; strokeWidth: 1.4; }
+                    text { bounds: rect (0, 0, 14, 11); text: "?"; font: labelFont.withHeight (12); justification: center; fill: palette.ink; }
+                    rect { bounds: rect (4, 10.6, 6, 0.8); fill: palette.ink; }
+                    rect { bounds: rect (4, 12.2, 6, 0.8); fill: palette.ink; }
+                }
+
+                // Terminals win over foliage. Dense rows lose ornament before the open/filled cut.
+                repeat side in 0 .. 2 {
+                    let count: side == 0 ? numInputs : numOutputs;
+                    let pitch: count <= 1 ? 1000 : (w - 9) / (count - 1.0);
+                    let radius: max (px / z, min (3.6, (pitch - rim - px / z) / 2));
+                    repeat i in 0 .. count {
+                        let isMod: int ((side == 0 ? modInMask : modOutMask) / pow (2, i)) % 2 == 1;
+                        let isOn: int ((side == 0 ? connInMask : connOutMask) / pow (2, i)) % 2 == 1;
+                        let tone: highContrast || nonColor ? palette.ink : (isMod ? palette.mod : palette.socket);
+                        let r: 0.55 * radius;
+                        let bore: min (0.72 * r, rim);
+                        group {
+                            transform: transform.translation (4.5 + pitch * i, side == 0 ? 0 : h);
+                            circle { center: point (0, 0); radius: radius; fill: highContrast ? palette.face : palette.recess;
+                                     stroke: highContrast ? palette.ink : palette.edge; strokeWidth: rim; }
+                            circle { visible: ! isMod; center: point (0, 0); radius: r;
+                                     fill: isOn ? tone : palette.face; stroke: tone; strokeWidth: bore; }
+                            path { visible: isMod; data: path ().moveTo (0, -1.2 * r).lineTo (1.2 * r, 0).lineTo (0, 1.2 * r).lineTo (-1.2 * r, 0).close ();
+                                   fill: isOn ? tone : palette.face; stroke: tone; strokeWidth: bore; }
+                            path { visible: ! highContrast && lit >= 2 && pitch > 9; data: "M -2.9 -0.4 C -2.7 -2 -1.6 -2.7 -0.7 -2.9"; fill: none; stroke: colors.white; strokeWidth: 0.8; }
+                            circle { visible: ! highContrast && lit >= 3 && isOn && pitch > 9; center: point (0.8, 0.75); radius: 0.42; fill: palette.face; }
+                        }
+                    }
+                }
+                text { visible: showLabel; bounds: rect (14, 0, max (0, w - 28), h);
+                       text: label; justification: centerLeft; font: labelFont.withHeight (15); fill: palette.ink; }
+            }
+        }
+    }
+}

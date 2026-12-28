@@ -1,0 +1,510 @@
+// Step 7 · Living face proofs. Each column pins its own palette, including explicit HC.
+// The root gutters follow the tool theme. All 13 rows use whole bodies at their stated zoom.
+import "mossgrove.yui";
+import "sporeglow.yui";
+import "clearwater.yui";
+
+palette MossgroveLight {
+    colors: "#ecf1cd #0049a0 #28200e";
+    mode: light;
+    background: #ecf1cd;
+    surface: #fff3cb;
+    surfaceRaised: #fff3cb;
+    outline: #704324;
+    text: #28200e;
+    textMuted: #514528;
+    accent: #0049a0;
+    onAccent: #ecf1cd;
+    paper: #ecf1cd;
+    face: #fff3cb;
+    ink: #28200e;
+    detail: #514528;
+    edge: #704324;
+    audio: #14602b;
+    control: #245664;
+    mod: #8e3042;
+    selection: #0049a0;
+    focus: #28200e;
+    error: #961e29;
+    valid: #126230;
+    grid: #cfdb9e;
+    recess: #e8c786;
+    socket: #352610;
+}
+
+palette MossgroveDark {
+    colors: "#192411 #78dfff #fff8d7";
+    mode: dark;
+    background: #192411;
+    surface: #302011;
+    surfaceRaised: #302011;
+    outline: #da974c;
+    text: #fff8d7;
+    textMuted: #e7d69f;
+    accent: #78dfff;
+    onAccent: #192411;
+    paper: #192411;
+    face: #302011;
+    ink: #fff8d7;
+    detail: #e7d69f;
+    edge: #da974c;
+    audio: #bbec43;
+    control: #64f1b6;
+    mod: #ffb66b;
+    selection: #78dfff;
+    focus: #fff8d7;
+    error: #ff9a8c;
+    valid: #9ded72;
+    grid: #2b3916;
+    recess: #492909;
+    socket: #fff9a1;
+}
+
+palette MossgroveHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    face: #0b131d;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    audio: #ffffff;
+    control: #b8c4d0;
+    mod: #c06eff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    error: #ff3b5c;
+    valid: #18c964;
+    grid: #070c12;
+    recess: #070c12;
+    socket: #ffffff;
+}
+
+palette SporeglowLight {
+    colors: "#f3e5ff #4726b8 #2e103d";
+    mode: light;
+    background: #f3e5ff;
+    surface: #fff5fd;
+    surfaceRaised: #fff5fd;
+    outline: #893ba1;
+    text: #2e103d;
+    textMuted: #5d346b;
+    accent: #4726b8;
+    onAccent: #f3e5ff;
+    paper: #f3e5ff;
+    face: #fff5fd;
+    ink: #2e103d;
+    detail: #5d346b;
+    edge: #893ba1;
+    audio: #a11371;
+    control: #00636b;
+    mod: #4d32aa;
+    selection: #4726b8;
+    focus: #2e103d;
+    error: #9b183f;
+    valid: #006253;
+    grid: #e5cbf9;
+    recess: #edc9ef;
+    socket: #461351;
+}
+
+palette SporeglowDark {
+    colors: "#1e0d32 #61fff2 #fff4ff";
+    mode: dark;
+    background: #1e0d32;
+    surface: #311245;
+    surfaceRaised: #311245;
+    outline: #ed83ff;
+    text: #fff4ff;
+    textMuted: #e9c1ff;
+    accent: #61fff2;
+    onAccent: #1e0d32;
+    paper: #1e0d32;
+    face: #311245;
+    ink: #fff4ff;
+    detail: #e9c1ff;
+    edge: #ed83ff;
+    audio: #ff78cf;
+    control: #66f1ee;
+    mod: #b89bff;
+    selection: #61fff2;
+    focus: #fff4ff;
+    error: #ff9c9b;
+    valid: #8df9bf;
+    grid: #391850;
+    recess: #4c1b65;
+    socket: #ffcdf7;
+}
+
+palette SporeglowHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    face: #0b131d;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    audio: #ffffff;
+    control: #b8c4d0;
+    mod: #c06eff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    error: #ff3b5c;
+    valid: #18c964;
+    grid: #070c12;
+    recess: #070c12;
+    socket: #ffffff;
+}
+
+palette ClearwaterLight {
+    colors: "#ccf5f4 #003d99 #042744";
+    mode: light;
+    background: #ccf5f4;
+    surface: #efffff;
+    surfaceRaised: #efffff;
+    outline: #006387;
+    text: #042744;
+    textMuted: #144369;
+    accent: #003d99;
+    onAccent: #ccf5f4;
+    paper: #ccf5f4;
+    face: #efffff;
+    ink: #042744;
+    detail: #144369;
+    edge: #006387;
+    audio: #00657e;
+    control: #164aab;
+    mod: #763384;
+    selection: #003d99;
+    focus: #042744;
+    error: #901636;
+    valid: #005d40;
+    grid: #99e2ec;
+    recess: #91dfe7;
+    socket: #043f69;
+}
+
+palette ClearwaterDark {
+    colors: "#00334e #fff092 #f5ffff";
+    mode: dark;
+    background: #00334e;
+    surface: #00283b;
+    surfaceRaised: #00283b;
+    outline: #51e8ff;
+    text: #f5ffff;
+    textMuted: #bdf6ff;
+    accent: #fff092;
+    onAccent: #00334e;
+    paper: #00334e;
+    face: #00283b;
+    ink: #f5ffff;
+    detail: #bdf6ff;
+    edge: #51e8ff;
+    audio: #39fff1;
+    control: #8ecaff;
+    mod: #ffd77a;
+    selection: #fff092;
+    focus: #f5ffff;
+    error: #ffbab9;
+    valid: #91ffd1;
+    grid: #004464;
+    recess: #004664;
+    socket: #ebffff;
+}
+
+palette ClearwaterHighContrast {
+    colors: "#070c12 #1fa4ff #ffffff";
+    mode: dark;
+    background: #070c12;
+    surface: #0b131d;
+    surfaceRaised: #0b131d;
+    outline: #ffffff;
+    text: #ffffff;
+    textMuted: #b8c4d0;
+    accent: #1fa4ff;
+    onAccent: #070c12;
+    paper: #070c12;
+    face: #0b131d;
+    ink: #ffffff;
+    detail: #b8c4d0;
+    edge: #ffffff;
+    audio: #ffffff;
+    control: #b8c4d0;
+    mod: #c06eff;
+    selection: #1fa4ff;
+    focus: #ffffff;
+    error: #ff3b5c;
+    valid: #18c964;
+    grid: #070c12;
+    recess: #070c12;
+    socket: #ffffff;
+}
+
+drawing LivingPanel {
+    property biomeName: string = "";
+    property caption: string = "";
+    property themeName: string = "";
+    let w: bounds.width;
+    rect { bounds: bounds; cornerRadius: 12; fill: palette.paper; }
+    rect { bounds: rect (26, 24, 4, 41); cornerRadius: 2; fill: palette.audio; }
+    text { bounds: rect (42, 17, 250, 32); text: biomeName; font: defaultFont.withHeight (24); justification: centerLeft; fill: palette.ink; }
+    text { bounds: rect (42, 46, 320, 22); text: caption; font: defaultFont.withHeight (14); justification: centerLeft; fill: palette.detail; }
+    text { bounds: rect (w - 180, 22, 154, 24); text: themeName; font: defaultFont.withHeight (15); justification: centerRight; fill: palette.ink; }
+    rect { bounds: rect (26, 83, w - 52, 1); fill: palette.edge; }
+    text { bounds: rect (w - 126, 140, 100, 20); text: "Short"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 256, 100, 20); text: "Long"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 372, 100, 20); text: "Selected"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 488, 100, 20); text: "Marked"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 604, 100, 20); text: "Error"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 720, 100, 20); text: "Awaiting key"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 836, 100, 20); text: "Modulation"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 952, 100, 20); text: "Crowded"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 1068, 100, 20); text: "Visuals"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    rect { bounds: rect (26, 1140, w - 52, 1); fill: palette.edge; }
+    text { bounds: rect (w - 126, 1161, 100, 20); text: "0   Overview"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 1236, 100, 20); text: "1   Working"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 1335, 100, 20); text: "2   Close-up"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 1537, 100, 20); text: "3   Macro"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+}
+
+style {
+    .panel { drawing: LivingPanel; }
+    .proof { showLabel: true; sheet: true; z: 2; px: 0.5; lod: 2; preferredHeight: 68; paintMargin: 64; }
+    .mossgrove { drawing: MossgroveFace; }
+    .sporeglow { drawing: SporeglowFace; }
+    .clearwater { drawing: ClearwaterFace; }
+    .short { label: "Gain"; preferredWidth: 132; numInputs: 2; connInMask: 1; numOutputs: 1; connOutMask: 1; }
+    .long { label: "Solo Delay JB 1/8 dotted"; preferredWidth: 390; numInputs: 3; numOutputs: 2; connInMask: 5; modInMask: 4; connOutMask: 2; }
+    .sel { label: "Bassline Filter"; preferredWidth: 258; selected: true; numInputs: 2; numOutputs: 1; connInMask: 3; }
+    .mark { label: "Envelope"; preferredWidth: 210; marked: true; numInputs: 1; numOutputs: 1; connOutMask: 1; }
+    .err { label: "Target Drum.gone"; preferredWidth: 305; error: true; numInputs: 1; }
+    .await { label: "Switch"; preferredWidth: 170; awaitingKey: true; numOutputs: 2; connOutMask: 1; }
+    .mod { label: "LFO"; preferredWidth: 127; numInputs: 1; numOutputs: 2; modOutMask: 3; connOutMask: 1; }
+    .crowd { label: "Mix"; preferredWidth: 174; numInputs: 12; numOutputs: 8; connInMask: 1365; connOutMask: 165; modInMask: 2056; modOutMask: 10; }
+    .vis { label: "Spectrum"; preferredWidth: 210; visuals: true; nonColor: true; lod: 3; numInputs: 2; connInMask: 2; }
+    .overview { label: "Delay"; preferredWidth: 62; lod: 0; z: 0.625; preferredHeight: 21.25; numInputs: 2; numOutputs: 1; connInMask: 2; }
+    .working { label: "Delay"; preferredWidth: 92; lod: 1; z: 1; preferredHeight: 34; numInputs: 2; numOutputs: 1; connInMask: 2; }
+    .closeup { label: "Delay"; preferredWidth: 184; lod: 2; z: 2; preferredHeight: 68; numInputs: 2; numOutputs: 1; connInMask: 2; }
+    .macro { label: "Delay"; preferredWidth: 368; lod: 3; z: 4; preferredHeight: 136; numInputs: 2; numOutputs: 1; connInMask: 2; }
+}
+
+Column {
+    width: 1680;
+    height: 5128;
+    gap: 16;
+    padding: 16;
+    Row {
+        flexGrow: 1; gap: 16;
+        Column {
+            class: "panel"; palette: MossgroveLight;
+            biomeName: "Mossgrove"; caption: "Grow vines through mossy bark"; themeName: "Light";
+            flexGrow: 1; gap: 48; padding: "116 26 20 26";
+            Component { class: "proof mossgrove short"; }
+            Component { class: "proof mossgrove long"; }
+            Component { class: "proof mossgrove sel"; }
+            Component { class: "proof mossgrove mark"; }
+            Component { class: "proof mossgrove err"; }
+            Row { preferredHeight: 68; padding: "0 0 0 40"; paintMargin: 40;
+                Component { class: "proof mossgrove await"; }
+            }
+            Component { class: "proof mossgrove mod"; }
+            Component { class: "proof mossgrove crowd"; }
+            Component { class: "proof mossgrove vis"; }
+            Component { class: "proof mossgrove overview"; }
+            Component { class: "proof mossgrove working"; }
+            Component { class: "proof mossgrove closeup"; }
+            Component { preferredHeight: 4; }
+            Component { class: "proof mossgrove macro"; }
+        }
+        Column {
+            class: "panel"; palette: MossgroveDark;
+            biomeName: "Mossgrove"; caption: "Grow vines through mossy bark"; themeName: "Dark";
+            flexGrow: 1; gap: 48; padding: "116 26 20 26";
+            Component { class: "proof mossgrove short"; }
+            Component { class: "proof mossgrove long"; }
+            Component { class: "proof mossgrove sel"; }
+            Component { class: "proof mossgrove mark"; }
+            Component { class: "proof mossgrove err"; }
+            Row { preferredHeight: 68; padding: "0 0 0 40"; paintMargin: 40;
+                Component { class: "proof mossgrove await"; }
+            }
+            Component { class: "proof mossgrove mod"; }
+            Component { class: "proof mossgrove crowd"; }
+            Component { class: "proof mossgrove vis"; }
+            Component { class: "proof mossgrove overview"; }
+            Component { class: "proof mossgrove working"; }
+            Component { class: "proof mossgrove closeup"; }
+            Component { preferredHeight: 4; }
+            Component { class: "proof mossgrove macro"; }
+        }
+        Column {
+            class: "panel"; palette: MossgroveHighContrast;
+            biomeName: "Mossgrove"; caption: "Grow vines through mossy bark"; themeName: "High Contrast";
+            flexGrow: 1; gap: 48; padding: "116 26 20 26";
+            Component { class: "proof mossgrove short"; highContrast: true; nonColor: true; }
+            Component { class: "proof mossgrove long"; highContrast: true; nonColor: true; }
+            Component { class: "proof mossgrove sel"; highContrast: true; nonColor: true; }
+            Component { class: "proof mossgrove mark"; highContrast: true; nonColor: true; }
+            Component { class: "proof mossgrove err"; highContrast: true; nonColor: true; }
+            Row { preferredHeight: 68; padding: "0 0 0 40"; paintMargin: 40;
+                Component { class: "proof mossgrove await"; highContrast: true; nonColor: true; }
+            }
+            Component { class: "proof mossgrove mod"; highContrast: true; nonColor: true; }
+            Component { class: "proof mossgrove crowd"; highContrast: true; nonColor: true; }
+            Component { class: "proof mossgrove vis"; highContrast: true; nonColor: true; }
+            Component { class: "proof mossgrove overview"; highContrast: true; nonColor: true; }
+            Component { class: "proof mossgrove working"; highContrast: true; nonColor: true; }
+            Component { class: "proof mossgrove closeup"; highContrast: true; nonColor: true; }
+            Component { preferredHeight: 4; }
+            Component { class: "proof mossgrove macro"; highContrast: true; nonColor: true; }
+        }
+    }
+    Row {
+        flexGrow: 1; gap: 16;
+        Column {
+            class: "panel"; palette: SporeglowLight;
+            biomeName: "Sporeglow"; caption: "Follow spores along living hyphae"; themeName: "Light";
+            flexGrow: 1; gap: 48; padding: "116 26 20 26";
+            Component { class: "proof sporeglow short"; }
+            Component { class: "proof sporeglow long"; }
+            Component { class: "proof sporeglow sel"; }
+            Component { class: "proof sporeglow mark"; }
+            Component { class: "proof sporeglow err"; }
+            Row { preferredHeight: 68; padding: "0 0 0 40"; paintMargin: 40;
+                Component { class: "proof sporeglow await"; }
+            }
+            Component { class: "proof sporeglow mod"; }
+            Component { class: "proof sporeglow crowd"; }
+            Component { class: "proof sporeglow vis"; }
+            Component { class: "proof sporeglow overview"; }
+            Component { class: "proof sporeglow working"; }
+            Component { class: "proof sporeglow closeup"; }
+            Component { preferredHeight: 4; }
+            Component { class: "proof sporeglow macro"; }
+        }
+        Column {
+            class: "panel"; palette: SporeglowDark;
+            biomeName: "Sporeglow"; caption: "Follow spores along living hyphae"; themeName: "Dark";
+            flexGrow: 1; gap: 48; padding: "116 26 20 26";
+            Component { class: "proof sporeglow short"; }
+            Component { class: "proof sporeglow long"; }
+            Component { class: "proof sporeglow sel"; }
+            Component { class: "proof sporeglow mark"; }
+            Component { class: "proof sporeglow err"; }
+            Row { preferredHeight: 68; padding: "0 0 0 40"; paintMargin: 40;
+                Component { class: "proof sporeglow await"; }
+            }
+            Component { class: "proof sporeglow mod"; }
+            Component { class: "proof sporeglow crowd"; }
+            Component { class: "proof sporeglow vis"; }
+            Component { class: "proof sporeglow overview"; }
+            Component { class: "proof sporeglow working"; }
+            Component { class: "proof sporeglow closeup"; }
+            Component { preferredHeight: 4; }
+            Component { class: "proof sporeglow macro"; }
+        }
+        Column {
+            class: "panel"; palette: SporeglowHighContrast;
+            biomeName: "Sporeglow"; caption: "Follow spores along living hyphae"; themeName: "High Contrast";
+            flexGrow: 1; gap: 48; padding: "116 26 20 26";
+            Component { class: "proof sporeglow short"; highContrast: true; nonColor: true; }
+            Component { class: "proof sporeglow long"; highContrast: true; nonColor: true; }
+            Component { class: "proof sporeglow sel"; highContrast: true; nonColor: true; }
+            Component { class: "proof sporeglow mark"; highContrast: true; nonColor: true; }
+            Component { class: "proof sporeglow err"; highContrast: true; nonColor: true; }
+            Row { preferredHeight: 68; padding: "0 0 0 40"; paintMargin: 40;
+                Component { class: "proof sporeglow await"; highContrast: true; nonColor: true; }
+            }
+            Component { class: "proof sporeglow mod"; highContrast: true; nonColor: true; }
+            Component { class: "proof sporeglow crowd"; highContrast: true; nonColor: true; }
+            Component { class: "proof sporeglow vis"; highContrast: true; nonColor: true; }
+            Component { class: "proof sporeglow overview"; highContrast: true; nonColor: true; }
+            Component { class: "proof sporeglow working"; highContrast: true; nonColor: true; }
+            Component { class: "proof sporeglow closeup"; highContrast: true; nonColor: true; }
+            Component { preferredHeight: 4; }
+            Component { class: "proof sporeglow macro"; highContrast: true; nonColor: true; }
+        }
+    }
+    Row {
+        flexGrow: 1; gap: 16;
+        Column {
+            class: "panel"; palette: ClearwaterLight;
+            biomeName: "Clearwater"; caption: "Flow along sunlit liquid currents"; themeName: "Light";
+            flexGrow: 1; gap: 48; padding: "116 26 20 26";
+            Component { class: "proof clearwater short"; }
+            Component { class: "proof clearwater long"; }
+            Component { class: "proof clearwater sel"; }
+            Component { class: "proof clearwater mark"; }
+            Component { class: "proof clearwater err"; }
+            Row { preferredHeight: 68; padding: "0 0 0 40"; paintMargin: 40;
+                Component { class: "proof clearwater await"; }
+            }
+            Component { class: "proof clearwater mod"; }
+            Component { class: "proof clearwater crowd"; }
+            Component { class: "proof clearwater vis"; }
+            Component { class: "proof clearwater overview"; }
+            Component { class: "proof clearwater working"; }
+            Component { class: "proof clearwater closeup"; }
+            Component { preferredHeight: 4; }
+            Component { class: "proof clearwater macro"; }
+        }
+        Column {
+            class: "panel"; palette: ClearwaterDark;
+            biomeName: "Clearwater"; caption: "Flow along sunlit liquid currents"; themeName: "Dark";
+            flexGrow: 1; gap: 48; padding: "116 26 20 26";
+            Component { class: "proof clearwater short"; }
+            Component { class: "proof clearwater long"; }
+            Component { class: "proof clearwater sel"; }
+            Component { class: "proof clearwater mark"; }
+            Component { class: "proof clearwater err"; }
+            Row { preferredHeight: 68; padding: "0 0 0 40"; paintMargin: 40;
+                Component { class: "proof clearwater await"; }
+            }
+            Component { class: "proof clearwater mod"; }
+            Component { class: "proof clearwater crowd"; }
+            Component { class: "proof clearwater vis"; }
+            Component { class: "proof clearwater overview"; }
+            Component { class: "proof clearwater working"; }
+            Component { class: "proof clearwater closeup"; }
+            Component { preferredHeight: 4; }
+            Component { class: "proof clearwater macro"; }
+        }
+        Column {
+            class: "panel"; palette: ClearwaterHighContrast;
+            biomeName: "Clearwater"; caption: "Flow along sunlit liquid currents"; themeName: "High Contrast";
+            flexGrow: 1; gap: 48; padding: "116 26 20 26";
+            Component { class: "proof clearwater short"; highContrast: true; nonColor: true; }
+            Component { class: "proof clearwater long"; highContrast: true; nonColor: true; }
+            Component { class: "proof clearwater sel"; highContrast: true; nonColor: true; }
+            Component { class: "proof clearwater mark"; highContrast: true; nonColor: true; }
+            Component { class: "proof clearwater err"; highContrast: true; nonColor: true; }
+            Row { preferredHeight: 68; padding: "0 0 0 40"; paintMargin: 40;
+                Component { class: "proof clearwater await"; highContrast: true; nonColor: true; }
+            }
+            Component { class: "proof clearwater mod"; highContrast: true; nonColor: true; }
+            Component { class: "proof clearwater crowd"; highContrast: true; nonColor: true; }
+            Component { class: "proof clearwater vis"; highContrast: true; nonColor: true; }
+            Component { class: "proof clearwater overview"; highContrast: true; nonColor: true; }
+            Component { class: "proof clearwater working"; highContrast: true; nonColor: true; }
+            Component { class: "proof clearwater closeup"; highContrast: true; nonColor: true; }
+            Component { preferredHeight: 4; }
+            Component { class: "proof clearwater macro"; highContrast: true; nonColor: true; }
+        }
+    }
+}
