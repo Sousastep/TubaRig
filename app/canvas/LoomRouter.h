@@ -5,8 +5,10 @@
 namespace tubarig
 {
 // Cords that share an outlet and head down run as parallel lanes that branch off
-// near their inlets. A cord whose inlet is well above its outlet wraps around: down out
-// of the outlet, up beside the boxes, and down into the inlet from above.
+// near their inlets, ordered by direction so that they cross as little as possible:
+// higher and farther inlets get the outer lanes. A cord whose inlet is well above its
+// outlet wraps around: down out of the outlet, up beside the boxes, and down into the
+// inlet from above.
 // Use one router per geometry. Pending positions are
 // in signal order (outlet to inlet), including when dragging from an inlet.
 class LoomRouter final : public CordRouteProvider

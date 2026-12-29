@@ -717,3 +717,15 @@ The late playback at 0:57 of the take `2026-12-28 21-23-40`: not the Looper (its
 
 **Gotchas.**
 - The koi's body is state carried from frame to frame (`KoiBody`): stepping the clock by more than 0.5 s, or t = 0, puts it straight in place.
+
+## Loom lanes ordered by direction — 2026-12-29
+
+**Built.** `LoomRouter` ordered the cords of one outlet by their inlets' x alone, so a cord to a high box could cross those to lower boxes farther out. `orderLanes` now sorts them by direction from the end of the trunk (flat left, straight down, flat right): higher inlets get the outer lanes. Cords also leave the trunk early enough to pass over nearer inlets, or late enough to pass under higher ones (`branchToPass`). Loom, Mecha HUD, Cyberdeck and Callout use it.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); canvas-fps passes. New: `LoomRouter.HigherInletsTakeTheOuterLanes`, `LoomRouter.ScatteredFansRarelyCross`. Of 20,000 random fans, 0.7 % have a crossing (64 % before); of rows with inlets within 30 u of level, 6 % (38 %). Seen in Mecha HUD on the user's main Input and its targets.
+
+**Try.** Mecha HUD, the main Input: the Pitch Tracker's cord leaves from the outermost lane and crosses none of the Noise Gates' cords.
+
+**Gotchas.**
+- "Higher is outer" isn't absolute: of two inlets at nearly the same height the farther one is outside, or its cord would have to cross the nearer one's.
+- Only cords of the same outlet are ordered; those of neighbouring outlets, and short or upward ones, can still cross.

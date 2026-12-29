@@ -435,6 +435,74 @@ TEST (LoomRouter, StraightAndRoutedQueries)
     }
 }
 
+// The strands of one outlet leave in order of direction, so they don't cross on the way.
+TEST (LoomRouter, HigherInletsTakeTheOuterLanes)
+{
+    LoomRouter router;
+    G g;
+    for (const float side : { -1.f, 1.f })
+    {
+        SCOPED_TRACE (side);
+        const auto lanes = [&] (std::vector<G::Vec2> inlets)
+        {
+            std::vector<G::Box> boxes { terminal ("src", 0, 0) };
+            std::vector<G::Cord> wires;
+            for (const auto p : inlets)
+            {
+                const auto id = std::to_string (wires.size());
+                boxes.push_back (terminal (id.c_str(), side * p.x, p.y));
+                wires.push_back ({ "src", 0, id, 0 });
+            }
+            g.rebuild (boxes, wires, 4, &router);
+            checkRoutes (g);
+            EXPECT_EQ (g.crossingCount(), 0u);
+            std::vector<int> outward;  // 0 is the outermost
+            for (int i = 0; i < int (wires.size()); ++i)
+                outward.push_back (side < 0 ? g.route (i)->lane : g.route (i)->laneCount - 1 - g.route (i)->lane);
+            return outward;
+        };
+        // As in the report: a high box to the side, and a lower one a little farther out
+        EXPECT_EQ (lanes ({ { 180, 140 }, { 200, 500 }, { 0, 400 } }), (std::vector<int> { 0, 1, 2 }));
+        // One above the other: the higher outside
+        EXPECT_EQ (lanes ({ { 200, 400 }, { 200, 200 }, { 200, 300 } }), (std::vector<int> { 2, 0, 1 }));
+        // A row, level or nearly: the farther outside, or it would have to cross the nearer
+        EXPECT_EQ (lanes ({ { 100, 200 }, { 200, 200 }, { 300, 200 } }), (std::vector<int> { 2, 1, 0 }));
+        EXPECT_EQ (lanes ({ { 100, 200 }, { 300, 210 } }), (std::vector<int> { 1, 0 }));
+        // Nearly in line: the farther leaves early enough to pass over the nearer
+        lanes ({ { 31, 101 }, { 276, 276 } });
+        lanes ({ { 154, 359 }, { 301, 533 } });
+    }
+}
+
+// A few layouts still can't be drawn without a crossing; ordered by x alone, two thirds had one.
+TEST (LoomRouter, ScatteredFansRarelyCross)
+{
+    LoomRouter router;
+    G g;
+    unsigned seed = 1;
+    const auto random = [&] (int from, int to)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        return float (from + int ((seed >> 8) % unsigned (to - from)));
+    };
+    int crossed = 0;
+    for (int run = 0; run < 1000; ++run)
+    {
+        std::vector<G::Box> boxes { terminal ("src", 0, 0) };
+        std::vector<G::Cord> wires;
+        for (int i = 0; i < 2 + run % 6; ++i)
+        {
+            const auto id = std::to_string (i);
+            const float x = random (-400, 400);
+            boxes.push_back (terminal (id.c_str(), x, random (100, 600)));
+            wires.push_back ({ "src", 0, id, 0 });
+        }
+        g.rebuild (boxes, wires, 4, &router);
+        crossed += g.crossingCount() > 0;
+    }
+    EXPECT_LT (crossed, 30);
+}
+
 TEST (LoomRouter, ShiftWholeBankAndRestore)
 {
     LoomRouter router;

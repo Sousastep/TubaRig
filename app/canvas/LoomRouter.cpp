@@ -246,6 +246,7 @@ void collectBank (std::span<const Box> boxes, std::span<const Cord> wires, Index
         for (const auto& lane : lanes)
             minimum = std::min (minimum, lane.dest.y);
         const int bundle = int (lanes.front().wire);
+        // orderLanes has the last word; this settles its ties.
         const auto key = [&] (const Lane& l)
         {
             const auto& c = wires[l.wire];
@@ -260,6 +261,29 @@ void collectBank (std::span<const Box> boxes, std::span<const Cord> wires, Index
     work.push_back ({ source, minimum, commonEnd, std::move (groups) });
 }
 
+// Order the strands by their direction from the end of the trunk, from flat left over straight
+// down to flat right. The flattest leave first, so they get the outer lanes: a high inlet lies
+// outside a lower one that is as far to the side, and a far one outside a near one that is as low.
+void orderLanes (Group& g, float commonEnd)
+{
+    const float left = g.lanes.front().x, middle = (left + g.lanes.back().x) / 2;
+    // A strand is straight between its two rounded corners. Inlets are at least 24 below commonEnd.
+    const auto slope = [&] (const Lane& l) { return (l.dest.x - middle) / (l.dest.y - commonEnd - 2 * Router::branchRadius); };
+    std::stable_sort (g.lanes.begin(), g.lanes.end(), [&] (const Lane& a, const Lane& b) { return slope (a) < slope (b); });
+    for (Index k = 0; k < g.lanes.size(); ++k)
+        g.lanes[k].x = left + Router::lanePitch * float (k);
+}
+
+// Where a strand must leave its lane to pass `height` at another's inlet; `otherwise` if it
+// doesn't get that far. It is straight from branch + radius to dest - radius.
+float branchToPass (const Lane& l, const Lane& other, float height, float otherwise)
+{
+    const float t = (other.dest.x - l.x) / (l.dest.x - l.x);
+    if (t <= 0 || t >= 1)
+        return otherwise;
+    return (height - (l.dest.y - Router::branchRadius) * t) / (1 - t) - Router::branchRadius;
+}
+
 void routeBank (Bank& bank, const Obstacles& padded, const Obstacles& solid, std::span<CordRoute> routes)
 {
     auto& groups = bank.groups;
@@ -267,6 +291,7 @@ void routeBank (Bank& bank, const Obstacles& padded, const Obstacles& solid, std
     const float spread = placeBank (padded, solid, groups, commonEnd);
     for (auto& g : groups)
     {
+        orderLanes (g, commonEnd);
         // Work inward from either edge. A nearer inlet takes precedence
         // over staggering when the two constraints conflict.
         for (bool left : { true, false })
@@ -279,7 +304,14 @@ void routeBank (Bank& bank, const Obstacles& padded, const Obstacles& solid, std
                 auto& l = g.lanes[left ? g.lanes.size() - 1 - k : k];
                 if ((l.dest.x < l.x) != left)
                     continue;
-                l.branch = std::max (commonEnd, std::min (l.dest.y - 16, deadline));
+                l.branch = std::min (l.dest.y - 16, deadline);
+                for (Index j = 0; j < k; ++j)  // over the inlets of the lanes further in
+                {
+                    const auto& inner = g.lanes[left ? g.lanes.size() - 1 - j : j];
+                    const float over = inner.dest.y - Router::branchRadius - Router::lanePitch;
+                    l.branch = std::min (l.branch, branchToPass (l, inner, over, l.branch));
+                }
+                l.branch = std::max (commonEnd, l.branch);
                 deadline = l.branch - 4;
             }
             float next = commonEnd;
@@ -288,7 +320,12 @@ void routeBank (Bank& bank, const Obstacles& padded, const Obstacles& solid, std
                 auto& l = g.lanes[left ? k : g.lanes.size() - 1 - k];
                 if ((l.dest.x < l.x) != left)
                     continue;
-                const float desired = commonEnd + std::min (0.35f * (l.dest.y - minimum), 96.f);
+                float desired = commonEnd + std::min (0.35f * (l.dest.y - minimum), 96.f);
+                for (Index j = 0; j < k; ++j)  // under the inlets of the lanes further out
+                {
+                    const auto& outer = g.lanes[left ? j : g.lanes.size() - 1 - j];
+                    desired = std::max (desired, branchToPass (l, outer, outer.dest.y + 2, desired));
+                }
                 l.branch = std::min (l.branch, std::max (desired, next));
                 next = l.branch + 4;
             }
