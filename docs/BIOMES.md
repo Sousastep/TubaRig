@@ -152,6 +152,9 @@ of the patch, the view and the clock, so a replayed picture matches.
   old one stood (nudged out of any box), with no fade, and carries on calmly from there. Treats
   you dropped but nobody ate yet carry over too. At `t = 0.0` (Reduce Motion, snapshots) the animal
   rests at the handed-over point.
+- **Editing round an animal.** Dragging boxes, rewiring and scrolling don't interrupt its minute: it
+  carries on until a moved box is in its way, then makes way (it glides, never jumps) and starts a
+  calm minute from there. An inspection or encounter whose box or cable has moved is dropped.
 - **Following a critter at maximum zoom.** At `4×`, the canvas follows an animal that nears the
   edge of the view with a critically damped auto-scroll (no overshoot). Any manual scroll, pan or
   drag, or zooming out, stops it at once.

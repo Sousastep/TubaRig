@@ -902,4 +902,121 @@ TEST (LivingEcology, CriticallyDampedSpring)
     EXPECT_TRUE (finite (stepCriticallyDamped (start, target, vel, 6.0f, 0.1f)));
     EXPECT_TRUE (finite (vel));
 }
+
+// A box dragged about far from the animal, its cables with it, changes nothing for the animal: every
+// pose is the one it has with the patch left alone.
+TEST (LivingEcology, EditsElsewhereDontDisturbTheAnimal)
+{
+    for (const auto kind : allKinds)
+    {
+        Patch still, edited;
+        // Off on its own to the right, out of any animal's reach, wired to the patch's right column
+        for (auto* p : { &still, &edited })
+        {
+            p->boxes.push_back (box ("far", 1500.0f, 40.0f, 140.0f));
+            p->boxes.push_back (box ("far2", 1500.0f, 400.0f, 140.0f));
+            p->geo.rebuild (p->boxes, { { "far", 0, "far2", 0 } });
+        }
+        CritterState a, b;
+        seedCritter (a, { 205.0f, 230.0f }, 0.0f);
+        seedCritter (b, { 205.0f, 230.0f }, 0.0f);
+        auto inA = still.input (kind), inB = edited.input (kind);
+        for (int i = 1; i <= 3600; ++i)  // two minutes at 30 a second
+        {
+            inA.t = inB.t = 10.0 + i / 30.0;
+            auto far = edited.boxes[16];
+            far.bounds.x += 40.0f * std::sin (static_cast<float> (i) * 0.05f);
+            edited.geo.updateBoxes ({ far });
+            inB.signature = geometrySignature (edited.geo);
+            updateCritter (a, inA, noEvents);
+            updateCritter (b, inB, noEvents);
+            ASSERT_EQ (a.pose.at.x, b.pose.at.x) << "kind " << int (kind) << " frame " << i;
+            ASSERT_EQ (a.pose.at.y, b.pose.at.y) << "kind " << int (kind) << " frame " << i;
+            ASSERT_EQ (a.pose.heading, b.pose.heading) << "kind " << int (kind) << " frame " << i;
+        }
+    }
+}
+
+// Boxes dragged at, over and round the animal, and cables sweeping past it: it makes way, but never
+// jumps nor blinks from one frame to the next, and it walks on afterwards.
+TEST (LivingEcology, DraggedBoxesNeverMakeTheAnimalJump)
+{
+    for (const auto kind : allKinds)
+        for (const CordPoint seed : { CordPoint { 205.0f, 100.0f }, { 395.0f, 230.0f }, { 300.0f, 330.0f } })
+            for (const int start : { 15, 200, 500, 900 })
+            {
+                Patch patch;
+                CritterState st;
+                seedCritter (st, seed, 0.0f);
+                auto in = patch.input (kind);
+                CritterPose prev;
+                CordPoint resumed {};
+                float walked = 0.0f;
+                for (int i = 0; i < start + 900; ++i)
+                {
+                    in.t = 24.5 + i / 30.0;
+                    if (i >= start && i < start + 90)
+                    {
+                        // Held by the pointer: from above left of where it was when the drag began, across
+                        // it, then in a small circle over it
+                        const int f = i - start;
+                        if (f == 0)
+                            resumed = st.pose.at;
+                        auto& b = patch.boxes[5];
+                        const float turn = static_cast<float> (f) * 0.15f;
+                        const CordPoint c = f < 45 ? CordPoint { resumed.x - 160.0f + 4.0f * static_cast<float> (f), resumed.y - 90.0f + 2.0f * static_cast<float> (f) }
+                                                   : CordPoint { resumed.x + 30.0f * std::cos (turn), resumed.y + 30.0f * std::sin (turn) };
+                        b.bounds.x = std::round (c.x - 70.0f);
+                        b.bounds.y = std::round (c.y - 17.0f);
+                        patch.geo.updateBoxes ({ b });
+                        in.signature = geometrySignature (patch.geo);
+                    }
+                    updateCritter (st, in, noEvents);
+                    const auto& p = st.pose;
+                    ASSERT_TRUE (actionFinite (p)) << "kind " << int (kind) << " frame " << i;
+                    ASSERT_TRUE (p.visible);
+                    ASSERT_EQ (p.alpha, 1.0f) << "kind " << int (kind) << " start " << start << " frame " << i;
+                    if (i > 0)
+                    {
+                        const float step = dist (p.at, prev.at);
+                        ASSERT_LT (step, 12.0f) << "kind " << int (kind) << " start " << start << " frame " << i;
+                        if (i > start + 90)
+                            walked += step;
+                    }
+                    prev = p;
+                }
+                EXPECT_GT (walked, 5.0f) << "kind " << int (kind) << " start " << start;
+            }
+}
+
+// At rest (Reduce Motion) it keeps its place while boxes move elsewhere, and leaves it to a box.
+TEST (LivingEcology, TheStillAnimalKeepsItsPlaceThroughEdits)
+{
+    for (const auto kind : allKinds)
+    {
+        Patch patch;
+        CritterState st;
+        auto in = patch.input (kind);
+        updateCritter (st, in, noEvents);
+        ASSERT_TRUE (st.pose.visible);
+        const auto home = st.pose.at;
+        auto& b = patch.boxes[dist (home, { 110.0f, 57.0f }) > 300.0f ? 0 : 15];
+        const auto was = b.bounds;
+        for (int i = 1; i <= 10; ++i)
+        {
+            b.bounds.x = was.x + static_cast<float> (2 * i);
+            patch.geo.updateBoxes ({ b });
+            in.signature = geometrySignature (patch.geo);
+            updateCritter (st, in, noEvents);
+            EXPECT_EQ (st.pose.at.x, home.x) << "kind " << int (kind);
+            EXPECT_EQ (st.pose.at.y, home.y) << "kind " << int (kind);
+        }
+        b.bounds.x = home.x - 70.0f;
+        b.bounds.y = home.y - 17.0f;
+        patch.geo.updateBoxes ({ b });
+        in.signature = geometrySignature (patch.geo);
+        updateCritter (st, in, noEvents);
+        EXPECT_FALSE (insideBox (st.pose.at, b)) << "kind " << int (kind);
+    }
+}
 } // namespace tubarig

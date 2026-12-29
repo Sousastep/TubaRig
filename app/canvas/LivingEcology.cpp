@@ -3145,16 +3145,23 @@ void stillExplorer (CritterState& st, const CritterInput& in, float reach)
                                    static_cast<std::uint64_t> (std::bit_cast<std::uint32_t> (in.view.height)), static_cast<std::uint64_t> (std::bit_cast<std::uint32_t> (in.zoom)),
                                    static_cast<std::uint64_t> (std::bit_cast<std::uint32_t> (st.scale)) })
         key = (key ^ v) * 1099511628211ull;
-    if (! st.still.valid || st.still.key != key)
+    // It keeps its spot while that is in view and clear, whatever moves elsewhere
+    const auto stays = [&]
+    {
+        const float inset = reach + 2.0f;
+        return st.still.found && contains (inflate (in.view, -inset), st.still.home)
+            && clearanceAt (st.still.home, obstaclesNear (in.geo, { st.still.home.x, st.still.home.y, 0.0f, 0.0f }), 100.0f) >= inset;
+    };
+    if (! st.still.valid || (st.still.key != key && ! stays()))
     {
         CritterState fresh;
         fresh.scale = st.scale;
         st.still.found = pickHome (fresh, in, reach);
         st.still.home = fresh.home;
         st.still.heading = fresh.homeHeading;
-        st.still.key = key;
         st.still.valid = true;
     }
+    st.still.key = key;
     pose.visible = st.still.found;
     if (! pose.visible)
         return;
@@ -3314,6 +3321,7 @@ void settleHome (CritterState& st, const CritterInput& in, float reach, CordPoin
 void consumeSeed (CritterState& st, const CritterInput& in, float reach)
 {
     st.hasSeed = false;
+    st.slip = {};
     st.feeding = st.feedRetarget = false;
     st.feedIndex = -1;
     settleHome (st, in, reach, clearOfBoxes (in.geo, st.seedPos, 1.0f), neutralHeading (in.kind, st.seedHeading));
@@ -3832,6 +3840,19 @@ bool startFeed (CritterState& st, const CritterInput& in, CordPoint from, float 
 
 enum class FeedStep : std::uint8_t { posed, finished, replan };
 
+/** Whether a box now stands in what is left of the sprint (arc s on). */
+bool sprintBlocked (CritterState& st, const CritterInput& in, float s)
+{
+    const CordPoint a = st.feedPath.empty() ? CordPoint {} : st.feedPath.front(), F = st.feedStop;
+    collectObstacles (in.geo, { std::min (a.x, F.x) - 120.0f, std::min (a.y, F.y) - 120.0f, std::abs (F.x - a.x) + 240.0f, std::abs (F.y - a.y) + 240.0f }, st.feedRects);
+    const float left = std::max (0.0f, st.feedLength - s);
+    const int n = 1 + std::min (200, static_cast<int> (left / 6.0f));
+    for (int i = 0; i <= n; ++i)
+        if (clearanceAt (pointAlong (st.feedPath, st.feedArc, s + left * static_cast<float> (i) / static_cast<float> (n)), st.feedRects, 1.0f) <= 0.0f)
+            return true;
+    return false;
+}
+
 /** Poses the sprint or the meal at in.t. finished: the food is eaten (and cleared); replan: the
     food moved (its slot was reused) or the boxes did mid-sprint. The pose is valid either way. */
 FeedStep poseFeed (CritterState& st, const CritterInput& in)
@@ -3851,8 +3872,14 @@ FeedStep poseFeed (CritterState& st, const CritterInput& in)
     {
         poseSprint (st, in, x, arrive);
         food.eaten = 0.0f;
-        if (st.feedRetarget || ! food.active || (in.signature != st.feedSignature && x < sprintSeconds (st)))
+        if (st.feedRetarget || ! food.active)
             return FeedStep::replan;
+        if (in.signature != st.feedSignature && x < sprintSeconds (st))
+        {
+            if (sprintBlocked (st, in, feedArcAt (st, x, st.scale)))
+                return FeedStep::replan;
+            st.feedSignature = in.signature;
+        }
         return FeedStep::posed;
     }
     const float eatFor = std::max (1.0e-3f, critterTuning (in.kind).eatSeconds);
@@ -3914,8 +3941,125 @@ bool feedLoop (CritterState& st, const CritterInput& in, float reach)
     return false;
 }
 
+//------------------------------------------------------------------------------
+// Edits under way (a dragged box, its cables, new cords) and scrolling
+
+int viewBottomStep (const CritterInput& in) noexcept { return static_cast<int> (std::floor ((in.view.y + in.view.height) / 32.0f)); }
+
+/** p moved by the shortest way (at most 90 u) to where it is `clear` from every rect; false when
+    there is no such place. */
+bool makeWay (const std::vector<CordRect>& rects, CordPoint& p, float clear) noexcept
+{
+    const auto isClear = [&] (CordPoint q)
+    {
+        for (const auto& r : rects)
+            if (contains (inflate (r, clear), q))
+                return false;
+        return true;
+    };
+    if (isClear (p))
+        return true;
+    float best = 90.0f;
+    CordPoint to = p;
+    for (const auto& r : rects)
+    {
+        const CordRect g = inflate (r, clear + 0.05f);
+        for (const CordPoint q : { CordPoint { g.x, p.y }, CordPoint { g.x + g.width, p.y }, CordPoint { p.x, g.y }, CordPoint { p.x, g.y + g.height } })
+            if (const float d = length (q - p); d < best && isClear (q))
+            {
+                best = d;
+                to = q;
+            }
+    }
+    const bool found = best < 90.0f;
+    p = to;
+    return found;
+}
+
+/** A calm minute from here, clear of the boxes; what that changes in the pose eases out (Slip).
+    False when it is boxed in: it then needs another home. */
+bool resettle (CritterState& st, const CritterInput& in, float reach, CordPoint from)
+{
+    if (! finite (from))
+        return false;
+    // With room to walk on from there if there is any
+    const auto rects = obstaclesNear (in.geo, { from.x - 100.0f, from.y - 100.0f, 200.0f, 200.0f });
+    if (! makeWay (rects, from, reach + 2.0f) && ! makeWay (rects, from, 1.0f))
+        return false;
+    const float heading = sideMirrored (in.kind) ? (st.pose.facing < 0.0f ? 0.5f * tau : 0.0f)
+                        : in.kind == CritterKind::moth ? st.homeHeading : neutralHeading (in.kind, st.pose.heading);
+    const double fade = st.fadeStart;
+    settleHome (st, in, reach, from, heading);
+    st.fadeStart = fade;
+    st.resettled = true;
+    return true;
+}
+
+/** The scene changed during a planned minute: what the plan still wanted to look at there and isn't
+    there now is dropped. False when the animal is busy with such a thing. */
+bool reviewPlan (CritterState& st, const CritterInput& in, double tm)
+{
+    auto& plan = st.plan;
+    st.movedBoxes.clear();
+    if (in.geo != nullptr)
+        for (const auto& b : in.geo->boxes())
+            if (finite (b.bounds) && std::none_of (st.planBoxes.begin(), st.planBoxes.end(), [&] (CordRect r) { return sameRect (r, b.bounds); }))
+                st.movedBoxes.push_back (paddedBox (b.bounds));
+
+    bool ok = true;
+    int kept = 0;
+    for (int i = 0; i < plan.inspectionCount; ++i)
+    {
+        const auto v = plan.inspections[static_cast<std::size_t> (i)];
+        bool there = false;
+        if (in.geo != nullptr && v.type == CritterAction::inspectBox)
+            there = std::any_of (in.geo->boxes().begin(), in.geo->boxes().end(), [&] (const CordGeometry::Box& b) { return sameRect (b.bounds, v.box); });
+        else if (in.geo != nullptr && v.cordIndex >= 0 && static_cast<std::size_t> (v.cordIndex) < in.geo->runs().size())
+        {
+            const auto s = in.geo->sampleAtDistance (v.cordIndex, v.cordDist);
+            there = finite (s.position) && length (s.position - v.target) < 0.5f;
+        }
+        if (! there && tm >= v.t0 && tm <= v.t1)
+            ok = false;
+        if (there || tm >= v.t0)
+            plan.inspections[static_cast<std::size_t> (kept++)] = v;
+    }
+    plan.inspectionCount = kept;
+
+    // What a box sheds goes where the box goes, and leaves fall to the bottom of the view
+    const bool scrolled = viewBottomStep (in) != st.planBottom;
+    std::erase_if (plan.encounters, [&] (const CritterPlan::Encounter& e)
+    {
+        if (tm >= e.tb)
+            return false;
+        const bool there = in.ornaments && in.geo != nullptr && ! (scrolled && e.event.type == WorldEvent::Type::leaf)
+                        && std::any_of (in.geo->boxes().begin(), in.geo->boxes().end(),
+                                        [&] (const CordGeometry::Box& b) { return b.bounds.x == e.event.origin.x && b.bounds.y == e.event.origin.y; });
+        if (there)
+            return false;
+        if (tm <= e.ta)
+            return true;
+        ok = false;
+        return false;
+    });
+    return ok;
+}
+
+/** A moved box stands where the animal is or will be within a second. */
+bool wayBlocked (const CritterState& st, double tm) noexcept
+{
+    for (int i = 0; i <= 8 && ! st.movedBoxes.empty(); ++i)
+    {
+        const CordPoint p = positionAt (st.plan, std::min (tm + 0.125 * static_cast<double> (i), static_cast<double> (minuteLength)));
+        for (const auto& r : st.movedBoxes)
+            if (contains (inflate (r, 0.5f), p))
+                return true;
+    }
+    return false;
+}
+
 /** The ordinary minute: home, plan, stroll, encounters and inspections. */
-void roamCritter (CritterState& st, const CritterInput& in, const EventSource& events, float reach)
+void strollCritter (CritterState& st, const CritterInput& in, const EventSource& events, float reach)
 {
     auto& pose = st.pose;
     const bool explorer = isExplorer (in.kind);
@@ -3923,9 +4067,23 @@ void roamCritter (CritterState& st, const CritterInput& in, const EventSource& e
     if (in.t < st.fadeStart)
         st.fadeStart = -1.0e9;
 
-    // Home: kept while it (or the animal) is in view and clear; else a new one, faded in if time runs
+    // The time in minutes, on the plan clock (the time shifted so a seeded, fed or resettled animal
+    // starts a calm minute where it is); t = 0 is always the minute's start
+    const bool live = in.t != 0.0;
+    double clock = 0.0, intoMinute = 0.0;
+    long long minute = 0;
+    const auto readClock = [&]
+    {
+        clock = live ? planClock (st, in.t) : 0.0;
+        minute = static_cast<long long> (std::floor (clock / static_cast<double> (minuteLength)));
+        intoMinute = clock - static_cast<double> (minute) * static_cast<double> (minuteLength);
+    };
+    readClock();
+
+    // Home: kept while it (or the animal) is in view and clear; else a new one, faded in if time runs.
+    // Live, a box that comes near doesn't end it: the animal carries on, or makes way
     bool rehome = ! st.hasHome;
-    if (st.hasHome && in.signature != st.homeSignature)
+    if (st.hasHome && ! live && in.signature != st.homeSignature)
     {
         const auto rects = obstaclesNear (in.geo, { st.home.x - 4.0f, st.home.y - 4.0f, 8.0f, 8.0f });
         rehome = clearanceAt (st.home, rects, 100.0f) < reach + 2.0f;
@@ -3935,6 +4093,28 @@ void roamCritter (CritterState& st, const CritterInput& in, const EventSource& e
         const bool homeSeen = contains (in.view, st.home);
         const bool animalSeen = pose.visible && contains (inflate (in.view, reach), pose.at);
         rehome = ! homeSeen && ! animalSeen;
+    }
+    std::uint64_t scene = 1469598103934665603ull;
+    for (const std::uint64_t v : { in.signature, static_cast<std::uint64_t> (in.ornaments ? 1 : 0), static_cast<std::uint64_t> (static_cast<std::int64_t> (viewBottomStep (in))) })
+        scene = (scene ^ v) * 1099511628211ull;
+    if (live && ! rehome)
+    {
+        if (minute == st.planMinute)
+        {
+            bool ok = true;
+            if (scene != st.planScene)
+                ok = reviewPlan (st, in, intoMinute);
+            st.planScene = scene;
+            if (! ok || wayBlocked (st, intoMinute))
+                rehome = ! resettle (st, in, reach, pose.visible ? st.base : st.home);
+        }
+        else if (st.planMinute != LLONG_MIN && in.signature != st.homeSignature)
+        {
+            // A new minute starts from home: is that still free?
+            if (clearanceAt (st.home, obstaclesNear (in.geo, { st.home.x, st.home.y, 0.0f, 0.0f }), 100.0f) < 1.0f)
+                rehome = ! resettle (st, in, reach, st.home);
+        }
+        readClock();
     }
     if (rehome)
     {
@@ -3953,21 +4133,22 @@ void roamCritter (CritterState& st, const CritterInput& in, const EventSource& e
     st.homeSignature = in.signature;
     st.lastT = in.t;
 
-    // This minute's plan, on the plan clock (the time shifted so a seeded or fed animal starts a
-    // calm minute where it is); t = 0 is always the minute's start
-    const double clock = in.t == 0.0 ? 0.0 : planClock (st, in.t);
-    const auto minute = static_cast<long long> (std::floor (clock / static_cast<double> (minuteLength)));
-    const double intoMinute = clock - static_cast<double> (minute) * static_cast<double> (minuteLength);
+    // This minute's plan, kept through edits and scrolling (reviewed above) while time runs
     const double minuteStart = st.phaseOffset == 0.0 || in.t == 0.0 ? static_cast<double> (minute) * static_cast<double> (minuteLength) : in.t - intoMinute;
     std::uint64_t key = 1469598103934665603ull;
-    // The explorers replan on geometry, home and minute changes only
-    for (const std::uint64_t v : { static_cast<std::uint64_t> (minute), static_cast<std::uint64_t> (st.serial), in.signature, static_cast<std::uint64_t> (! explorer && in.ornaments ? 1 : 0),
-                                   static_cast<std::uint64_t> (explorer ? 0 : static_cast<std::int64_t> (std::floor ((in.view.y + in.view.height) / 32.0f))) })
+    for (const std::uint64_t v : { static_cast<std::uint64_t> (minute), static_cast<std::uint64_t> (st.serial), live ? 0 : scene })
         key = (key ^ v) * 1099511628211ull;
     if (minute != st.planMinute || key != st.planKey)
     {
         st.planMinute = minute;
         st.planKey = key;
+        st.planScene = scene;
+        st.planBottom = viewBottomStep (in);
+        st.movedBoxes.clear();
+        st.planBoxes.clear();
+        if (in.geo != nullptr)
+            for (const auto& b : in.geo->boxes())
+                st.planBoxes.push_back (b.bounds);
         if (explorer)
             buildExplorerPlan (st, in, minute, minuteStart);
         else
@@ -4133,6 +4314,61 @@ void roamCritter (CritterState& st, const CritterInput& in, const EventSource& e
     finishInspection (st, in, tm);
 }
 
+/** The stroll as drawn: a resettled animal eases from where it was to where it is now. */
+void roamCritter (CritterState& st, const CritterInput& in, const EventSource& events, float reach)
+{
+    auto& pose = st.pose;
+    auto& slip = st.slip;
+    const auto before = pose;
+    const double elapsed = st.lastT >= 0.0 ? wrapDelta (st.lastT, in.t) : 0.0;
+    st.resettled = false;
+    strollCritter (st, in, events, reach);
+    st.base = pose.at;
+    if (in.t == 0.0 || ! pose.visible || ! before.visible || st.fadeStart == in.t)
+    {
+        slip = {};
+        return;
+    }
+    if (st.resettled)
+    {
+        slip.active = true;
+        slip.at = before.at - pose.at;
+        for (std::size_t i = 0; i < slip.spine.size(); ++i)
+            slip.spine[i] = before.spine[i] - pose.spine[i];
+        slip.heading = sideMirrored (in.kind) ? 0.0f : turnTo (pose.heading, before.heading);
+        slip.bank = turnTo (pose.bank, before.bank);
+    }
+    if (! slip.active)
+        return;
+    float left = 1.0f;
+    if (! st.resettled)
+    {
+        // Within about half a second, no faster than a hurried 240 u/s
+        const auto dt = static_cast<float> (std::clamp (elapsed, 0.0, 1.0));
+        left = std::max (std::exp (-dt / 0.2f), 1.0f - 240.0f * dt / std::max (1.0f, length (slip.at)));
+    }
+    slip.at = slip.at * left;
+    slip.heading *= left;
+    slip.bank *= left;
+    float size = length (slip.at) + std::abs (slip.heading) + std::abs (slip.bank);
+    for (auto& s : slip.spine)
+    {
+        s = s * left;
+        size += length (s);
+    }
+    if (! (size > 0.02f))  // done (or not finite)
+    {
+        slip = {};
+        return;
+    }
+    pose.at = pose.at + slip.at;
+    for (std::size_t i = 0; i < slip.spine.size(); ++i)
+        pose.spine[i] = pose.spine[i] + slip.spine[i];
+    pose.heading += slip.heading;
+    pose.lookAngle += slip.heading;
+    pose.bank += slip.bank;
+}
+
 } // namespace
 
 CritterTuning critterTuning (CritterKind k) noexcept
@@ -4190,8 +4426,12 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
         consumeSeed (st, in, reach);
     settleFoods (st, in);
     // Food preempts everything
-    if (st.feeding && feedLoop (st, in, reach))
-        return;
+    if (st.feeding)
+    {
+        st.slip = {};
+        if (feedLoop (st, in, reach))
+            return;
+    }
     roamCritter (st, in, events, reach);
     if (! st.feeding && pose.visible && anyFood (st))
     {
@@ -4203,6 +4443,7 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
         {
             st.feedFromPlan = in.kind == CritterKind::koi;
             st.feedPlanTm = planTm;
+            st.slip = {};
             if (! feedLoop (st, in, reach))
                 roamCritter (st, in, events, reach);
         }

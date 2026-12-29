@@ -474,6 +474,23 @@ struct CritterState
     std::uint64_t planKey = 0;
     CritterPlan plan;
 
+    // While the canvas is edited or scrolled, a minute's plan goes on until something is in its way:
+    // then the animal starts a calm minute from where it is (resettle)
+    std::uint64_t planScene = 0;            // what the plan was last checked against
+    int planBottom = 0;                     // the view's bottom, in 32 u steps, when it was built
+    std::vector<CordRect> planBoxes;        // the boxes it was built among
+    std::vector<CordRect> movedBoxes;       // those not where they were then (padded)
+    CordPoint base {};                      // where it is without the slip below
+    bool resettled = false;
+    /** What is left of the last resettling: where it was drawn less where it is, easing out. */
+    struct Slip
+    {
+        bool active = false;
+        CordPoint at {};
+        std::array<CordPoint, 8> spine {};
+        float heading = 0.0f, bank = 0.0f;
+    } slip;
+
     CritterPose pose;
     std::array<CritterParticle, 16> particles {};
     int particleCount = 0;
@@ -547,7 +564,8 @@ float critterReach (CritterKind, float scale) noexcept;
 /** Moves an animal to time t: keeps or picks its home, plans its minute's stroll and encounters,
     and fills its pose and particles. Deterministic: the same patch, view and t give the same pose,
     whatever came before (only its home persists while it stays valid and in view), until it is
-    seeded or fed. Food preempts everything; t = 0 never touches the food. */
+    seeded or fed or a box moves into its way. It never jumps for an edit: it carries on, or makes
+    way and starts again from there. Food preempts everything; t = 0 never touches the food. */
 void updateCritter (CritterState&, const CritterInput&, const EventSource&);
 
 /** Hands an animal over at a canvas point (a biome switch): at t = 0 it rests there; the first
