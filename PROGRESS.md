@@ -692,3 +692,18 @@ The late playback at 0:57 of the take `2026-12-28 21-23-40`: not the Looper (its
 - Put it after everything that filters: the phase of the fundamental at the Octaver's inlet and after the EQ differs by up to 180 degrees, note by note, and a sine locked at the wrong place partly cancels.
 - It only raises. Target above the level the notes already have makes every note louder, fills included (-16 did, -20 a little).
 - A note gets its full bottom about 0.1 s after it starts (Speed 60 ms), so very fast lines get less of it.
+
+## Play powers on, band scrolling, calm critters — 2026-12-29
+
+**Built.**
+- Takes window: the waveform's hint says right-click only (the double-click it promised did nothing); Play with the power off turns it on first, and off again if the take can't be replayed.
+- A selection band dragged to a canvas edge scrolls the page, as box and cord drags do (Shift still adds).
+- Critters no longer jump when boxes or cables move near them. Every step of a drag used to plan the animal's whole minute again, so it leapt to wherever the new path was by then. Now a plan is kept until a moved box is in its way (`reviewPlan`, `wayBlocked` in `LivingEcology.cpp`); then the animal glides aside and starts a calm minute there (`resettle`, `Slip`). Scrolling doesn't replan either (the squirrel's old gotcha), and in Reduce Motion the still animal keeps its place.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); canvas-fps passes. New: `LivingEcology.DraggedBoxesNeverMakeTheAnimalJump` (all nine animals; fails with the old code), `EditsElsewhereDontDisturbTheAnimal`, `TheStillAnimalKeepsItsPlaceThroughEdits`, `LiveReplay.PlaysExactlyRightAfterPowerOn`. Not tried by hand in the app.
+
+**Try.** Power off, open a take, Play. Drag a band past the right edge and hold. In any animated biome, drag a box round and over the animal: it slides out of the way.
+
+**Gotchas.**
+- A critter's pose is no longer a pure function of patch, view and time once a box has got in its way.
+- The koi's body still flips end to end now and then with nothing moving (its spine follows its trail through a reversal, mostly while it inspects something): older, not fixed.
