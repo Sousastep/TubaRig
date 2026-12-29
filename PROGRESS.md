@@ -663,3 +663,19 @@ The late playback at 0:57 of the take `2026-12-28 21-23-40`: not the Looper (its
 **Gotchas.**
 - A Stutter engaged while its input is silent holds the silence: with Dry mode Gated, whatever arrives next is muted until it is released.
 - The human then tied the gate to the stick's `in_deadzone` through a Latch: it opens or closes only with the stick at rest, so a stick held since the recording doesn't start the stutter until it is let go and pushed again. Works live.
+
+## LooperState and DelayState jumps, controller moves in Takes, a clean stop — 2026-12-29
+
+**Built.**
+- Right-clicking a LooperState or DelayState selects the Looper or Delay it reads on the Rig canvas (Split view if the Rig isn't on screen), as a Target does. If the block it names is gone, the one standing in for it (`bedits::rigBlockRead`, the compiler's rule).
+- The Takes window draws the recorded controller under the dry waveform: a lane each for left stick, right stick, triggers, buttons (higher with more held) and MIDI, only for those used (`engine/capture/ControlOverview`).
+- Stopping a take clears loops, tails and latches: both Rec's stop and a replay's Stop or end restart the engine fresh (`restartFresh`), as Rec's start does.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `BindingEdits.AStateBlockFindsTheRigBlockItReads`, `ControlOverview.*`, `LiveReplay.StoppingClearsWhatTheTakeLeftRinging`. The lanes were seen in light and dark with the take `2026-12-28 21-23-40`. Not tried live: the right-clicks, and Rec's stop with sound.
+
+**Try.** Record a take with a loop running and press Rec again: everything fades out and the rig is live and empty. Replay it and press Stop: the same.
+
+**Gotchas.**
+- Rec's stop also ends a loop you meant to keep playing, and lets go of latches (a held Delay, a perma-enabled layer).
+- A replay that reached its end is silent until `Engine::stopReplay` is called (the Takes window does at once); before, the engine went live by itself, loops and all.
+- With a right-click on a state block with nothing chosen, its menu opens as before.
