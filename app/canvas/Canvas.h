@@ -57,8 +57,8 @@ struct CanvasCord
     boxes with a monospace label, inlets on the top edge, outlets on the bottom, straight
     cords (thick audio, thin control), blue selection. Pan by dragging the background with
     space or the middle button, or two-finger scroll (the page follows the fingers); zoom
-    with cmd + scroll. Scrolling stops a margin past the furthest boxes. Dragging boxes or a
-    cord to an edge scrolls that way (arrange::EdgeScroll).
+    with cmd + scroll. Scrolling stops a margin past the furthest boxes. Dragging boxes, a
+    cord or a selection band to an edge scrolls that way (arrange::EdgeScroll).
 
     Interaction (zoom/pan maths, port and cord hit tests, the wire-drag state machine) is
     adapted from YUP's AudioGraphComponent (ISC), restyled and decoupled from
@@ -273,6 +273,7 @@ private:
     bool dragBegan = false;  // this press has moved past the drag threshold
     bool hadSelectionOnDown = false;  // the press began with a selection (a background click then only clears it)
     arrange::EdgeScroll edgeScroll;
+    bool dragShift = false;  // shift at the drag's last move (a band adds to the selection)
     double autoScrollAt = 0.0;  // ms, the last auto-scroll step (0: not scrolling)
     std::vector<std::pair<int, yup::Point<float>>> dragStart;  // box index, start pos
     PortHit wireFrom;

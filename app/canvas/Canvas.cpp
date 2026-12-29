@@ -1065,7 +1065,8 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
     const auto pos = e.getPosition();
     dragBegan = dragBegan || downScreen.distanceTo (pos) >= dragThreshold;
     edgeScroll.pointerAt ({ pos.getX(), pos.getY() }, { 0.0f, 0.0f, getWidth(), getHeight() });
-    dragTo (pos, e.getModifiers().isShiftDown());
+    dragShift = e.getModifiers().isShiftDown();
+    dragTo (pos, dragShift);
     if (autoScrollAt == 0.0 && autoScrollVelocity() != yup::Point<float>())
     {
         autoScrollAt = yup::Time::getMillisecondCounterHiRes();
@@ -1075,7 +1076,7 @@ void Canvas::mouseDrag (const yup::MouseEvent& e)
 
 yup::Point<float> Canvas::autoScrollVelocity() const
 {
-    if (! dragBegan || (interaction != Interaction::draggingBoxes && interaction != Interaction::draggingWire))
+    if (! dragBegan || (interaction != Interaction::draggingBoxes && interaction != Interaction::draggingWire && interaction != Interaction::rubberBand))
         return {};
     const auto v = edgeScroll.velocity ({ lastScreen.getX(), lastScreen.getY() }, { 0.0f, 0.0f, getWidth(), getHeight() });
     return { v.x, v.y };
@@ -1102,7 +1103,7 @@ void Canvas::tickAutoScroll()
     if (offset == previous)
         return;
     downScreen = canvasToScreen (pressed);
-    dragTo (lastScreen, false);
+    dragTo (lastScreen, dragShift);
 }
 
 void Canvas::dragTo (yup::Point<float> pos, bool shiftDown)
