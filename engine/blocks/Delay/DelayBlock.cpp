@@ -72,6 +72,7 @@ void DelayBlock::reset() noexcept
     hp.reset();
     lp.reset();
     limiterEnv = 0.0f;
+    loopLevel.reset();
     snapTime = true;  // the line is empty: start at the time, no glide
 }
 
@@ -167,12 +168,16 @@ void DelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexc
             const float loopGain = fbGain * (limiterEnv > ceiling ? ceiling / limiterEnv : 1.0f);
             const float inputGain = (1.0f - frz[i]) * snd[i];
 
+            float linePeak = 0.0f;
             for (int ch = 0; ch < channels; ++ch)
             {
                 const float x = in.channel (std::min (ch, in.getNumChannels() - 1))[pos + i];
-                line.write (ch, i, x * inputGain + loop[ch][i] * loopGain);
+                const float into = x * inputGain + loop[ch][i] * loopGain;
+                line.write (ch, i, into);
+                linePeak = std::max (linePeak, std::abs (into));
                 out.channel (ch)[pos + i] = wet[ch][i];
             }
+            loopLevel.add (static_cast<double> (linePeak), times[i]);
         }
         line.advance (len);
     }

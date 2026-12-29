@@ -275,6 +275,9 @@ protected:
     /** The path for a file slot (its default until setFiles()). */
     std::string filePath (const char* slotId) const;
 
+    /** Fully bypassed with any tail over: process() isn't being called. Audio thread only. */
+    bool isIdle() const noexcept { return idle; }
+
 private:
     BlockInfo cachedInfo;
     std::vector<ParamSpec> specs;

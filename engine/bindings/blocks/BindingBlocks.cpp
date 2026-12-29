@@ -1110,6 +1110,32 @@ public:
     }
 };
 
+/** What is in a Delay's feedback loop (DelaySource::getLoopLevel()): `sounding` while its peak is
+    over `threshold_db`, `level` as 0..1 for -60..0 dB. Read once per device block, as of the last
+    one. No such Delay: silent. */
+class DelayStateBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("DelayState", {}, { { "sounding", P::gate }, { "level", P::value } },
+                          { { "node", SettingSpec::Kind::node, "Delay", 0, "", true },
+                            { "node_type", SettingSpec::Kind::text },
+                            { "threshold_db", SettingSpec::Kind::number, "", -54.0f } },
+                          "whether a Delay has sound in its feedback loop, and how loud", "Rig")
+
+    std::string configure (const BindingSettings& s, BlockConfig& c) const override
+    {
+        c.num[0] = std::pow (10.0f, std::clamp (s.num ("threshold_db", -54.0f), -100.0f, 0.0f) / 20.0f);
+        return {};
+    }
+
+    void tick (const BlockConfig& c, const Signal* const*, Signal* out, const TickContext&) noexcept override
+    {
+        const float level = c.delay != nullptr ? c.delay->getLoopLevel() : 0.0f;
+        out[0].x = level > c.num[0] ? 1.0f : 0.0f;
+        out[1].x = std::clamp ((20.0f * std::log10 (std::max (level, 1.0e-6f)) + 60.0f) / 60.0f, 0.0f, 1.0f);
+    }
+};
+
 /** On a Trigger, asks the main thread to change the Rig. Settings action (bypass, variant,
     preset), node (the Rig block id), arg (bypass: toggle/on/off; variant: next/prev/<name>;
     preset: <name>). */
@@ -1174,7 +1200,7 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             entry<ToggleBlock>(), entry<LatchBlock>(), entry<LongPressBlock>(), entry<MultiTapBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(),
             entry<LogicBlock>(), entry<CompareBlock>(),
             entry<SelectBlock>(), entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
-            entry<TargetBlock>(), entry<GraphActionBlock>(), entry<GateStateBlock>(), toVisualsEntry(), // Rig
+            entry<TargetBlock>(), entry<GraphActionBlock>(), entry<GateStateBlock>(), entry<DelayStateBlock>(), toVisualsEntry(), // Rig
          })
             v.push_back (std::move (e));
         for (auto& e : tempoBindingEntries())

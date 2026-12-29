@@ -64,11 +64,13 @@ void EchoBlock::tick (double xl, double xr, double, double& yl, double& yr) noex
 {
     const auto g = static_cast<double> (sendGain.next());
     wet (xl * g, xr * g, yl, yr);
+    loopLevel.add (std::max (std::max (std::abs (xl), std::abs (xr)) * g, std::max (std::abs (yl), std::abs (yr)) * loopGain), loopSamples);
 }
 
 void EchoBlock::reset() noexcept
 {
     StereoFxBlock::reset();
+    loopLevel.reset();
     sendGain.prepare (sr, 20.0f);
     sendGain.reset (dbToGainOrOff (getParam (sendParam())));
 }
@@ -280,7 +282,7 @@ void ReverseDelay::wet (double xl, double xr, double& wl, double& wr) noexcept
     }
     sliceS = timeGlide.next (target);
     const double n = sliceS;
-    const double fb = loopGainNow (feedback, barBoostDb, n / sr);
+    const double fb = loopGainNow (feedback, barBoostDb, n / sr, 2.0);
     const double sw = std::clamp (static_cast<double> (next (swell)) * 0.01, 0.0, 1.0);
     const double offR = 0.25 * std::clamp (static_cast<double> (next (spread)) * 0.01, 0.0, 1.0);
     const double toneC = onePoleA (static_cast<double> (next (toneHz)), sr);

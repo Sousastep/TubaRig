@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "engine/core/DelaySource.h"
 #include "engine/core/EffectNode.h"
 #include "engine/dsp/DelayLine.h"
+#include "engine/dsp/LoopLevel.h"
 #include "engine/dsp/RbjBand.h"
 #include "engine/dsp/TempoSync.h"
 #include "engine/dsp/TimeGlide.h"
@@ -21,7 +23,7 @@ namespace tubarig
     repeats). `delay_send` (-60 dB = off .. 0 dB) scales only what enters the delay.
     Tempo sync (8e): with `sync` on, the time is the `subdiv` at the engine tempo (up to 4 s,
     so 1 bar reaches down to 60 BPM); tempo and subdiv changes glide (repitch) like the knob. */
-class DelayBlock final : public EffectNode
+class DelayBlock final : public EffectNode, public DelaySource
 {
 public:
     enum Param { timeMs, feedback, barBoostDb, hpHz, lpHz, limitDb, freeze, delaySend, sync, subdiv, smoothUp, smoothDown };
@@ -34,6 +36,7 @@ public:
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;
     float tailEstimateSeconds() const override;
+    float getLoopLevel() const noexcept override { return isIdle() ? 0.0f : loopLevel.get(); }
 
 private:
     double sr = 48000.0;
@@ -44,6 +47,7 @@ private:
     float limiterEnv = 0.0f, limiterRelease = 0.999f;
     bool snapTime = true;  // the first block after prepare() starts at its time (no glide)
     tempo::TempoMemo tempoMemo;
+    LoopLevel loopLevel;  // what is in the line (DelayState)
 
     double effectiveMs (const TempoContext& t) const noexcept;
 };

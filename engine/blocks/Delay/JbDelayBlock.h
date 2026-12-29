@@ -6,8 +6,10 @@
 // code.
 #pragma once
 
+#include "engine/core/DelaySource.h"
 #include "engine/core/EffectNode.h"
 #include "engine/dsp/DelayLine.h"
+#include "engine/dsp/LoopLevel.h"
 #include "engine/dsp/Svf.h"
 #include "engine/dsp/TempoSync.h"
 #include "engine/dsp/TimeGlide.h"
@@ -46,7 +48,7 @@ namespace tubarig
     falling over 6075 ms until it arrives or the wet is under -54 dBFS (1.2 s follower). Kill
     clears it (only a new rising edge freezes again). Kill: its rising edge fades the loop out in 30 ms; it fades back in
     when the param goes off, or once a whole loop period has passed muted (the old tail is gone). */
-class JbDelayBlock final : public EffectNode
+class JbDelayBlock final : public EffectNode, public DelaySource
 {
 public:
     enum Param
@@ -86,6 +88,7 @@ public:
     void process (AudioPorts& audio, ControlPorts& control, int numSamples) noexcept override;
     void reset() noexcept override;
     float tailEstimateSeconds() const override;
+    float getLoopLevel() const noexcept override { return isIdle() ? 0.0f : loopLevel.get(); }
 
     // For tests
     bool isFreezeLatched() const noexcept { return latched.load (std::memory_order_relaxed); }
@@ -135,6 +138,7 @@ private:
     bool prevFreeze = false, prevKill = false, killing = false;
     double killPos = 1.0, mutedSamples = 0.0, maxLagMuted = 0.0;
     double wetEnv = 0.0;
+    LoopLevel loopLevel;  // what is in the line (DelayState)
 
     // The frozen loop's read
     static constexpr int numSincTaps = 32;

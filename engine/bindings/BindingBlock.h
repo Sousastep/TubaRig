@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "engine/core/DelaySource.h"
 #include "engine/core/Gate.h"
 #include "engine/core/Looper.h"
 #include "engine/core/Analysis.h"
@@ -137,6 +138,7 @@ struct BlockConfig
     unsigned connected = 0;     // bit per input that has a wire
     GraphAction action;         // Graph Action: the request to send
     const LooperSource* looper = nullptr;  // LooperState: the Looper it reads (null = unresolved)
+    const DelaySource* delay = nullptr;    // DelayState: the Delay it reads (null = unresolved)
     const GateSource* gate = nullptr;      // GateState: the Noise Gate it reads (null = unresolved)
     int device = -1;            // MIDI blocks: the device slot (MidiInputState::anyDevice = any; -1 = not open: idle)
     std::uint32_t owner = 0;    // midiOwner (block id): tags what a sink sends

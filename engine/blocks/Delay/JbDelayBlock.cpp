@@ -135,6 +135,7 @@ void JbDelayBlock::reset() noexcept
     killPos = 1.0;
     mutedSamples = maxLagMuted = 0.0;
     wetEnv = 0.0;
+    loopLevel.reset();
 
     snapTime = true;
     fading = queued = false;
@@ -452,7 +453,7 @@ void JbDelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
         loopGain = fbGain + (std::max (1.0, fbGain) - fbGain) * rnbo::smoothstep3 (freezePos);
         const double send = static_cast<double> (sendSmooth.next());
 
-        double wetPeak = 0.0;
+        double wetPeak = 0.0, linePeak = 0.0;
         for (int c = 0; c < channels; ++c)
         {
             auto& s = ch[static_cast<std::size_t> (c)];
@@ -460,12 +461,18 @@ void JbDelayBlock::process (AudioPorts& audio, ControlPorts& control, int n) noe
             s.ring[static_cast<std::size_t> (ringPos)] = static_cast<float> (pre[c]);
             const double y = static_cast<double> (delayed) * g;
             const float x = in.channel (std::min (c, inChannels - 1))[i];
-            line.write (c, i, static_cast<float> (static_cast<double> (x) * send + y * loopGain));
+            const double into = static_cast<double> (x) * send + y * loopGain;
+            line.write (c, i, static_cast<float> (into));
+            linePeak = std::max (linePeak, std::abs (into));
             out.channel (c)[i] = static_cast<float> (y);
             wetPeak = std::max (wetPeak, std::abs (y));
         }
         if (++ringPos >= lookahead)
             ringPos = 0;
+        if (killing && killPos > 0.0)
+            loopLevel.reset();  // what is in the line now will never be heard
+        else
+            loopLevel.add (linePeak, std::max (lagA, lagB) + static_cast<double> (lookahead));
 
         // The slow fall after Freeze ends when it has arrived or the tail is spent
         wetEnv = std::max (wetPeak, wetEnv * envRelease);

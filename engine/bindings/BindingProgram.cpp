@@ -263,6 +263,25 @@ BindingCompiler::Result BindingCompiler::compileWith (const BindingDescription& 
     return result;
 }
 
+namespace
+{
+/** The Rig block a state block reads: by id, else the first live one of `type`; null = neither. */
+template <class Source>
+const Source* findSource (const std::vector<std::pair<std::string, EffectNode*>>& nodes, const std::string& nodeId, const std::string& type)
+{
+    for (const auto& [id, n] : nodes)
+        if (id == nodeId)
+            if (const auto* s = dynamic_cast<const Source*> (n))
+                return s;
+    if (! type.empty())
+        for (const auto& [id, n] : nodes)
+            if (type == n->info().type)
+                if (const auto* s = dynamic_cast<const Source*> (n))
+                    return s;
+    return nullptr;
+}
+} // namespace
+
 BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, State& state, const RenderPlan& plan, const IoDirectory* io)
 {
     // Live Rig nodes by id (not ghosts)
@@ -321,14 +340,7 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
         {
             // A Looper by id, else the first live one of `node_type` (both variants are LooperSources)
             const auto nodeId = b.settings.str ("node", ""), type = b.settings.str ("node_type", "");
-            const LooperSource* found = nullptr;
-            for (const auto& [id, n] : nodes)
-                if (id == nodeId)
-                    found = dynamic_cast<const LooperSource*> (n);
-            if (found == nullptr && ! type.empty())
-                for (const auto& [id, n] : nodes)
-                    if (found == nullptr && type == n->info().type)
-                        found = dynamic_cast<const LooperSource*> (n);
+            const auto* found = findSource<LooperSource> (nodes, nodeId, type);
             step.config.looper = found;
             if (found == nullptr)
             {
@@ -336,18 +348,22 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
                 result.warnings += "bindings: looper state " + b.id + " (" + nodeId + ") not found; it reads stopped\n";
             }
         }
+        else if (b.type == "DelayState")
+        {
+            // A Delay by id, else the first live one of `node_type` (every variant is a DelaySource)
+            const auto nodeId = b.settings.str ("node", ""), type = b.settings.str ("node_type", "");
+            step.config.delay = findSource<DelaySource> (nodes, nodeId, type);
+            if (step.config.delay == nullptr)
+            {
+                result.unresolved.push_back (b.id);
+                result.warnings += "bindings: delay state " + b.id + " (" + nodeId + ") not found; it reads silent\n";
+            }
+        }
         else if (b.type == "GateState")
         {
             // A Noise Gate by id, else the first live one of `node_type`
             const auto nodeId = b.settings.str ("node", ""), type = b.settings.str ("node_type", "");
-            const GateSource* found = nullptr;
-            for (const auto& [id, n] : nodes)
-                if (id == nodeId)
-                    found = dynamic_cast<const GateSource*> (n);
-            if (found == nullptr && ! type.empty())
-                for (const auto& [id, n] : nodes)
-                    if (found == nullptr && type == n->info().type)
-                        found = dynamic_cast<const GateSource*> (n);
+            const auto* found = findSource<GateSource> (nodes, nodeId, type);
             step.config.gate = found;
             if (found == nullptr)
             {

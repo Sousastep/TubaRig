@@ -5,7 +5,9 @@
 #pragma once
 
 #include "engine/blocks/StereoFxBlock.h"
+#include "engine/core/DelaySource.h"
 #include "engine/dsp/DelayFeedback.h"
+#include "engine/dsp/LoopLevel.h"
 #include "engine/dsp/TimeGlide.h"
 
 #include <array>
@@ -57,11 +59,17 @@ public:
 protected:
 
     /** This sample's loop gain: Feedback on the family curve x Bar boost for an echo `period`
-        (seconds) at the tempo's bar (delayfb::loopGain). Calls next() on both params. */
-    double loopGainNow (int feedbackParam, int boostParam, double periodSeconds) noexcept
+        (seconds) at the tempo's bar (delayfb::loopGain). Calls next() on both params. `passes`:
+        how many periods back the variant still plays from its line (for loopLevelNow()). */
+    double loopGainNow (int feedbackParam, int boostParam, double periodSeconds, double passes = 1.0) noexcept
     {
-        return delayfb::loopGain (static_cast<double> (next (feedbackParam)), static_cast<double> (next (boostParam)), periodSeconds, barS);
+        loopGain = delayfb::loopGain (static_cast<double> (next (feedbackParam)), static_cast<double> (next (boostParam)), periodSeconds, barS);
+        loopSamples = periodSeconds * passes * sr;
+        return loopGain;
     }
+    /** DelaySource::getLoopLevel() for the variants that call loopGainNow(): the sent input and
+        the echoes going round again, before the loop's own filters. */
+    float loopLevelNow() const noexcept { return isIdle() ? 0.0f : loopLevel.get(); }
     /** The same from the params and the last tempo seen (for tailEstimateSeconds()). */
     double loopGainForTail (int feedbackParam, int boostParam, double periodSeconds) const noexcept;
 
@@ -79,6 +87,8 @@ private:
     double syncedMsNow = -1.0;  // this block's synced time, or -1 (free)
     double barS = 2.0;          // this block's bar, in seconds
     LinearSmoother sendGain;    // delay_send as a gain, ramped linearly (20 ms)
+    double loopGain = 0.0, loopSamples = 1.0;  // this sample's
+    LoopLevel loopLevel;
 };
 
 /** The delay_send param every Delay variant and Granular share (role `delay_send`, so a variant
@@ -92,10 +102,12 @@ ParamSpec delaySendParam();
     to its 20..600 ms range (the bucket brigade's physical limit). NE570 compander
     around it, op-amp clipping at the input node (Drive) bounds self-oscillation above 100 %
     feedback; the clock wobbles (L/R in antiphase); bucket hiss breathes with the expander. */
-class BbdDelay final : public EchoBlock
+class BbdDelay final : public EchoBlock, public DelaySource
 {
 public:
     enum Param { timeMs, feedback, barBoostDb, driveDb, clockModHz, clockMod, hissDb, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
+
+    float getLoopLevel() const noexcept override { return loopLevelNow(); }
 
 protected:
     const char* variantName() const override { return "BBD"; }
@@ -124,10 +136,12 @@ private:
     backwards through the last slice, so every repeat plays reversed. Swell ramps each slice
     up into its end; Spread offsets the right side's slice boundaries. Tone and low cut in
     the loop (low cut on the input too). */
-class ReverseDelay final : public EchoBlock
+class ReverseDelay final : public EchoBlock, public DelaySource
 {
 public:
     enum Param { sliceMs, feedback, barBoostDb, swell, spread, toneHz, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
+
+    float getLoopLevel() const noexcept override { return loopLevelNow(); }
 
 protected:
     const char* variantName() const override { return "Reverse"; }
@@ -151,10 +165,12 @@ private:
     an echo with a single-sideband shifter on the way back into the loop, so each repeat
     moves by Shift Hz: harmonic notes spiral into inharmonic ones, rising or falling forever.
     Ping-pong cross-feeds the sides; tone and low cut in the loop. */
-class SpiralDelay final : public EchoBlock
+class SpiralDelay final : public EchoBlock, public DelaySource
 {
 public:
     enum Param { timeMs, feedback, barBoostDb, shiftHz, pingpong, toneHz, lowcutHz, delaySend, sync, subdiv, smoothUp, smoothDown };
+
+    float getLoopLevel() const noexcept override { return loopLevelNow(); }
 
 protected:
     const char* variantName() const override { return "Freq-shift spiral"; }
@@ -186,10 +202,12 @@ private:
     the tempo (the source's bar subdivisions). A peak limiter (-3 dBFS) on what recirculates lets
     100 % + Bar boost swell into it; the wet is a fixed level (the source normalised it by the
     loop gain, which breaks at unity). */
-class DubDelay final : public EchoBlock
+class DubDelay final : public EchoBlock, public DelaySource
 {
 public:
     enum Param { timeMs, feedback, barBoostDb, toneHz, lowcutHz, smear, pingpong, delaySend, sync, subdiv, smoothUp, smoothDown };
+
+    float getLoopLevel() const noexcept override { return loopLevelNow(); }
 
 protected:
     const char* variantName() const override { return "Dub"; }

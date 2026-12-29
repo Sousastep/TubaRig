@@ -83,9 +83,9 @@ yup::String unresolvedText (const yup::DataTree& block)
         const auto name = prop (block, "name");
         return name.empty() ? yup::String ("choose a To Visuals block (name)") : yup::String ("no To Visuals named ") + name + " in the bindings";
     }
-    if (type == "GateState" || type == "LooperState" || type == "FromRig")
+    if (type == "GateState" || type == "LooperState" || type == "DelayState" || type == "FromRig")
     {
-        const char* what = type == "GateState" ? "Noise Gate" : type == "FromRig" ? "VFX Send" : "Looper";
+        const char* what = type == "GateState" ? "Noise Gate" : type == "FromRig" ? "VFX Send" : type == "DelayState" ? "Delay" : "Looper";
         return node.empty() ? yup::String ("choose a ") + what + " (node)" : yup::String ("no ") + what + " " + node + " in the rig";
     }
     return yup::String ("no ") + node + "." + prop (block, "param") + " in the rig: does nothing";
