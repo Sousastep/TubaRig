@@ -616,3 +616,19 @@ Start of rebuilding SousaFX's bindings and effects from `~/Documents/SousaFX-rnb
 - JB's Freeze doesn't mute new input (the other variants' does): with Delay send up while frozen, everything played piles into the loop until the limiter.
 - The echoes hold at the level of the next repeat, already lowered by the Feedback set at that moment.
 - Freeze left on holds again after a reset; after a Kill it needs turning off and on.
+
+## DelayState, and a hold for each delay — 2026-12-28
+
+**Built.**
+- **DelayState** (Bindings, Rig section): `sounding` and `level` for one Delay, any variant (`DelaySource`, `engine/dsp/LoopLevel.h`: the peak of what went in over the last pass). A note counts before its first echo and in the gaps between echoes. Threshold -54 dB by default.
+- The user's live bindings: Select with the right stick pushed now holds only the delays that are sounding, each with its own Latch; Select+X releases all. A hold blocks the flick-to-kill of its own delay only.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); swap-test and replay-test pass. The saved bindings were ticked headless with four JB delays, two of them fed. Not tried with the real gamepad or by ear.
+
+**Try.** Play into the solo delay only, right stick up, Select, let go: only it stays. Flick the stick: the others are killed, it isn't.
+
+**Gotchas.**
+- An empty delay stays unheld when notes reach it later: press Select again with the stick pushed.
+- `getLoopLevel()` is for the audio thread only. A new Delay variant must be a `DelaySource` (an `EchoBlock` gets it by calling `loopGainNow`).
+- Kill counts as empty at once; a delay bypassed until its tail is over reads 0.
+- Don't run two `just` gates that configure at the same time: one fails in CMake.
