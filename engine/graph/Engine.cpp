@@ -146,7 +146,11 @@ std::string Engine::setPower (bool on)
     if (! on)
     {
         stopTake();  // power off ends a take
-        stopReplay();  // and a replay
+        if (replayOwned != nullptr)  // and a replay
+        {
+            fadeReplayOut();
+            removeReplay();
+        }
         {
             const std::lock_guard<std::mutex> guard (queueLock);
             pending.reset();
@@ -688,7 +692,7 @@ void Engine::process (const float* const* inputs, int numInputs, float* const* o
             break;
         replay = again;
     }
-    if (replay != nullptr && replay->state.load (std::memory_order_relaxed) != capture::LiveReplay::finished)
+    if (replay != nullptr)
     {
         if (outputs == nullptr)
             numOutputs = 0;

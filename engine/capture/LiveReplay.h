@@ -40,7 +40,7 @@ struct ReplayStatus
 {
     bool active = false;    // a replay is in the engine
     bool playing = false;   // the take is running (after the fresh start)
-    bool finished = false;  // it ended (or was stopped): the engine plays live again
+    bool finished = false;  // it ended (or was stopped), silent: Engine::stopReplay plays live again
     bool looping = false;   // it reached the loop's end and waits for the app to restart it
     bool heard = false;     // B (heard.wav) asked for
     bool hasHeard = false;  // the take has heard.wav (A/B possible)
@@ -73,7 +73,7 @@ public:
         running,
         ending,        // stop asked: fading out
         looping,       // at the loop's end, silent: the app starts the next pass
-        finished,      // done: the engine is live again
+        finished,      // done, silent: Engine::stopReplay makes the engine live again
     };
 
     const LoadedTake& getTake() const noexcept { return *take; }

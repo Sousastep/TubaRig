@@ -640,7 +640,7 @@ public:
 
     void stop()
     {
-        engine.stopReplay();
+        engine.stopReplay ([this] (const GraphAction& action) { session.applyGraphAction (action); });
         updateButtons();
         repaint();
     }

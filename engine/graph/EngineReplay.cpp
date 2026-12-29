@@ -39,7 +39,10 @@ std::string Engine::startReplay (std::shared_ptr<const capture::LoadedTake> take
     if (! powered.load (std::memory_order_acquire))
         return "power is off";
     if (replayOwned != nullptr)
-        stopReplay();  // its sound fades out first
+    {
+        fadeReplayOut();
+        removeReplay();
+    }
 
     double rate = 0.0;
     int block = 0;
@@ -79,10 +82,19 @@ std::string Engine::startReplay (std::shared_ptr<const capture::LoadedTake> take
     return {};
 }
 
-void Engine::stopReplay()
+void Engine::stopReplay (const std::function<void (const GraphAction&)>& applyPending)
 {
     if (replayOwned == nullptr)
         return;
+    // Its loops, tails and latches go with it: they would play on, with nothing the player does
+    // to stop them. The callback is silent until the replay is removed, so none is heard
+    fadeReplayOut();
+    restartFresh (false, applyPending);
+    removeReplay();
+}
+
+void Engine::fadeReplayOut()
+{
     auto* r = replayOwned.get();
     r->stopRequested.store (true, std::memory_order_release);
     const auto before = callbacksRun.load (std::memory_order_relaxed);
@@ -92,7 +104,6 @@ void Engine::stopReplay()
         if (i == 20 && callbacksRun.load (std::memory_order_relaxed) == before)
             break;  // audio isn't running
     }
-    removeReplay();
 }
 
 void Engine::removeReplay()
@@ -175,7 +186,7 @@ void Engine::finishReplay (LiveReplay& r, int state) noexcept
 {
     if (state == LiveReplay::finished)
     {
-        powerPhase = 0.0;  // live again: fade in
+        powerPhase = 0.0;  // live again once it is removed: fade in
         kept.store (nullptr, std::memory_order_seq_cst);
     }
     r.shownPlaying.store (false, std::memory_order_relaxed);
@@ -196,7 +207,7 @@ void Engine::processReplay (LiveReplay& r, float* const* outputs, int numOutputs
         finishReplay (r, LiveReplay::finished);  // nothing of the take is heard yet (or any more)
         return;
     }
-    if (state == LiveReplay::looping)
+    if (state == LiveReplay::looping || state == LiveReplay::finished)
         return;
 
     if (state == LiveReplay::arming)

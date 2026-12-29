@@ -516,3 +516,48 @@ TEST (LiveReplay, RegionStartFoldsTheTakesSwitches)
     EXPECT_EQ (param (node (model), "bypass"), param (node (start), "bypass"));
     EXPECT_EQ (param (node (model), "trim_out"), -3.0f);
 }
+
+// Stopping a replay clears what the take left ringing (loops, tails), whether it was stopped on
+// the way or had reached its end: the engine is live again, and silent until something is played.
+TEST (LiveReplay, StoppingClearsWhatTheTakeLeftRinging)
+{
+    TempDir tmp;
+    Performance p (48000.0, 64);
+    RumbleQueue rumble;
+    int rumbled = 0;
+    const auto take = recordTake (p, tmp, 64, rumble, rumbled);
+    ASSERT_NE (take, nullptr);
+    for (const bool toTheEnd : { false, true })
+    {
+        // The take's rig, its delay ringing on for long after
+        ASSERT_TRUE (RigModel::fromJsonString (yup::String (take->rigJson), p.model).wasOk());
+        p.engine.setRig (RigDescription::fromModel (p.model));
+        ASSERT_EQ (p.engine.startReplay (take, {}), "");
+        Device device;
+        const auto played = device.play (p, { 64 }, toTheEnd ? 1000000 : 900);
+        float loudest = 0.0f;
+        for (const auto& c : played)
+            for (const float x : c.left)
+                loudest = std::max (loudest, std::abs (x));
+        EXPECT_GT (loudest, 0.01f);
+        EXPECT_EQ (p.engine.getReplayStatus().finished, toTheEnd);
+
+        const auto peak = [&] (int callbacks, bool quiet)
+        {
+            float x = 0.0f;
+            for (int k = 0; k < callbacks; ++k)
+            {
+                p.run (64, quiet);
+                for (const float v : p.l)
+                    x = std::max (x, std::abs (v));
+            }
+            return x;
+        };
+        if (toTheEnd)
+            EXPECT_EQ (peak (50, true), 0.0f) << "silent until it is stopped";
+        p.engine.stopReplay();
+        EXPECT_FALSE (p.engine.isReplaying());
+        EXPECT_LT (peak (1500, true), 1.0e-6f) << "2 s of silence in: nothing rings (a delay variant's own noise is far below)";
+        EXPECT_GT (peak (1500, false), 0.01f) << "live again";
+    }
+}

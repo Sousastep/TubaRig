@@ -1436,7 +1436,10 @@ private:
         }
         if (engine.isRecording())
         {
+            // The take is saved; then as Rec, a fresh start: a loop or a tail would play on
             engine.stopTake();
+            engine.restartFresh (true, [this] (const GraphAction& action) { rig.applyGraphAction (action); });
+            midi.releaseAllNotes();  // the bindings that would have ended them are gone
             updateRecButton();
             return;
         }

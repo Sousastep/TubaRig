@@ -227,8 +227,10 @@ public:
         power off, or at another sample rate. Returns "" or why not. */
     std::string startReplay (std::shared_ptr<const capture::LoadedTake> take, const capture::ReplaySettings& settings,
                              const std::function<void (const GraphAction&)>& applyPending = {});
-    /** Ends it (fading out when audio runs) and plays live again. Main thread. */
-    void stopReplay();
+    /** Ends it (fading out when audio runs) and plays live again, from a fresh start: the take's
+        loops, tails and latches are gone (restartFresh, applyPending as there). A replay that
+        reached its end is silent until this is called. Main thread. */
+    void stopReplay (const std::function<void (const GraphAction&)>& applyPending = {});
     bool isReplaying() const noexcept { return replayOwned != nullptr; }
     capture::ReplayStatus getReplayStatus() const;
     /** A/B: heard.wav (true) or the current rig, switching on the same sample with a crossfade. */
@@ -440,6 +442,7 @@ private:
     std::uint32_t peekEpoch() noexcept TUBARIG_NONBLOCKING;
     void finishReplay (capture::LiveReplay& r, int state) noexcept TUBARIG_NONBLOCKING;
     void removeReplay();
+    void fadeReplayOut();  // main thread: asks it to end and waits until it is silent
 
     // In-app replay (PLAN_CAPTURE 12c)
     std::unique_ptr<capture::LiveReplay> replayOwned;  // main thread
