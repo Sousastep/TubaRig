@@ -465,7 +465,7 @@ std::string wireId (const CordGeometry::Cord& w)
 LivingBiome::LivingBiome (const LivingLook& lookIn)
     : look (lookIn)
     , font (yup::ApplicationTheme::getGlobalTheme()->getDefaultFont())
-    , router (lookIn.mode)
+    , router (lookIn.bundling)
     , faces (YuiStampCache::shared (lookIn.resource, lookIn.drawing))
 {
 }
@@ -779,8 +779,15 @@ void LivingBiome::growSprouts (const BiomeFrame& f, const CordGeometry& geo, int
         });
         if (boxed)
             continue;
+        // On a trunk only the outer lanes grow, outwards; where the strands part they are still too close
+        float side = n % 2 == 0 ? strand.sun : -strand.sun;
+        if (route->bundle >= 0 && d < route->branchDistance + 2.0f * ornamentMargin)
+        {
+            if (d > route->branchDistance - 4.0f || (route->lane > 0 && route->lane < route->laneCount - 1))
+                continue;
+            side = route->lane == 0 ? 1.0f : -1.0f;
+        }
         // The room it has to grow into, measured before culling so it never depends on the view
-        const float side = n % 2 == 0 ? strand.sun : -strand.sun;
         const auto key = (static_cast<std::uint64_t> (static_cast<std::uint32_t> (cord)) << 20) | static_cast<std::uint64_t> (static_cast<std::uint32_t> (n) & 0xfffffu);
         float room = 16.0f;
         if (const auto found = clearances.find (key); found != clearances.end())
@@ -805,6 +812,82 @@ void LivingBiome::growSprouts (const BiomeFrame& f, const CordGeometry& geo, int
     }
 }
 
+void LivingBiome::collectTrunks (const BiomeFrame& f, const CordGeometry& geo) const
+{
+    const auto& runs = geo.runs();
+    std::map<int, std::vector<int>> bundles;
+    for (std::size_t i = 0; i < runs.size(); ++i)
+        if (const auto* route = geo.route (static_cast<int> (i)); route != nullptr && route->bundle >= 0 && route->points.size() > 2)
+            bundles[route->bundle].push_back (static_cast<int> (i));
+    const living::Field field (f, viewport);
+    for (const auto& [bundle, cords] : bundles)
+    {
+        Trunk trunk;
+        bool audio = false, seen = false;
+        for (const int i : cords)
+        {
+            const auto& route = *geo.route (i);
+            const auto& wire = geo.cords()[static_cast<std::size_t> (i)];
+            const auto fork = routeSample (route, route.branchDistance).position;
+            trunk.lanes.push_back ({ &route, fork, wire.faded });
+            // The spread ends at the first corner below the socket's own stem
+            for (const auto& p : route.points)
+                if (p.distance > LoomRouter::escape + 0.5f && p.position.x == fork.x)
+                {
+                    trunk.top = p.position.y;
+                    break;
+                }
+            for (const auto& cross : runs[static_cast<std::size_t> (i)].crossings)
+                if (const auto* other = geo.route (static_cast<int> (cross.other)); other == nullptr || other->bundle != bundle)
+                    trunk.busy.push_back (routeSample (route, cross.t * route.length).position.y);
+            audio = audio || wire.style == Style::audio;
+            const auto& b = route.bounds;
+            seen = seen || (b.x < field.x1 + 20.0f && b.x + b.width > field.x0 - 20.0f && b.y < field.y1 + 20.0f && b.y + b.height > field.y0 - 20.0f);
+        }
+        if (! seen)
+            continue;
+        std::sort (trunk.lanes.begin(), trunk.lanes.end(), [] (const auto& a, const auto& b) { return a.route->lane < b.route->lane; });
+        trunk.colour = audio ? f.colors.audio : f.colors.control;
+        trunks.push_back (std::move (trunk));
+    }
+}
+
+yup::Path LivingBiome::trunkBed (const BiomeFrame& f, const Trunk& trunk, float margin) const
+{
+    constexpr float runOut = 44.0f;
+    const float wide = 0.5f * look.bundling.pitch + margin;
+    yup::Path bed;
+    std::vector<Pt> left, right;
+    for (const auto& lane : trunk.lanes)
+    {
+        const auto& r = *lane.route;
+        const float end = std::min (r.length, r.branchDistance + runOut);
+        left.clear();
+        right.clear();
+        const float taper = r.branchDistance - 6.0f;
+        for (float d = 0.0f;;)
+        {
+            const float out = living::smoothstep (taper, end, d);
+            const auto at = routeSample (r, d);
+            const Pt side = Pt (at.tangent.y, -at.tangent.x) * ((wide + (0.5f - wide) * out) * f.zoom), centre = f.project (at.position);
+            left.push_back (centre - side);
+            right.push_back (centre + side);
+            if (d >= end)
+                break;
+            // Fine steps through the spread, none along the straight run, coarse ones out of it
+            const bool spread = at.position.y < trunk.top;
+            d = std::min (end, ! spread && d < taper ? taper : d + (spread ? 1.5f : 4.0f));
+        }
+        bed.moveTo (left.front());
+        for (std::size_t k = 1; k < left.size(); ++k)
+            bed.lineTo (left[k]);
+        for (auto k = right.size(); k-- > 0;)
+            bed.lineTo (right[k]);
+        bed.close();
+    }
+    return bed;
+}
+
 void LivingBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, const CordFeedback& fb, const Tiers& tiers) const
 {
     const auto& runs = geo.runs();
@@ -821,6 +904,12 @@ void LivingBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, co
     const Widths widths { cable.casing, otherCasing, otherCasing, std::max (1.0f, otherCasing - 1.5f), otherCasing };
     pass.prepare (geo, fb, s, widths);
     const std::size_t n = pass.count;
+
+    trunks.clear();
+    if (! hc)
+        collectTrunks (f, geo);
+    for (const auto& trunk : trunks)
+        buildTrunk (f, trunk, tiers, false);
 
     for (const auto i : pass.order)
     {
@@ -845,7 +934,9 @@ void LivingBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, co
         const bool audio = wire.style == Style::audio, doubled = wire.style == Style::doubled;
         const float family = audio ? 1.0f : others;
         // Clamp to the port pitch where several share a crowded box
-        const float pitch = std::min (pass.ends[i].pitchOut, pass.ends[i].pitchIn) * z;
+        // and to the lanes of its bundle
+        const float lanes = route->bundle >= 0 ? look.bundling.pitch : 1.0e6f;
+        const float pitch = std::min ({ pass.ends[i].pitchOut, pass.ends[i].pitchIn, lanes }) * z;
         const float casingW = std::min (std::max (1.0f, pitch - px), std::max (px, cable.casing * s * family)) + (pass.width[i] - cordWidth (wire.style, s, widths));
         const float signalW = std::min (casingW, std::max (1.0f, cable.signal * s * family));
         const auto base = wire.style == Style::mod ? c.mod : (audio ? c.audio : c.control);
@@ -1026,7 +1117,7 @@ void LivingBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, co
             yup::Path marks;
             for (const float d : { d1, d2 })
             {
-                const auto sample = CurveRouter::tickSample (geo, ci, d);
+                const auto sample = routeSample (*route, d);
                 const Pt at = f.project (sample.position), normal (-sample.tangent.y, sample.tangent.x);
                 marks.moveTo (at + normal * ticks.half);
                 marks.lineTo (at - normal * ticks.half);
@@ -1061,7 +1152,7 @@ void LivingBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, co
             };
             keepOff (exposed, strand.open);
             keepOff (strokeExposed, strand.flow);
-            const bool crowded = static_cast<float> (run.crossings.size()) * 40.0f > L || pass.ends[i].fanOut > 4 || pass.ends[i].fanIn > 4;
+            const bool crowded = static_cast<float> (run.crossings.size()) * 40.0f > L || pass.ends[i].fanIn > 4;
             growSprouts (f, geo, ci, crowded, strand);
             buildSprouts (f, strand, tiers);
             strands.push_back (std::move (strand));
@@ -1126,9 +1217,10 @@ void LivingBiome::buildCordOps (const BiomeFrame& f, const CordGeometry& geo, co
             }
         }
     }
+    for (const auto& trunk : trunks)
+        buildTrunk (f, trunk, tiers, true);
 }
 
-//==============================================================================
 bool LivingBiome::stampBody (const BiomeFrame& f, yup::Rectangle<float> r, int lod, float opacity) const
 {
     auto& g = f.g;

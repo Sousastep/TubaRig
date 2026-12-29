@@ -5,6 +5,7 @@
 #include "app/canvas/Canvas.h"
 #include "app/canvas/ClearwaterBiome.h"
 #include "app/canvas/CurveRouter.h"
+#include "app/canvas/LoomRouter.h"
 #include "app/canvas/IonKilnBiome.h"
 #include "app/canvas/JellybeanBiome.h"
 #include "app/canvas/MossgroveBiome.h"
@@ -242,10 +243,10 @@ void setGlassDemoPatch (Canvas& canvas, biome::Id id)
     canvas.setContent (std::move (boxes), std::move (cords));
 }
 
-/** Fits a demo with curved cables: its boxes, its routes (a temporary CurveRouter, as the canvas
+/** Fits a demo with curved cables: its boxes, its routes (by a temporary router, as the canvas
     will route them) with an 8 u margin, and whatever else `addBox (add, box)` says a box paints. */
 template <class AddBox>
-void fitRoutedDemo (Canvas& canvas, CurveRouter::Mode mode, float w, float h, AddBox&& addBox)
+void fitRoutedDemo (Canvas& canvas, CordRouteProvider&& router, float w, float h, AddBox&& addBox)
 {
     std::vector<CordGeometry::Box> gb;
     std::vector<CordGeometry::Cord> gc;
@@ -256,7 +257,6 @@ void fitRoutedDemo (Canvas& canvas, CurveRouter::Mode mode, float w, float h, Ad
     if (gb.empty())
         return;
     std::vector<CordRoute> routes (gc.size());
-    CurveRouter router (mode);
     router.rebuild (gb, gc, routes);
 
     std::optional<yup::Rectangle<float>> all;
@@ -279,7 +279,7 @@ void fitRoutedDemo (Canvas& canvas, CurveRouter::Mode mode, float w, float h, Ad
     64 u below the box). */
 void fitGlassDemo (Canvas& canvas, const GlassLook& look, float w, float h)
 {
-    fitRoutedDemo (canvas, look.mode, w, h, [&look] (const auto& add, yup::Rectangle<float> r)
+    fitRoutedDemo (canvas, CurveRouter (look.mode), w, h, [&look] (const auto& add, yup::Rectangle<float> r)
     {
         for (const auto* layer : { &look.penumbra, &look.cast })
         {
@@ -294,7 +294,7 @@ void fitGlassDemo (Canvas& canvas, const GlassLook& look, float w, float h)
 /** A living box also grows into its bleed and casts one shadow. */
 void fitLivingDemo (Canvas& canvas, const LivingLook& look, float w, float h)
 {
-    fitRoutedDemo (canvas, look.mode, w, h, [&look] (const auto& add, yup::Rectangle<float> r)
+    fitRoutedDemo (canvas, LoomRouter (look.bundling), w, h, [&look] (const auto& add, yup::Rectangle<float> r)
     {
         add (r.enlarged (look.metrics.bleed));
         add (r.reduced (1.0f).translated (look.shadow.dx, look.shadow.dy).enlarged (0.5f * look.shadow.feather + 4.0f));

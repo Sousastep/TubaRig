@@ -25,6 +25,7 @@ protected:
     void paintFallbackOrnament (const BiomeFrame&, yup::Rectangle<float> body) const override;
     void paintEdgeAccents (const BiomeFrame&, const BoxPaintState&, float h, const living::Clock&, const living::Tiers&) const override;
     void paintSocketGlint (const BiomeFrame&, yup::Point<float> centre, bool input, float h, const living::Clock&, const living::Tiers&) const override;
+    void buildTrunk (const BiomeFrame&, const Trunk&, const living::Tiers&, bool over) const override;
     void paintSprouts (const BiomeFrame&, std::span<const Strand>, const living::Clock&, const living::Tiers&) const override;
     ecology::World world() const noexcept override { return ecology::World::mossgrove; }
     void paintBackgroundLife (const BiomeFrame&, const CordGeometry&, const living::Field&, const living::Clock&, const living::Tiers&) const override;

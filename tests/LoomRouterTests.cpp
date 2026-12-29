@@ -31,7 +31,7 @@ void checkRoutes (const G& g)
         ASSERT_NE (route, nullptr);
         const auto& pts = route->points;
         ASSERT_GE (pts.size(), 2u);
-        EXPECT_LE (pts.size(), 30u);
+        EXPECT_LE (pts.size(), 40u);
         total += pts.size() - 1;
         checkPoint (pts.front().position, { layout::portX (a.bounds.x, a.bounds.width, wire.fromPort, a.numOutputs),
                                            a.bounds.y + a.bounds.height });
@@ -474,10 +474,19 @@ TEST (LoomRouter, HigherInletsTakeTheOuterLanes)
     }
 }
 
-// A few layouts still can't be drawn without a crossing; ordered by x alone, two thirds had one.
-TEST (LoomRouter, ScatteredFansRarelyCross)
+class BundleStyles : public testing::TestWithParam<LoomRouter::Style> {};
+std::string styleName (const testing::TestParamInfo<LoomRouter::Style>& info)
 {
-    LoomRouter router;
+    constexpr const char* names[] { "Loom", "Vines", "Mycelium", "River" };
+    return names[info.index];
+}
+INSTANTIATE_TEST_SUITE_P (All, BundleStyles, testing::Values (LoomRouter::Style {}, bundles::vines, bundles::mycelium, bundles::river),
+                          styleName);
+
+// A few layouts still can't be drawn without a crossing; ordered by x alone, two thirds had one.
+TEST_P (BundleStyles, ScatteredFansRarelyCross)
+{
+    LoomRouter router (GetParam());
     G g;
     unsigned seed = 1;
     const auto random = [&] (int from, int to)
@@ -501,6 +510,96 @@ TEST (LoomRouter, ScatteredFansRarelyCross)
         crossed += g.crossingCount() > 0;
     }
     EXPECT_LT (crossed, 30);
+}
+
+// Calm cables: nothing that heads down ever turns back up or past its inlet, and a smooth one
+// has no corners.
+TEST_P (BundleStyles, StrandsNeverWander)
+{
+    LoomRouter router (GetParam());
+    G g;
+    const std::vector<G::Box> boxes { terminal ("src", 0, 0), terminal ("a", -300, 180), terminal ("b", -40, 420), terminal ("c", 25, 300),
+                                      terminal ("d", 260, 90), terminal ("lone", 500, 0), terminal ("e", 640, 260), terminal ("f", 500, 200),
+                                      terminal ("near", 520, 30), terminal ("up", 700, -200) };
+    g.rebuild (boxes, { { "src", 0, "a", 0 }, { "src", 0, "b", 0 }, { "src", 0, "c", 0 }, { "src", 0, "d", 0 },
+                        { "lone", 0, "e", 0 }, { "a", 0, "b", 0 }, { "a", 0, "near", 0 }, { "f", 0, "up", 0 } }, 4, &router);
+    checkRoutes (g);
+    for (int i = 0; i < 8; ++i)
+    {
+        SCOPED_TRACE (i);
+        const auto& r = *g.route (i);
+        const bool wraps = i >= 6;
+        for (std::size_t k = 1; k < r.points.size(); ++k)
+        {
+            const auto &p = r.points[k - 1], &q = r.points[k];
+            if (! wraps)
+            {
+                EXPECT_GE (q.position.y, p.position.y);
+                if (p.distance >= r.branchDistance)
+                    EXPECT_GE ((q.position.x - p.position.x) * (r.points.back().position.x - p.position.x), -.001f);
+            }
+            if (! GetParam().smooth)
+                continue;
+            for (const auto* end : { &p, &q })
+                EXPECT_NEAR (std::hypot (end->tangent.x, end->tangent.y), 1.f, 1.e-4f);
+            // The chord stays within its ends' directions: no kink between it and either
+            const float length = q.distance - p.distance;
+            const float along = ((q.position.x - p.position.x) * p.tangent.x + (q.position.y - p.position.y) * p.tangent.y) / length;
+            EXPECT_GT (along, .9f);
+        }
+    }
+}
+
+TEST_P (BundleStyles, DraggingGivesWhatARebuildGives)
+{
+    LoomRouter router (GetParam());
+    G g;
+    g.rebuild ({ { "src", { 0, 0, 120, 34 }, 1, 2 }, { "a", { -220, 160, 90, 34 }, 1, 1 }, { "b", { 10, 190, 100, 34 }, 2, 1 },
+                 { "c", { 190, 150, 95, 34 }, 1, 1 }, { "wall", { -90, 90, 60, 34 }, 0, 0 } },
+               { { "src", 0, "a", 0 }, { "src", 0, "b", 0 }, { "src", 0, "c", 0 }, { "src", 1, "b", 1 }, { "src", 1, "c", 0 }, { "b", 0, "src", 0 } },
+               4, &router);
+    for (const char* id : { "src", "a", "b", "wall" })
+        for (int k = 0; k < 12; ++k)
+        {
+            auto box = g.boxes()[g.boxIndices().at (id)];
+            box.bounds.x += 9;
+            box.bounds.y += k % 2 ? 7.f : -4.f;
+            g.updateBoxes ({ box }, &router);
+            LoomRouter fresh (GetParam());
+            G reference;
+            reference.rebuild (g.boxes(), g.cords(), 4, &fresh);
+            for (int i = 0; i < 6; ++i)
+            {
+                const auto &a = *g.route (i), &b = *reference.route (i);
+                ASSERT_EQ (a.points.size(), b.points.size());
+                for (std::size_t p = 0; p < a.points.size(); ++p)
+                {
+                    checkPoint (a.points[p].position, b.points[p].position);
+                    checkPoint (a.points[p].tangent, b.points[p].tangent);
+                }
+            }
+        }
+}
+
+TEST_F (LoomRouterTest, SmoothStylesDragQuickly)
+{
+    for (const auto& style : { bundles::vines, bundles::mycelium, bundles::river })
+    {
+        LoomRouter smooth (style);
+        G h;
+        h.rebuild (g.boxes(), g.cords(), 4, &smooth);
+        auto box = h.boxes()[h.boxIndices().at ("right fan")];
+        std::vector<double> times;
+        for (int i = 0; i < 51; ++i)
+        {
+            box.bounds.x += 1;
+            h.updateBoxes ({ box }, &smooth);
+            times.push_back (h.lastRebuildMs());
+        }
+        std::sort (times.begin(), times.end());
+        std::cout << "drag median " << times[25] << " ms\n";
+        EXPECT_LT (times[25], 4.0);
+    }
 }
 
 TEST (LoomRouter, ShiftWholeBankAndRestore)

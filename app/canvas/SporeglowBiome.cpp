@@ -13,7 +13,7 @@ using Pt = yup::Point<float>;
 const LivingLook& SporeglowBiome::lookOf() noexcept
 {
     static const LivingLook look {
-        "sporeglow.yui", "SporeglowFace", CurveRouter::Mode::hypha,
+        "sporeglow.yui", "SporeglowFace", bundles::mycelium,
         BoxMetrics { 34.0f, 15.0f, 0.5f, 1.0f, 17.0f },
         BoxTypography { "Trebuchet MS", "Bold", "Gill Sans", "SemiBold", 16.0f, false },
         12.0f, 15.0f, false,
@@ -587,6 +587,35 @@ void SporeglowBiome::paintSprouts (const BiomeFrame& f, std::span<const Strand> 
                 addTips (*p, forkOf (f.project (s.at), { s.tangent.x, s.tangent.y }, s.side, strand.casing, f.zoom * strand.scale));
     f.g.setStrokeCap (yup::StrokeCap::Round);
     tips.stroke (f.g, 0xffcef8u, 0.85f * f.zoom);
+}
+
+void SporeglowBiome::buildTrunk (const BiomeFrame& f, const Trunk& t, const Tiers& tiers, bool over) const
+{
+    // A mycelial cord: hyphae in one glowing sheath, each budding off at a bright node
+    const float z = f.zoom;
+    const bool dark = isDark();
+    if (! over)
+    {
+        auto glow = trunkBed (f, t, 6.5f), sheath = trunkBed (f, t, 2.2f);
+        emit (glow, rgb (dark ? 0xff4caeu : 0xc02287u, dark ? 0.13f : 0.10f), 0.0f, yup::StrokeCap::Butt, true);
+        emit (sheath, rgb (dark ? 0x7a2a8cu : 0xe9b4e0u, 0.6f), 0.0f, yup::StrokeCap::Butt, true);
+        return;
+    }
+    if (tiers.f1 <= 0.0f)
+        return;
+    yup::Path halos, nodes, cores;
+    for (const auto& lane : t.lanes)
+    {
+        if (lane.faded || std::any_of (t.busy.begin(), t.busy.end(), [&lane] (float at) { return std::abs (at - lane.fork.y) < 7.0f; }))
+            continue;
+        const auto c = f.project (lane.fork);
+        halos.addCenteredEllipse (c, 5.2f * z, 6.4f * z);
+        nodes.addCenteredEllipse (c, 2.9f * z, 4.0f * z);
+        cores.addCenteredEllipse (c, 1.2f * z, 2.0f * z);
+    }
+    emit (halos, rgb (0xff61cau, 0.22f * tiers.f1), 0.0f, yup::StrokeCap::Butt, true);
+    emit (nodes, t.colour.withAlpha (tiers.f1), 0.0f, yup::StrokeCap::Butt, true);
+    emit (cores, rgb (0xfff3fcu, tiers.f1), 0.0f, yup::StrokeCap::Butt, true);
 }
 
 } // namespace tubarig

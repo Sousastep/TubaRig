@@ -155,52 +155,6 @@ void filament (CordRoute& route, CordPoint a, CordPoint b, float spread)
     });
 }
 
-// The living biomes' cables: the chord plus a displacement along its normal,
-// b (t) * (fan + reach * shape (t)). The envelope b = 16 t^2 (1 - t)^2 is flat at both
-// ends, so the cable leaves and arrives along the chord, and its projection on the
-// chord never turns back. `peak`, `slope` and `bow` bound |shape| and its derivatives.
-template<class Shape>
-void swell (CordRoute& route, CordPoint a, CordPoint b, float spread, float reach,
-            float peak, float slope, float bow, Shape shape)
-{
-    const float dx = b.x - a.x, dy = b.y - a.y, span = std::hypot (dx, dy);
-    const float fan = std::clamp (spread, -12.f, 12.f) * std::min (1.f, span / 64);
-    const float bend = 32 * (std::abs (fan) + reach * peak) + 6.2f * reach * slope + reach * bow;
-    const float nx = -dy / span, ny = dx / span;
-    trace (route, a, b, chordsFor (bend), [&] (float t)
-    {
-        const float v = t * (1 - t), g = 16 * v * v * (fan + reach * shape (t));
-        return CordPoint { dx * t + nx * g, dy * t + ny * g };
-    });
-    // Exactly along the chord, not differenced
-    route.points.front().tangent = route.points.back().tangent = unit (dx, dy);
-}
-
-// A climbing vine: one lazy, lopsided bow.
-void vine (CordRoute& route, CordPoint a, CordPoint b, float spread)
-{
-    constexpr float turn = 2 * pi;
-    const float reach = std::min (15.f, .105f * std::hypot (b.x - a.x, b.y - a.y));
-    swell (route, a, b, spread, reach, 1.2f, .55f * turn, .55f * turn * turn,
-           [] (float t) { return .65f + .55f * std::sin (2 * pi * t); });
-}
-
-// A hypha: small, even, searching waves.
-void hypha (CordRoute& route, CordPoint a, CordPoint b, float spread)
-{
-    constexpr float turn = 2 * pi;
-    const float reach = std::min (9.f, .075f * std::hypot (b.x - a.x, b.y - a.y));
-    swell (route, a, b, spread, reach, 1, 2 * turn, 4 * turn * turn,
-           [] (float t) { return std::sin (4 * pi * t); });
-}
-
-// A stream: a broad S from bank to bank.
-void stream (CordRoute& route, CordPoint a, CordPoint b, float spread)
-{
-    const float reach = std::min (22.f, .14f * std::hypot (b.x - a.x, b.y - a.y));
-    swell (route, a, b, spread, reach, 2, 4, 0, [] (float t) { return 2 * (2 * t - 1); });
-}
-
 void curve (CordRoute& route, Mode mode, CordPoint a, CordPoint b, float spread)
 {
     route.points.clear();
@@ -219,9 +173,6 @@ void curve (CordRoute& route, Mode mode, CordPoint a, CordPoint b, float spread)
             case Mode::rope: rope (route, a, b, spread); break;
             case Mode::liquidGlass: filament (route, a, b, spread); break;
             case Mode::pipe: pipe (route, a, b, spread); break;
-            case Mode::vine: vine (route, a, b, spread); break;
-            case Mode::hypha: hypha (route, a, b, spread); break;
-            case Mode::stream: stream (route, a, b, spread); break;
         }
     float left = a.x, top = a.y, right = left, bottom = top;
     for (const auto& point : route.points)

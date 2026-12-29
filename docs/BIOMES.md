@@ -57,11 +57,11 @@ and uses crisp geometry and strokes to distinguish roles and crossings.
 | **Black Tide** | `black-tide` | Smoked optical glass slides (`30 u` tall, `Optima Bold`) floating over midnight water, with a cyan rim, a violet crescent, round bezels with a hollow iris, and tapering cables that sway like medusa filaments, with fine strands beside the long audio ones. |
 | **Jellybean** | `jellybean` | Glossy raspberry-gel and peach milk-glass lentils (`34 u` tall, `Avenir Next Demi Bold`) with a curved gloss on the left dome, bonded socket ears, candy centres, and gravity-sagging candy ropes (striped close up). |
 | **Ion Kiln** | `ion-kiln` | Chamfered borosilicate bus bars (`32 u` tall, `DIN Alternate Bold`) with an amber furnace glow along the bottom, square-bore collars, and rounded industrial neon pipes. |
-| **Mossgrove** | `mossgrove` | Split chestnut logs under cushion moss (`34 u` tall, `Georgia Bold`) in a warm, uneven canopy of light. Cables are climbing vines with leaves that slowly open and close. |
-| **Sporeglow** | `sporeglow` | Toadstools lit from within (`34 u` tall, `Trebuchet MS Bold`) over pools of glowing mycelium. Cables are branching hyphae with light travelling along them; only sockets make connections. |
-| **Clearwater** | `clearwater` | Translucent bodies (`34 u` tall, `Avenir Next Demi Bold`) in sunlit turquoise shallows over a moving net of caustics. Cables are currents, and a covered one shows through the water. |
+| **Mossgrove** | `mossgrove` | Split chestnut logs under cushion moss (`34 u` tall, `Georgia Bold`) in a warm, uneven canopy of light. Cables are vines with leaves that slowly open and close; those of one outlet climb down a bark trunk together, tied with withies, and leave it as boughs. |
+| **Sporeglow** | `sporeglow` | Toadstools lit from within (`34 u` tall, `Trebuchet MS Bold`) over pools of glowing mycelium. Cables are hyphae with light travelling along them; those of one outlet run close together in a glowing sheath, with a bright node where each forks off. Only sockets make connections. |
+| **Clearwater** | `clearwater` | Translucent bodies (`34 u` tall, `Avenir Next Demi Bold`) in sunlit turquoise shallows over a moving net of caustics. Cables are currents; those of one outlet share a river bed with foam banks and part in a delta of long bends. A covered one shows through the water. |
 
-In **Loom**, **Mecha HUD**, **Cyberdeck** and **Callout**, clicking near a shared socket opens a keyboard- and pointer-friendly
+In **Loom**, **Mecha HUD**, **Cyberdeck**, **Callout** and the three living biomes, clicking near a shared socket opens a keyboard- and pointer-friendly
 **strand chooser** menu so you can pick an individual cord inside a bundled ribbon.
 
 The three **glass** biomes float about a centimetre above the floor: every box casts a soft shadow
@@ -230,7 +230,9 @@ and continuous zoom sweeps.
 - Subclass `CanvasBiome` in `app/canvas/<Name>Biome.{h,cpp}`, reusing shared helpers from
   `app/canvas/BiomePaint.h` (`CordPass` caches fan/pitch tables on `CordGeometry::rebuildCount()`).
 - If the biome needs non-straight cord paths (like Loom, Mecha HUD, Cyberdeck or Callout), implement a
-  `CordRouteProvider` and return it from `routeProvider()`.
+  `CordRouteProvider` and return it from `routeProvider()`. For ordered bundles, `LoomRouter` takes a
+  `Style` (lane pitch, bend sizes, smooth or straight): the living biomes' are in `bundles::`, and
+  `LivingBiome::buildTrunk` draws what holds a bundle together.
 - If the biome uses thicker borders, taller/wider boxes, outer stamp bleed, or custom typography
   (like Mecha HUD, Cyberdeck, and Callout), override `boxMetrics()` (`BoxMetrics`) and
   `boxTypography()` (`BoxTypography`) on `CanvasBiome`. `Canvas` resolves system fonts with theme

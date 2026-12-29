@@ -11,7 +11,7 @@ using Pt = yup::Point<float>;
 const LivingLook& ClearwaterBiome::lookOf() noexcept
 {
     static const LivingLook look {
-        "clearwater.yui", "ClearwaterFace", CurveRouter::Mode::stream,
+        "clearwater.yui", "ClearwaterFace", bundles::river,
         BoxMetrics { 34.0f, 14.0f, 0.0f, 1.0f, 12.0f },
         BoxTypography { "Avenir Next", "Demi Bold", "Helvetica Neue", "Medium", 15.0f, false },
         9.0f, 10.0f, true,
@@ -650,6 +650,17 @@ void ClearwaterBiome::buildSprouts (const BiomeFrame& f, const Strand& strand, c
     emit (foam, rgb (0xdeffffu, 0.8f * tiers.f2), 0.0f, yup::StrokeCap::Butt, true);
     if (tiers.f3 > 0.0f)
         emit (wakes, rgb (0xdeffffu, 0.7f * tiers.f3), 0.45f * size, yup::StrokeCap::Round);
+}
+
+void ClearwaterBiome::buildTrunk (const BiomeFrame& f, const Trunk& t, const Tiers&, bool over) const
+{
+    // A river: currents side by side between two foam banks, parting into a delta
+    if (over)
+        return;
+    const bool dark = isDark();
+    auto bank = trunkBed (f, t, 4.2f), water = trunkBed (f, t, 3.0f);
+    emit (bank, rgb (dark ? 0x8ff3ffu : 0xffffffu, dark ? 0.42f : 0.8f), 0.0f, yup::StrokeCap::Butt, true);
+    emit (water, rgb (dark ? 0x04507du : 0x56c3e0u), 0.0f, yup::StrokeCap::Butt, true);
 }
 
 } // namespace tubarig

@@ -729,3 +729,15 @@ The late playback at 0:57 of the take `2026-12-28 21-23-40`: not the Looper (its
 **Gotchas.**
 - "Higher is outer" isn't absolute: of two inlets at nearly the same height the farther one is outside, or its cord would have to cross the nearer one's.
 - Only cords of the same outlet are ordered; those of neighbouring outlets, and short or upward ones, can still cross.
+
+## Ordered bundles for Mossgrove, Sporeglow and Clearwater — 2026-12-29
+
+**Built.** The living biomes' cables no longer wiggle: they use `LoomRouter`, now with a `Style` (lane pitch, bend sizes, smooth curves), so the cables of an outlet run side by side in Loom's order. Each biome draws its own trunk (`LivingBiome::buildTrunk`, `trunkBed`): **Mossgrove** vines on bark, tied with withies, leaving as boughs; **Sporeglow** close hyphae in a glowing sheath with a bright node at each fork; **Clearwater** a river bed with foam banks and a delta of long bends. Leaves and wisps keep to the outside of a bundle. High Contrast has the routes without the trunks. `CurveRouter`'s `vine`, `hypha` and `stream` are gone; Loom's own routes are unchanged.
+
+**Checked.** `just build`, `just yui-verify`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); canvas-fps passes. New: `BundleStyles.*` (few crossings, strands never wander, dragging matches a rebuild), `LoomRouterTest.SmoothStylesDragQuickly`. Random fans with a crossing: under 1 % scattered, about 9 % with inlets nearly level (Loom 7 %). Seen in captures: dark, Light, High Contrast, the Gallery and the user's own bindings. Debug paint, Rig20 / Dense Rig / Bindings: Mossgrove `3.5 / 8.1 / 10.6 ms`, Sporeglow `3.1 / 8.7 / 11.7`, Clearwater `3.0 / 6.7 / 8.9` (Bindings 45, 41 and 53 fps, about as in Step 7B). Not tried by hand.
+
+**Try.** Each of the three with your own rig, zoomed to about 1.5 on the main Input. Drag a box round it: the lanes swap order as it passes another.
+
+**Gotchas.**
+- Bends tighten to 8 u for a bundle whose strands would otherwise cross (`tangled`), so a bundle can change shape at once during a drag.
+- A trunk's bed is drawn under every cable, its lashings and nodes over them; they skip heights where another cable crosses.

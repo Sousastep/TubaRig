@@ -2,7 +2,7 @@
 #pragma once
 
 // The three living biomes of build/biome-evidence/step7-living/step7-codex-living-specs.md
-// (Mossgrove, Sporeglow, Clearwater) share this renderer: curved routes from a CurveRouter, stamped
+// (Mossgrove, Sporeglow, Clearwater) share this renderer: ordered bundles from a LoomRouter, stamped
 // three-part YUI bodies, one batched pass of feathered shadows, native rims, states, sockets, key
 // caps and feedback, and slow motion over all of it. A world supplies its constants (LivingLook),
 // its floor, and what grows on its bodies, sockets and cables.
@@ -20,7 +20,8 @@
 #include "app/canvas/BiomePaint.h"
 #include "app/canvas/CanvasBiome.h"
 #include "app/canvas/CrossingClip.h"
-#include "app/canvas/CurveRouter.h"
+#include "app/canvas/LoomRouter.h"
+#include "app/canvas/RouteCurve.h"
 #include "app/canvas/LivingEcology.h"
 #include "app/canvas/YuiStampCache.h"
 
@@ -145,7 +146,7 @@ struct LivingLook
 {
     const char* resource;
     const char* drawing;
-    CurveRouter::Mode mode;
+    LoomRouter::Style bundling;
     BoxMetrics metrics;
     BoxTypography typography;
     float radius, marginY;  // the body's corners, and what a stamp may paint above and below it
@@ -235,6 +236,20 @@ protected:
         std::vector<Sprout> sprouts;
         int clipGroup = -1;                        // its crossing masks (clipGroups), or -1 for none
     };
+    /** The parallel run of the cables sharing an outlet. */
+    struct Trunk
+    {
+        struct Lane
+        {
+            const CordRoute* route;
+            CordPoint fork;  // where it leaves
+            bool faded;
+        };
+        std::vector<Lane> lanes;   // left to right, canvas units
+        float top = 0.0f;          // where they have all spread out
+        std::vector<float> busy;   // the heights where other cables cross it
+        yup::Color colour;
+    };
     /** A free particle, on screen. */
     struct Mote
     {
@@ -252,6 +267,12 @@ protected:
     virtual void paintEdgeAccents (const BiomeFrame&, const BoxPaintState&, float h, const living::Clock&, const living::Tiers&) const = 0;
     /** The tier 2 ornament on one uncrowded socket. */
     virtual void paintSocketGlint (const BiomeFrame&, yup::Point<float> centre, bool input, float h, const living::Clock&, const living::Tiers&) const = 0;
+    /** What holds a bundle together, emit()ted under every cable (over = false) or above them. Not
+        in High Contrast. */
+    virtual void buildTrunk (const BiomeFrame&, const Trunk&, const living::Tiers&, bool /*over*/) const {}
+    /** A bed under a trunk (screen px): `margin` canvas units wider than its lanes, and running out
+        along each cable that leaves. */
+    yup::Path trunkBed (const BiomeFrame&, const Trunk&, float margin) const;
     /** The part of a cable's ornaments that never moves: emit() it into the cached cable paths. */
     virtual void buildSprouts (const BiomeFrame&, const Strand&, const living::Tiers&) const {}
     /** The part that does, for every cable at once. */
@@ -319,10 +340,11 @@ private:
     void paintBodyNative (const BiomeFrame&, yup::Rectangle<float> body, bool withOrnament) const;
     void paintStates (const BiomeFrame&, const BoxPaintState&) const;
     void buildCordOps (const BiomeFrame&, const CordGeometry&, const CordFeedback&, const living::Tiers&) const;
+    void collectTrunks (const BiomeFrame&, const CordGeometry&) const;
     void growSprouts (const BiomeFrame&, const CordGeometry&, int cord, bool crowded, Strand&) const;
     void paintGlints (const BiomeFrame&, const CordGeometry&, const living::Clock&, const living::Tiers&) const;
 
-    CurveRouter router;
+    LoomRouter router;
     std::shared_ptr<YuiStampCache> faces;
     mutable yup::Rectangle<float> viewport;
     mutable biomepaint::CordPass pass;
@@ -335,6 +357,7 @@ private:
     mutable CrossingScratch clip;
     mutable std::vector<CordGeometry::Interval> strokeExposed, strokeCovered;
     mutable std::vector<Strand> strands;   // built with them
+    mutable std::vector<Trunk> trunks;     // scratch of the build
     mutable std::uint64_t opsSignature = 0;
     mutable yup::Path shadowPath;          // kept while the boxes and the view stay put
     mutable std::uint64_t shadowSignature = 0;

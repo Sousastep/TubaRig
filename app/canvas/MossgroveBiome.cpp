@@ -13,7 +13,7 @@ using Pt = yup::Point<float>;
 const LivingLook& MossgroveBiome::lookOf() noexcept
 {
     static const LivingLook look {
-        "mossgrove.yui", "MossgroveFace", CurveRouter::Mode::vine,
+        "mossgrove.yui", "MossgroveFace", bundles::vines,
         BoxMetrics { 34.0f, 14.0f, 0.0f, 1.0f, 16.0f },
         BoxTypography { "Georgia", "Bold", "Palatino", "Bold", 15.0f, false },
         6.0f, 14.0f, false,
@@ -640,6 +640,47 @@ void MossgroveBiome::paintSprouts (const BiomeFrame& f, std::span<const Strand> 
         g.strokePath (veins);
     }
     g.setStrokeCap (yup::StrokeCap::Butt);
+}
+
+void MossgroveBiome::buildTrunk (const BiomeFrame& f, const Trunk& t, const Tiers& tiers, bool over) const
+{
+    // Vines climbing one trunk: bark under them, and withies tied round it
+    const float z = f.zoom;
+    const bool dark = isDark();
+    if (! over)
+    {
+        auto bark = trunkBed (f, t, 3.5f), heart = trunkBed (f, t, 2.0f);
+        emit (bark, rgb (dark ? 0x2a1a0cu : 0x7a5a35u), 0.0f, yup::StrokeCap::Butt, true);
+        emit (heart, rgb (dark ? 0x4d3319u : 0xb08d5cu), 0.0f, yup::StrokeCap::Butt, true);
+        return;
+    }
+    if (tiers.f1 <= 0.0f)
+        return;
+    yup::Path withy;
+    for (float y = t.top + 9.0f;; y += 34.0f)
+    {
+        // Round the lanes that are still together here
+        float left = 1.0e30f, right = -1.0e30f;
+        for (const auto& lane : t.lanes)
+            if (lane.fork.y > y + 5.0f)
+            {
+                left = std::min (left, lane.fork.x);
+                right = std::max (right, lane.fork.x);
+            }
+        if (right <= left)
+            break;
+        if (std::any_of (t.busy.begin(), t.busy.end(), [y] (float at) { return std::abs (at - y) < 9.0f; }))
+            continue;
+        for (const float turn : { -1.6f, 1.6f })
+        {
+            const auto a = f.project ({ left - 6.5f, y + turn - 1.0f }), b = f.project ({ right + 6.5f, y + turn + 1.0f });
+            withy.moveTo (a);
+            withy.cubicTo (a.getX() + 3.0f * z, a.getY() + 2.4f * z, b.getX() - 3.0f * z, b.getY() + 2.4f * z, b.getX(), b.getY());
+        }
+    }
+    auto light = withy;
+    emit (withy, rgb (0x2c1a08u, tiers.f1), 3.2f * z, yup::StrokeCap::Round);
+    emit (light, rgb (dark ? 0xc99a52u : 0xe2bd7cu, tiers.f1), 1.7f * z, yup::StrokeCap::Round);
 }
 
 } // namespace tubarig

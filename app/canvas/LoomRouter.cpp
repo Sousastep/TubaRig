@@ -12,6 +12,7 @@ using Box = CordGeometry::Box;
 using Cord = CordGeometry::Cord;
 using Index = std::size_t;
 using Router = LoomRouter;
+using Style = LoomRouter::Style;
 
 void resetRoute (CordRoute& route, Point a)
 {
@@ -23,14 +24,21 @@ void resetRoute (CordRoute& route, Point a)
     route.bounds = { a.x, a.y, 0, 0 };
 }
 
-void appendPoint (CordRoute& route, Point p)
+Point direction (Point a, Point b)
+{
+    const float length = std::hypot (b.x - a.x, b.y - a.y);
+    return length > 0 ? Point { (b.x - a.x) / length, (b.y - a.y) / length } : Point {};
+}
+
+// Without a tangent the cable joins straight at p.
+void appendPoint (CordRoute& route, Point p, Point tangent = {})
 {
     const auto a = route.points.back().position;
     const float length = route.length + std::hypot (p.x - a.x, p.y - a.y);
     if (length <= route.length)
         return;
     route.length = length;
-    route.points.push_back ({ p, length });
+    route.points.push_back ({ p, length, tangent });
     auto& b = route.bounds;
     const float right = std::max (b.x + b.width, p.x), bottom = std::max (b.y + b.height, p.y);
     b.x = std::min (b.x, p.x);
@@ -42,39 +50,71 @@ void appendPoint (CordRoute& route, Point p)
 Point mid (Point a, Point b) { return { (a.x + b.x) / 2, (a.y + b.y) / 2 }; }
 
 // de Casteljau, with a control-polygon flatness test and a hard eight-chord cap.
-void cubic (CordRoute& route, Point a, Point b, Point c, Point d, int depth = 3)
+void cubic (CordRoute& route, Point a, Point b, Point c, Point d, bool smooth, int depth = 3)
 {
     const float x = d.x - a.x, y = d.y - a.y;
     const auto deviation = [&] (Point p) { return std::abs ((p.x - a.x) * y - (p.y - a.y) * x); };
     if (depth == 0 || std::max (deviation (b), deviation (c)) <= 0.2f * std::hypot (x, y))
-        return appendPoint (route, d);
+        return appendPoint (route, d, smooth ? direction (c, d) : Point {});
     const auto ab = mid (a, b), bc = mid (b, c), cd = mid (c, d);
     const auto l = mid (ab, bc), r = mid (bc, cd), m = mid (l, r);
-    cubic (route, a, ab, l, m, depth - 1);
-    cubic (route, m, r, cd, d, depth - 1);
+    cubic (route, a, ab, l, m, smooth, depth - 1);
+    cubic (route, m, r, cd, d, smooth, depth - 1);
 }
 
-void strand (CordRoute& route, Point a, Point b, float x, float spread, float branch)
-{
-    const Point start { a.x, a.y + Router::escape }, lane { x, start.y + spread };
-    appendPoint (route, start);
-    cubic (route, start, { a.x, start.y + spread / 2 }, { x, lane.y - spread / 2 }, lane);
-    const Point turn { x, branch };
-    appendPoint (route, turn);
-    route.branchDistance = route.length;
+constexpr Point down { 0, 1 };
 
-    // Round the two corners of a vertical / diagonal / vertical run.
-    const float radius = std::min (Router::branchRadius, (b.y - branch) * 0.4f);
-    const Point first { x, branch + radius }, last { b.x, b.y - radius };
+// How much of a strand's drop its two rounded ends take.
+struct Bends { float leave, arrive; };
+Bends bendsOf (const Style& style, float drop)
+{
+    return { std::min (style.leave, drop * style.share), std::min (style.arrive, drop * style.share) };
+}
+
+// A vertical / diagonal / vertical run with its two corners rounded, from the route's last point.
+void bend (CordRoute& route, Point b, const Style& style)
+{
+    const auto tangent = [&] (Point t) { return style.smooth ? t : Point {}; };
+    const Point turn = route.points.back().position;
+    const float x = turn.x;
+    const auto radius = bendsOf (style, b.y - turn.y);
+    const Point first { x, turn.y + radius.leave }, last { b.x, b.y - radius.arrive };
     const float dx = last.x - x, dy = last.y - first.y;
-    const float scale = std::min (0.45f, radius / std::hypot (dx, dy));
-    const Point leave { x + dx * scale, first.y + dy * scale };
-    const Point arrive { b.x - dx * scale, last.y - dy * scale };
-    cubic (route, turn, mid (turn, first), mid (first, leave), leave);
-    appendPoint (route, arrive);
+    const float length = std::hypot (dx, dy);
+    const float out = std::min (0.45f, radius.leave / length), in = std::min (0.45f, radius.arrive / length);
+    const Point leave { x + dx * out, first.y + dy * out };
+    const Point arrive { b.x - dx * in, last.y - dy * in };
+    cubic (route, turn, mid (turn, first), mid (first, leave), leave, style.smooth);
+    appendPoint (route, arrive, tangent (direction (leave, arrive)));
     const Point end { b.x, b.y - 1 };
-    cubic (route, arrive, mid (arrive, last), mid (last, end), end);
-    appendPoint (route, b);
+    cubic (route, arrive, mid (arrive, last), mid (last, end), end, style.smooth);
+    appendPoint (route, b, tangent (down));
+}
+
+void strand (CordRoute& route, Point a, Point b, float x, float spread, float branch, const Style& style)
+{
+    const Point tangent = style.smooth ? down : Point {};
+    const Point start { a.x, a.y + Router::escape }, lane { x, start.y + spread };
+    route.points.front().tangent = tangent;
+    appendPoint (route, start, tangent);
+    cubic (route, start, { a.x, start.y + spread / 2 }, { x, lane.y - spread / 2 }, lane, style.smooth);
+    appendPoint (route, { x, branch }, tangent);
+    route.branchDistance = route.length;
+    bend (route, b, style);
+}
+
+// A cord on its own: straight, or in a smooth style leaving and arriving straight down.
+void alone (CordRoute& route, Point b, const Style& style)
+{
+    const Point a = route.points.back().position;
+    if (style.smooth && b.y - a.y >= 16)
+    {
+        route.points.front().tangent = down;
+        return bend (route, b, style);
+    }
+    if (style.smooth)
+        route.points.front().tangent = direction (a, b);
+    appendPoint (route, b, route.points.front().tangent);
 }
 
 struct Lane
@@ -155,12 +195,12 @@ private:
     std::vector<CordRect> pending;
 };
 
-float placeBank (const Obstacles& padded, const Obstacles& solid, std::vector<Group>& groups, float commonEnd)
+float placeBank (const Obstacles& padded, const Obstacles& solid, std::vector<Group>& groups, float commonEnd, const Style& style)
 {
-    float width = -Router::bundleGutter, center = 0;
+    float width = -style.gutter, center = 0;
     for (const auto& g : groups)
     {
-        width += Router::bundleGutter + Router::lanePitch * float (g.lanes.size() - 1);
+        width += style.gutter + style.pitch * float (g.lanes.size() - 1);
         center += g.source.x;
     }
     float cursor = center / float (groups.size()) - width / 2;
@@ -169,9 +209,9 @@ float placeBank (const Obstacles& padded, const Obstacles& solid, std::vector<Gr
         for (auto& lane : g.lanes)
         {
             lane.x = cursor;
-            cursor += Router::lanePitch;
+            cursor += style.pitch;
         }
-        cursor += Router::bundleGutter - Router::lanePitch;
+        cursor += style.gutter - style.pitch;
     }
 
     const float y = groups.front().source.y + Router::escape;
@@ -220,7 +260,7 @@ struct Bank
 
 void collectBank (std::span<const Box> boxes, std::span<const Cord> wires, Index source,
                   std::span<const Index> members, std::span<const Index> targets,
-                  std::span<CordRoute> routes, std::vector<Bank>& work)
+                  std::span<CordRoute> routes, std::vector<Bank>& work, const Style& style)
 {
     std::map<int, std::vector<Lane>> outlets;
     for (auto i : members)
@@ -232,7 +272,7 @@ void collectBank (std::span<const Box> boxes, std::span<const Cord> wires, Index
         if (b.y - a.y >= 48)
             outlets[c.fromPort].push_back ({ i, b });
         else
-            appendPoint (routes[i], b);
+            alone (routes[i], b, style);
     }
     std::vector<Group> groups;
     float minimum = std::numeric_limits<float>::max();
@@ -240,7 +280,7 @@ void collectBank (std::span<const Box> boxes, std::span<const Cord> wires, Index
     {
         if (lanes.size() == 1)
         {
-            appendPoint (routes[lanes.front().wire], lanes.front().dest);
+            alone (routes[lanes.front().wire], lanes.front().dest, style);
             continue;
         }
         for (const auto& lane : lanes)
@@ -257,87 +297,131 @@ void collectBank (std::span<const Box> boxes, std::span<const Cord> wires, Index
     }
     if (groups.empty())
         return;
-    float commonEnd = std::min (groups.front().source.y + Router::maxTrunk, minimum - 24);
+    const float top = groups.front().source.y;
+    const float commonEnd = std::min (top + Router::maxTrunk, minimum - std::min (style.landing + 8, (minimum - top) / 2));
     work.push_back ({ source, minimum, commonEnd, std::move (groups) });
 }
 
 // Order the strands by their direction from the end of the trunk, from flat left over straight
 // down to flat right. The flattest leave first, so they get the outer lanes: a high inlet lies
 // outside a lower one that is as far to the side, and a far one outside a near one that is as low.
-void orderLanes (Group& g, float commonEnd)
+void orderLanes (Group& g, float commonEnd, const Style& style)
 {
     const float left = g.lanes.front().x, middle = (left + g.lanes.back().x) / 2;
-    // A strand is straight between its two rounded corners. Inlets are at least 24 below commonEnd.
-    const auto slope = [&] (const Lane& l) { return (l.dest.x - middle) / (l.dest.y - commonEnd - 2 * Router::branchRadius); };
+    // A strand is straight between its two rounded corners. Every inlet is below commonEnd.
+    const auto slope = [&] (const Lane& l)
+    {
+        const float drop = l.dest.y - commonEnd;
+        const auto radius = bendsOf (style, drop);
+        return (l.dest.x - middle) / (drop - radius.leave - radius.arrive);
+    };
     std::stable_sort (g.lanes.begin(), g.lanes.end(), [&] (const Lane& a, const Lane& b) { return slope (a) < slope (b); });
     for (Index k = 0; k < g.lanes.size(); ++k)
-        g.lanes[k].x = left + Router::lanePitch * float (k);
+        g.lanes[k].x = left + style.pitch * float (k);
 }
 
 // Where a strand must leave its lane to pass `height` at another's inlet; `otherwise` if it
-// doesn't get that far. It is straight from branch + radius to dest - radius.
-float branchToPass (const Lane& l, const Lane& other, float height, float otherwise)
+// doesn't get that far. It is straight from branch + leave to dest - arrive.
+float branchToPass (const Lane& l, const Lane& other, float height, Bends radius, float otherwise)
 {
     const float t = (other.dest.x - l.x) / (l.dest.x - l.x);
     if (t <= 0 || t >= 1)
         return otherwise;
-    return (height - (l.dest.y - Router::branchRadius) * t) / (1 - t) - Router::branchRadius;
+    return (height - (l.dest.y - radius.arrive) * t) / (1 - t) - radius.leave;
 }
 
-void routeBank (Bank& bank, const Obstacles& padded, const Obstacles& solid, std::span<CordRoute> routes)
+void routeGroup (Group& g, float commonEnd, float minimum, float spread, std::span<CordRoute> routes, const Style& style)
 {
-    auto& groups = bank.groups;
-    const auto commonEnd = bank.commonEnd, minimum = bank.minimum;
-    const float spread = placeBank (padded, solid, groups, commonEnd);
-    for (auto& g : groups)
+    const auto radiusOf = [&] (const Lane& l) { return bendsOf (style, l.dest.y - commonEnd); };
+    orderLanes (g, commonEnd, style);
+    // Work inward from either edge. A nearer inlet takes precedence
+    // over staggering when the two constraints conflict.
+    for (bool left : { true, false })
     {
-        orderLanes (g, commonEnd);
-        // Work inward from either edge. A nearer inlet takes precedence
-        // over staggering when the two constraints conflict.
-        for (bool left : { true, false })
-        {
-            // First propagate inlet deadlines outward. Otherwise a far outer
-            // lane could still be on the trunk when an inner one has to turn.
-            float deadline = std::numeric_limits<float>::max();
-            for (Index k = 0; k < g.lanes.size(); ++k)
-            {
-                auto& l = g.lanes[left ? g.lanes.size() - 1 - k : k];
-                if ((l.dest.x < l.x) != left)
-                    continue;
-                l.branch = std::min (l.dest.y - 16, deadline);
-                for (Index j = 0; j < k; ++j)  // over the inlets of the lanes further in
-                {
-                    const auto& inner = g.lanes[left ? g.lanes.size() - 1 - j : j];
-                    const float over = inner.dest.y - Router::branchRadius - Router::lanePitch;
-                    l.branch = std::min (l.branch, branchToPass (l, inner, over, l.branch));
-                }
-                l.branch = std::max (commonEnd, l.branch);
-                deadline = l.branch - 4;
-            }
-            float next = commonEnd;
-            for (Index k = 0; k < g.lanes.size(); ++k)
-            {
-                auto& l = g.lanes[left ? k : g.lanes.size() - 1 - k];
-                if ((l.dest.x < l.x) != left)
-                    continue;
-                float desired = commonEnd + std::min (0.35f * (l.dest.y - minimum), 96.f);
-                for (Index j = 0; j < k; ++j)  // under the inlets of the lanes further out
-                {
-                    const auto& outer = g.lanes[left ? j : g.lanes.size() - 1 - j];
-                    desired = std::max (desired, branchToPass (l, outer, outer.dest.y + 2, desired));
-                }
-                l.branch = std::min (l.branch, std::max (desired, next));
-                next = l.branch + 4;
-            }
-        }
+        // First propagate inlet deadlines outward. Otherwise a far outer
+        // lane could still be on the trunk when an inner one has to turn.
+        float deadline = std::numeric_limits<float>::max();
         for (Index k = 0; k < g.lanes.size(); ++k)
         {
-            const auto& l = g.lanes[k];
-            auto& r = routes[l.wire];
-            r.bundle = g.bundle;
-            r.lane = int (k);
-            r.laneCount = int (g.lanes.size());
-            strand (r, g.source, l.dest, l.x, spread, l.branch);
+            auto& l = g.lanes[left ? g.lanes.size() - 1 - k : k];
+            if ((l.dest.x < l.x) != left)
+                continue;
+            l.branch = std::min (l.dest.y - std::min (style.landing, (l.dest.y - commonEnd) * 2 / 3), deadline);
+            for (Index j = 0; j < k; ++j)  // over the inlets of the lanes further in
+            {
+                const auto& inner = g.lanes[left ? g.lanes.size() - 1 - j : j];
+                const float over = inner.dest.y - radiusOf (inner).arrive - style.pitch;
+                l.branch = std::min (l.branch, branchToPass (l, inner, over, radiusOf (l), l.branch));
+            }
+            l.branch = std::max (commonEnd, l.branch);
+            deadline = l.branch - 4;
+        }
+        float next = commonEnd;
+        for (Index k = 0; k < g.lanes.size(); ++k)
+        {
+            auto& l = g.lanes[left ? k : g.lanes.size() - 1 - k];
+            if ((l.dest.x < l.x) != left)
+                continue;
+            float desired = commonEnd + std::min (0.35f * (l.dest.y - minimum), 96.f);
+            for (Index j = 0; j < k; ++j)  // under the inlets of the lanes further out
+            {
+                const auto& outer = g.lanes[left ? j : g.lanes.size() - 1 - j];
+                desired = std::max (desired, branchToPass (l, outer, outer.dest.y + 2, radiusOf (l), desired));
+            }
+            l.branch = std::min (l.branch, std::max (desired, next));
+            next = l.branch + 4;
+        }
+    }
+    for (Index k = 0; k < g.lanes.size(); ++k)
+    {
+        const auto& l = g.lanes[k];
+        auto& r = routes[l.wire];
+        r.bundle = g.bundle;
+        r.lane = int (k);
+        r.laneCount = int (g.lanes.size());
+        strand (r, g.source, l.dest, l.x, spread, l.branch, style);
+    }
+}
+
+// Whether any strands of a group cross after leaving their trunk.
+bool tangled (const Group& g, std::span<const CordRoute> routes)
+{
+    const auto side = [] (Point a, Point b, Point p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); };
+    const auto firstOf = [] (const CordRoute& r)
+    {
+        const auto it = std::find_if (r.points.begin(), r.points.end(), [&] (const RoutePoint& p) { return p.distance >= r.branchDistance; });
+        return Index (it - r.points.begin());
+    };
+    for (Index i = 0; i < g.lanes.size(); ++i)
+        for (Index j = i + 1; j < g.lanes.size(); ++j)
+        {
+            // Both only ever go down: walk them together, from chord to chord
+            const auto &p = routes[g.lanes[i].wire], &q = routes[g.lanes[j].wire];
+            for (Index m = firstOf (p) + 1, n = firstOf (q) + 1; m < p.points.size() && n < q.points.size();)
+            {
+                const auto a = p.points[m - 1].position, b = p.points[m].position, c = q.points[n - 1].position, d = q.points[n].position;
+                if (side (a, b, c) * side (a, b, d) < 0 && side (c, d, a) * side (c, d, b) < 0)
+                    return true;
+                b.y < d.y ? ++m : ++n;
+            }
+        }
+    return false;
+}
+
+void routeBank (Bank& bank, const Obstacles& padded, const Obstacles& solid, std::span<CordRoute> routes, const Style& style)
+{
+    const float spread = placeBank (padded, solid, bank.groups, bank.commonEnd, style);
+    for (auto& g : bank.groups)
+    {
+        // As wide a bend as the style likes, tighter where that would tangle the strands
+        auto fitted = style;
+        routeGroup (g, bank.commonEnd, bank.minimum, spread, routes, fitted);
+        while (fitted.leave > Style {}.leave && tangled (g, routes))
+        {
+            fitted.leave = std::max (Style {}.leave, fitted.leave / 2);
+            for (const auto& l : g.lanes)
+                resetRoute (routes[l.wire], g.source);
+            routeGroup (g, bank.commonEnd, bank.minimum, spread, routes, fitted);
         }
     }
 }
@@ -360,9 +444,9 @@ float overlap (float a0, float a1, float b0, float b1)
 }
 
 // Two wraparounds would run on top of each other (closer than a lane apart) somewhere.
-bool together (float p, float a0, float a1, float q, float b0, float b1)
+bool together (float p, float a0, float a1, float q, float b0, float b1, float pitch)
 {
-    return std::abs (p - q) < Router::lanePitch - 0.01f && overlap (a0, a1, b0, b1) > 0;
+    return std::abs (p - q) < pitch - 0.01f && overlap (a0, a1, b0, b1) > 0;
 }
 
 // What crossing the boxes costs, in canvas units of detour: going under a box is worth a long way
@@ -388,23 +472,23 @@ float obstruction (std::span<const Box> boxes, Index from, Index to, const Wrap&
     return cost;
 }
 
-void roundCorner (CordRoute& route, Point corner, Point next, float radius)
+void roundCorner (CordRoute& route, Point corner, Point next, const Style& style)
 {
     const auto from = route.points.back().position;
     const float in = std::hypot (corner.x - from.x, corner.y - from.y), out = std::hypot (next.x - corner.x, next.y - corner.y);
-    radius = std::min ({ radius, in, out / 2 });
+    const float radius = std::min ({ style.leave, in, out / 2 });
     if (radius <= 0)
         return appendPoint (route, corner);
     const auto towards = [&] (Point p, float length, float distance)
     { return Point { corner.x + (p.x - corner.x) * distance / length, corner.y + (p.y - corner.y) * distance / length }; };
     const Point start = towards (from, in, radius), end = towards (next, out, radius);
     constexpr float handle = 1 - 0.5523f;  // a quarter circle
-    appendPoint (route, start);
-    cubic (route, start, towards (from, in, radius * handle), towards (next, out, radius * handle), end);
+    appendPoint (route, start, style.smooth ? direction (from, corner) : Point {});
+    cubic (route, start, towards (from, in, radius * handle), towards (next, out, radius * handle), end, style.smooth);
 }
 
 void routeWraps (std::span<const Box> boxes, std::span<const Cord> wires, std::span<const Index> sources,
-                 std::span<const Index> targets, std::span<const Index> wraps, std::span<CordRoute> routes)
+                 std::span<const Index> targets, std::span<const Index> wraps, std::span<CordRoute> routes, const Style& style)
 {
     // In wire order, each clear of the ones before it. All of them every time: one that moves can
     // free or take another's lane, and there are few.
@@ -429,19 +513,19 @@ void routeWraps (std::span<const Box> boxes, std::span<const Cord> wires, std::s
                 bool moved = false;
                 for (const auto& p : placed)
                 {
-                    if (together (w.x, w.low, w.high, p.x, p.low, p.high))
+                    if (together (w.x, w.low, w.high, p.x, p.low, p.high, style.pitch))
                     {
-                        w.x += side * Router::lanePitch;
+                        w.x += side * style.pitch;
                         moved = true;
                     }
-                    if (together (w.low, w.a.x, w.x, p.low, p.a.x, p.x) || together (w.low, w.a.x, w.x, p.high, p.b.x, p.x))
+                    if (together (w.low, w.a.x, w.x, p.low, p.a.x, p.x, style.pitch) || together (w.low, w.a.x, w.x, p.high, p.b.x, p.x, style.pitch))
                     {
-                        w.low += Router::lanePitch;
+                        w.low += style.pitch;
                         moved = true;
                     }
-                    if (together (w.high, w.b.x, w.x, p.high, p.b.x, p.x) || together (w.high, w.b.x, w.x, p.low, p.a.x, p.x))
+                    if (together (w.high, w.b.x, w.x, p.high, p.b.x, p.x, style.pitch) || together (w.high, w.b.x, w.x, p.low, p.a.x, p.x, style.pitch))
                     {
-                        w.high -= Router::lanePitch;
+                        w.high -= style.pitch;
                         moved = true;
                     }
                 }
@@ -476,15 +560,17 @@ void routeWraps (std::span<const Box> boxes, std::span<const Cord> wires, std::s
         placed.push_back (best);
         auto& route = routes[i];
         resetRoute (route, a);
+        if (style.smooth)
+            route.points.front().tangent = down;
         const Point turns[] { { a.x, best.low }, { best.x, best.low }, { best.x, best.high }, { b.x, best.high }, b };
         for (Index k = 0; k < 4; ++k)
-            roundCorner (route, turns[k], turns[k + 1], Router::branchRadius);
-        appendPoint (route, b);
+            roundCorner (route, turns[k], turns[k + 1], style);
+        appendPoint (route, b, style.smooth ? down : Point {});
     }
 }
 
 void buildBanks (std::span<const Box> boxes, std::span<const Cord> wires, std::span<CordRoute> routes,
-                 std::span<const int> moved, std::span<const CordRect> previous)
+                 std::span<const int> moved, std::span<const CordRect> previous, const Style& style)
 {
     std::map<std::string_view, Index> ids;
     for (Index i = 0; i < boxes.size(); ++i)
@@ -510,7 +596,7 @@ void buildBanks (std::span<const Box> boxes, std::span<const Cord> wires, std::s
         else
             banks[from->second].push_back (i);
     }
-    routeWraps (boxes, wires, sources, targets, wraps, routes);
+    routeWraps (boxes, wires, sources, targets, wraps, routes, style);
     std::vector<Bank> work;
     for (const auto& [source, members] : banks)
     {
@@ -522,7 +608,7 @@ void buildBanks (std::span<const Box> boxes, std::span<const Cord> wires, std::s
         if (! affected && members.size() > 1)
         {
             const auto src = boxes[source].bounds;
-            const float pad = Router::maxOffset + Router::clearanceX + float (members.size()) * Router::bundleGutter / 2;
+            const float pad = Router::maxOffset + Router::clearanceX + float (members.size()) * std::max (style.gutter, style.pitch) / 2;
             const auto near = [&] (CordRect r)
             {
                 return r.x <= src.x + src.width + pad && r.x + r.width >= src.x - pad
@@ -533,7 +619,7 @@ void buildBanks (std::span<const Box> boxes, std::span<const Cord> wires, std::s
                 affected |= near (previous[Index (i)]) || near (boxes[Index (i)].bounds);
         }
         if (affected)
-            collectBank (boxes, wires, source, members, targets, routes, work);
+            collectBank (boxes, wires, source, members, targets, routes, work, style);
     }
     if (work.empty())
         return;
@@ -546,14 +632,14 @@ void buildBanks (std::span<const Box> boxes, std::span<const Cord> wires, std::s
     {
         padded.advance (bank.commonEnd);
         solid.advance (bank.commonEnd);
-        routeBank (bank, padded, solid, routes);
+        routeBank (bank, padded, solid, routes, style);
     }
 }
 }
 
 void LoomRouter::rebuild (std::span<const Box> boxes, std::span<const Cord> wires, std::span<CordRoute> routes)
 {
-    buildBanks (boxes, wires, routes, {}, {});
+    buildBanks (boxes, wires, routes, {}, {}, style);
     previous.clear();
     for (const auto& box : boxes)
         previous.push_back (box.bounds);
@@ -564,7 +650,7 @@ void LoomRouter::updateBoxes (std::span<const Box> boxes, std::span<const Cord> 
 {
     if (previous.size() != boxes.size())
         return rebuild (boxes, wires, routes);
-    buildBanks (boxes, wires, routes, moved, previous);
+    buildBanks (boxes, wires, routes, moved, previous, style);
     for (int i : moved)
         previous[Index (i)] = boxes[Index (i)].bounds;
 }
@@ -582,7 +668,7 @@ void LoomRouter::preview (std::span<const Box> boxes, std::span<const Cord> wire
     if (Index (pending.fromBox) >= boxes.size() && Index (pending.toBox) >= boxes.size())
     {
         resetRoute (result, a);
-        appendPoint (result, b);
+        alone (result, b, style);
         return;
     }
     if (cord.from.empty() || cord.to.empty())
@@ -608,7 +694,7 @@ void LoomRouter::preview (std::span<const Box> boxes, std::span<const Cord> wire
     }
     siblings.push_back (std::move (cord));
     std::vector<CordRoute> routes (siblings.size());
-    buildBanks (boxes, siblings, routes, {}, {});
+    buildBanks (boxes, siblings, routes, {}, {}, style);
     result = std::move (routes.back());
 }
 } // namespace tubarig

@@ -52,24 +52,7 @@ void sameRoute (const CordRoute& a, const CordRoute& b)
 
 class CurveRouterTest : public testing::TestWithParam<CurveRouter::Mode> {};
 
-// How far the crossed cord of CrossingPickOcclusionAndIncrementalParity (vertical, 350 u, alone at
-// its sockets) may stray sideways. The living modes swell off the chord by 16 t^2 (1 - t)^2 reach
-// shape (t): at most 1.2 * 15 (vine), 9 (hypha) and 0.573 * 22 (stream), and 0.3 u of chord.
-float swayOffVertical (CurveRouter::Mode mode)
-{
-    switch (mode)
-    {
-        case Mode::vine: return 18.3f;
-        case Mode::hypha: return 9.3f;
-        case Mode::stream: return 12.9f;
-        case Mode::rope:
-        case Mode::liquidGlass:
-        case Mode::pipe: break;
-    }
-    return 7.f;  // a filament may sway off the vertical
-}
-INSTANTIATE_TEST_SUITE_P (All, CurveRouterTest, testing::Values (Mode::rope, Mode::liquidGlass, Mode::pipe,
-                                                                 Mode::vine, Mode::hypha, Mode::stream));
+INSTANTIATE_TEST_SUITE_P (All, CurveRouterTest, testing::Values (Mode::rope, Mode::liquidGlass, Mode::pipe));
 
 TEST_P (CurveRouterTest, EndpointsLengthsTangentsAndShortSpans)
 {
@@ -131,7 +114,7 @@ TEST_P (CurveRouterTest, CrossingPickOcclusionAndIncrementalParity)
     const auto onB = g.sampleAtDistance (1, g.runs()[1].crossings.front().t * g.runs()[1].length).position;
     EXPECT_NEAR (onA.x, onB.x, .01f);
     EXPECT_NEAR (onA.y, onB.y, .01f);
-    EXPECT_NEAR (onA.x, 93.f, swayOffVertical (GetParam()));
+    EXPECT_NEAR (onA.x, 93.f, 7.f);  // a filament may sway off the vertical
     // otherT mirrors the partner's t and names the same point on the routed partner
     EXPECT_FLOAT_EQ (path.crossings.front().otherT, g.runs()[1].crossings.front().t);
     EXPECT_FLOAT_EQ (g.runs()[1].crossings.front().otherT, path.crossings.front().t);
