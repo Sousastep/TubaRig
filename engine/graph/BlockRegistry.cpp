@@ -35,6 +35,7 @@
 #include "engine/blocks/Performance/OverdubLooperBlock.h"
 #include "engine/blocks/Performance/RissetDropBlock.h"
 #include "engine/blocks/Overdrive/OverdriveVariants.h"
+#include "engine/blocks/Pitch/FundamentalBlock.h"
 #include "engine/blocks/Pitch/PitchBlocks.h"
 #include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
 #include "engine/blocks/Reverb/ReverbBlock.h"
@@ -118,6 +119,7 @@ BlockRegistry::BlockRegistry()
         { "Octaver", "Sub", &make<SubOctaver>, pitch },
         { "Octaver", "Sideband growl", &make<SidebandGrowl>, pitch },
         { "Octaver", "Octave-up fuzz", &make<OctaveFuzz>, pitch },
+        { "Fundamental", "", &make<FundamentalBlock>, pitch },
         { "Pitch Shifter", "Microshift", &make<MicroshiftPitch>, pitch },
         { "Pitch Shifter", "Interval", &make<IntervalPitch>, pitch },
         { "Pitch Shifter", "Scale harmonizer", &make<ScalePitch>, pitch },

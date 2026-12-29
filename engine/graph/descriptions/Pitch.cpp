@@ -55,6 +55,21 @@ void addPitch (std::vector<Block>& b)
                      { "fuzz_db", "How much fuzz, in dB." },
                      { "output_db", "The fuzz's level (the wet outlet), in dB." } } });
 
+    b.push_back ({ "Fundamental", "",
+                   "Fills in the bottom of your note: measures its fundamental and adds a sine at the same pitch, in phase with "
+                   "it, to bring it up to Target. Never louder than the sound itself, so it stops with the note. Put it in line, after the "
+                   "filters and EQ.",
+                   "Written for TubaRig; phase lock from tuba_freq_tracker_v3 (the human's own, rated 5).",
+                   { { "target_db", "The level the fundamental is brought up to, in dB. One already louder is left alone." },
+                     { "max_boost_db", "The most it may raise the fundamental, in dB. Lower is safer near loud speakers; too low and "
+                                       "the lowest notes don't reach Target." },
+                     { "follow", "How much Target follows your playing: 0 % = the same bottom however softly you play, 100 % = soft "
+                                 "notes get as much less. Playing at -18 dB peak or louder gets all of it." },
+                     { "speed_ms", "How fast the sine comes up when the bottom is weak, in ms (it always backs off in 10). Fast fills "
+                                   "the dips of a wobble too, for a steady sub under it. Slow (500+) leaves the wobble in." },
+                     { "lowest_hz", "Notes below this get no sine (it fades out over 3 semitones), in Hz. Raise it if your speakers "
+                                    "can't play that low." } } });
+
     // Pitch Shifter
     b.push_back ({ "Pitch Shifter", "",
                    "", "",

@@ -129,10 +129,35 @@
       {
         "type": "Node",
         "properties": {
+          "id": "fundamental",
+          "type": "Fundamental",
+          "x": 60.0,
+          "y": 500.0
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "target_db",
+              "value": -14.0
+            }
+          },
+          {
+            "type": "Param",
+            "properties": {
+              "id": "follow",
+              "value": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
           "id": "out",
           "type": "Output",
           "x": 60.0,
-          "y": 500.0
+          "y": 600.0
         },
         "children": []
       },
@@ -159,7 +184,7 @@
         "properties": {
           "from": "comb",
           "fromPort": 0,
-          "to": "out",
+          "to": "fundamental",
           "toPort": 0
         }
       },
@@ -206,6 +231,24 @@
           "fromPort": 0,
           "to": "comb",
           "toPort": 2
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "fundamental",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "tracker",
+          "fromPort": 0,
+          "to": "fundamental",
+          "toPort": 1
         }
       }
     ]

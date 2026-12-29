@@ -679,3 +679,16 @@ The late playback at 0:57 of the take `2026-12-28 21-23-40`: not the Looper (its
 - Rec's stop also ends a loop you meant to keep playing, and lets go of latches (a held Delay, a perma-enabled layer).
 - A replay that reached its end is silent until `Engine::stopReplay` is called (the Takes window does at once); before, the engine went live by itself, loops and all.
 - With a right-click on a state block with nothing chosen, its menu opens as before.
+
+## Fundamental: a phase-locked sine that steadies the lowest notes — 2026-12-29
+
+**Built.** A **Fundamental** block (Pitch & synth), used in line: it measures the level and phase of the played note's fundamental in its own input and adds a sine, in phase, of just the missing level. Target, Max boost, Follow (soft playing gets less), Speed, Lowest note; pitch from the engine or its `pitch` inlet. The sine is never louder than the input's own peaks, so a muted input adds nothing whatever the player does. `engine/dsp/PhaseLock.h` is the lock of `tuba_freq_tracker_v3` (section 5) with the filters' own quadrature instead of the Hilbert pair (right at any sample rate) and a slower pull (8 ms, not 1.4: the 2nd harmonic wobbled the sine).
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `tests/FundamentalTests.cpp`; the block is in `pitch_tracking.tubarig.json`. In the user's rig, replaying the scale take (F3 to C#1) with it between the bassline EQ and Stutter: the fundamental's level varies by 1.7 dB (sd) from note to note at Target -22, 6.9 dB without. Not heard yet, nor tried through a PA.
+
+**Try.** Put it after the bassline EQ, Target -22, and play a slow scale down to C#1: the bottom stays as strong, instead of thinning out below Ab1.
+
+**Gotchas.**
+- Put it after everything that filters: the phase of the fundamental at the Octaver's inlet and after the EQ differs by up to 180 degrees, note by note, and a sine locked at the wrong place partly cancels.
+- It only raises. Target above the level the notes already have makes every note louder, fills included (-16 did, -20 a little).
+- A note gets its full bottom about 0.1 s after it starts (Speed 60 ms), so very fast lines get less of it.
