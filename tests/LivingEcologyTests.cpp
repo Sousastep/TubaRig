@@ -1019,4 +1019,59 @@ TEST (LivingEcology, TheStillAnimalKeepsItsPlaceThroughEdits)
         EXPECT_FALSE (insideBox (st.pose.at, b)) << "kind " << int (kind);
     }
 }
+
+// The koi turns, whatever it does (strolls, stops, inspections, sprints, meals, boxes dragged at it):
+// no part of its body flips to the other side from one frame to the next.
+TEST (LivingEcology, KoiTurnsInsteadOfFlipping)
+{
+    for (const CordPoint seed : { CordPoint { 205.0f, 100.0f }, { 395.0f, 230.0f }, { 300.0f, 330.0f }, { 585.0f, 300.0f } })
+    {
+        Patch patch;
+        CritterState st;
+        seedCritter (st, seed, 0.0f);
+        auto in = patch.input (CritterKind::koi);
+        CritterPose prev;
+        float turned = 0.0f, across = 0.0f, up = 0.0f;
+        bool box = false, cable = false, ate = false;
+        for (int i = 0; i < 30 * 300; ++i)  // five minutes at 30 a second
+        {
+            in.t = 24.5 + i / 30.0;
+            if (i % 2700 == 2000)
+                dropCritterFood (st, { 395.0f, 100.0f }, in.t);
+            if (i > 5000 && i < 5100)
+            {
+                patch.boxes[5].bounds.x += i < 5050 ? 3.0f : -3.0f;
+                patch.geo.updateBoxes ({ patch.boxes[5] });
+                in.signature = geometrySignature (patch.geo);
+            }
+            updateCritter (st, in, noEvents);
+            const auto& p = st.pose;
+            ASSERT_TRUE (actionFinite (p)) << i;
+            box = box || p.action == CritterAction::inspectBox;
+            cable = cable || p.action == CritterAction::inspectCable;
+            ate = ate || p.action == CritterAction::eatFood;
+            EXPECT_NEAR (dist (p.spine[0], p.at), 0.0f, 0.01f + dist ({}, st.slip.at)) << i;
+            if (i > 0)
+            {
+                const float turn = std::remainder (p.heading - prev.heading, tau);
+                ASSERT_LT (std::abs (turn), 0.45f) << "seed " << seed.x << " frame " << i << " action " << int (p.action);
+                for (std::size_t j = 0; j < p.spine.size(); ++j)
+                    ASSERT_LT (dist (p.spine[j], prev.spine[j]), 12.0f) << "seed " << seed.x << " frame " << i << " station " << j;
+                turned += std::abs (turn);
+            }
+            // Under way it swims the way it goes
+            if (p.action == CritterAction::roam && p.speed > 10.0f && ! st.slip.active)
+            {
+                across += 1.0f;
+                const CordPoint v { p.at.x - prev.at.x, p.at.y - prev.at.y };
+                up += v.x * std::cos (p.heading) + v.y * std::sin (p.heading) > 0.0f ? 1.0f : 0.0f;
+            }
+            prev = p;
+        }
+        EXPECT_TRUE (ate);
+        EXPECT_TRUE (box || cable);
+        EXPECT_GT (turned, 1.0f);
+        EXPECT_GT (up, 0.85f * across) << "seed " << seed.x;
+    }
+}
 } // namespace tubarig

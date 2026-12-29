@@ -706,4 +706,14 @@ The late playback at 0:57 of the take `2026-12-28 21-23-40`: not the Looper (its
 
 **Gotchas.**
 - A critter's pose is no longer a pure function of patch, view and time once a box has got in its way.
-- The koi's body still flips end to end now and then with nothing moving (its spine follows its trail through a reversal, mostly while it inspects something): older, not fixed.
+
+## The koi turns instead of flipping — 2026-12-29
+
+**Built.** The koi's body followed the trail of its nose, so it flipped end to end whenever the nose went back the way it came: at stops, and several times a second while it rocked along a cable. `turnKoiBody` (`LivingEcology.cpp`) now eases each piece of the body toward the trail, head first, and keeps it as it lies while the koi hangs still. While inspecting, it noses up to a box or lies along the cable, and the rocking no longer steers it.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); canvas-fps passes, also in Clearwater. New: `LivingEcology.KoiTurnsInsteadOfFlipping` (five minutes from each of four places, every frame; fails with the old code). Not watched in the app.
+
+**Try.** Clearwater, zoomed in on the koi: it curls round at a stop, and lies along a cable while it looks it over.
+
+**Gotchas.**
+- The koi's body is state carried from frame to frame (`KoiBody`): stepping the clock by more than 0.5 s, or t = 0, puts it straight in place.

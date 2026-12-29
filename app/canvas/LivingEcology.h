@@ -490,6 +490,16 @@ struct CritterState
         std::array<CordPoint, 8> spine {};
         float heading = 0.0f, bank = 0.0f;
     } slip;
+    /** The koi's body between frames: the direction of each piece of its spine, nose first, unwrapped
+        (neighbours never differ by more than a bend), so a reversal is a turn and not a flip. */
+    struct KoiBody
+    {
+        bool valid = false;
+        double t = 0.0;              // the clock it was last moved at
+        std::array<float, 7> angle {};
+        float turn = 0.0f;           // the way round it is turning (0: neither)
+    } koiBody;
+    double now = 0.0;                // this sample's clock
 
     CritterPose pose;
     std::array<CritterParticle, 16> particles {};

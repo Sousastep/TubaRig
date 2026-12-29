@@ -2131,9 +2131,66 @@ bool pickHome (CritterState& st, const CritterInput& in, float reach)
     return true;
 }
 
+/** Turns the koi's body from how it lay toward `spine` and lays that out again from the nose. After a
+    gap in time (or at t = 0) it is simply there. */
+void turnKoiBody (CritterState& st, std::array<CordPoint, 8>& spine, float scale, float restStraight) noexcept
+{
+    auto& body = st.koiBody;
+    constexpr float maxBend = 0.6f;
+    std::array<float, 7> want {};
+    float last = 0.0f;
+    for (std::size_t i = 0; i < want.size(); ++i)
+    {
+        const CordPoint d = spine[i] - spine[i + 1];
+        last = want[i] = length (d) > 1.0e-3f ? std::atan2 (d.y, d.x) : last;
+    }
+    const double elapsed = std::remainder (st.now - body.t, 3600.0);
+    const bool goesOn = body.valid && st.now != 0.0 && elapsed >= 0.0 && elapsed <= 0.5;
+    const float speed = std::isfinite (st.pose.speed) ? st.pose.speed : 0.0f;
+    if (! goesOn)
+    {
+        body.angle[0] = want[0];
+        for (std::size_t i = 1; i < want.size(); ++i)
+            body.angle[i] = body.angle[i - 1] + std::clamp (std::remainder (want[i] - want[i - 1], tau), -maxBend, maxBend);
+        body.turn = 0.0f;
+        body.valid = std::isfinite (body.angle.back());
+    }
+    else if (speed >= 8.0f || restStraight > 0.5f)
+    {
+        const auto dt = static_cast<float> (elapsed);
+        const float most = (5.0f + 0.1f * speed) * dt, share = 1.0f - std::exp (-dt / 0.08f);
+        const auto toward = [&] (float by) { return std::clamp (by * share, -most, most); };
+        // The head: the short way round, but about half a turn away it goes on the way it began
+        float by = std::remainder (want[0] - body.angle[0], tau);
+        if (std::abs (by) > 2.4f && by * body.turn < 0.0f)
+            by += body.turn * tau;
+        body.turn = std::abs (by) > 0.05f ? (by > 0.0f ? 1.0f : -1.0f) : 0.0f;
+        const auto before = body.angle;
+        body.angle[0] += toward (by);
+        float target = body.angle[0];
+        for (std::size_t i = 1; i < want.size(); ++i)
+        {
+            float bend = std::remainder (want[i] - want[i - 1], tau);
+            const float now = before[i] - before[i - 1];
+            if (std::abs (bend) > 2.4f && bend * now < 0.0f)
+                bend += now > 0.0f ? tau : -tau;
+            target += std::clamp (bend, -maxBend, maxBend);
+            body.angle[i] = std::clamp (body.angle[i] + toward (target - body.angle[i]), body.angle[i - 1] - maxBend, body.angle[i - 1] + maxBend);
+        }
+        // Kept small; the pieces go together
+        const float turns = tau * std::round (body.angle[0] / tau);
+        for (auto& a : body.angle)
+            a -= turns;
+    }
+    body.t = st.now;
+    for (std::size_t i = 1; i < spine.size(); ++i)
+        spine[i] = spine[i - 1] - CordPoint { std::cos (body.angle[i - 1]), std::sin (body.angle[i - 1]) } * ((koiStations[i] - koiStations[i - 1]) * scale);
+}
+
 /** A spine nose first at the koi's stations (scaled), by arc length along where the nose has been
     (posAt (t) for tMin <= t <= tm). restStraight blends it to straight aft of restHeading; the wave
-    adds waveAmp (s / 18)^2 sin (tau (waveQ - s / 19)) drawing units across it. */
+    adds waveAmp (s / 18)^2 sin (tau (waveQ - s / 19)) drawing units across it. The body turns to all
+    that at a fish's pace (KoiBody), and keeps the way it lies while it hangs still. */
 template <class PosAt>
 void koiSpine (CritterState& st, double tm, double tMin, float scale, const PosAt& posAt, float restStraight, float restHeading, float waveAmp, float waveQ)
 {
@@ -2186,6 +2243,8 @@ void koiSpine (CritterState& st, double tm, double tMin, float scale, const PosA
         if (restStraight > 0.0f)
             spine[i] = lerp (spine[i], trail[0] + straightBack * s, restStraight);
     }
+
+    turnKoiBody (st, spine, scale, restStraight);
 
     // The swimming wave across the spine, then bends limited so the flanks never cross
     std::array<CordPoint, 8> waved {};
@@ -3322,6 +3381,7 @@ void consumeSeed (CritterState& st, const CritterInput& in, float reach)
 {
     st.hasSeed = false;
     st.slip = {};
+    st.koiBody.valid = false;
     st.feeding = st.feedRetarget = false;
     st.feedIndex = -1;
     settleHome (st, in, reach, clearOfBoxes (in.geo, st.seedPos, 1.0f), neutralHeading (in.kind, st.seedHeading));
@@ -4128,6 +4188,7 @@ void strollCritter (CritterState& st, const CritterInput& in, const EventSource&
             return;
         }
         st.fadeStart = had && advancing ? in.t : -1.0e9;
+        st.koiBody.valid = false;
         st.planMinute = LLONG_MIN;
     }
     st.homeSignature = in.signature;
@@ -4283,7 +4344,19 @@ void strollCritter (CritterState& st, const CritterInput& in, const EventSource&
             pose.fin = 13.0f * degrees * std::sin (tau * t / 0.5f);
             pose.sweep = 18.0f * degrees * std::sin (tau * (t / 0.8f - 18.0f / 19.0f - 0.1f)) * (0.5f + 0.5f * moving);
             const float settle = smooth (static_cast<float> (restOut) - 0.8f, static_cast<float> (restOut) + 0.8f, static_cast<float> (tm));
-            koiSpine (st, tm, 0.0, st.scale, [&plan] (double at) { return positionAt (plan, at); }, settle, st.homeHeading, pose.wave * 1.55f, t / 0.8f);
+            // An inspection's to and fro carries the body along without turning it: it noses up to a
+            // box, or lies along a cable, whichever way is nearer
+            const auto* seen = inspectionAt (plan, tm);
+            float along = st.homeHeading;
+            if (seen != nullptr)
+            {
+                along = angleOf (seen->type == CritterAction::inspectBox ? seen->tangent * -1.0f : seen->tangent);
+                if (seen->type == CritterAction::inspectCable && std::abs (turnTo (st.koiBody.angle[0], along)) > 0.25f * tau)
+                    along += 0.5f * tau;
+            }
+            const CordPoint sway = inspectOffset (plan, tm);
+            koiSpine (st, tm, 0.0, st.scale, [&plan, sway] (double at) { return positionAt (plan, at) - inspectOffset (plan, at) + sway; },
+                      seen != nullptr ? 1.0f : settle, along, pose.wave * 1.55f, t / 0.8f);
             pose.heading = std::atan2 (pose.spine[0].y - pose.spine[1].y, pose.spine[0].x - pose.spine[1].x);
             for (const auto& e : plan.encounters)
             {
@@ -4397,6 +4470,7 @@ void updateCritter (CritterState& st, const CritterInput& inRaw, const EventSour
     if (! std::isfinite (in.t))
         in.t = 0.0;
     auto& pose = st.pose;
+    st.now = in.t;
     st.particleCount = 0;
     resetTransient (pose);
     const bool explorer = isExplorer (in.kind);

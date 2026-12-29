@@ -155,6 +155,9 @@ of the patch, the view and the clock, so a replayed picture matches.
 - **Editing round an animal.** Dragging boxes, rewiring and scrolling don't interrupt its minute: it
   carries on until a moved box is in its way, then makes way (it glides, never jumps) and starts a
   calm minute from there. An inspection or encounter whose box or cable has moved is dropped.
+- **The koi turns.** Its body eases toward its path at a fish's pace and lies still while it hangs
+  in place; at an inspection it noses up to a box or lies along a cable. This carries over from
+  frame to frame; after a gap in time it is simply in place.
 - **Following a critter at maximum zoom.** At `4×`, the canvas follows an animal that nears the
   edge of the view with a critically damped auto-scroll (no overshoot). Any manual scroll, pan or
   drag, or zooming out, stops it at once.
