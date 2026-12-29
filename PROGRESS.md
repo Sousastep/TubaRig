@@ -662,4 +662,4 @@ The late playback at 0:57 of the take `2026-12-28 21-23-40`: not the Looper (its
 
 **Gotchas.**
 - A Stutter engaged while its input is silent holds the silence: with Dry mode Gated, whatever arrives next is muted until it is released.
-- Still holding the stick when the recording ends (the tail is over) starts the stutter then.
+- The human then tied the gate to the stick's `in_deadzone` through a Latch: it opens or closes only with the stick at rest, so a stick held since the recording doesn't start the stutter until it is let go and pushed again. Works live.
