@@ -649,3 +649,17 @@ The noise at 3:17.5 of the take `2026-12-28 21-23-40`: not the Delays (their out
 - A block swapped before this fix has lost its carried values: its Decay and so on are the variant's defaults.
 - Loading a preset no longer hands values from the old rig's block of the same id to the new one.
 - This rig in the Debug app needs 88 % of the CPU time available at 512 samples (some callbacks over 100 %), 10 % in Release. Such dropouts aren't in a take's heard.wav: play with `just run-release`.
+
+## The bassline loop is heard from its first pass — 2026-12-28
+
+The late playback at 0:57 of the take `2026-12-28 21-23-40`: not the Looper (its loop outlet starts on time, 2.5 s before it stops recording) but the bassline looper's Stutter after it. The left stick had been held left since 0:45 (it also drives the bass filter), so that Stutter had frozen a half note of silence and kept its dry outlet gated until the stick was let go.
+
+**Built.** The user's live bindings only: a ValueGate (`valuegate17`) lets the stick reach that Stutter's `active` only once the bassline Looper is playing (LooperState past recording); before that it is forced off. The bindings from before are `backups/before-loop-stutter-gate.tubabind.json`.
+
+**Checked.** The take replayed with the saved bindings: the loop comes through at 57.0 s, as it leaves the Looper, instead of 57.9 s, and nothing before that changes. No code changed, so no gates were run. Not tried live.
+
+**Try.** Record a bassline loop holding the left stick left past the loop's end: the loop is heard at once. With the loop playing, the stick stutters it as before.
+
+**Gotchas.**
+- A Stutter engaged while its input is silent holds the silence: with Dry mode Gated, whatever arrives next is muted until it is released.
+- Still holding the stick when the recording ends (the tail is over) starts the stutter then.
