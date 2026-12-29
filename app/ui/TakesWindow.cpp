@@ -797,7 +797,7 @@ public:
             head << "   " << minutes (total / rate);
             if (from > 0 || to > 0)
                 head << "   region " << minutes (static_cast<double> (from) / rate) << " - " << minutes (static_cast<double> (to > 0 ? to : loaded->samples) / rate)
-                     << " (right-click or double-click: all)";
+                     << " (right-click: all)";
             else
                 head << "   click: play from there, drag: a region";
         }
@@ -948,12 +948,6 @@ public:
         if (isReplaying())
             startPass();  // jump there
         repaint();
-    }
-
-    void mouseDoubleClick (const yup::MouseEvent& e) override
-    {
-        if (waveArea.contains (e.getPosition()))
-            clearRegion();
     }
 
     /** No region: replay plays the whole take. */
