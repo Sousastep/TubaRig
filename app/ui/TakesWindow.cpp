@@ -6,11 +6,13 @@
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 #include "engine/bindings/BindingEdits.h"
+#include "engine/capture/ControlOverview.h"
 #include "engine/graph/RigEdits.h"
 
 #include <yup_gui_dialogs/yup_gui_dialogs.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <condition_variable>
 #include <mutex>
@@ -314,6 +316,7 @@ public:
         bSources.clear();
         bSource = 0;
         overview.clear();
+        moves = {};
         from = to = 0;
         loadError.clear();
         pendingCandidate.clear();
@@ -337,7 +340,10 @@ public:
             auto result = std::make_shared<LoadResult>();
             result->take = capture::loadTake (folder.getFullPathName().toStdString(), result->error);
             if (result->take != nullptr)
+            {
                 result->overview = waveOverview (*result->take);
+                result->moves = capture::controlOverview (result->take->control, samplesPerColumn (static_cast<std::size_t> (result->take->samples)));
+            }
             return [this, folder, result] { applyLoad (folder, *result); };
         });
     }
@@ -347,7 +353,15 @@ public:
         std::shared_ptr<capture::LoadedTake> take;
         std::string error;
         std::vector<std::pair<float, float>> overview;
+        capture::ControlOverview moves;
     };
+
+    /** The overviews have up to 2000 columns. */
+    static std::size_t samplesPerColumn (std::size_t samples)
+    {
+        constexpr std::size_t buckets = 2000;
+        return std::max<std::size_t> (1, (samples + buckets - 1) / buckets);
+    }
 
     /** The dry waveform, as min/max per column. */
     static std::vector<std::pair<float, float>> waveOverview (const capture::LoadedTake& take)
@@ -357,8 +371,7 @@ public:
         if (dry.empty() || dry.front().empty())
             return result;
         const auto& x = dry.front();
-        const std::size_t buckets = 2000;
-        const std::size_t per = std::max<std::size_t> (1, (x.size() + buckets - 1) / buckets);
+        const std::size_t per = samplesPerColumn (x.size());
         for (std::size_t i = 0; i < x.size(); i += per)
         {
             float lo = 0.0f, hi = 0.0f;
@@ -384,6 +397,7 @@ public:
         else
         {
             overview = std::move (result.overview);
+            moves = std::move (result.moves);
             wantHeard = false;
             if (rendersOf)
                 bSources = rendersOf (folder.getFileName().toStdString());
@@ -787,7 +801,10 @@ public:
             else
                 head << "   click: play from there, drag: a region";
         }
-        text::fillLine (g, head, small, waveLabel, yup::Justification::centerLeft);
+        const auto lanes = moveLanes();
+        const float legendWidth = paintLegend (g, lanes, small);
+        g.setFillColor (c.dim);
+        text::fillLine (g, head, small, waveLabel.withTrimmedRight (legendWidth), yup::Justification::centerLeft);
         g.setFillColor (c.surface);
         g.fillRect (waveArea);
         g.setStrokeColor (c.grey);
@@ -815,8 +832,14 @@ public:
                 g.setFillColor (c.blue.withAlpha (0.18f));
                 g.fillRect (xAt (static_cast<double> (from)), waveArea.getY(), xAt (end) - xAt (static_cast<double> (from)), waveArea.getHeight());
             }
+            // The controller's moves, along the bottom
+            const float laneHeight = lanes.empty() ? 0.0f : std::min (16.0f, waveArea.getHeight() * 0.45f / static_cast<float> (lanes.size()));
+            auto wave = waveArea;
+            auto laneArea = wave.removeFromBottom (laneHeight * static_cast<float> (lanes.size()));
+            for (const auto& lane : lanes)
+                paintLane (g, lane, laneArea.removeFromTop (laneHeight));
             // The waveform
-            const float mid = waveArea.getCenterY(), half = waveArea.getHeight() * 0.5f - 2.0f;
+            const float mid = wave.getCenterY(), half = wave.getHeight() * 0.5f - 2.0f;
             g.setFillColor (c.ink);
             const auto n = overview.size();
             const int columns = static_cast<int> (waveArea.getWidth());
@@ -954,6 +977,136 @@ public:
     }
 
 private:
+    // ==== The controller's moves (capture::ControlOverview): a lane for each kind that was used
+    struct Lane
+    {
+        enum Kind
+        {
+            leftStick,
+            rightStick,
+            triggers,
+            buttons,
+            midi
+        } kind;
+        const char* name;
+        yup::Color color;
+    };
+
+    std::vector<Lane> moveLanes() const
+    {
+        const auto& c = theme::colors;
+        std::vector<Lane> lanes;
+        if (moves.leftStick)
+            lanes.push_back ({ Lane::leftStick, "left stick", c.blue });
+        if (moves.rightStick)
+            lanes.push_back ({ Lane::rightStick, "right stick", c.green });
+        if (moves.triggers)
+            lanes.push_back ({ Lane::triggers, "triggers", c.mod });
+        if (moves.buttons)
+            lanes.push_back ({ Lane::buttons, "buttons", c.ink });
+        if (moves.midi)
+            lanes.push_back ({ Lane::midi, "MIDI", c.dim });
+        return lanes;
+    }
+
+    /** The lanes' names, top to bottom, at the right of the waveform's label. The width it took. */
+    float paintLegend (yup::Graphics& g, const std::vector<Lane>& lanes, const yup::Font& font) const
+    {
+        auto area = waveLabel;
+        for (auto lane = lanes.rbegin(); lane != lanes.rend(); ++lane)
+        {
+            g.setFillColor (theme::colors.dim);
+            text::fillLine (g, lane->name, font, area.removeFromRight (text::width (lane->name, font) + 2.0f), yup::Justification::centerLeft);
+            area.removeFromRight (4.0f);
+            g.setFillColor (lane->color);
+            const auto square = area.removeFromRight (7.0f);
+            g.fillRect (square.getX(), square.getCenterY() - 3.5f, 7.0f, 7.0f);
+            area.removeFromRight (9.0f);
+        }
+        return waveLabel.getWidth() - area.getWidth();
+    }
+
+    void paintLane (yup::Graphics& g, const Lane& lane, yup::Rectangle<float> area) const
+    {
+        const auto n = moves.columns.size();
+        const int width = static_cast<int> (area.getWidth());
+        if (n == 0 || width <= 0)
+            return;
+        g.setFillColor (theme::colors.grey.withAlpha (0.35f));
+        g.fillRect (area.getX(), area.getY(), area.getWidth(), 1.0f);
+        area = area.withTrimmedTop (2.0f).withTrimmedBottom (1.0f);
+        g.setFillColor (lane.color);
+
+        // rangeAt: what a column shows, 0 (bottom) to 1 (top), or lo > hi for nothing. Alike
+        // neighbours (a stick at rest, a held button) are one rectangle
+        const auto draw = [&] (auto rangeAt)
+        {
+            int start = 0;
+            float top = 0.0f, bottom = 0.0f;
+            const auto flush = [&] (int end)
+            {
+                if (bottom > top)
+                    g.fillRect (area.getX() + static_cast<float> (start), top, static_cast<float> (end - start), bottom - top);
+            };
+            for (int x = 0; x < width; ++x)
+            {
+                const std::size_t a = static_cast<std::size_t> (x) * n / static_cast<std::size_t> (width);
+                const std::size_t b = std::min (n, std::max (a + 1, static_cast<std::size_t> (x + 1) * n / static_cast<std::size_t> (width)));
+                float lo = 2.0f, hi = -1.0f;
+                for (std::size_t i = a; i < b; ++i)
+                {
+                    const auto [l, h] = rangeAt (moves.columns[i]);
+                    lo = std::min (lo, l);
+                    hi = std::max (hi, h);
+                }
+                float t = 0.0f, u = 0.0f;
+                if (hi >= lo)
+                {
+                    // Half pixels, and at least a pixel high
+                    const auto y = [&] (float v) { return area.getY() + std::round ((1.0f - std::clamp (v, 0.0f, 1.0f)) * (area.getHeight() - 1.0f) * 2.0f) * 0.5f; };
+                    t = y (hi);
+                    u = y (lo) + 1.0f;
+                }
+                if (x == 0 || t != top || u != bottom)
+                {
+                    flush (x);
+                    start = x;
+                    top = t;
+                    bottom = u;
+                }
+            }
+            flush (width);
+        };
+        using Column = capture::ControlOverview::Column;
+        using Range = std::pair<float, float>;
+        const auto drawAxis = [&] (GamepadAxis axis, bool bipolar)
+        {
+            draw ([a = static_cast<std::size_t> (axis), bipolar] (const Column& c)
+                  { return bipolar ? Range { c.axes[a].lo * 0.5f + 0.5f, c.axes[a].hi * 0.5f + 0.5f } : Range { c.axes[a].lo, c.axes[a].hi }; });
+        };
+        switch (lane.kind)
+        {
+            case Lane::leftStick:
+                drawAxis (GamepadAxis::leftX, true);
+                drawAxis (GamepadAxis::leftY, true);
+                break;
+            case Lane::rightStick:
+                drawAxis (GamepadAxis::rightX, true);
+                drawAxis (GamepadAxis::rightY, true);
+                break;
+            case Lane::triggers:
+                drawAxis (GamepadAxis::leftTrigger, false);
+                drawAxis (GamepadAxis::rightTrigger, false);
+                break;
+            case Lane::buttons:  // higher with more held, so a tap shows over a held layer button
+                draw ([] (const Column& c) { return c.buttons != 0 ? Range { 0.0f, static_cast<float> (std::popcount (c.buttons)) / 3.0f } : Range { 2.0f, -1.0f }; });
+                break;
+            case Lane::midi:
+                draw ([] (const Column& c) { return c.midi ? Range { 0.2f, 0.8f } : Range { 2.0f, -1.0f }; });
+                break;
+        }
+    }
+
     /** The busy sign: eight dots turning around `centre` (still, with Reduce Motion), and
         `label` beside it if any. */
     void paintBusy (yup::Graphics& g, yup::Point<float> centre, const yup::Font& font, const yup::String& label) const
@@ -1004,6 +1157,7 @@ private:
     yup::String busyText;          // what the Loader is doing
     std::string pendingCandidate;  // show_candidate's B, once the take has loaded
     std::vector<std::pair<float, float>> overview;
+    capture::ControlOverview moves;  // drawn under it
     std::uint64_t from = 0, to = 0;
     bool loop = false, wantHeard = false, notesDirty = false, dragging = false;
     double preRoll = 4.0;

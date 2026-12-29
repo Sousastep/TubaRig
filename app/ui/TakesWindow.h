@@ -18,7 +18,7 @@ namespace tubarig
 
 /** The Takes... window (PLAN_CAPTURE 12c): the takes folder (Application Support/TubaRig/takes,
     or one chosen here), its takes with their length and size; rename, notes, delete to the Trash; Restore take's rig / bindings (one
-    undo step each); and the replay strip: the dry waveform, Play / Stop, a loop region with a
+    undo step each); and the replay strip: the dry waveform with the controller's moves under it, Play / Stop, a loop region with a
     muted pre-roll, A/B between heard.wav and the current rig. Replay runs through the live engine
     with the current rig and bindings (Engine::startReplay); edits made meanwhile are ordinary
     rig edits. Main thread. */
