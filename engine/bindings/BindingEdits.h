@@ -59,7 +59,7 @@ const BindingBlockInfo* infoForType (const std::string& type);
     With the rig, a named Rig block reads by its name: "Drum Delay.feedback" (edits::spokenName). */
 std::string summary (const yup::DataTree& block, const RigModel* rig = nullptr);
 
-/** The Rig block a LooperState reads, as the compiler finds it: its `node` if that is still one of
+/** The Rig block a LooperState or a DelayState reads, as the compiler finds it: its `node` if that is still one of
     the right type, else the first one of `node_type`, else `node` as it is (gone). "" for other
     blocks, or with nothing chosen. */
 std::string rigBlockRead (const yup::DataTree& block, const RigModel& rig);

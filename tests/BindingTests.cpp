@@ -729,7 +729,7 @@ TEST (BindingEdits, AStateBlockFindsTheRigBlockItReads)
     RigModel rig;
     BindingModel m;
     const auto gain = edits::addBlock (rig, "Gain", {}, 0, 0);
-    for (const std::string type : { "Looper" })
+    for (const std::string type : { "Looper", "Delay" })
     {
         const auto first = edits::addBlock (rig, type, {}, 0, 50), second = edits::addBlock (rig, type, {}, 0, 100);
         const auto id = bedits::addBlock (m, type + "State", 0, 0);

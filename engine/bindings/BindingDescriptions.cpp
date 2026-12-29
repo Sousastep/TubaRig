@@ -224,7 +224,7 @@ const std::vector<Block>& all()
             { "out:closed", "On while the gate is fully closed." } } },
         { "DelayState", "Tells whether a Delay in the rig has sound in its feedback loop, and how loud. A note counts from the moment "
                         "it goes in, before its first echo, and in the gaps between echoes.",
-          { { "node", "Which Delay block in the rig." },
+          { { "node", "Which Delay block in the rig. Right-click this block to find it in the Rig." },
             { "node_type", "If that block is gone, the first block of this type is used." },
             { "threshold_db", "How loud the loop must be to count as sounding, in dB (-100 to 0). -54 is a barely audible echo." },
             { "out:sounding", "On while the loop's peak is over the threshold." },

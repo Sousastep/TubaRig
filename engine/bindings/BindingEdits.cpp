@@ -373,9 +373,10 @@ std::string summary (const yup::DataTree& block, const RigModel* rig)
 
 std::string rigBlockRead (const yup::DataTree& block, const RigModel& rig)
 {
-    if (str (block, bids::type) != "LooperState")
+    const auto type = str (block, bids::type);
+    const std::string wanted = type == "LooperState" ? "Looper" : type == "DelayState" ? "Delay" : "";
+    if (wanted.empty())
         return {};
-    const std::string wanted = "Looper";
     const auto node = str (block, "node"), fallback = str (block, "node_type");
     if (node.empty() && fallback.empty())
         return {};
