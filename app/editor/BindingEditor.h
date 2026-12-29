@@ -22,7 +22,7 @@ namespace tubarig
     and clicking a parameter in the Rig editor's inspector drops a Target for it. Same keys as
     the Rig editor (Delete, cmd+Z / shift+cmd+Z, cmd+C/X/V, cmd+A, cmd+Y align, shift+opt+cmd+H / V
     distribute). Hovering a port shows what it is for. Right-clicking a Target selects the Rig block it
-    drives and marks the parameter in the Inspector. Cmd+C also copies the blocks' text.
+    drives and marks the parameter in the Inspector; a LooperState, the Looper it reads. Cmd+C also copies the blocks' text.
     Cmd+K gives the selected block a quick-focus key.
 
     The Visuals canvas (PLAN_VFX 14c) is a second one of these, on a VisualsDocument: its own palette, no
@@ -69,7 +69,7 @@ public:
     std::function<bool (const std::string& type, const std::string& name)> onShowPaired;
     /** Called after a Learn drop (e.g. to show a status line). */
     std::function<void (const yup::String& what)> onLearned;
-    /** Right-click on a Target, or on what reads the Rig on the Visuals canvas: that Rig block (its
+    /** Right-click on a Target, a LooperState, or on what reads the Rig on the Visuals canvas: that Rig block (its
         `node` setting, which may name a block that is gone) and the Target's param ("": none). */
     std::function<void (const std::string& node, const std::string& param)> onShowRigBlock;
 

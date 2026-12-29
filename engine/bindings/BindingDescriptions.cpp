@@ -295,7 +295,7 @@ const std::vector<Block>& all()
             { "in:trigger", "Does the action each time this fires." },
             { "in:value", "beats_per_bar: the number of beats, 1 to 16 (a MultiTap's count, say). Other actions ignore it." } } },
         { "LooperState", "Reads a Looper: what it is doing, where it is in the loop, when each loop starts and when it has finished.",
-          { { "node", "Which Looper block in the rig." },
+          { { "node", "Which Looper block in the rig. Right-click this block to find it in the Rig." },
             { "node_type", "If that block is gone, the first block of this type is used." },
             { "out:state", "0 stopped, 1 armed, 2 recording, 3 playing, 4 overdubbing, 5 stopping." },
             { "out:position", "Where it is in the loop, 0 to 1." },

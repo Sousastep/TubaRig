@@ -371,6 +371,26 @@ std::string summary (const yup::DataTree& block, const RigModel* rig)
     return s;
 }
 
+std::string rigBlockRead (const yup::DataTree& block, const RigModel& rig)
+{
+    if (str (block, bids::type) != "LooperState")
+        return {};
+    const std::string wanted = "Looper";
+    const auto node = str (block, "node"), fallback = str (block, "node_type");
+    if (node.empty() && fallback.empty())
+        return {};
+    if (const auto chosen = rig.findNode (yup::String (node)); chosen.isValid() && str (chosen, ids::type) == wanted)
+        return node;
+    if (fallback == wanted)
+    {
+        const auto& nodes = rig.getTree();
+        for (int i = 0; i < nodes.getNumChildren(); ++i)
+            if (const auto child = nodes.getChild (i); child.getType() == ids::Node && str (child, ids::type) == wanted)
+                return str (child, ids::id);
+    }
+    return node;
+}
+
 PortType outputType (const BindingModel& model, const std::string& id, int port)
 {
     const auto* info = infoFor (model, id);

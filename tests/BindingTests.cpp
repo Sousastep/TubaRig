@@ -721,3 +721,31 @@ TEST (BindingEdits, InsertOnSeveralWires)
     ASSERT_TRUE (m.getUndoManager().undo());  // one undo step
     EXPECT_EQ (m.toJsonString(), before);
 }
+
+// Right-clicking a LooperState goes to the Looper it reads: the one it names, or, when that is
+// gone, the one the compiler puts in its place.
+TEST (BindingEdits, AStateBlockFindsTheRigBlockItReads)
+{
+    RigModel rig;
+    BindingModel m;
+    const auto gain = edits::addBlock (rig, "Gain", {}, 0, 0);
+    for (const std::string type : { "Looper" })
+    {
+        const auto first = edits::addBlock (rig, type, {}, 0, 50), second = edits::addBlock (rig, type, {}, 0, 100);
+        const auto id = bedits::addBlock (m, type + "State", 0, 0);
+        const auto read = [&] { return bedits::rigBlockRead (m.findBlock (yup::String (id)), rig); };
+        ASSERT_FALSE (second.empty()) << type;
+        EXPECT_EQ (read(), "") << "nothing chosen";
+        m.set (yup::String (id), "node", yup::String (second));
+        EXPECT_EQ (read(), second);
+        m.set (yup::String (id), "node", "gone");
+        EXPECT_EQ (read(), "gone") << "nothing stands in for it";
+        m.set (yup::String (id), "node_type", yup::String (type));
+        EXPECT_EQ (read(), first);
+        m.set (yup::String (id), "node", yup::String (gain));
+        EXPECT_EQ (read(), first) << "a Gain isn't a " << type;
+    }
+    const auto target = bedits::addBlock (m, "Target", 0, 0);
+    m.set (yup::String (target), "node", yup::String (gain));
+    EXPECT_EQ (bedits::rigBlockRead (m.findBlock (yup::String (target)), rig), "") << "a Target isn't one";
+}

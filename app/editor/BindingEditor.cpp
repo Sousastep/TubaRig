@@ -167,8 +167,9 @@ BindingEditor::BindingEditor (RigSession& s, BlockDocument& d)
         const auto block = shown().findBlock (yup::String (id));
         if (! block.isValid())
             return;
-        const auto node = block.getProperty ("node").toString().toStdString();
-        if ((prop (block, bids::type) == "Target" || document.isVisuals()) && onShowRigBlock && ! node.empty())
+        const auto read = bedits::rigBlockRead (block, shownRig());
+        const auto node = ! read.empty() ? read : block.getProperty ("node").toString().toStdString();
+        if ((prop (block, bids::type) == "Target" || ! read.empty() || document.isVisuals()) && onShowRigBlock && ! node.empty())
             onShowRigBlock (node, block.getProperty ("param").toString().toStdString());
         else if (const auto paired = visuals::pairedType (prop (block, bids::type)), name = prop (block, bids::name);
                  ! paired.empty() && ! name.empty() && onShowPaired)
