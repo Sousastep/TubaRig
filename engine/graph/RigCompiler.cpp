@@ -122,39 +122,15 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
             }
         }
 
-        // A replaced node of the same family hands its values over by role tag
-        const EffectNode* donor = created && previous != nullptr && std::strcmp (previous->getInfo().type, node->getInfo().type) == 0
-                                    ? previous.get()
-                                    : nullptr;
-
         const auto& specs = node->getParamSpecs();
         std::vector<float> values (static_cast<std::size_t> (node->getNumParams()), 0.0f);
         for (int p = 0; p < node->getNumParams(); ++p)
         {
             const auto& spec = specs[static_cast<std::size_t> (p)];
             float value = spec.def;
-            bool given = false;
             for (const auto& [paramId, v] : desc.params)
                 if (paramId == spec.id)
-                {
                     value = v;
-                    given = true;
-                }
-
-            if (! given && donor != nullptr && spec.role[0] != '\0')
-            {
-                const auto& donorSpecs = donor->getParamSpecs();
-                const auto compiled = state.values.find (desc.id);
-                for (int q = 0; q < donor->getNumParams(); ++q)
-                    if (std::strcmp (donorSpecs[static_cast<std::size_t> (q)].role, spec.role) == 0)
-                    {
-                        // The value it was compiled with, not its live one (a binding may be moving it)
-                        value = compiled != state.values.end() && static_cast<int> (compiled->second.size()) == donor->getNumParams()
-                                    ? compiled->second[static_cast<std::size_t> (q)]
-                                    : donor->getParam (q);
-                        break;
-                    }
-            }
             values[static_cast<std::size_t> (p)] = value;
             if (created)
                 node->setParam (p, value);
@@ -693,9 +669,6 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
     plan->gains.assign (static_cast<std::size_t> (maxBlock), 0.0f);
 
     state.nodes = std::move (newNodes);
-    state.values.clear();
-    for (std::size_t i = 0; i < nodeIds.size(); ++i)
-        state.values[nodeIds[i]] = nodeValues[i];
     state.cords = std::move (compiledCords);
     state.delays = std::move (newDelays);
     state.ghosts = std::move (ghosts);

@@ -2,6 +2,7 @@
 #include "engine/blocks/Gain/GainBlock.h"
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/Engine.h"
+#include "engine/graph/RigEdits.h"
 #include "engine/graph/RigModel.h"
 
 #include <gtest/gtest.h>
@@ -304,7 +305,7 @@ TEST (Meters, PeakRmsAndClipLatch)
 }
 
 //==============================================================================
-TEST (Swap, VariantSwapCarriesParamsByRoleAndGhostsRetire)
+TEST (Swap, VariantSwapTakesTheRigsParamsAndGhostsRetire)
 {
     Engine engine;
     engine.prepare (48000.0, 64);
@@ -321,12 +322,13 @@ TEST (Swap, VariantSwapCarriesParamsByRoleAndGhostsRetire)
     ASSERT_EQ (engine.setRigNow (chain ("Simper", { { "drive_db", 9.0f }, { "mix", 70.0f }, { "trim_out", -4.0f } }, true)), "");
     render (engine, std::vector<float> (4800, 0.1f), 64);
 
-    // Simper -> Tape, Reverb deleted: values unnamed in the rig come across by role tag
-    ASSERT_EQ (engine.setRigNow (chain ("Tape", {}, false)), "");
+    // Simper -> Tape, Reverb deleted: a value unnamed in the rig is the new variant's default,
+    // whatever ran before (edits::setVariant names the ones it carries over)
+    ASSERT_EQ (engine.setRigNow (chain ("Tape", { { "drive_db", 9.0f }, { "trim_out", -4.0f } }, false)), "");
     const auto drive = engine.getNodes()[1].node;
     EXPECT_STREQ (drive->getInfo().variant, "Tape");
     EXPECT_FLOAT_EQ (drive->getParam (drive->findParam ("drive_db")), 9.0f);
-    EXPECT_FLOAT_EQ (drive->getParam (drive->findParam ("mix")), 70.0f);
+    EXPECT_FLOAT_EQ (drive->getParam (drive->findParam ("mix")), drive->getParamSpecs()[static_cast<std::size_t> (drive->findParam ("mix"))].def);
     EXPECT_FLOAT_EQ (drive->getParam (drive->findParam ("trim_out")), -4.0f);
     EXPECT_EQ (engine.getNumGhosts(), 2);  // Simper crossfading out, Plate ringing out
 
@@ -334,6 +336,43 @@ TEST (Swap, VariantSwapCarriesParamsByRoleAndGhostsRetire)
     EXPECT_EQ (engine.getNumGhosts(), 1);
     render (engine, std::vector<float> (48000 * 2, 0.0f), 64);  // the 1 s tail falls below -80 dBFS
     EXPECT_EQ (engine.getNumGhosts(), 0);
+}
+
+// Velvet's Decay (2 s), Damping and Predelay went to Cloud at the swap but not into the rig, so the
+// next recompile, whatever it was for, jumped them to Cloud's defaults (12 s ...): a click and a
+// pitch dip in the tail (the take of 2026-12-28, 3:17.5)
+TEST (Swap, ARecompileAfterAVariantSwapChangesNothing)
+{
+    const auto run = [] (bool recompile)
+    {
+        RigModel model;
+        const auto verb = edits::addBlock (model, "Reverb", "Velvet", 0, 0);
+        edits::addBlock (model, "Input", {}, 0, 0);
+        edits::addBlock (model, "Output", {}, 0, 0);
+        edits::connect (model, "input", 0, verb, 0);
+        edits::connect (model, verb, 0, "output", 0);
+
+        Engine engine;
+        engine.prepare (48000.0, 64);
+        EXPECT_EQ (engine.setRigNow (RigDescription::fromModel (model)), "");
+        const auto tone = sine (110.0, 48000.0, 48000, 0.3f);
+        render (engine, tone, 64);
+
+        edits::setVariant (model, verb, "Cloud");
+        EXPECT_EQ (engine.setRigNow (RigDescription::fromModel (model)), "");
+        render (engine, tone, 64);
+        for (const auto& n : engine.getNodes())
+            if (n.id == verb)
+            {
+                EXPECT_FLOAT_EQ (n.node->getParam (n.node->findParam ("decay_s")), 2.0f);
+                EXPECT_FLOAT_EQ (n.node->getParam (n.node->findParam ("predelay_ms")), 10.0f);
+            }
+
+        if (recompile)
+            EXPECT_EQ (engine.setRigNow (RigDescription::fromModel (model)), "");
+        return render (engine, tone, 64);
+    };
+    EXPECT_EQ (run (true), run (false));
 }
 
 namespace

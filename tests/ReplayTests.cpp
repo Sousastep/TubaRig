@@ -224,21 +224,25 @@ TEST (Replay, ParamChangesLandWithThePlan)
     EXPECT_EQ (node->getParam (trim), -12.0f);
 }
 
-// A variant swap's new node takes a shared param from the value the old one was compiled with,
-// not the live value a binding happens to have written when the compile ran.
-TEST (Replay, VariantSwapTakesTheCompiledValue)
+// A variant swap's new node takes a shared param from the rig's value, not the live value a
+// binding happens to have written when the compile ran.
+TEST (Replay, VariantSwapTakesTheRigsValue)
 {
     Engine engine;
     engine.prepare (48000.0, 64);
-    RigDescription rig;
-    rig.nodes = { { "in", "Input", "", {} }, { "d", "Delay", "Digital", { { "feedback", 20.0f } } }, { "out", "Output", "", {} } };
-    rig.cords = { { "in", "d", 0, 0 }, { "d", "out", 0, 0 } };
-    ASSERT_EQ (engine.setRigNow (rig), "");
+    RigModel model;
+    model.addNode ("in", "Input");
+    model.addNode ("d", "Delay", "Digital");
+    model.addNode ("out", "Output");
+    model.connect ("in", 0, "d", 0);
+    model.connect ("d", 0, "out", 0);
+    model.setParam ("d", "feedback", 20.0f);
+    ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (model)), "");
     const auto digital = engine.getNodes()[1].node;
     digital->setParam (digital->findParam ("feedback"), 80.0f);  // as a Target would, any time
 
-    rig.nodes[1] = { "d", "Delay", "JB", {} };  // feedback not given: by role from Digital
-    ASSERT_EQ (engine.setRigNow (rig), "");
+    edits::setVariant (model, "d", "JB");
+    ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (model)), "");
     const auto jb = engine.getNodes()[1].node;
     ASSERT_NE (jb, digital);
     EXPECT_EQ (jb->getParam (jb->findParam ("feedback")), 20.0f);

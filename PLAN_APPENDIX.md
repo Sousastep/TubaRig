@@ -29,7 +29,7 @@ In catalogs, **◆** marks what the mini-rig builds (PLAN.md §4) and **★** ma
 
 **Requirements.** Adding, deleting, rewiring, swapping variants and loading presets all happen while audio runs, with no click, dropout or CPU spike. Reverb/delay tails ring out naturally when the block is swapped out or deleted. From the user's view a swap completes within one audio block; preparation happens before that.
 
-1. **Prepare off-thread.** RigCompiler instantiates new nodes, calls `prepare()`, preallocates delay lines and IR buffers on a worker thread, and copies matching parameter values (by role tag) from the outgoing variant.
+1. **Prepare off-thread.** RigCompiler instantiates new nodes, calls `prepare()`, preallocates delay lines and IR buffers on a worker thread, and applies the rig's parameter values. (A variant change writes the values it carries over by role tag into the rig: `edits::setVariant`.)
 2. **Publish.** The new RenderPlan contains both old and new nodes, with a **swap envelope** per affected slot. Published by atomic swap.
 3. **Run the outgoing block's `tailPolicy`:**
 

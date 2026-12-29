@@ -18,8 +18,8 @@ namespace tubarig
     Nodes whose id, type and variant are unchanged are reused, keeping their state (delay
     lines, filter memory); new nodes are created and prepared here. Parameter values from
     the description are written to every node; a parameter the description doesn't mention
-    takes the value of the parameter with the same role tag on the node it replaces (same
-    id and type, other variant), else its default.
+    takes its default, so a rig sounds the same however it was reached (a variant change
+    writes the values it carries over into the rig: edits::setVariant).
 
     Swaps (PLAN.md §6, PLAN_APPENDIX §A2): compared with the previous compile, a node that
     went away or was replaced becomes a Ghost that keeps sounding under its tail policy, and
@@ -47,10 +47,6 @@ public:
         std::vector<CompiledCord> cords;
         std::map<std::string, std::shared_ptr<CompensationDelay>> delays;  // by cord key
         std::vector<GhostPtr> ghosts;  // still sounding
-        /** The param values each node was compiled with, by id: what a variant swap's new node
-            takes by role (the old node's live value could be a binding's, written at any time:
-            replay must get the same, PLAN_CAPTURE 12b). */
-        std::map<std::string, std::vector<float>> values;
         bool hasPrevious = false;
         bool fades = true;  // false: every change swaps hard (swap-test reference)
 
@@ -60,7 +56,6 @@ public:
             cords.clear();
             delays.clear();
             ghosts.clear();
-            values.clear();
             hasPrevious = false;
         }
     };

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <set>
 
 namespace tubarig
@@ -565,8 +566,33 @@ void setVariant (RigModel& model, const std::string& id, const std::string& vari
         }
     }
 
-    auto tx = node.beginTransaction (&model.getUndoManager());
-    tx.setProperty (ids::variant, yup::String (variant));
+    // Values go across by role, written into the rig: left out, they'd be the new variant's own
+    // defaults, and the block would jump to them at the next recompile
+    const auto valueIn = [&node] (const char* id) -> std::optional<float>
+    {
+        const auto p = node.findChild ([id] (const yup::DataTree& c) { return c.getType() == ids::Param && c.getProperty (ids::id).toString() == yup::String (id); });
+        return p.isValid() ? std::optional<float> (static_cast<float> (static_cast<double> (p.getProperty (ids::value)))) : std::nullopt;
+    };
+    std::vector<std::pair<const char*, float>> carried;
+    if (previous != nullptr)
+        for (const auto& spec : next->params)
+        {
+            if (spec.role[0] == '\0' || valueIn (spec.id).has_value())
+                continue;
+            const auto from = std::find_if (previous->params.begin(), previous->params.end(), [&spec] (const ParamSpec& p) { return std::strcmp (p.role, spec.role) == 0; });
+            if (from == previous->params.end())
+                continue;
+            const float value = std::clamp (valueIn (from->id).value_or (from->def), spec.min, spec.max);
+            if (value != spec.def)
+                carried.emplace_back (spec.id, value);
+        }
+
+    {
+        auto tx = node.beginTransaction (&model.getUndoManager());
+        tx.setProperty (ids::variant, yup::String (variant));
+    }
+    for (const auto& [param, value] : carried)
+        model.setParam (yup::String (id), yup::String (param), value);
 }
 
 bool setName (RigModel& model, const std::string& id, const std::string& name)

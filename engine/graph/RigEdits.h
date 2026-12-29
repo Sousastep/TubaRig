@@ -101,7 +101,8 @@ bool compensates (const yup::DataTree& cord);
 void setFaded (RigModel& model, int cordIndex, bool on);
 bool isFaded (const yup::DataTree& cord);
 
-/** Variant dropdown: the compiler hot-swaps the block (PLAN.md §6). */
+/** Variant dropdown: the compiler hot-swaps the block (PLAN.md §6). Params with the same role tag
+    keep their values, written into the rig where they aren't the new variant's defaults. */
 void setVariant (RigModel& model, const std::string& id, const std::string& variant);
 
 /** The user's own name for a block ("Drum", "Bass line"): only a label, so the id, cords and

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "engine/bindings/BindingEdits.h"
 #include "engine/graph/LayoutModels.h"
+#include "engine/graph/RigDescription.h"
 #include "engine/graph/RigEdits.h"
 
 #include <gtest/gtest.h>
@@ -54,6 +55,25 @@ TEST (RigEdits, EditorOperations)
     EXPECT_TRUE (edits::canWire (m, "input", 0, "reverb", 0));
     EXPECT_FALSE (edits::connect (m, "reverb", 0, "delay", 0));  // would loop
     EXPECT_TRUE (edits::connect (m, "input", 0, "reverb", 0));   // parallel send
+
+    // A variant change keeps the values of the same role, written into the rig (Plate's own
+    // defaults too, where Freeverb's differ), in one undo step
+    const auto valueOf = [&] (const char* id)
+    {
+        for (const auto& n : RigDescription::fromModel (m).nodes)
+            for (const auto& [param, v] : n.params)
+                if (n.id == "reverb" && param == id)
+                    return v;
+        return -1.0f;
+    };
+    edits::setParam (m, r, "decay_s", 0.8f);
+    edits::setVariant (m, r, "Velvet");
+    EXPECT_FLOAT_EQ (valueOf ("decay_s"), 0.8f);
+    EXPECT_FLOAT_EQ (valueOf ("predelay_ms"), 20.0f);  // Plate's default; Velvet's is 10
+    EXPECT_FLOAT_EQ (valueOf ("mix"), -1.0f);          // the same default: not written
+    EXPECT_TRUE (m.getUndoManager().undo());
+    EXPECT_EQ (m.findNode ("reverb").getProperty (ids::variant).toString(), "Plate");
+    EXPECT_FLOAT_EQ (valueOf ("predelay_ms"), -1.0f);
 
     edits::setVariant (m, r, "Freeverb");
     EXPECT_EQ (m.findNode ("reverb").getProperty (ids::variant).toString(), "Freeverb");

@@ -307,17 +307,21 @@ TEST (DryWet, VariantSwapsKeepSendAndDryThru)
 {
     Engine engine;
     engine.prepare (48000.0, 64);
-    const auto rig = [] (const char* type, const char* variant, std::vector<std::pair<std::string, float>> params)
+    const auto rig = [] (RigModel& model, const char* type, const char* variant)
     {
-        RigDescription d;
-        d.nodes = { { "in", "Input", "", {} }, { "fx", type, variant, std::move (params) }, { "out", "Output", "", {} } };
-        d.cords = { { "in", "fx", 0, 0 }, { "fx", "out", 0, 0 }, { "fx", "out", 1, 0 } };
-        return d;
+        edits::addBlock (model, "Input", {}, 0, 0);
+        const auto id = edits::addBlock (model, type, variant, 0, 0);
+        edits::addBlock (model, "Output", {}, 0, 0);
+        edits::connect (model, "input", 0, id, 0);
+        edits::connect (model, id, 0, "output", 0);
+        edits::connect (model, id, 1, "output", 0);
+        return id;
     };
+    std::string fx;
     const auto valueOf = [&] (const char* id)
     {
         for (const auto& n : engine.getNodes())
-            if (n.id == "fx")
+            if (n.id == fx)
                 return n.node->getParam (n.node->findParam (id));
         return 999.0f;
     };
@@ -326,20 +330,28 @@ TEST (DryWet, VariantSwapsKeepSendAndDryThru)
     const float* ins[1] = { in };
     float* outs[2] = { l, r };
 
-    ASSERT_EQ (engine.setRigNow (rig ("Delay", "Digital", { { "delay_send", -18.0f } })), "");
+    RigModel delays;
+    fx = rig (delays, "Delay", "Digital");
+    edits::setParam (delays, fx, "delay_send", -18.0f);
+    ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (delays)), "");
     engine.process (ins, 1, outs, 2, 64);
     for (const char* v : { "Dub", "BBD", "Reverse", "Freq-shift spiral", "Digital" })
     {
-        ASSERT_EQ (engine.setRigNow (rig ("Delay", v, {})), "");
+        edits::setVariant (delays, fx, v);
+        ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (delays)), "");
         engine.process (ins, 1, outs, 2, 64);
         EXPECT_FLOAT_EQ (valueOf ("delay_send"), -18.0f) << v;
     }
 
-    ASSERT_EQ (engine.setRigNow (rig ("Octaver", "Sub", { { "dry_db", -12.0f } })), "");
+    RigModel octaverRig;
+    fx = rig (octaverRig, "Octaver", "Sub");
+    edits::setParam (octaverRig, fx, "dry_db", -12.0f);
+    ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (octaverRig)), "");
     engine.process (ins, 1, outs, 2, 64);
     for (const char* v : { "Octave-up fuzz", "Sideband growl", "Sub" })
     {
-        ASSERT_EQ (engine.setRigNow (rig ("Octaver", v, {})), "");
+        edits::setVariant (octaverRig, fx, v);
+        ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (octaverRig)), "");
         engine.process (ins, 1, outs, 2, 64);
         EXPECT_FLOAT_EQ (valueOf ("dry_db"), -12.0f) << v;
     }
