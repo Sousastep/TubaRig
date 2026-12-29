@@ -1721,6 +1721,8 @@ private:
         if (const bool powered = audio.getEngine().isPowered(); powered != wasPowered)
         {
             wasPowered = powered;
+            updatePowerButton();  // the Takes window's Play turns the power on
+            repaint();
             if (! powered)
                 midi.releaseAllNotes();  // the bindings stop: nothing would end the notes
         }

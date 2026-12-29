@@ -612,7 +612,13 @@ public:
             repaint();
             return;
         }
+        // Power off: Play turns it on (and off again when the take can't be replayed)
+        const bool wasOff = ! engine.isPowered();
+        if (wasOff)
+            engine.setPower (true);
         startPass();
+        if (wasOff && ! isReplaying())
+            engine.setPower (false);
     }
 
     /** Starts the replay (or a loop's next pass): the take's bypass and variant switches as they

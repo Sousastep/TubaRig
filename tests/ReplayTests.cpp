@@ -517,6 +517,34 @@ TEST (LiveReplay, RegionStartFoldsTheTakesSwitches)
     EXPECT_EQ (param (node (model), "trim_out"), -3.0f);
 }
 
+// The Takes window's Play with the power off: refused as it is, exact once the power is turned on
+// just before it.
+TEST (LiveReplay, PlaysExactlyRightAfterPowerOn)
+{
+    TempDir tmp;
+    Performance p (48000.0, 64);
+    RumbleQueue rumble;
+    int rumbled = 0;
+    const auto take = recordTake (p, tmp, 64, rumble, rumbled);
+    ASSERT_NE (take, nullptr);
+    p.engine.setPower (false);
+    ASSERT_TRUE (RigModel::fromJsonString (yup::String (take->rigJson), p.model).wasOk());
+    p.engine.setRig (RigDescription::fromModel (p.model));
+    EXPECT_NE (p.engine.startReplay (take, {}), "");
+    EXPECT_FALSE (p.engine.isReplaying());
+
+    EXPECT_EQ (p.engine.setPower (true), "");
+    ASSERT_EQ (p.engine.startReplay (take, {}), "");
+    Device device;
+    device.play (p, { 64 }, 1000000);
+    const auto status = p.engine.getReplayStatus();
+    EXPECT_TRUE (status.finished);
+    EXPECT_EQ (status.verified, take->control.callbacks.size());
+    EXPECT_EQ (status.diverged, 0u) << capture::describeStatus (status);
+    p.engine.stopReplay();
+    EXPECT_TRUE (p.engine.isPowered());
+}
+
 // Stopping a replay clears what the take left ringing (loops, tails), whether it was stopped on
 // the way or had reached its end: the engine is live again, and silent until something is played.
 TEST (LiveReplay, StoppingClearsWhatTheTakeLeftRinging)
