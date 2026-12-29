@@ -53,7 +53,8 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
   `compensate` flag: off, no delay and the target doesn't wait for them.
 - A new mod destination: mod inlets after the audio ones, a bipolar `mod_depth`-role param,
   clamp what it reads (fan-in can sum above 1).
-- Variant swaps copy params by role tag within a family, whatever the units (a copy clamps).
+- Variant swaps copy params by role tag within a family, whatever the units (a copy clamps):
+  `edits::setVariant` writes them into the rig. The compiler copies nothing.
 - Integer params (choices, counts) aren't smoothed: changing one while playing can step.
 - Every param read by a binding or the inspector is read once per device block.
 - Outside the engine (`noTempo`) and while stopped, `beatsPerSample` is 0: use
@@ -632,3 +633,19 @@ Start of rebuilding SousaFX's bindings and effects from `~/Documents/SousaFX-rnb
 - `getLoopLevel()` is for the audio thread only. A new Delay variant must be a `DelaySource` (an `EchoBlock` gets it by calling `loopGainNow`).
 - Kill counts as empty at once; a delay bypassed until its tail is over reads 0.
 - Don't run two `just` gates that configure at the same time: one fails in CMake.
+
+## Variant swaps no longer jump at the next recompile — 2026-12-28
+
+The noise at 3:17.5 of the take `2026-12-28 21-23-40`: not the Delays (their outputs are clean there) but the solo Reverb after them.
+
+**Built.** A Graph Action changed that Reverb from Velvet to Cloud at 3:15.8. The compiler gave Cloud the Decay (2 s), Predelay (10 ms) and Damping of Velvet, but nothing wrote them into the rig, so the next recompile (the solo Chorus changing variant at 3:17.5) set them to Cloud's defaults (12 s, 40 ms, 6 kHz) at once: a click and a gliding predelay. Now `edits::setVariant` writes the values it carries into the rig, in the same undo step, and the compiler's own copy is gone: a param the rig doesn't mention is always its default.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `Swap.ARecompileAfterAVariantSwapChangesNothing`. The take replayed with the fix is identical up to that callback, and the click is gone. Not tried live.
+
+**Try.** Hold a loop with the solo delay, change the solo Reverb's variant, then the Chorus's: the reverb stays as it was.
+
+**Gotchas.**
+- Takes recorded before this replay differently from the first recompile after a variant swap.
+- A block swapped before this fix has lost its carried values: its Decay and so on are the variant's defaults.
+- Loading a preset no longer hands values from the old rig's block of the same id to the new one.
+- This rig in the Debug app needs 88 % of the CPU time available at 512 samples (some callbacks over 100 %), 10 % in Release. Such dropouts aren't in a take's heard.wav: play with `just run-release`.
