@@ -47,7 +47,7 @@ and uses crisp geometry and strokes to distinguish roles and crossings.
 | --- | --- | --- |
 | **PD** | `pd` | Classic flat straight-line patching. Zero extra canvas overhead. |
 | **Drafting** | `drafting` | Architectural/schematic look with crisp ground, chamfered corners and port tabs, and local crossing arcs/breaks for dense patches. |
-| **Underpass** | `underpass` | Raised bevelled faceplates, subtle directional contact/cast shadows, machined socket collars, symmetric pass-under cable fades with entry/exit plug sleeves, and lifted traced paths. |
+| **Underpass** | `underpass` | Raised bevelled faceplates, subtle directional contact/cast shadows, machined socket collars, and right-angle cables (`StreetRouter`): each keeps a lane of its own, hops over the ones it crosses on a small bridge, and splits at a dot. They go round boxes, or fade under them; traced paths are lifted. |
 | **Cut Paper** | `cut-paper` | Collaged cardstock with distinct silhouettes per block role (`processor`, `source`, `target`, `modulator`, `io`), notched slot ports, diamond mod punches, and layered elevation. |
 | **Night Garden** | `night-garden` | Botanical herbarium: daylight ink-on-vellum in Light mode, restrained nocturnal accents in Dark mode, asymmetric specimen labels, bud/seed sockets, and smoothstep tapered stems. |
 | **Loom** | `loom` | Routed woven ribbons that bundle cords leaving shared outlets into parallel multi-strand tracks with mitred doubled rails, local crossing breaks, and perpendicular latency ticks. |
@@ -236,6 +236,10 @@ and continuous zoom sweeps.
   `CordRouteProvider` and return it from `routeProvider()`. For ordered bundles, `LoomRouter` takes a
   `Style` (lane pitch, bend sizes, smooth or straight): the living biomes' are in `bundles::`, and
   `LivingBiome::buildTrunk` draws what holds a bundle together.
+  `StreetRouter` (Underpass) gives right-angle routes: the cables of one outlet form a tree, those of
+  different outlets keep a lane apart (`pitch`), and a corner without a tangent is a junction. The
+  bridges are only drawn (`UnderpassBiome::layStreets`): clicks follow the flat street. The idea
+  comes from [Hydridae](https://github.com/decaprox/hydridae-neo) (MIT, Nikolay Golikov); no code was copied.
 - If the biome uses thicker borders, taller/wider boxes, outer stamp bleed, or custom typography
   (like Mecha HUD, Cyberdeck, and Callout), override `boxMetrics()` (`BoxMetrics`) and
   `boxTypography()` (`BoxTypography`) on `CanvasBiome`. `Canvas` resolves system fonts with theme

@@ -801,3 +801,19 @@ From a day of mixing through `tubarig-mcp`: most of the extra work was finding l
 - In a biome with bundle outlines the inset is about the corner radius plus half the bed.
 - Callout's YUI drawing gets `portInset` from the app; `black_tide.yui` and `ion_kiln.yui` repeat the number for the tool sheet only (the app draws those ports natively).
 - To inset another biome whose YUI face stamps its ports (Drafting, Loom, Mecha HUD ...), change its `.yui` and native port code too: they assume 4.5.
+
+## Underpass: right-angle cables with overpasses — 2026-12-30
+
+After the graph drawing of Hydridae (MIT; the idea, no code), which the human found neat.
+
+**Built.** `app/canvas/StreetRouter`: Underpass's cables run down, along and down, like streets. The cables of one outlet are a tree that splits at dots; those of different outlets keep a lane (8 u) apart. They go round boxes when the way is short, else under them. Where two cross, the level one hops over on a small raised bridge with a shadow, and the upright one fades out under it. The drag preview and clicks use the same routes. Zoomed out below 0.75 there are plain gaps instead of bridges.
+
+**Checked.** `just build`, `just yui-verify`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); canvas-fps passes. New: `tests/StreetRouterTests.cpp` (no two outlets' cables on top of each other in the dense patches; 3 pairs in 1080 random cables; dragging matches a rebuild; the preview is what wiring gives). Seen in captures: dark, light, High Contrast, Visuals, the Gallery, the native fallback. Debug paint, Rig20 / Dense Rig / Bindings / Visuals: `1.7 / 4.5 / 7.3 / 3.9 ms`, all 60 fps, zoom sweep too. Not tried by hand.
+
+**Try.** Underpass with your own rig, zoomed to about 1.5. Drag a box: its cables find new streets. Select a box: its cables lie on top of everything.
+
+**Gotchas.**
+- Every move routes all cables again, so a cable elsewhere can change lanes during a drag. On the 64-box Bindings that takes 18 ms per step in Debug (1.4 ms optimised); play with `just run-release`.
+- Clicks follow the flat street, not the raised bridge (3.5 u higher).
+- A corner without a tangent in a route is a junction and gets a dot; a new corner that isn't one needs tangents.
+- A dot also marks cables from different outlets joining on the way into one inlet.

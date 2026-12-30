@@ -3,6 +3,7 @@
 #include "BiomePaint.h"
 #include "Canvas.h"
 #include "DraftingBiome.h"
+#include "RoutePaint.h"
 #include "app/ui/Theme.h"
 
 #include <algorithm>
@@ -57,6 +58,194 @@ void UnderpassBiome::paintSurface (const BiomeFrame& f, const CanvasViewport&) c
 }
 
 //==============================================================================
+void UnderpassBiome::layStreets (const BiomeFrame& f, const CordGeometry& geo) const
+{
+    const auto& runs = geo.runs();
+    const auto& wires = geo.cords();
+    const float z = f.zoom;
+    // At overview a bridge would be a pixel high: the lower cable just stops short
+    const float height = z < 0.75f ? 0.0f : bridgeHeight;
+
+    streets.resize (pass.count);
+    for (auto& street : streets)
+    {
+        street.bridges.clear();
+        street.cuts.clear();
+        street.nodes.clear();
+        street.junctions.clear();
+    }
+
+    // Every crossing once. The more level cable goes over; two as steep keep the paint order.
+    for (std::size_t i = 0; i < pass.count; ++i)
+        for (const auto& cross : runs[i].crossings)
+        {
+            const auto j = cross.other;
+            if (j <= i || j >= pass.count)
+                continue;
+            const auto *ri = geo.route (static_cast<int> (i)), *rj = geo.route (static_cast<int> (j));
+            if (ri == nullptr || rj == nullptr)
+                continue;
+            const float di = cross.t * ri->length, dj = cross.otherT * rj->length;
+            const auto ki = routeSegmentAt (*ri, di), kj = routeSegmentAt (*rj, dj);
+            // Cables of one outlet or inlet meet at a junction, where they join
+            const bool kin = (wires[i].from == wires[j].from && wires[i].fromPort == wires[j].fromPort)
+                          || (wires[i].to == wires[j].to && wires[i].toPort == wires[j].toPort);
+            const auto atCorner = [] (const CordRoute& r, std::size_t k, float d)
+            { return std::min (d - r.points[k].distance, r.points[k + 1].distance - d) < 0.75f; };
+            if (kin && (atCorner (*ri, ki, di) || atCorner (*rj, kj, dj)))
+                continue;
+            const auto levelness = [] (const CordRoute& r, std::size_t k)
+            {
+                const auto p = r.points[k].position, q = r.points[k + 1].position;
+                return std::abs (q.x - p.x) / (r.points[k + 1].distance - r.points[k].distance);
+            };
+            const float li = levelness (*ri, ki), lj = levelness (*rj, kj);
+            const bool over = std::abs (li - lj) > 0.1f ? li > lj : pass.rank (geo, i) > pass.rank (geo, j);
+            const auto upper = over ? i : j, lower = over ? j : i;
+            const auto& ru = over ? *ri : *rj;
+            const auto ku = over ? ki : kj;
+            const float du = over ? di : dj, dl = over ? dj : di;
+
+            // The bridge: up, level across, down; all of it on the straight piece
+            const float across = (0.5f * pass.env[lower] + 1.0f) / z, reach = across + bridgeRamp;
+            const float room = std::min (du - ru.points[ku].distance, ru.points[ku + 1].distance - du);
+            const float up = height * std::clamp ((room - across) / bridgeRamp, 0.0f, 1.0f) * (std::max (li, lj) > 0.99f ? 1.0f : 0.0f);
+            if (up > 0.0f)
+                streets[upper].bridges.push_back ({ du - std::min (room, reach), du + std::min (room, reach), up });
+            streets[lower].cuts.push_back ({ dl, upper, up, cross.sinAngle });
+        }
+
+    for (std::size_t i = 0; i < pass.count; ++i)
+    {
+        const auto* r = geo.route (static_cast<int> (i));
+        if (r == nullptr || r->points.size() < 2)
+            continue;
+        auto& street = streets[i];
+        // Bridges that meet become one, over all they cross
+        auto& bridges = street.bridges;
+        std::sort (bridges.begin(), bridges.end(), [] (const Bridge& p, const Bridge& q) { return p.from < q.from; });
+        std::size_t n = 0;
+        for (const auto& b : bridges)
+        {
+            if (n > 0 && b.from < bridges[n - 1].to + 1.0f)
+            {
+                bridges[n - 1].to = std::max (bridges[n - 1].to, b.to);
+                bridges[n - 1].height = std::min (bridges[n - 1].height, b.height);
+            }
+            else
+                bridges[n++] = b;
+        }
+        bridges.resize (n);
+
+        // The centre line in screen px: bends and ramps finely enough for the zoom
+        const int steps = std::clamp (static_cast<int> (std::ceil (2.5f * z)), 3, 10);
+        const auto lift = [&] (float d)
+        {
+            for (const auto& b : bridges)
+                if (d > b.from && d < b.to)
+                {
+                    const float t = std::clamp (std::min (d - b.from, b.to - d) / std::min (bridgeRamp, 0.5f * (b.to - b.from)), 0.0f, 1.0f);
+                    return b.height * t * t * (3.0f - 2.0f * t);
+                }
+            return 0.0f;
+        };
+        const auto add = [&] (float d, CordPoint p) { street.nodes.push_back ({ d, f.project ({ p.x, p.y - lift (d) }) }); };
+        std::size_t b = 0;
+        add (0.0f, r->points.front().position);
+        for (std::size_t k = 0; k + 1 < r->points.size(); ++k)
+        {
+            const float d0 = r->points[k].distance, d1 = r->points[k + 1].distance;
+            const auto curve = routeCurve (*r, k);
+            if (! curve.isStraight (0.001f))
+                for (int m = 1; m < steps; ++m)
+                {
+                    const float t = static_cast<float> (m) / static_cast<float> (steps);
+                    add (std::lerp (d0, d1, t), curve.at (t));
+                }
+            for (; b < bridges.size() && bridges[b].from < d1; ++b)
+            {
+                const auto& bridge = bridges[b];
+                const float ramp = std::min (bridgeRamp, 0.5f * (bridge.to - bridge.from));
+                const auto at = [&] (float d) { add (d, RouteCurve::mix (curve.a, curve.b, (d - d0) / (d1 - d0))); };
+                for (int m = 0; m <= steps; ++m)
+                    at (bridge.from + ramp * static_cast<float> (m) / static_cast<float> (steps));
+                for (int m = 0; m <= steps; ++m)
+                    at (bridge.to - ramp + ramp * static_cast<float> (m) / static_cast<float> (steps));
+            }
+            add (d1, r->points[k + 1].position);
+            // A corner without a tangent: the outlet's (or inlet's) cables part (or meet) here
+            if (k + 2 < r->points.size() && r->points[k + 1].tangent.x == 0.0f && r->points[k + 1].tangent.y == 0.0f)
+                street.junctions.push_back (d1);
+        }
+    }
+}
+
+void UnderpassBiome::Street::run (yup::Path& p, float from, float to, float rail, const float* pattern, int count, float z) const
+{
+    if (nodes.size() < 2 || to <= from)
+        return;
+    const auto after = [&] (float d)
+    {
+        const auto it = std::upper_bound (nodes.begin(), nodes.end(), d, [] (float v, const Node& n) { return v < n.d; });
+        return std::clamp<std::size_t> (static_cast<std::size_t> (it - nodes.begin()), 1, nodes.size() - 1);
+    };
+    const auto normalOf = [&] (std::size_t k)  // of the piece that ends at node k
+    {
+        const auto d = nodes[k].at - nodes[k - 1].at;
+        const float len = std::hypot (d.getX(), d.getY());
+        return len > 0.0f ? yup::Point<float> (-d.getY() / len, d.getX() / len) : yup::Point<float>();
+    };
+    const auto place = [&] (std::size_t k, float d)
+    {
+        const auto &a = nodes[k - 1], &b = nodes[k];
+        const float t = b.d > a.d ? std::clamp ((d - a.d) / (b.d - a.d), 0.0f, 1.0f) : 0.0f;
+        const auto at = a.at + (b.at - a.at) * t;
+        return rail == 0.0f ? at : at + normalOf (k) * rail;
+    };
+    const auto span = [&] (float d0, float d1)
+    {
+        auto k = after (d0);
+        p.moveTo (place (k, d0));
+        for (; k + 1 < nodes.size() && nodes[k].d < d1; ++k)
+        {
+            if (rail == 0.0f)
+                p.lineTo (nodes[k].at);
+            else
+            {
+                // Mitred, so both rails stay parallel round a corner
+                const auto m = normalOf (k), n = normalOf (k + 1);
+                const auto sum = m + n;
+                const float square = sum.getX() * sum.getX() + sum.getY() * sum.getY();
+                p.lineTo (nodes[k].at + (square > 0.5f ? sum * (2.0f * rail / square) : n * rail));
+            }
+        }
+        p.lineTo (place (k, d1));
+    };
+    if (count == 0)
+        return span (from, to);
+    float period = 0.0f;
+    for (int k = 0; k < count; ++k)
+        period += pattern[k] / z;
+    float m = std::fmod (from, period);
+    int k = 0;
+    while (m >= pattern[k] / z)
+    {
+        m -= pattern[k] / z;
+        k = (k + 1) % count;
+    }
+    for (float pos = from; pos < to;)
+    {
+        const float end = std::min (to, pos + pattern[k] / z - m);
+        if (k % 2 == 0)
+            span (pos, end);
+        if (! (end > pos))
+            break;
+        pos = end;
+        m = 0.0f;
+        k = (k + 1) % count;
+    }
+}
+
 void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, const CordFeedback& fb) const
 {
     auto& g = f.g;
@@ -64,29 +253,73 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
     const auto& wires = geo.cords();
     const float z = f.zoom, s = strokeScale (z);
     const float clearance = crossingClearance (z, f.highContrast);
-    const float liftedClearance = std::max (clearance, 2.0f);
-    // Shade bands where a cable dives under a face; a hard, clean interruption in High Contrast and
-    // at overview (it reads sharper there). Behind a face the cable is simply hidden (HC: a 2 px gap).
+    // Shade bands where a cable dives under a face or a bridge; a hard, clean interruption in High
+    // Contrast and at overview (it reads sharper there). Behind a face the cable is simply hidden.
     const bool shadeZoom = ! f.highContrast && z >= 0.75f;
     const float underPad = f.highContrast ? 2.0f : 0.75f;
     const auto& c = f.colors;
 
-    // audio < control < mod (CordGeometry's order), then whatever is selected, pointed or dropped
-    // on; each cord's width and crossing envelope once, for painting and clearance alike
+    segments = geo.routeSegmentCount();
+    crossings = geo.crossingCount();
+    rebuildMs = geo.lastRebuildMs();
+
     pass.prepare (geo, fb, s, Widths { audioWidth });
-    const std::size_t n = pass.count;
+    layStreets (f, geo);
+
+    // audio < control < mod (CordGeometry's order), then whatever is selected, pointed or dropped
+    // on. Faded ones first: a cable they share a street with is painted over them.
+    order.clear();
+    for (const bool faded : { true, false })
+        for (const auto i : pass.order)
+            if (pass.lifted[i] == 0 && wires[i].faded == faded)
+                order.push_back (i);
+    const auto plain = order.size();
+    for (const auto i : pass.order)
+        if (pass.lifted[i] != 0)
+            order.push_back (i);
+
+    // The bridges' shadows, down and to the right like the faces'
+    const auto paintShadows = [&]
+    {
+        if (! shadeZoom)
+            return;
+        strokes.clear();
+        for (const auto& street : streets)
+            for (const auto& b : street.bridges)
+            {
+                const auto at = [&] (float d)
+                {
+                    const auto it = std::lower_bound (street.nodes.begin(), street.nodes.end(), d, [] (const Street::Node& n, float v) { return n.d < v; });
+                    return it->at.getX();
+                };
+                const float y = std::lower_bound (street.nodes.begin(), street.nodes.end(), b.from, [] (const Street::Node& n, float v) { return n.d < v; })->at.getY();
+                const float x0 = at (b.from), x1 = at (b.to), in = x1 > x0 ? 2.0f * z : -2.0f * z;
+                strokes.moveTo (x0 + in + 0.75f * z, y + 1.25f * z);
+                strokes.lineTo (x1 - in + 0.75f * z, y + 1.25f * z);
+            }
+        if (strokes.isEmpty())
+            return;
+        g.setStrokeColor (yup::Color (0xff000000u).withAlpha (theme::mode() != theme::Mode::light ? 0.50f : 0.13f));
+        g.setStrokeWidth (audioWidth * s);
+        g.strokePath (strokes);
+    };
 
     g.setStrokeCap (yup::StrokeCap::Butt);
-    for (const auto i : pass.order)
+    g.setStrokeJoin (yup::StrokeJoin::Round);
+    for (std::size_t position = 0; position <= order.size(); ++position)
     {
+        if (position == plain)
+            paintShadows();
+        if (position == order.size())
+            break;
+        const auto i = order[position];
         const auto& run = runs[i];
         const auto& wire = wires[i];
-        const float len = run.length * z;
-        if (run.length <= 0.0f || len < 0.5f)
+        const auto& street = streets[i];
+        const auto* route = geo.route (static_cast<int> (i));
+        const float L = run.length, len = L * z;
+        if (route == nullptr || street.nodes.size() < 2 || len < 0.5f)
             continue;  // missing box, or both ports in one place
-        const auto a = f.project (run.a), b = f.project (run.b);
-        const auto u = (b - a) / len;
-        const yup::Point<float> normal (-u.getY(), u.getX());
 
         const bool selected = static_cast<int> (i) == fb.selected, traced = static_cast<int> (i) == fb.traced;
         const bool hovered = contains (fb.hoverCords, i), allowed = hovered && contains (fb.dropCords, i);
@@ -97,28 +330,41 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
                           : selected ? c.selection
                           : (wire.faded && ! traced ? c.faded : base);
 
-        // The latency ticks' footprint (PD's: min (16z, len/2) before the inlet) is kept whole
-        const auto ticks = ticksOf (len, z);
-
-        // 1. Where it runs between faces (occlusions only, merged), and the shade bands at each
-        //    end that meets a face: three bands over L = min (8s, run / 4), the same ramp diving
-        //    in and coming out. Runs under 8 px, lifted cords and HC / overview: no bands.
+        // 1. Where it shows: not behind faces, nor under the cables that cross over it (a lifted
+        //    cable lies on top of them). Every crossing is square, so a gap with butt ends is exact;
+        //    under a bridge the gap is up where the bridge is.
         hidden.clear();
         const float pad = underPad / len;
         for (const auto& o : run.occlusions)
             hidden.push_back ({ o.enter - pad, o.exit + pad });
-        CordGeometry::visibleSegments (hidden, runsUnder);  // merges `hidden` in place
+        if (! strong)
+            for (const auto& cut : street.cuts)
+            {
+                const float half = CordGeometry::halfGap (pass.env[cut.upper], env, clearance, 1.0f) / (z * std::max (cut.sinAngle, 0.5f));
+                const auto k = routeSegmentAt (*route, cut.d);
+                const bool downwards = route->points[k + 1].position.y > route->points[k].position.y;
+                const float d = cut.d + (downwards ? -cut.height : cut.height);
+                hidden.push_back ({ (d - half) / L, (d + half) / L });
+            }
+        CordGeometry::visibleSegments (hidden, visible);
+        if (visible.empty())
+            continue;
+
+        // 2. The shade at each end that meets a face or a bridge: three bands over L = min (8s, run / 4),
+        //    the same ramp diving in and coming out. Runs under 8 px, lifted cords and HC / overview: none.
         spans.clear();
-        for (const auto r : runsUnder)
+        for (const auto r : visible)
         {
-            const float r0 = r.enter * len, r1 = r.exit * len, lr = r1 - r0;
+            const float r0 = r.enter * L, r1 = r.exit * L, lr = r1 - r0;
             const bool fromFace = r.enter > eps, intoFace = r.exit < 1.0f - eps;
-            if (! shadeZoom || strong || lr < 8.0f || ! (fromFace || intoFace))
+            if (! shadeZoom || strong || lr * z < 8.0f || ! (fromFace || intoFace))
             {
                 spans.push_back ({ r0, r1, 0 });
                 continue;
             }
-            const float bandL = std::min (8.0f * s, 0.25f * lr), step = bandL / 3.0f;
+            // The shade never reaches round a bend: the cable goes under where it is straight
+            const auto &p0 = route->points[routeSegmentAt (*route, r0) + 1], &p1 = route->points[routeSegmentAt (*route, r1)];
+            const float bandL = std::min ({ 8.0f * s / z, 0.25f * lr, fromFace ? p0.distance - r0 : lr, intoFace ? r1 - p1.distance : lr }), step = bandL / 3.0f;
             float p = r0;
             if (fromFace)
                 for (int j = 0; j < 3; ++j, p += step)
@@ -130,158 +376,107 @@ void UnderpassBiome::paintCords (const BiomeFrame& f, const CordGeometry& geo, c
                     spans.push_back ({ q + static_cast<float> (j) * step, q + static_cast<float> (j + 1) * step, j + 1 });
         }
 
-        // 2. Under every cord painted above, the cable is clipped along that cord (a cut parallel
-        //    to it); the bands run on through the crossing. Markers keep the old gaps (`visible`) so
-        //    they never land on a crossing. Over a lower cord's latency ticks there is no cut: this
-        //    cord is cased locally instead.
-        casings.clear();
-        clip.clear();
-        for (const auto& cross : run.crossings)
+        // 3. A lifted cord: a 2 px paper casing first, so it reads above whatever it meets
+        if (strong)
         {
-            if (cross.other >= n || runs[cross.other].length <= 0.0f)
-                continue;
-            if (pass.rank (geo, cross.other) < pass.rank (geo, i))
-            {
-                if (! strong && crossesTicks (geo, i, cross, z))
-                {
-                    const float half = std::min ((0.5f * pass.env[cross.other] + clearance) / std::max (std::abs (cross.sinAngle), 0.25f), 10.0f) / len;
-                    casings.push_back ({ cross.t - half, cross.t + half });
-                }
-                continue;
-            }
-            if (wire.uncompensated && cross.t >= ticks.lo && cross.t <= ticks.hi)
-                continue;  // the cord above is cased over the ticks instead
-            const bool upperLifted = pass.lifted[cross.other] != 0;
-            const float cutClearance = upperLifted ? liftedClearance : clearance;
-            const float half = CordGeometry::halfGap (pass.env[cross.other], env, cutClearance, cross.sinAngle) / len;
-            hidden.push_back ({ cross.t - half, cross.t + half });
-            addUpperCrossingCutout (f, geo, cross.other, cross.otherT, pass.env[cross.other], env, cutClearance, cross.sinAngle, false, clip.cutouts);
-        }
-        CordGeometry::visibleSegments (hidden, visible);
-        const auto& drawn = runsUnder;  // the strokes: box occlusions only
-        if (drawn.empty())
-            continue;
-        buildCrossingMasks (crossingClipArea (f, geo, i), clip.cutouts, clip.masks);
-
-        {
-            const ScopedCrossingClip clipped (g, clip.masks);
-
-            // 3. A lifted cord: a 2 px paper casing first, so it reads above whatever it meets
-            if (strong)
-            {
-                strokes.clear();
-                for (const auto v : drawn)
-                    addRun (strokes, a, u, v.enter * len, v.exit * len, nullptr, 0);
-                g.setStrokeColor (c.paper);
-                g.setStrokeWidth (env + 2.0f * liftedClearance);
-                g.strokePath (strokes);
-            }
-            else if (! casings.empty())
-            {
-                strokes.clear();
-                for (const auto k : casings)
-                    for (const auto v : drawn)
-                        addRun (strokes, a, u, std::max (k.enter, v.enter) * len, std::min (k.exit, v.exit) * len, nullptr, 0);
-                g.setStrokeColor (c.paper);
-                g.setStrokeWidth (env + 2.0f * clearance);
-                g.strokePath (strokes);
-            }
-
-            // 4. The cable, one path per shade level, dashes in phase with the outlet across every gap
-            float pattern[4];
-            const int count = patternOf (wire.style, s, f.nonColor, pattern);
-            for (auto& p : levels)
-                p.clear();
-            std::size_t k = 0;
-            for (const auto v : drawn)
-            {
-                const float v0 = v.enter * len, v1 = v.exit * len;
-                while (k < spans.size() && spans[k].to <= v0)
-                    ++k;
-                for (std::size_t m = k; m < spans.size() && spans[m].from < v1; ++m)
-                {
-                    const float from = std::max (v0, spans[m].from), to = std::min (v1, spans[m].to);
-                    auto& path = levels[static_cast<std::size_t> (spans[m].level)];
-                    if (wire.style == Style::doubled)
-                    {
-                        const auto rail = normal * (1.5f * s);
-                        addRun (path, a + rail, u, from, to, nullptr, 0);
-                        addRun (path, a - rail, u, from, to, nullptr, 0);
-                    }
-                    else
-                    {
-                        addRun (path, a, u, from, to, pattern, count);
-                    }
-                }
-            }
-            g.setStrokeWidth (width);
-            for (std::size_t level = 0; level < levels.size(); ++level)
-            {
-                if (levels[level].isEmpty())
-                    continue;
-                g.setStrokeColor (level == 0 ? colour : mix (colour, c.paper, 1.0f - bandBrightness (3 - static_cast<int> (level))));
-                g.strokePath (levels[level]);
-            }
-
-            // 5. Plug sleeves, only where the cord really ends on a port (not where it passes under a
-            //    face): a brighter, wider solid sleeve along its first and last min (6s, len / 5) px
-            const bool atOutlet = drawn.front().enter <= eps, atInlet = drawn.back().exit >= 1.0f - eps;
-            if (atOutlet || atInlet)
-            {
-                const float sleeve = std::min (6.0f * s, 0.2f * len);
-                strokes.clear();
-                for (const auto v : drawn)
-                {
-                    const float v0 = v.enter * len, v1 = v.exit * len;
-                    if (atOutlet)
-                        addRun (strokes, a, u, v0, std::min (v1, sleeve), nullptr, 0);
-                    if (atInlet)
-                        addRun (strokes, a, u, std::max (v0, len - sleeve), v1, nullptr, 0);
-                }
-                if (! strokes.isEmpty())
-                {
-                    g.setStrokeColor (strong ? colour : (wire.style == Style::mod ? c.mod : c.socket));
-                    g.setStrokeWidth (env + 1.25f * s);
-                    g.strokePath (strokes);
-                }
-            }
+            strokes.clear();
+            for (const auto v : visible)
+                street.run (strokes, v.enter * L, v.exit * L, 0.0f, nullptr, 0, z);
+            g.setStrokeColor (c.paper);
+            g.setStrokeWidth (env + 2.0f * std::max (clearance, 2.0f));
+            g.strokePath (strokes);
         }
 
-        // Latency compensation off: PD's two ticks across the cord before the inlet
+        // 4. The cable, one path per shade level, dashes in phase with the outlet across every gap
+        float pattern[4];
+        const int count = patternOf (wire.style, s, f.nonColor, pattern);
+        for (auto& p : levels)
+            p.clear();
+        for (const auto& span : spans)
+        {
+            auto& path = levels[static_cast<std::size_t> (span.level)];
+            if (wire.style == Style::doubled)
+            {
+                street.run (path, span.from, span.to, 1.5f * s, nullptr, 0, z);
+                street.run (path, span.from, span.to, -1.5f * s, nullptr, 0, z);
+            }
+            else
+                street.run (path, span.from, span.to, 0.0f, pattern, count, z);
+        }
+        g.setStrokeWidth (width);
+        for (std::size_t level = 0; level < levels.size(); ++level)
+        {
+            if (levels[level].isEmpty())
+                continue;
+            g.setStrokeColor (level == 0 ? colour : mix (colour, c.paper, 1.0f - bandBrightness (3 - static_cast<int> (level))));
+            g.strokePath (levels[level]);
+        }
+
+        // 5. Junctions: a dot where the cables of one outlet part, or those of one inlet meet. Without
+        //    one, two cables only cross.
+        if (! street.junctions.empty())
+        {
+            const float r = 0.5f * env + (z < 0.75f ? 0.75f : 1.25f) * s;
+            // On a street that isn't faded, a faded cable's junction isn't either
+            const bool bright = ! strong && wire.faded && std::any_of (wires.begin(), wires.end(), [&] (const CordGeometry::Cord& other)
+            {
+                return ! other.faded && ((other.from == wire.from && other.fromPort == wire.fromPort) || (other.to == wire.to && other.toPort == wire.toPort));
+            });
+            g.setFillColor (bright ? base : colour);
+            for (const float d : street.junctions)
+                if (visibleAt (visible, d / L))
+                {
+                    const auto at = f.project (geo.sampleAtDistance (static_cast<int> (i), d).position);
+                    g.fillEllipse (at.getX() - r, at.getY() - r, 2.0f * r, 2.0f * r);
+                }
+        }
+
+        // 6. Plug sleeves, only where the cord really ends on a port (not where it passes under a
+        //    face): a brighter, wider solid sleeve along its first and last min (6s, len / 5) px
+        const bool atOutlet = visible.front().enter <= eps, atInlet = visible.back().exit >= 1.0f - eps;
+        if (atOutlet || atInlet)
+        {
+            // never round the first or last bend
+            const auto& pts = route->points;
+            const float straight = pts.size() > 2 ? std::min (pts[1].distance, L - pts[pts.size() - 2].distance) : L;
+            const float sleeve = std::min ({ 6.0f * s / z, 0.2f * L, 4.0f, std::max (3.0f, straight) });
+            strokes.clear();
+            if (atOutlet)
+                street.run (strokes, 0.0f, std::min (visible.front().exit * L, sleeve), 0.0f, nullptr, 0, z);
+            if (atInlet)
+                street.run (strokes, std::max (visible.back().enter * L, L - sleeve), L, 0.0f, nullptr, 0, z);
+            g.setStrokeColor (strong ? colour : (wire.style == Style::mod ? c.mod : c.socket));
+            g.setStrokeWidth (env + 1.25f * s);
+            g.strokePath (strokes);
+        }
+
+        // Latency compensation off: PD's two ticks across the cord before the inlet, on the last
+        // straight piece with room for both
         if (wire.uncompensated)
         {
+            const auto ticks = ticksOf (len, z);
             g.setStrokeColor (colour);
             g.setStrokeWidth (std::max (1.0f, s));
+            float centre = len - ticks.back;
+            const float room = ticks.gap + z;
+            const auto& pts = route->points;
+            for (std::size_t k = pts.size() - 1; k > 0; --k)
+                if (const float lo = pts[k - 1].distance * z, hi = pts[k].distance * z; hi - lo >= 2.0f * room && lo + room <= len - ticks.back)
+                {
+                    centre = std::min (centre, hi - room);
+                    break;
+                }
             for (const float t : { -ticks.gap, ticks.gap })
             {
-                const auto centre = b - u * (ticks.back + t);
-                g.strokeLine (centre + normal * ticks.half, centre - normal * ticks.half);
+                const auto p = placeOn (f, geo, i, centre - t);
+                g.strokeLine (p.at + p.normal * ticks.half, p.at - p.normal * ticks.half);
             }
         }
 
-        // Faded, without colour: a small hollow marker across long runs
-        const float r = 2.5f * s;
-        if (wire.faded && ! strong && f.nonColor && len > 120.0f)
-            if (const auto at = nearestVisible (visible, len, 0.5f * len, 2.0f * r + 4.0f, r + 2.0f))
-            {
-                const auto mid = a + u * *at;
-                g.setFillColor (c.paper);
-                g.fillEllipse (mid.getX() - r, mid.getY() - r, 2.0f * r, 2.0f * r);
-                g.setStrokeColor (colour);
-                g.setStrokeWidth (1.0f);
-                g.strokeEllipse (mid.getX() - r, mid.getY() - r, 2.0f * r, 2.0f * r);
-            }
-
-        // A box dragged over it: a check where the drop inserts, a cross where it can't, on the
-        // visible stretch nearest the dragged box
-        if (hovered)
-            if (const auto at = nearestVisible (visible, len, dropTarget (fb, a, u, len), 4.0f, 5.0f * s))
-            {
-                g.setStrokeColor (colour);
-                g.setStrokeWidth (1.5f);
-                paintCheck (g, a + u * *at + normal * (7.0f * s), 3.5f * s, allowed);
-            }
+        // The faded marker (without colour), and where a dragged box would go in
+        paintRouteMarkers (f, geo, fb, i, *route, visible, len, s, colour, wire.faded && ! strong && f.nonColor, hovered, allowed);
     }
+    g.setStrokeJoin (yup::StrokeJoin::Miter);
 }
 
 //==============================================================================
@@ -487,90 +682,19 @@ void UnderpassBiome::paintOverlayFeedback (const BiomeFrame& f, const OverlaySta
 {
     auto& g = f.g;
     const auto& c = f.colors;
-    const float z = f.zoom, s = strokeScale (z);
+    const float z = f.zoom;
 
     // The traced cord's two ends: a bright rim around each socket and a second, outer outline
-    if (o.tracedEnds.has_value())
+    paintOverlay (f, o, font, Canvas::fontHeight, std::min (1.5f * z, cornerRadius (z)), [&] (yup::Point<float> p)
     {
-        for (const auto p : { o.tracedEnds->from, o.tracedEnds->to })
-        {
-            const auto collar = collarOf (p, z, 1.0e6f, 0.0f).enlarged (1.5f);
-            g.setStrokeColor (c.selection);
-            g.setStrokeWidth (1.5f);
-            g.strokeRoundedRect (collar, 2.0f);
-            g.setStrokeColor (f.highContrast ? c.focus : c.socket);
-            g.setStrokeWidth (1.0f);
-            g.strokeRoundedRect (collar.enlarged (2.25f), 3.0f);
-        }
-    }
-
-    if (o.hoverPort.has_value())
-    {
-        g.setFillColor (c.selection);
-        g.fillRoundedRect (portArea (o.hoverPort->center, o.hoverPort->isInput, z), 1.5f * z);
-    }
-
-    if (o.wire.has_value())
-    {
-        if (o.wireSource.has_value())
-        {
-            g.setFillColor (c.selection);
-            g.fillRoundedRect (portArea (o.wireSource->center, o.wireSource->isInput, z), 1.5f * z);
-        }
-        g.setStrokeColor (c.ink);
-        g.setStrokeWidth (1.25f);
-        g.strokeLine (o.wire->from, o.wire->to);
-        if (o.wireTarget.has_value())
-        {
-            const auto area = portArea (o.wireTarget->center, o.wireTarget->isInput, z);
-            g.setFillColor (o.validTarget ? c.valid : c.error);
-            g.fillRoundedRect (area, 1.5f * z);
-            // Not only by colour: a check or a cross beside the port, away from the box
-            const float side = o.wireTarget->isInput ? -1.0f : 1.0f;
-            g.setStrokeColor (o.validTarget ? c.valid : c.error);
-            g.setStrokeWidth (1.5f);
-            paintCheck (g, { area.getRight() + 6.0f * s, o.wireTarget->center.getY() + side * 6.0f * s }, 3.5f * s, o.validTarget);
-        }
-    }
-
-    if (o.rubberBand.has_value())
-    {
-        const auto r = *o.rubberBand;
-        yup::Path p;
-        constexpr float on = 4.0f, off = 3.0f;
-        const auto edge = [&] (yup::Point<float> a, yup::Point<float> b)
-        {
-            const float len = a.distanceTo (b);
-            if (len > 0.0f)
-            {
-                const float pattern[] = { on, off };
-                addRun (p, a, (b - a) / len, 0.0f, len, pattern, 2);
-            }
-        };
-        edge (r.getTopLeft(), r.getTopRight());
-        edge (r.getTopRight(), r.getBottomRight());
-        edge (r.getBottomRight(), r.getBottomLeft());
-        edge (r.getBottomLeft(), r.getTopLeft());
+        const auto collar = collarOf (p, z, 1.0e6f, 0.0f).enlarged (1.5f);
         g.setStrokeColor (c.selection);
+        g.setStrokeWidth (1.5f);
+        g.strokeRoundedRect (collar, 2.0f);
+        g.setStrokeColor (f.highContrast ? c.focus : c.socket);
         g.setStrokeWidth (1.0f);
-        g.strokePath (p);
-    }
-
-    if (o.preview.has_value())
-    {
-        const auto r = *o.preview;
-        const float radius = cornerRadius (z);
-        g.setFillColor (c.face);
-        g.fillRoundedRect (r, radius);
-        g.setStrokeColor (c.faded);
-        g.setStrokeWidth (1.0f);
-        g.strokeRoundedRect (r.reduced (0.5f), std::max (0.0f, radius - 0.5f));
-        if (o.previewLabel != nullptr)
-        {
-            g.setFillColor (c.detail);
-            g.fillFittedText (*o.previewLabel, font.withHeight (Canvas::fontHeight * z), r.reduced (5.0f * z, 0.0f), yup::Justification::centerLeft);
-        }
-    }
+        g.strokeRoundedRect (collar.enlarged (2.25f), 3.0f);
+    });
 }
 
 yup::String UnderpassBiome::describe() const
@@ -581,7 +705,9 @@ yup::String UnderpassBiome::describe() const
          << " stamps: hits=" << yup::String (static_cast<yup::int64> (st.hits)) << " misses=" << yup::String (static_cast<yup::int64> (st.misses))
          << " entries=" << yup::String (static_cast<int> (st.entries)) << " mb=" << yup::String (static_cast<double> (st.bytes) / (1024.0 * 1024.0), 1)
          << " evicted=" << yup::String (static_cast<yup::int64> (st.evictions)) << " render=" << yup::String (st.renderMs, 1) << "ms"
-         << " native-faces=" << yup::String (static_cast<yup::int64> (nativeFaces));
+         << " native-faces=" << yup::String (static_cast<yup::int64> (nativeFaces))
+         << " segments=" << yup::String (static_cast<int> (segments)) << " crossings=" << yup::String (static_cast<int> (crossings))
+         << " rebuild=" << yup::String (rebuildMs, 2) << "ms";
     if (! faces->isReady())
         line << " (" << faces->getError() << ")";
     return line;
