@@ -20,6 +20,7 @@
 
 drawing CalloutFace {
     property z: number = 1;                     // screen px per canvas unit (the zoom bucket)
+    property portInset: number = 11;             // from the sides to the outer ports, canvas units
     property px: number = 0.5;                  // one physical pixel in screen px (1 / display scale)
     property selected: boolean = false;
     property error: boolean = false;
@@ -42,24 +43,26 @@ drawing CalloutFace {
     let s: max (1, z);
     let w: bounds.width;
     let h: bounds.height;
-    let span: w - 9 * z;
+    let inset: portInset * z;
+    let end: inset + 5.5 * z;                    // kept free at an occupied end
+    let span: w - 2 * inset;
     let headerH: 5 * z;
     let tabRise: 4 * z;
     let stepH: 2 * z;
 
-    // ==== Tab span calculation along the top edge: leave 10 u at each occupied end; shorten or
+    // ==== Tab span calculation along the top edge: leave `end` at each occupied end; shorten or
     //      split between jacks; fall back to an inset notch when no span is >= 10 u wide.
     let pitchIn: numInputs <= 1 ? w : span / (numInputs - 1.0);
     let gapW: numInputs == 0 ? (w - 8 * z)
-            : (numInputs == 1 ? (w - 14 * z)
-            : (numInputs == 2 ? (w - 20 * z)
+            : (numInputs == 1 ? (w - end - 4 * z)
+            : (numInputs == 2 ? (w - 2 * end)
             : (pitchIn - 11 * z)));
     let hasTab: gapW >= 10 * z;
     let splitTab: hasTab && numInputs >= 3 && (numInputs % 2 == 1);
     let singleTab: hasTab && ! splitTab;
 
     // Single tab (0, 1, 2, or even >= 4 inlets)
-    let cx1: numInputs == 1 ? (10 * z + w - 4 * z) * 0.5 : w * 0.5;
+    let cx1: numInputs == 1 ? (end + w - 4 * z) * 0.5 : w * 0.5;
     let land1: visuals ? 0 : min (3 * z, max (0, (gapW - 4 * z) * 0.5));
     let plat1: max (4 * z, min (16 * z, gapW - 2 * land1));
     let tL1: cx1 - plat1 * 0.5;
@@ -150,7 +153,7 @@ drawing CalloutFace {
            bounds: rect (tLB + notchInS, -tabRise + 1.5 * z, platS - 2 * notchInS, notchH);
            fill: palette.detail; }
     // Inset notch fallback when ports crowd the entire top edge
-    let insetNotchW: max (6 * z, min (14 * z, w - 20 * z));
+    let insetNotchW: max (6 * z, min (14 * z, w - 2 * end));
     rect { id: insetNotch; visible: ! hasTab;
            bounds: rect (w * 0.5 - insetNotchW * 0.5, 1.25 * z, insetNotchW, 2.5 * z);
            fill: highContrast ? palette.face : palette.recess;
@@ -230,8 +233,8 @@ drawing CalloutFace {
     rect { id: hcSelSW; visible: selected && highContrast; bounds: rect (lx0 - pip * 0.5, ly1 - pip * 0.5, pip, pip); fill: palette.ink; }
 
     // ==== 8. Marked: pennant flag in the upper 5 u header, clear of left/right port rings
-    let penX0: 10.5 * z;
-    let penX1: min (16.5 * z, w - 10.5 * z);
+    let penX0: inset + 6 * z;
+    let penX1: min (inset + 12 * z, w - inset - 6 * z);
     let penY0: 1 * z;
     let penY1: 4.2 * z;
     let penMid: (penY0 + penY1) * 0.5;
@@ -271,7 +274,7 @@ drawing CalloutFace {
     let showArcs: lod >= 2 && ! visuals;
 
     repeat i in 0 .. numInputs {
-        let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+        let x: numInputs <= 1 ? inset : inset + span * i / (numInputs - 1.0);
         let pitch: numInputs <= 1 ? 9 * z : span / (numInputs - 1.0);
         let rRing: max (px, min (4 * z, (pitch - px) * 0.5));
         let rHub: max (px, rRing * 0.45);
@@ -302,7 +305,7 @@ drawing CalloutFace {
     }
 
     repeat i in 0 .. numOutputs {
-        let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+        let x: numOutputs <= 1 ? inset : inset + span * i / (numOutputs - 1.0);
         let pitch: numOutputs <= 1 ? 9 * z : span / (numOutputs - 1.0);
         let rRing: max (px, min (4 * z, (pitch - px) * 0.5));
         let rHub: max (px, rRing * 0.45);

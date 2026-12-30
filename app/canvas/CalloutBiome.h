@@ -28,7 +28,7 @@ public:
     bool isAnimated() const noexcept override { return true; }
 
     CordRouteProvider* routeProvider() noexcept override { return &router; }
-    BoxMetrics boxMetrics() const noexcept override { return { 32.0f, 12.0f, 2.0f, 1.5f, 12.0f }; }
+    BoxMetrics boxMetrics() const noexcept override { return { 32.0f, 12.0f, 2.0f, 1.5f, 12.0f, 11.0f }; }
     std::optional<BoxTypography> boxTypography() const noexcept override
     {
         return BoxTypography { "Futura", "Medium", "Avenir Next Condensed", "Medium", 14.0f, false };

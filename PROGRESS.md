@@ -788,14 +788,16 @@ From a day of mixing through `tubarig-mcp`: most of the extra work was finding l
 - Where an animal is now depends on where its earlier treks led, not only on patch, view and time.
 - At zooms below 4x it stays inside the view it started the minute in.
 
-## Living biomes: sockets clear of the corners — 2026-12-30
+## Sockets clear of the corners in six biomes — 2026-12-30
 
-**Built.** In Mossgrove, Sporeglow and Clearwater the outer inlets and outlets sit 13, 17 and 15 u from a box's sides (4.5 before), so a bundle's outline meets the flat of the edge instead of hanging past the rounded corner. `BoxMetrics::portInset`, passed on in `CordGeometry::Box::portInset`; the other biomes keep 4.5.
+**Built.** The outer inlets and outlets sit farther in from a box's sides (4.5 u before): Mossgrove 13, Sporeglow 17, Clearwater 15, so a bundle's outline meets the flat of the edge instead of hanging past the rounded corner; Black Tide 13, Ion Kiln 11, Callout 11, so round corners, chamfers and lock corners show whole. `BoxMetrics::portInset`, passed on in `CordGeometry::Box::portInset`; the other biomes keep 4.5. Callout's header tab and marked pennant move with it.
 
-**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); canvas-fps passes. New: `BiomeGeometry.PortsKeepTheirInset`. A six-cable fan seen in captures of all three (dark, zoom 2.6). Not tried by hand.
+**Checked.** `just build`, `just yui-verify`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); canvas-fps passes. New: `BiomeGeometry.PortsKeepTheirInset`. A six-cable fan seen in dark captures of all six, crowded boxes in Callout and Ion Kiln (High Contrast), and Callout's native fallback. Not tried by hand.
 
-**Try.** Any of the three, zoomed in on the main Input: the outline joins the box all the way across.
+**Try.** Any of the six, zoomed in on the main Input.
 
 **Gotchas.**
-- Narrow boxes with several ports are a little wider in these three (ports stay at least 15 u apart).
-- A wider bundle bed or rounder corner needs a bigger inset: about the radius plus half the bed.
+- Narrow boxes with several ports are a little wider in these six (ports stay at least 15 u apart).
+- In a biome with bundle outlines the inset is about the corner radius plus half the bed.
+- Callout's YUI drawing gets `portInset` from the app; `black_tide.yui` and `ion_kiln.yui` repeat the number for the tool sheet only (the app draws those ports natively).
+- To inset another biome whose YUI face stamps its ports (Drafting, Loom, Mecha HUD ...), change its `.yui` and native port code too: they assume 4.5.

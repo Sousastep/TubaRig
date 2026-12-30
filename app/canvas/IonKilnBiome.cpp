@@ -13,7 +13,7 @@ const GlassLook& IonKilnBiome::lookOf() noexcept
 {
     static const GlassLook look {
         "ion_kiln.yui", "IonKilnFace", CurveRouter::Mode::pipe,
-        BoxMetrics { 32.0f, 13.0f, 0.0f, 2.0f, 5.0f },
+        BoxMetrics { 32.0f, 13.0f, 0.0f, 2.0f, 5.0f, 11.0f },  // ports inset: clear of the chamfers
         BoxTypography { "DIN Alternate", "Bold", "Avenir Next Condensed", "Bold", 16.0f, false },
         0xff030907u, 0xff33412cu,
         GlassLook::Shadow { 13.0f, 12.0f, 7.0f, 25.0f, 0.24f, 0.14f },

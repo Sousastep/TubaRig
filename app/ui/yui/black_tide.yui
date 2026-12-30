@@ -146,11 +146,11 @@ drawing BlackTideFace {
         rect { visible: sheet && error; bounds: rect (w - 5.56 * z, h * 0.5 + 1.76 * z, 1.12 * z, 1.12 * z); fill: highContrast ? palette.face : palette.paper; }
 
         // Sockets (sheet): a round 3.5 u bezel with a hollow 2 u iris, filled when connected; a
-        // diamond cut for modulation. x = 4.5 + i (w - 9) / (n - 1) in u
-        let span: w - 9 * z;
+        // diamond cut for modulation. x = 13 + i (w - 26) / (n - 1) in u
+        let span: w - 26 * z;  // the app's ports are 13 u in (BoxMetrics::portInset)
         let line: highContrast ? 1.25 : max (px, min (1, 0.6 * z));
         repeat i in 0 .. numInputs {
-            let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+            let x: numInputs <= 1 ? 13 * z : 13 * z + span * i / (numInputs - 1.0);
             let pitch: numInputs <= 1 ? 1000000 : span / (numInputs - 1.0);
             let r: max (px, min (3.5 * z, (pitch - px) * 0.5));
             let iris: max (px, 0.57 * r);
@@ -167,7 +167,7 @@ drawing BlackTideFace {
                    stroke: isOn ? colors.transparentBlack : (highContrast ? palette.ink : palette.mod); strokeWidth: line; }
         }
         repeat i in 0 .. numOutputs {
-            let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+            let x: numOutputs <= 1 ? 13 * z : 13 * z + span * i / (numOutputs - 1.0);
             let pitch: numOutputs <= 1 ? 1000000 : span / (numOutputs - 1.0);
             let r: max (px, min (3.5 * z, (pitch - px) * 0.5));
             let iris: max (px, 0.57 * r);

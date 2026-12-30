@@ -1090,7 +1090,7 @@ void GlassBiome::paintStates (const BiomeFrame& f, const BoxPaintState& st) cons
 void GlassBiome::paintPorts (const BiomeFrame& f, const BoxPaintState& st, const BoxPorts& ports) const
 {
     const float z = f.zoom, px = 1.0f / std::max (0.5f, f.displayScale);
-    const float span = st.bounds.getWidth() - Canvas::portWidth * z;
+    const float span = st.bounds.getWidth() - 2.0f * look.metrics.portInset * z;
     paintSocketBonds (f, st, ports);
     for (const bool input : { true, false })
     {

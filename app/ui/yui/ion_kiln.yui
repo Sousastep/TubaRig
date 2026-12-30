@@ -129,10 +129,10 @@ drawing IonKilnFace {
 
         // Collars (sheet): 7 x 5 u with a square bore; a 3 u hot square when connected, a
         // diagonally split bore for modulation
-        let span: w - 9 * z;
+        let span: w - 22 * z;  // the app's ports are 11 u in (BoxMetrics::portInset)
         let line: highContrast ? 1.25 : max (px, min (1, 0.6 * z));
         repeat i in 0 .. numInputs {
-            let x: numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0);
+            let x: numInputs <= 1 ? 11 * z : 11 * z + span * i / (numInputs - 1.0);
             let pitch: numInputs <= 1 ? 1000000 : span / (numInputs - 1.0);
             let hw: max (px, min (3.5 * z, (pitch - px) * 0.5));
             let hh: min (2.5 * z, hw);
@@ -150,7 +150,7 @@ drawing IonKilnFace {
                    fill: isOn ? tone : colors.transparentBlack; stroke: isOn ? colors.transparentBlack : tone; strokeWidth: line; }
         }
         repeat i in 0 .. numOutputs {
-            let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
+            let x: numOutputs <= 1 ? 11 * z : 11 * z + span * i / (numOutputs - 1.0);
             let pitch: numOutputs <= 1 ? 1000000 : span / (numOutputs - 1.0);
             let hw: max (px, min (3.5 * z, (pitch - px) * 0.5));
             let hh: min (2.5 * z, hw);

@@ -11,7 +11,7 @@ const GlassLook& BlackTideBiome::lookOf() noexcept
 {
     static const GlassLook look {
         "black_tide.yui", "BlackTideFace", CurveRouter::Mode::liquidGlass,
-        BoxMetrics { 30.0f, 12.0f, 0.0f, 1.0f, 5.0f },
+        BoxMetrics { 30.0f, 12.0f, 0.0f, 1.0f, 5.0f, 13.0f },  // ports inset: clear of the big round corners
         BoxTypography { "Optima", "Bold", "Gill Sans", "SemiBold", 15.0f, false },
         0xff000516u, 0xff193657u,
         GlassLook::Shadow { 9.0f, 13.0f, 12.0f, 29.0f, 0.26f, 0.13f },

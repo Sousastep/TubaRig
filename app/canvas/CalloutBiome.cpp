@@ -27,20 +27,22 @@ struct TabLayout
     float plat1 = 0.0f, platS = 0.0f;
 };
 
-TabLayout computeTabLayout (float w, float z, int numInputs, bool visuals) noexcept
+/** inset: from the box's sides to its outer ports, screen px. */
+TabLayout computeTabLayout (float w, float z, float inset, int numInputs, bool visuals) noexcept
 {
     TabLayout t;
-    const float span = w - 9.0f * z;
+    const float span = w - 2.0f * inset;
+    const float end = inset + 5.5f * z;  // kept free at an occupied end
     const float pitchIn = numInputs <= 1 ? w : span / static_cast<float> (numInputs - 1);
     const float gapW = numInputs == 0 ? (w - 8.0f * z)
-                     : (numInputs == 1 ? (w - 14.0f * z)
-                     : (numInputs == 2 ? (w - 20.0f * z)
+                     : (numInputs == 1 ? (w - end - 4.0f * z)
+                     : (numInputs == 2 ? (w - 2.0f * end)
                      : (pitchIn - 11.0f * z)));
     t.hasTab = gapW >= 10.0f * z;
     t.splitTab = t.hasTab && numInputs >= 3 && (numInputs % 2 == 1);
     t.singleTab = t.hasTab && ! t.splitTab;
 
-    const float cx1 = numInputs == 1 ? (10.0f * z + w - 4.0f * z) * 0.5f : w * 0.5f;
+    const float cx1 = numInputs == 1 ? (end + w - 4.0f * z) * 0.5f : w * 0.5f;
     const float land1 = visuals ? 0.0f : std::min (3.0f * z, std::max (0.0f, (gapW - 4.0f * z) * 0.5f));
     t.plat1 = std::max (4.0f * z, std::min (16.0f * z, gapW - 2.0f * land1));
     t.tL1 = cx1 - t.plat1 * 0.5f;
@@ -474,6 +476,7 @@ void CalloutBiome::paintBox (const BiomeFrame& f, const BoxPaintState& st) const
         {
             comp.setProperty ("z", static_cast<double> (zb));
             comp.setProperty ("px", static_cast<double> (1.0f / std::max (0.5f, scale)));
+            comp.setProperty ("portInset", static_cast<double> (boxMetrics().portInset));
             comp.setProperty ("selected", st.selected);
             comp.setProperty ("error", st.box.error);
             comp.setProperty ("marked", st.marked);
@@ -514,13 +517,14 @@ void CalloutBiome::paintFaceNative (const BiomeFrame& f, const BoxPaintState& st
     const float x0 = r.getX(), y0 = r.getY(), w = r.getWidth(), h = r.getHeight();
     const bool hc = f.highContrast;
     const int lod = lodOf (z);
+    const float inset = boxMetrics().portInset * z;
     const float headerH = 5.0f * z;
     const float tabRise = 4.0f * z;
     const float outerW = hc ? 1.25f : ((st.selected || st.box.error) ? 1.75f : 1.5f);
     const auto outerColor = hc ? c.ink : (st.selected ? c.selection : (st.box.error ? c.error : c.outline));
     const float thinW = hc ? 1.25f : std::max (px, 0.75f);
 
-    const TabLayout tab = computeTabLayout (w, z, st.box.numInputs, f.visuals);
+    const TabLayout tab = computeTabLayout (w, z, inset, st.box.numInputs, f.visuals);
     const auto bodyShape = buildSilhouette (r, z, tab, f.visuals, r.getBottom());
 
     // 1. Opaque face
@@ -563,7 +567,7 @@ void CalloutBiome::paintFaceNative (const BiomeFrame& f, const BoxPaintState& st
     }
     else if (! tab.hasTab)
     {
-        const float insetW = std::max (6.0f * z, std::min (14.0f * z, w - 20.0f * z));
+        const float insetW = std::max (6.0f * z, std::min (14.0f * z, w - 2.0f * (inset + 5.5f * z)));
         const yup::Rectangle<float> nr (x0 + w * 0.5f - insetW * 0.5f, y0 + 1.25f * z, insetW, 2.5f * z);
         g.setFillColor (hc ? c.face : c.recess);
         g.fillRect (nr);
@@ -666,8 +670,8 @@ void CalloutBiome::paintFaceNative (const BiomeFrame& f, const BoxPaintState& st
     // 8. Marked: pennant in upper 5 u header
     if (st.marked)
     {
-        const float penX0 = x0 + 10.5f * z;
-        const float penX1 = std::min (x0 + 16.5f * z, r.getRight() - 10.5f * z);
+        const float penX0 = x0 + inset + 6.0f * z;
+        const float penX1 = std::min (x0 + inset + 12.0f * z, r.getRight() - inset - 6.0f * z);
         if (penX1 - penX0 >= 3.0f * z)
         {
             const float penY0 = y0 + 1.0f * z, penY1 = y0 + 4.2f * z, penMid = (penY0 + penY1) * 0.5f;
@@ -718,7 +722,7 @@ void CalloutBiome::paintPortsNative (const BiomeFrame& f, const BoxPaintState& s
     auto& g = f.g;
     const auto& c = f.colors;
     const float z = f.zoom, px = 1.0f / std::max (0.5f, f.displayScale);
-    const float span = st.bounds.getWidth() - Canvas::portWidth * z;
+    const float span = st.bounds.getWidth() - 2.0f * boxMetrics().portInset * z;
     const float ringW = f.highContrast ? 1.25f : std::max (px, std::min (1.25f, 0.9f * z));
     const float arcW = f.highContrast ? 1.25f : std::max (px, 0.75f);
     const auto portColor = f.highContrast ? c.ink : c.socket;
