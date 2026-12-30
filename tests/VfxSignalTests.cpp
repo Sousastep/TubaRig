@@ -143,7 +143,15 @@ TEST (ModLane, PortsOfTheThreeBlocks)
     {
         SCOPED_TRACE (std::string (type) + " " + variant);
         const auto info = BlockRegistry::getInstance().create (type, variant)->info();
-        ASSERT_EQ (info.inputs.size(), 2u);
+        const bool looper = std::string (type) == "Looper";
+        ASSERT_EQ (info.inputs.size(), looper ? 4u : 2u);
+        if (looper)
+        {
+            EXPECT_STREQ (info.inputs[2].name, "fx");
+            EXPECT_EQ (info.inputs[2].kind, PortKind::audio);
+            EXPECT_STREQ (info.inputs[3].name, "mod fx");
+            EXPECT_EQ (info.inputs[3].kind, PortKind::mod);
+        }
         EXPECT_STREQ (info.inputs[1].name, "mod");
         EXPECT_EQ (info.inputs[1].kind, PortKind::mod);
         ASSERT_EQ (info.outputs.size(), 4u);

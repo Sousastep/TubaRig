@@ -27,10 +27,11 @@ BlockInfo OverdubLooperBlock::info() const
     BlockInfo b;
     b.type = "Looper";
     b.variant = "Overdub";
-    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("mod") };
+    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("mod"), { "fx", 2 }, PortSpec::modulation ("mod fx") };
     b.outputs = { { "dry", 2 }, { "loop", 2 }, PortSpec::modulation ("mod dry"), PortSpec::modulation ("mod wet") };
     b.dryWetOutputs = true;
     b.modLane = true;
+    b.fxInlets = true;
     b.params = {
         { "button", "Button", 0.0f, 1.0f, 0.0f, Taper::toggle, "", SmoothMode::none, 0.0f, "button" },
         { "quantize", "Quantize", 0.0f, 2.0f, 2.0f, Taper::integer, "", SmoothMode::none, 0.0f, "quantize" },
@@ -61,12 +62,13 @@ void OverdubLooperBlock::prepare (double sampleRate, int maxBlockSize)
     doubleTapSamples = std::llround (doubleTapSeconds * sr);
     holdSamples = std::llround (holdSeconds * sr);
     level.prepare (sr, 20.0f);
+    fxGuard.prepare (sr);
     reset();
 }
 
 void OverdubLooperBlock::prepareInput (int port)
 {
-    if (port == 1)
+    if (port == 1 || port == 3)
         lane.allocate();  // process() picks it up
 }
 
@@ -80,6 +82,7 @@ void OverdubLooperBlock::reset() noexcept
     lastAction = Action::none;
     prevBypassed = getParam (numBlockParams() + EffectNode::bypass) >= 0.5f;
     level.reset (dbToGainOrOff (getParam (loopLevelDb)));
+    fxGuard.reset();
     beats.reset();
     publish();
 }
@@ -226,6 +229,7 @@ void OverdubLooperBlock::startRecording (double beat) noexcept
     recStartBeat = beat;
     recWrite = 0;
     seamDone = 0;
+    fxGuard.start();
     cur = 0;
     prev = 1;
     lay = 2;
@@ -365,6 +369,10 @@ void OverdubLooperBlock::apply (Action a, double beat, int i) noexcept
                 gOld = 1.0f;
                 gIn = 0.0f;
             }
+            // Straight on from the recording (its seam still being written), or back in before the
+            // punch-out has faded: the same take goes on
+            if (! closed && gIn <= 0.0f)
+                fxGuard.start();
             overdubbing = true;
             state = LooperState::overdubbing;
             break;
@@ -565,6 +573,10 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
     const ChannelBuffer* in = audio.numInputs > 0 ? audio.inputs[0] : nullptr;
     const float* inL = in != nullptr && in->getNumChannels() > 0 ? in->channel (0) : nullptr;
     const float* inR = in != nullptr && in->getNumChannels() > 1 ? in->channel (1) : inL;
+    // The effects beside the input: heard as they are, recorded as fxGuard says
+    const bool hasFx = audio.numInputs > 2 && audio.connected[2];
+    const float* fxL = hasFx ? audio.inputs[2]->channel (0) : nullptr;
+    const float* fxR = hasFx ? audio.inputs[2]->channel (1) : nullptr;
     // Port 0 the dry, port 1 the loop (a lone port is the loop)
     auto* loopPort = audio.numOutputs > 0 ? audio.outputs[audio.numOutputs > 1 ? 1 : 0] : nullptr;
     float* outL = loopPort != nullptr ? loopPort->channel (0) : nullptr;
@@ -579,12 +591,16 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
                 std::copy_n (src, n, dry.channel (ch));
             else
                 std::fill_n (dry.channel (ch), n, 0.0f);
+            if (const float* fx = ch == 0 ? fxL : fxR; fx != nullptr)
+                for (int i = 0; i < n; ++i)
+                    dry.channel (ch)[i] += fx[i];
         }
     }
 
     // The modulation lane (null until `mod` is wired: its outlets are then 0)
     mod = lane.get();
     const float* modIn = audio.numInputs > 1 ? audio.inputs[1]->channel (0) : nullptr;
+    const float* modFxIn = audio.numInputs > 3 && audio.connected[3] ? audio.inputs[3]->channel (0) : nullptr;
     float* modDry = mod != nullptr && audio.numOutputs > 3 ? audio.outputs[2]->channel (0) : nullptr;
     float* modWet = mod != nullptr && audio.numOutputs > 3 ? audio.outputs[3]->channel (0) : nullptr;
     if (mod == nullptr && audio.numOutputs > 3)
@@ -599,10 +615,6 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
         currentSample = i;
         ++clock;
         const double beat = beats.beatAt (static_cast<double> (i));
-        const float xl = inL != nullptr ? inL[i] : 0.0f;
-        const float xr = inR != nullptr ? inR[i] : 0.0f;
-        const float xm = mod != nullptr && modIn != nullptr ? clampMod (modIn[i]) : 0.0f;
-
         // The button: a press, a double tap, a hold
         if (down && ! prevPressed)
         {
@@ -642,6 +654,16 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
                 closeBeat = recStartBeat + std::max (1.0, std::floor ((beat - recStartBeat) / beats.beatsPerBar())) * beats.beatsPerBar();
             closeLoop (beat, i);
         }
+
+        // The input, and as much of the effects as this recording takes
+        const float fl = hasFx ? fxL[i] : 0.0f;
+        const float fr = hasFx ? fxR[i] : 0.0f;
+        const float gFx = fxGuard.process (fl, fr);
+        const float xl = (inL != nullptr ? inL[i] : 0.0f) + fl * gFx;
+        const float xr = (inR != nullptr ? inR[i] : 0.0f) + fr * gFx;
+        const float dm = mod != nullptr && modIn != nullptr ? modIn[i] : 0.0f;
+        const float fm = mod != nullptr && modFxIn != nullptr ? modFxIn[i] : 0.0f;
+        const float xm = clampMod (dm + fm * gFx);
 
         // Record (and, after the close, the seam: the next 10 ms crossfaded into the start)
         if ((state == LooperState::recording || (closed && seamDone < seamLength)) && recWrite < capacity)
@@ -787,7 +809,7 @@ void OverdubLooperBlock::process (AudioPorts& audio, ControlPorts& control, int 
 
         if (modDry != nullptr)
         {
-            modDry[i] = xm;
+            modDry[i] = clampMod (dm + fm);
             modWet[i] = clampMod (ym * outFade);
         }
         const float g = level.next() * outFade;

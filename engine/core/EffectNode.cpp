@@ -132,6 +132,11 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
     auto* in = audio.numInputs > 0 && audioIn ? const_cast<ChannelBuffer*> (audio.inputs[0]) : nullptr;
     const int inChannels = in != nullptr ? in->getNumChannels() : 0;
 
+    // Effects that come in beside the input (BlockInfo::fxInlets)
+    const bool fxIn = cachedInfo.fxInlets && in != nullptr && audio.numInputs > 2 && audio.connected[2];
+    auto* fx = fxIn ? const_cast<ChannelBuffer*> (audio.inputs[2]) : nullptr;
+    const int dryChannels = fxIn ? std::max (inChannels, fx->getNumChannels()) : inChannels;
+
     if (in != nullptr)
     {
         if (trimInGain.isSmoothing() || trimInGain.getCurrent() != 1.0f)
@@ -141,9 +146,19 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
                 const float g = trimInGain.next();
                 for (int ch = 0; ch < inChannels; ++ch)
                     in->channel (ch)[i] *= g;
+                for (int ch = 0; fxIn && ch < fx->getNumChannels(); ++ch)
+                    fx->channel (ch)[i] *= g;
             }
         }
-        inMeter.add (in->channels(), inChannels, n);
+        if (fxIn)
+            for (int ch = 0; ch < dryChannels; ++ch)
+            {
+                const float* a = in->channel (std::min (ch, inChannels - 1));
+                const float* b = fx->channel (std::min (ch, fx->getNumChannels() - 1));
+                for (int i = 0; i < n; ++i)
+                    dryBuffer.channel (ch)[i] = a[i] + b[i];
+            }
+        inMeter.add (fxIn ? dryBuffer.channels() : in->channels(), dryChannels, n);
     }
 
     const bool ringOut = cachedInfo.tailPolicy == TailPolicy::ringOut;
@@ -173,30 +188,34 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
         }
         dryDelayPos = pos;
     }
-    else if (bypassActive && in != nullptr)
+    else if (bypassActive && in != nullptr && ! fxIn)
     {
         for (int ch = 0; ch < inChannels; ++ch)
             std::memcpy (dryBuffer.channel (ch), in->channel (ch), sizeof (float) * static_cast<std::size_t> (n));
     }
 
     // Ring-out bypass: the block hears less and less, but keeps sounding
-    if (ringOut && bypassActive && in != nullptr)
-        for (int ch = 0; ch < inChannels; ++ch)
-        {
-            float* x = in->channel (ch);
-            for (int i = 0; i < n; ++i)
-                x[i] *= 1.0f - bg[i];
-        }
+    if (ringOut && bypassActive)
+        for (auto* heard : { in, fx })
+            for (int ch = 0; heard != nullptr && ch < heard->getNumChannels(); ++ch)
+            {
+                float* x = heard->channel (ch);
+                for (int i = 0; i < n; ++i)
+                    x[i] *= 1.0f - bg[i];
+            }
 
     // ... and records less and less of its modulation (BlockInfo::modLane)
     const bool laneBypass = bypassActive && cachedInfo.modLane && audio.numInputs > 1 && audio.numOutputs > 3;
     if (laneBypass)
     {
         float* m = const_cast<ChannelBuffer*> (audio.inputs[1])->channel (0);
+        float* mfx = cachedInfo.fxInlets && audio.numInputs > 3 && audio.connected[3] ? const_cast<ChannelBuffer*> (audio.inputs[3])->channel (0) : nullptr;
         for (int i = 0; i < n; ++i)
         {
-            dryMod[static_cast<std::size_t> (i)] = m[i];
+            dryMod[static_cast<std::size_t> (i)] = mfx != nullptr ? m[i] + mfx[i] : m[i];
             m[i] *= 1.0f - bg[i];
+            if (mfx != nullptr)
+                mfx[i] *= 1.0f - bg[i];
         }
     }
 
@@ -240,7 +259,7 @@ void EffectNode::processNode (AudioPorts& audio, ControlPorts& control, int n) n
     auto* wetOut = audio.outputs[dryWet ? 1 : 0];
     const int outChannels = out->getNumChannels();
     const int wetChannels = wetOut->getNumChannels();
-    const auto dryAt = [&] (int ch, int i) { return in != nullptr ? dryBuffer.channel (std::min (ch, inChannels - 1))[i] : 0.0f; };
+    const auto dryAt = [&] (int ch, int i) { return in != nullptr ? dryBuffer.channel (std::min (ch, dryChannels - 1))[i] : 0.0f; };
 
     if (laneBypass)  // the lane's outlets, as the audio ones below: the dry comes back, the wet rings out
     {

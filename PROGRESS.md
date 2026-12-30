@@ -829,3 +829,18 @@ After the graph drawing of Hydridae (MIT; the idea, no code), which the human fo
 **Gotchas.**
 - Where many cables enter one box, the last still runs 6 to 8 u above it, and so does one with a box close overhead.
 - Routing takes a little longer: 21 ms per drag step on the 64-box Bindings in Debug, under 2 ms optimised.
+
+## Effects from before a loop stay out of it — 2026-12-30
+
+SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block of its own: the Looper knows when recording starts, to the sample.
+
+**Built.** Both Loopers have `fx` and `mod fx` inlets (ports 2 and 3) for the wets of a Stutter or Delay placed before them. They are always heard at the dry outlets, but effects still sounding at a record start (Overdub: also a punch in) are recorded only once they have been silent: under -60 dBFS on a 100 ms release, then a 33 ms fade in (`engine/dsp/LoopFxGuard.h`). `BlockInfo::fxInlets`: in trim, in meter and bypass take `in` + `fx`. Unlike the patch, each recording decides afresh.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `tests/LooperFxTests.cpp`. On a copy of the user's rig, rewired: the live sound is the same (difference under -130 dB, the bassline stutter in use), and echoes ringing at the press, at the top of the loop before, are gone from it. Not tried live; the user's own rig isn't rewired yet (it needs the new build running).
+
+**Try.** Stutter `dry` to the Looper's `in`, Stutter `stutter` and Delay `wet` to `fx`, Stutter `mod dry` to `mod`, `mod wet` to `mod fx`; the Delay's `dry` goes nowhere. Let echoes ring, press record, play: the loop starts clean.
+
+**Gotchas.**
+- Leave the Delay's `dry` unwired here: it carries the Stutter's repeats too.
+- A gap of about 0.7 s between loud echoes counts as silence, so a long delay's next echo can still get in (as in SousaFX).
+- Notes played while the echoes never pause are recorded without their echoes. A gated Stutter held over the press mutes the dry, so the loop is silent until it is let go.

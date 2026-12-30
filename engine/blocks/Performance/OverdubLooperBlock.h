@@ -5,6 +5,7 @@
 #include "engine/core/EffectNode.h"
 #include "engine/core/Looper.h"
 #include "engine/core/ModLane.h"
+#include "engine/dsp/LoopFxGuard.h"
 #include "engine/dsp/TempoSync.h"
 
 #include <atomic>
@@ -55,6 +56,9 @@ namespace tubarig
     0..1), undone and played with the audio, from three buffers of its own that share the audio's
     positions and layer stamps, allocated only once `mod` is wired. `mod dry` is the inlet, `mod wet`
     the loop's, with the start and stop fades but not `loop_level_db`.
+
+    `fx` and `mod fx`, as Dual-head: effects still sounding at a record start or a punch in are
+    recorded only once they have been silent (LoopFxGuard.h).
 
     Two stereo outputs, not summed (as Dual-head): port 0 `dry` (the input) and port 1 `loop`
     (the loop, `loop_level_db`). Bypass (ring-out) stops the loop (kept). */
@@ -156,6 +160,7 @@ private:
     float outFade = 0.0f, outTarget = 0.0f, outStep = 1.0f;
     bool stopPending = false;            // fading out to stopped
     LinearSmoother level;
+    LoopFxGuard fxGuard;
 
     // Crossfade (undo/redo, discard, clock jumps): the old read continues while it fades out
     bool xfading = false;

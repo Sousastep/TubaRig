@@ -95,12 +95,16 @@ const std::vector<Block>& portEntries()
             laneIn,
             { "out:mod dry", "The mod inlet (orange), off while the repeats play if Dry mode is Gated. Wire it AND mod wet onward." },
             { "out:mod wet", "The modulation of the repeats (orange), fading with each one. Wire it AND mod dry onward, to a "
-                             "Looper's mod or a VFX Send." } } },
+                             "Looper's mod fx or a VFX Send." } } },
         { "Looper", "", "", "",
-          { { "out:dry", "Dry (left): your live sound, untouched. Wire it AND the loop outlet onward." },
+          { { "in:fx", "Effects placed before the looper: a Stutter's or Delay's wet outlet, with its dry outlet wired to in. You "
+                       "always hear them, but any still sounding when you press record stay out of the loop until they have "
+                       "gone quiet." },
+            { "in:mod fx", "The same for modulation (orange): a Stutter's mod wet, with its mod dry wired to mod." },
+            { "out:dry", "Dry (left): your live sound, with everything from in and fx. Wire it AND the loop outlet onward." },
             { "out:loop", "Wet (second): only the loop playing back. Wire it AND the dry outlet onward." },
             laneIn,
-            { "out:mod dry", "The mod inlet, untouched (orange). Wire it AND mod wet onward." },
+            { "out:mod dry", "The mod and mod fx inlets together, untouched (orange). Wire it AND mod wet onward." },
             { "out:mod wet", "The modulation recorded with the loop (orange), playing back with it. Wire it AND mod dry onward, "
                              "to a Stutter's mod or a VFX Send." } } },
         { "RissetDrop", "", "", "",

@@ -99,6 +99,10 @@ struct BlockInfo
         Looper; ModLane.h): input port 1 is `mod`, output ports 2 and 3 are `mod dry` and `mod wet`,
         which mirror the two audio outlets. Bypass treats them the same way, trims don't. */
     bool modLane = false;
+    /** A `modLane` block with two more inlets: port 2 `fx` (audio) and port 3 `mod fx`, which it
+        hears as part of its input but treats differently inside (Looper: LoopFxGuard.h). The in
+        trim, the in meter and bypass take `in` + `fx`, and `mod` + `mod fx`. No latency. */
+    bool fxInlets = false;
     /** The output meter shows a 0..1 control value, as a modulator's does (VFX Send, which has no
         outlet; a block whose output 0 is modulation needs no flag). */
     bool modMeter = false;

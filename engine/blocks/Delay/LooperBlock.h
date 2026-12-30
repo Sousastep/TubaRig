@@ -7,6 +7,7 @@
 #include "engine/core/EffectNode.h"
 #include "engine/core/Looper.h"
 #include "engine/core/ModLane.h"
+#include "engine/dsp/LoopFxGuard.h"
 #include "engine/dsp/TempoSync.h"
 
 #include <atomic>
@@ -72,6 +73,11 @@ private:
     audio, by the same heads: `mod dry` is the inlet, `mod wet` the loop's (overlapping passes
     add up, limited to 0..1). Its 96 s are allocated only once `mod` is wired.
 
+    Effects on inlets of their own (SousaFX's timefxbypass): what comes in at `fx` (the wet of a
+    Stutter or a Delay before the looper) and `mod fx` passes to the dry outlets like the input, but
+    is recorded only once it has been silent since the press (LoopFxGuard.h), so a stutter or
+    echoes from before the loop don't get into its beginning.
+
     Fixes over the RNBO patch (spec §6): the recorded length is a per-sample scalar (no
     block-size-dependent clear); a head re-launches from the top at once (no Pass 3 dropout
     when the recording is exactly twice the loop) and a hard-capped recording gets an end
@@ -126,6 +132,7 @@ private:
 
     looper::TapProcessor taps;
     stutter::RampSmooth gateEnv, masterFade;
+    LoopFxGuard fxGuard;
 
     LooperState state = LooperState::stopped;
     int activeBars = 8;

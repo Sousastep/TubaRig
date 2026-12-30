@@ -85,10 +85,11 @@ BlockInfo LooperBlock::info() const
     BlockInfo b;
     b.type = "Looper";
     b.variant = "Dual-head";
-    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("mod") };
+    b.inputs = { { "in", PortSpec::autoChannels }, PortSpec::modulation ("mod"), { "fx", 2 }, PortSpec::modulation ("mod fx") };
     b.outputs = { { "dry", 2 }, { "loop", 2 }, PortSpec::modulation ("mod dry"), PortSpec::modulation ("mod wet") };
     b.dryWetOutputs = true;
     b.modLane = true;
+    b.fxInlets = true;
     b.params = {
         { "button", "Button", 0.0f, 1.0f, 0.0f, Taper::toggle, "", SmoothMode::none, 20.0f, "button" },
         { "looper_length", "Length", static_cast<float> (minBars), static_cast<float> (maxBars), 8.0f, Taper::integer, "bars",
@@ -110,13 +111,14 @@ void LooperBlock::prepare (double sampleRate, int)
     armDelay = std::max<std::int64_t> (1, std::llround (armSeconds * sr));
     gateEnv.setTimes (1.0, gateRelease * sr);
     masterFade.setTimes (fadeSeconds * sr, fadeSeconds * sr);
+    fxGuard.prepare (sr);
     taps.prepare (sr);
     reset();
 }
 
 void LooperBlock::prepareInput (int port)
 {
-    if (port == 1)
+    if (port == 1 || port == 3)
         lane.allocate();
 }
 
@@ -125,6 +127,7 @@ void LooperBlock::reset() noexcept
     // No buffer clear: heads only ever read what this recording wrote (1..recLength)
     taps.reset();
     gateEnv.reset (0.0);
+    fxGuard.reset();
     masterFade.reset (1.0);
     state = LooperState::stopped;
     activeBars = pendingBars();
@@ -193,6 +196,7 @@ void LooperBlock::startRecord() noexcept
     activeBars = pendingBars();
     recActive = true;
     bufferFull = false;
+    fxGuard.start();
     writeIdx = recLength = 0;
     headA = {};
     headB = {};
@@ -259,6 +263,10 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
     const ChannelBuffer* in = audio.numInputs > 0 ? audio.inputs[0] : nullptr;
     const float* inL = in != nullptr ? in->channel (0) : nullptr;
     const float* inR = in != nullptr ? in->channel (std::min (1, in->getNumChannels() - 1)) : nullptr;
+    // The effects beside the input: heard as they are, recorded as fxGuard says
+    const bool hasFx = audio.numInputs > 2 && audio.connected[2];
+    const float* fxL = hasFx ? audio.inputs[2]->channel (0) : nullptr;
+    const float* fxR = hasFx ? audio.inputs[2]->channel (1) : nullptr;
     auto* loopPort = audio.outputs[audio.numOutputs > 1 ? 1 : 0];
     float* loopL = loopPort->channel (0);
     float* loopR = loopPort->channel (1);
@@ -268,6 +276,7 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
     // The modulation lane (null until `mod` is wired: its outlets are then 0)
     float* const mod = lane.get();
     const float* modIn = audio.numInputs > 1 ? audio.inputs[1]->channel (0) : nullptr;
+    const float* modFxIn = audio.numInputs > 3 && audio.connected[3] ? audio.inputs[3]->channel (0) : nullptr;
     float* modDry = audio.numOutputs > 3 ? audio.outputs[2]->channel (0) : nullptr;
     float* modWet = audio.numOutputs > 3 ? audio.outputs[3]->channel (0) : nullptr;
     if (mod == nullptr && modDry != nullptr)
@@ -375,9 +384,16 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
         }
 
         // Input, and its peak envelope for the gate
-        const float xl = inL != nullptr ? inL[i] : 0.0f;
-        const float xr = inR != nullptr ? inR[i] : 0.0f;
-        const float xm = mod != nullptr && modIn != nullptr ? clampMod (modIn[i]) : 0.0f;
+        const float dl = inL != nullptr ? inL[i] : 0.0f;
+        const float dr = inR != nullptr ? inR[i] : 0.0f;
+        const float fl = hasFx ? fxL[i] : 0.0f;
+        const float fr = hasFx ? fxR[i] : 0.0f;
+        const float gFx = fxGuard.process (fl, fr);
+        const float xl = dl + fl * gFx;
+        const float xr = dr + fr * gFx;
+        const float dm = mod != nullptr && modIn != nullptr ? modIn[i] : 0.0f;
+        const float fm = mod != nullptr && modFxIn != nullptr ? modFxIn[i] : 0.0f;
+        const float xm = clampMod (dm + fm * gFx);
         const double env = gateEnv.process (static_cast<double> (std::max (std::abs (xl), std::abs (xr))));
 
         // Auto-stop, only while recording
@@ -434,13 +450,13 @@ void LooperBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
         loopR[i] = yr * gMute;
         if (mod != nullptr && modDry != nullptr)
         {
-            modDry[i] = xm;
+            modDry[i] = clampMod (dm + fm);
             modWet[i] = clampMod (ym) * gMute;
         }
         if (dryL != nullptr)
         {
-            dryL[i] = xl;
-            dryR[i] = xr;
+            dryL[i] = dl + fl;
+            dryR[i] = dr + fr;
         }
 
         if (clearing && gMute <= 1.0e-6f)
