@@ -10,6 +10,8 @@
 //                  (offline replay of a take, PLAN_CAPTURE 12b: renders it and says whether it
 //                  nulls against what was heard; exit 0 = nulls, 3 = differs, 1 = error)
 //                  (--performance P.tubaperf.json instead of --rig and --bindings)
+//                  (--blocks OUT.json: every block's levels and gain reduction over the region,
+//                  whichever rig it is: then exit 0 = measured)
 //   tubarig-render --export-player FOLDER --rig R [--bindings B] [--visuals V] [--name NAME] [--bpm BPM]
 //                  (the app's "Export for player", from files; PLAN_PI 13d)
 //   tubarig-render --replay-test                (record and replay scripted takes; ReplayTest.cpp)
@@ -65,7 +67,7 @@ int usage()
                           "       tubarig-render --swap-test [--block 64]\n"
                           "       tubarig-render --edit-test [--block 64]\n"
                           "       tubarig-render --drift-test\n"
-                          "       tubarig-render --take DIR [--rig R.tubarig.json] [--bindings B.tubabind.json] [--from s] [--to s] [--out OUT.wav] [--sends OUT.csv] [--visuals V.tubavfx.json] [--bell OUT.csv] [--presets DIR]\n"
+                          "       tubarig-render --take DIR [--rig R.tubarig.json] [--bindings B.tubabind.json] [--from s] [--to s] [--out OUT.wav] [--sends OUT.csv] [--visuals V.tubavfx.json] [--bell OUT.csv] [--blocks OUT.json] [--presets DIR]\n"
                           "       tubarig-render --export-player FOLDER --rig R.tubarig.json [--bindings B.tubabind.json] [--visuals V.tubavfx.json] [--name NAME] [--bpm BPM]\n"
                           "       tubarig-render --replay-test\n"
                           "       tubarig-render --analyse A.json (--in REF.wav|.aiff | --take DIR [--render] [--rig R] [--bindings B]) [--from s] [--to s] [--tempo BPM] [--pair N] [--overlay OTHER.json] [--label NAME]\n"
@@ -83,7 +85,7 @@ double toDb (float v)
 
 /** --take: offline replay (PLAN_CAPTURE §3). A region is still rendered from the take's start
     (state is never approximated); only the region is written. */
-int renderTake (const char* take, const char* performancePath, const char* rigPath, const char* bindingsPath, const char* outPath, const char* sendsPath, const char* visualsPath, const char* bellPath, const char* presets, double from, double to)
+int renderTake (const char* take, const char* performancePath, const char* rigPath, const char* bindingsPath, const char* outPath, const char* sendsPath, const char* visualsPath, const char* bellPath, const char* blocksPath, const char* presets, double from, double to)
 {
     const auto cwd = yup::File::getCurrentWorkingDirectory();
     tubarig::capture::ReplayOptions options;
@@ -109,7 +111,10 @@ int renderTake (const char* take, const char* performancePath, const char* rigPa
     options.presetDirectory = presets != nullptr ? cwd.getChildFile (presets).getFullPathName().toStdString()
                                                  : yup::File::getSpecialLocation (yup::File::userApplicationDataDirectory)
                                                        .getChildFile ("Application Support/TubaRig/presets").getFullPathName().toStdString();
-    options.keepOutput = true;
+    options.keepOutput = blocksPath == nullptr || outPath != nullptr;
+    options.measureBlocks = blocksPath != nullptr;
+    options.measureFrom = std::max (0.0, from);
+    options.measureTo = to;
     options.keepSends = sendsPath != nullptr;
     options.verbose = std::getenv ("TUBARIG_REPLAY_VERBOSE") != nullptr;
     const auto folder = cwd.getChildFile (take).getFullPathName().toStdString();
@@ -133,6 +138,32 @@ int renderTake (const char* take, const char* performancePath, const char* rigPa
             std::fprintf (stderr, "tubarig-render: can't write %s\n", sendsPath);
             return 1;
         }
+    }
+
+    if (blocksPath != nullptr)
+    {
+        // Every block's meters over the region
+        const double end = static_cast<double> (result.samples) / result.sampleRate;
+        auto doc = tubarig::capture::toVar (result.blocks);
+        auto* o = doc.getDynamicObject();
+        o->setProperty ("from_s", options.measureFrom);
+        o->setProperty ("to_s", to < 0.0 ? end : std::min (to, end));
+        o->setProperty ("same_as_recorded", result.nulls);
+        yup::Array<yup::var> notes;
+        for (const auto& w : result.warnings)
+            notes.add (yup::String (w));
+        o->setProperty ("notes", notes);
+        if (result.blocks.empty())
+        {
+            std::fprintf (stderr, "tubarig-render: nothing to measure from %.2f s (the take is %.2f s long)\n", options.measureFrom, end);
+            return 1;
+        }
+        if (! cwd.getChildFile (blocksPath).replaceWithText (yup::JSON::toString (doc)))
+        {
+            std::fprintf (stderr, "tubarig-render: can't write %s\n", blocksPath);
+            return 1;
+        }
+        std::printf ("  measured %zu blocks -> %s\n", result.blocks.size(), blocksPath);
     }
 
     if (bellPath != nullptr)
@@ -178,7 +209,7 @@ int renderTake (const char* take, const char* performancePath, const char* rigPa
         writer.close();
         std::printf ("  wrote %s: %.2f s from %.2f s\n", outPath, static_cast<double> (last - first) / result.sampleRate, static_cast<double> (first) / result.sampleRate);
     }
-    return result.nulls ? 0 : 3;
+    return result.nulls || blocksPath != nullptr ? 0 : 3;  // --blocks measures other rigs too
 }
 
 /** --export-player: the app's "Export for player" from files. */
@@ -277,7 +308,7 @@ int main (int argc, char* argv[])
     }
 
     if (const char* take = argValue (argc, argv, "--take"))
-        return renderTake (take, argValue (argc, argv, "--performance"), argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--out"), argValue (argc, argv, "--sends"), argValue (argc, argv, "--visuals"), argValue (argc, argv, "--bell"),
+        return renderTake (take, argValue (argc, argv, "--performance"), argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--out"), argValue (argc, argv, "--sends"), argValue (argc, argv, "--visuals"), argValue (argc, argv, "--bell"), argValue (argc, argv, "--blocks"),
                            argValue (argc, argv, "--presets"), std::atof (argValue (argc, argv, "--from", "0")),
                            std::atof (argValue (argc, argv, "--to", "-1")));
 

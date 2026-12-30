@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "engine/capture/BlockLevels.h"
 #include "engine/capture/TakeFormat.h"
 #include "engine/visuals/VisualPlayer.h"
 
@@ -23,6 +24,8 @@ struct ReplayOptions
     bool keepOutput = true;             // fill ReplayResult::heard
     bool keepSends = false;             // fill ReplayResult::sends
     std::string visualsJson;            // a Visuals canvas: fill ReplayResult::frames ("" = none)
+    bool measureBlocks = false;         // fill ReplayResult::blocks, over measureFrom..measureTo
+    double measureFrom = 0.0, measureTo = -1.0;  // seconds (-1: the end)
     bool verbose = false;               // print what it replays and where it diverges (stderr)
 };
 
@@ -50,6 +53,9 @@ struct ReplayResult
         BellFrame bell;
     };
     std::vector<Frame> frames;
+
+    /** Each block's levels, with measureBlocks. */
+    std::vector<BlockLevels> blocks;
 
     /** The take's checksums (and heard.wav, if recorded) against the replay. */
     bool compared = false;                // a checksum per callback was there to compare

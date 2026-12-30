@@ -93,6 +93,13 @@ const std::vector<Tool>& tools()
           "param a binding drives is overwritten by it (the reply says so).",
           R"json({"type":"object","properties":{"id":{"type":"string"},"param":{"type":"string"},"value":{"type":["number","string","boolean"]}},"required":["id","param","value"],"additionalProperties":false})json",
           false },
+        { "set_params", "Set several parameters",
+          "Sets several parameters, and cords' latency compensation, in one undo step: all of them, or none if any is "
+          "wrong. Values as set_param takes them. Turning a cord's latency_compensation off makes a sidechain cord hear "
+          "the sound early (lookahead); leave it on for audio that is mixed again later. On the live rig the decibel levels "
+          "may rise by at most 6 dB in all per call (else it's refused).",
+          R"json({"type":"object","properties":{"params":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"param":{"type":"string"},"value":{"type":["number","string","boolean"]}},"required":["id","param","value"],"additionalProperties":false}},"cords":{"type":"array","description":"Each cord by index (get_rig), or by its ends (from, to, and ports, default 0)","items":{"type":"object","properties":{"index":{"type":"integer","minimum":0},"from":{"type":"string"},"from_port":{"type":"integer","minimum":0,"default":0},"to":{"type":"string"},"to_port":{"type":"integer","minimum":0,"default":0},"latency_compensation":{"type":"boolean"}},"required":["latency_compensation"],"additionalProperties":false}}},"additionalProperties":false})json",
+          false },
         { "set_variant", "Change a block's variant",
           "Swaps a block to another variant of its type (hot-swapped while playing). Params shared by role carry over.",
           R"json({"type":"object","properties":{"id":{"type":"string"},"variant":{"type":"string"}},"required":["id","variant"],"additionalProperties":false})json",
@@ -193,6 +200,14 @@ const std::vector<Tool>& tools()
           "PNGs (spectrogram, spectrum, envelopes): read them as images. Renders run in a background pool: if it isn't "
           "done within ~10 s the reply has `pending` and a job: call get_job.",
           R"json({"type":"object","properties":{"take":{"type":"string"},"as":{"type":"string","description":"heard (default), live, or candidate:<name>"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"},"tempo_bpm":{"type":"number","description":"Override the take's starting tempo"},"output":{"type":"string","description":"Which device outputs to measure, as an Output block names them: 1-2 (default, the main mix), 3-4, ..."}},"required":["take"],"additionalProperties":false})json" },
+        { "measure_blocks", "Measure every block in a take",
+          "What each Rig block's meters read while a take replays: input peak and RMS (after In trim), output peak and RMS "
+          "(after Out trim; a dry/wet block's wet outlet, else its first outlet), when the peak came, and a dynamics block's "
+          "gain reduction (most, mean, and % of the time at 0.5 dB or more). `over_0_db` lists blocks that reach 0 dBFS (no "
+          "distortion inside the rig, which is float, but it is at a device output), `red_light` those above -1 dB, where the "
+          "Gain Strip's light comes on. Use it to find where a level goes wrong, and after moving gain between blocks to check "
+          "each one, not only the output. Runs as analyse_take does (`pending`: get_job).",
+          R"json({"type":"object","properties":{"take":{"type":"string"},"as":{"type":"string","description":"The rig it replays with: take (default, the one it was recorded with), live, or candidate:<name>"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"},"blocks":{"type":"array","items":{"type":"string"},"description":"Only these block ids (default: all; the over_0_db and red_light lists always cover all)"}},"required":["take"],"additionalProperties":false})json" },
         { "analyse_reference", "Analyse a reference",
           "Measures a reference's region (as analyse_take). Its tempo is the one given to add_reference, else detected "
           "(70-180 BPM: give tempo_bpm for half- or double-time music). An analysis of the unchanged file is reused "
@@ -231,7 +246,7 @@ const std::vector<Tool>& tools()
           "human's A/B (2 GB in all, oldest dropped). Returns a job: results arrive within ~10 s or through get_job.",
           R"json({"type":"object","properties":{"candidates":{"type":"array","items":{"type":"string"},"minItems":1},"takes":{"type":"array","items":{"type":"string"},"minItems":1},"reference":{"type":"string","description":"A reference name"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"},"output":{"type":"string","description":"Which device outputs to measure and score: 1-2 (default, the main mix), 3-4, ..."}},"required":["candidates","takes"],"additionalProperties":false})json" },
         { "get_job", "Results of a render job",
-          "Waits up to ~10 s for a job (analyse_take, analyse_reference, render_candidates) and returns its results, or "
+          "Waits up to ~10 s for a job (analyse_take, measure_blocks, analyse_reference, render_candidates) and returns its results, or "
           "`pending` with its progress.",
           R"json({"type":"object","properties":{"job":{"type":"integer","minimum":1}},"required":["job"],"additionalProperties":false})json" },
         { "show_candidate", "Show a candidate to the human",
@@ -256,7 +271,7 @@ const std::vector<Tool>& tools()
         {
             const std::string name = t.name;
             const bool studio = name == "list_takes" || name == "get_take" || name == "add_reference" || name == "list_references"
-                             || name == "analyse_take" || name == "analyse_reference" || name == "compare" || name == "create_candidate"
+                             || name == "analyse_take" || name == "measure_blocks" || name == "analyse_reference" || name == "compare" || name == "create_candidate"
                              || name == "list_candidates" || name == "diff_candidate" || name == "drop_candidate"
                              || name == "render_candidates" || name == "get_job" || name == "show_candidate" || name == "apply_candidate";
             if (studio || (t.readOnly && name != "get_rig" && name != "get_bindings"))

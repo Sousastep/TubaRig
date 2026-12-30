@@ -696,6 +696,73 @@ TEST (ControlEdits, SetParamValuesAndSafety)
     EXPECT_EQ (driven.getProperty ("targets", yup::var())[0].toString(), yup::String ("target7"));
 }
 
+// set_params: all of them in one undo step, or none; the 6 dB limit counts the rises together
+TEST (ControlEdits, SetParamsIsAllOrNothing)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    ctx.rigModel.getUndoManager().clear();
+    const auto before = ctx.rigModel.toJsonString();
+    const auto p = [] (const char* id, const char* param, const yup::var& value) { return args ({ { "id", id }, { "param", param }, { "value", value } }); };
+    const auto params = [] (std::initializer_list<yup::var> list)
+    {
+        yup::Array<yup::var> a;
+        for (const auto& v : list)
+            a.add (v);
+        return yup::var (a);
+    };
+
+    // One bad entry (named by its place) and nothing changes
+    for (const auto& bad : { p ("gain", "volume", 1), p ("ghost", "gain_db", 1), p ("gain", "gain_db", "loud"), p ("gain", "trim_out", -3) })
+    {
+        const auto r = call (c, ctx, "set_params", args ({ { "params", params ({ p ("gain", "trim_out", -2), bad }) } }));
+        EXPECT_FALSE (r.ok) << toJsonLine (bad);
+        EXPECT_TRUE (r.error.contains ("params[1]")) << r.error;
+    }
+    EXPECT_FALSE (call (c, ctx, "set_params", object()).ok);
+    // Together 8 dB up: refused, though each alone would pass
+    EXPECT_FALSE (call (c, ctx, "set_params", args ({ { "params", params ({ p ("gain", "gain_db", -2), p ("gain", "trim_out", 4) }) } })).ok);
+    EXPECT_EQ (ctx.rigModel.toJsonString(), before);
+    EXPECT_FALSE (ctx.rigModel.getUndoManager().canUndo());
+
+    // Moving gain: 6 dB up in one place, down in another
+    const auto cord = edits::cords (ctx.rigModel).front();
+    auto edge = args ({ { "from", cord.getProperty (ids::from) }, { "from_port", cord.getProperty (ids::fromPort, 0) }, { "to", cord.getProperty (ids::to) }, { "to_port", cord.getProperty (ids::toPort, 0) } });
+    EXPECT_FALSE (call (c, ctx, "set_params", args ({ { "params", params ({ p ("gain", "trim_out", -6) }) }, { "cords", params ({ edge }) } })).ok) << "latency_compensation is needed";
+    set (edge, "latency_compensation", false);
+    EXPECT_FALSE (call (c, ctx, "set_params", args ({ { "cords", params ({ edge, edge }) } })).ok);
+    EXPECT_EQ (ctx.rigModel.toJsonString(), before);
+    auto r = call (c, ctx, "set_params", args ({ { "params", params ({ p ("gain", "gain_db", 0), p ("gain", "trim_out", -6), p ("gain", "bypass", true) }) }, { "cords", params ({ edge }) } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_FLOAT_EQ (paramOf (ctx.rigModel, "gain", "gain_db"), 0.0f);
+    EXPECT_FLOAT_EQ (paramOf (ctx.rigModel, "gain", "trim_out"), -6.0f);
+    EXPECT_FLOAT_EQ (paramOf (ctx.rigModel, "gain", "bypass"), 1.0f);
+    EXPECT_FALSE (edits::compensates (edits::cords (ctx.rigModel).front()));
+    EXPECT_EQ (r.result["params"].size(), 3);
+    EXPECT_EQ (static_cast<double> (r.result["params"][0]["previous"]), -6.0);
+    EXPECT_EQ (r.result["cords"][0]["previous"], yup::var (true));
+
+    // One undo takes all of it back
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
+    EXPECT_EQ (ctx.rigModel.toJsonString(), before);
+
+    // On again removes the property: the rig saves as it was
+    ASSERT_TRUE (call (c, ctx, "set_params", args ({ { "cords", params ({ edge }) } })).ok);
+    set (edge, "latency_compensation", true);
+    ASSERT_TRUE (call (c, ctx, "set_params", args ({ { "cords", params ({ edge }) } })).ok);
+    EXPECT_EQ (ctx.rigModel.toJsonString(), before);
+
+    // In a batch it is one step of it, and a candidate has no limit
+    c.limitRises = false;
+    ASSERT_TRUE (call (c, ctx, "begin_batch", object()).ok);
+    ASSERT_TRUE (call (c, ctx, "set_params", args ({ { "params", params ({ p ("gain", "gain_db", 6), p ("gain", "trim_out", 6) }) } })).ok);
+    ASSERT_TRUE (call (c, ctx, "set_param", p ("gain", "gain_db", 3)).ok);
+    ASSERT_TRUE (call (c, ctx, "end_batch", object()).ok);
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
+    EXPECT_EQ (ctx.rigModel.toJsonString(), before);
+}
+
 TEST (ControlEdits, VariantMoveAndUndo)
 {
     FakeContext ctx;

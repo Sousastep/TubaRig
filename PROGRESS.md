@@ -741,3 +741,21 @@ The late playback at 0:57 of the take `2026-12-28 21-23-40`: not the Looper (its
 **Gotchas.**
 - Bends tighten to 8 u for a bundle whose strands would otherwise cross (`tangled`), so a bundle can change shape at once during a drag.
 - A trunk's bed is drawn under every cable, its lashings and nodes over them; they skip heights where another cable crosses.
+
+## measure_blocks and set_params for the AI — 2026-12-29
+
+From a day of mixing through `tubarig-mcp`: most of the extra work was finding levels inside the rig, and one gain move between two blocks only shifted an overload along.
+
+**Built.**
+- **measure_blocks** (`engine/capture/BlockLevels`; by hand `tubarig-render --take DIR --blocks OUT.json`): every block's own meters while a take replays with its own rig, the live one or a candidate: input and output peak and RMS, when the peak came, gain reduction (most, mean, % of the time), and lists of the blocks over 0 dBFS and over -1 dB (the Gain Strip's red light).
+- **set_params**: several params, and cords' latency compensation, in one undo step; all or nothing. On the live rig the rises may total 6 dB per call.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards; six Link tests and one Capture test skipped, another Link app was on the network); replay-test passes. New: `ControlStudio.MeasureBlocksFollowsGainThroughTheRig`, `ControlEdits.SetParamsIsAllOrNothing`. On the take `2026-12-29 20-29-18` it finds the overload that was missed by hand (compressor3's input, +0.98 dB at 83.0 s). The two tools haven't been called through the running app yet.
+
+**Try.** Restart TubaRig (`just run-release`) and the Claude session, then ask which blocks clip or work hardest in the last take.
+
+**Gotchas.**
+- A whole take replays at about 9x real time: 147 s take 17 s, so the first reply is usually `pending` (`get_job`).
+- The output meter is a block's first outlet (a dry/wet block's wet): read a Crossover's highs as the input of what they feed.
+- RMS counts silence too: give `from_s` / `to_s` for one passage.
+- The red light comes on at -1 dB, not 0: a last limiter with its ceiling at -1 or above is always listed there.

@@ -583,3 +583,92 @@ TEST (ControlStudio, AnalysesMeasureTheMainOutputUnlessTold)
                                                                { "output", "7-8" } }))
                       .ok);
 }
+
+// measure_blocks: every block's own meters over a replay. The numbers match the take's signal,
+// the default rig is the take's own, and a candidate shows where a moved gain went
+TEST (ControlStudio, MeasureBlocksFollowsGainThroughTheRig)
+{
+    TempDir tmp;
+    auto paths = pathsIn (tmp);
+    ASSERT_TRUE (yup::File (yup::String (paths.renderer)).existsAsFile()) << paths.renderer;
+    Studio studio (paths, 2);
+    LiveContext live (&studio);
+    Controller c;
+    // input -> gain (named) -> compressor -> filter -> output
+    const auto gain = edits::addBlock (live.rig(), "Gain", {}, 0, 20), comp = edits::addBlock (live.rig(), "Compressor", "Clean", 0, 30);
+    ASSERT_TRUE (edits::insertOnCord (live.rig(), gain, 0));
+    int toFilter = -1;
+    const auto cords = edits::cords (live.rig());
+    for (std::size_t i = 0; i < cords.size(); ++i)
+        if (cords[i].getProperty (ids::to).toString() == "filter")
+            toFilter = static_cast<int> (i);
+    ASSERT_TRUE (edits::insertOnCord (live.rig(), comp, toFilter));
+    edits::setName (live.rig(), gain, "boost");
+    edits::setParam (live.rig(), comp, "threshold_db", -30.0f);
+    recordTake (live, paths.takes.getChildFile ("2026-12-29 10-00-00"), 2.0, 55.0);
+
+    const auto block = [] (const yup::var& r, const std::string& id)
+    {
+        if (const auto* list = r["blocks"].getArray())
+            for (const auto& b : *list)
+                if (b["id"].toString() == yup::String (id))
+                    return b;
+        return yup::var();
+    };
+    const auto has = [] (const yup::var& list, const std::string& id)
+    {
+        for (int i = 0; i < list.size(); ++i)
+            if (list[i].toString() == yup::String (id))
+                return true;
+        return false;
+    };
+
+    // The live rig moves on; the take keeps its own
+    edits::setParam (live.rig(), gain, "gain_db", -40.0f);
+    const auto own = waitJob (studio, live, c, call (c, live, "measure_blocks", args ({ { "take", "10-00-00" } })));
+    ASSERT_NE (own["blocks"].getArray(), nullptr) << toJsonLine (own);
+    EXPECT_TRUE (static_cast<bool> (own["same_as_recorded"]));
+    EXPECT_EQ (own["blocks"].size(), 5);
+    EXPECT_EQ (own["over_0_db"].size(), 0);
+    const auto g = block (own, gain);
+    EXPECT_EQ (g["name"].toString(), "boost");
+    // 0.3 (sin x + 0.3 sin 2x), on for 0.35 s of every 0.5 s
+    double peak = 0.0;
+    for (int i = 0; i < 10000; ++i)
+        peak = std::max (peak, 0.3 * std::abs (std::sin (2.0 * M_PI * i / 10000.0) + 0.3 * std::sin (4.0 * M_PI * i / 10000.0)));
+    const auto raw = block (own, "input");  // before its 20 Hz high-pass, which overshoots at the notes' edges
+    EXPECT_NEAR (static_cast<double> (raw["in"]["peak_db"]), 20.0 * std::log10 (peak), 0.05);
+    EXPECT_EQ (static_cast<double> (raw["out"]["peak_db"]), static_cast<double> (g["in"]["peak_db"]));
+    EXPECT_NEAR (static_cast<double> (raw["in"]["rms_db"]), 10.0 * std::log10 (0.09 * (0.5 + 0.045) * 0.7), 0.3);
+    const auto squeezed = block (own, comp)["gain_reduction"];
+    EXPECT_GT (static_cast<double> (squeezed["max_db"]), 1.0) << toJsonLine (own);
+    EXPECT_GT (static_cast<double> (squeezed["working_percent"]), 30.0);
+    EXPECT_LE (static_cast<double> (squeezed["mean_db"]), static_cast<double> (squeezed["max_db"]));
+    EXPECT_FALSE (g.hasProperty ("gain_reduction"));
+
+    // As live: 40 dB down after the gain. Only the blocks asked for
+    const auto quiet = waitJob (studio, live, c, call (c, live, "measure_blocks", args ({ { "take", "10-00-00" }, { "as", "live" }, { "blocks", yup::Array<yup::var> { yup::String (gain), "ghost" } } })));
+    ASSERT_EQ (quiet["blocks"].size(), 1) << toJsonLine (quiet);
+    EXPECT_FALSE (static_cast<bool> (quiet["same_as_recorded"]));
+    EXPECT_EQ (quiet["not_in_that_rig"][0].toString(), "ghost");
+    EXPECT_NEAR (static_cast<double> (quiet["blocks"][0]["out"]["peak_db"]), static_cast<double> (g["in"]["peak_db"]) - 40.0, 0.1);
+
+    // A candidate that moves gain into the compressor's In trim: that block's input goes over
+    ASSERT_TRUE (call (c, live, "create_candidate", args ({ { "name", "moved" }, { "from", "take:10-00-00" } })).ok);
+    ASSERT_TRUE (call (c, live, "set_param", args ({ { "id", yup::String (comp) }, { "param", "trim_in" }, { "value", 12.0 }, { "target", "candidate:moved" } })).ok);
+    const auto moved = waitJob (studio, live, c, call (c, live, "measure_blocks", args ({ { "take", "10-00-00" }, { "as", "candidate:moved" }, { "from_s", 1.0 }, { "to_s", 1.6 } })));
+    EXPECT_TRUE (has (moved["over_0_db"], comp)) << toJsonLine (moved);
+    EXPECT_TRUE (has (moved["red_light"], comp));
+    EXPECT_FALSE (has (moved["over_0_db"], gain));
+    const double over = static_cast<double> (block (moved, comp)["in"]["first_over_0_db_s"]);
+    EXPECT_GE (over, 1.0);
+    EXPECT_LT (over, 1.6);
+    EXPECT_FALSE (block (moved, gain)["in"].hasProperty ("first_over_0_db_s"));
+
+    EXPECT_FALSE (call (c, live, "measure_blocks", args ({ { "take", "10-00-00" }, { "as", "candidate:none" } })).ok);
+    EXPECT_FALSE (call (c, live, "measure_blocks", args ({ { "take", "10-00-00" }, { "as", "moved" } })).ok) << "candidate: is needed";
+    EXPECT_FALSE (call (c, live, "measure_blocks", args ({ { "take", "nope" } })).ok);
+    EXPECT_FALSE (call (c, live, "measure_blocks", args ({ { "take", "10-00-00" }, { "from_s", 2.0 }, { "to_s", 1.0 } })).ok);
+    const auto beyond = waitJob (studio, live, c, call (c, live, "measure_blocks", args ({ { "take", "10-00-00" }, { "from_s", 60.0 } })));
+    EXPECT_EQ (beyond["failed"].size(), 1) << toJsonLine (beyond);
+}

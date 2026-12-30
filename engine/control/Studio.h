@@ -96,6 +96,7 @@ public:
         std::string takeFolder, rigPath, bindingsPath;  // rig/bindings empty: heard.wav
         bool render = false;
         double from = 0.0, to = -1.0, bpm = 0.0;
+        std::string blocksPath;  // measure_blocks: --blocks instead of --analyse
         int pair = 1;  // the heard channels' pair analysed (--pair): outputPair()
         std::string label, jsonPath, keepWav, overlay;
     };
@@ -119,7 +120,8 @@ private:
     };
     struct Task
     {
-        std::string kind;  // analyse / render
+        std::string kind;  // analyse / render / measure
+        std::vector<std::string> blocks;  // measure: only these (empty: all)
         std::vector<Output> outputs;
         std::string reference;  // its analysis JSON, for scores
         std::string referenceName;
@@ -140,6 +142,8 @@ private:
     Reply addReference (const yup::var& args);
     Reply listReferences();
     Reply analyseTake (const yup::var& args, Context& live);
+    Reply measureBlocks (const yup::var& args, Context& live);
+    Reply measured (const Task& task, yup::var reply);
     Reply analyseReference (const yup::var& args);
     Reply compareTool (const yup::var& args);
     Reply createCandidate (const yup::var& args, Context& live);

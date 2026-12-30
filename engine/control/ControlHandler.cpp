@@ -881,6 +881,42 @@ const ParamSpec* findParam (const RigModel& model, const std::string& id, const 
         problem += std::string (" ") + s.id;
     return nullptr;
 }
+
+/** A tool's `value` as this param takes it (clamped); false and `problem` if it doesn't. */
+bool readValue (const ParamSpec& spec, const var& v, float& value, std::string& problem)
+{
+    const std::string param = spec.id;
+    if (v.isBool())
+    {
+        if (spec.taper != Taper::toggle)
+            problem = "\"" + param + "\" isn't a toggle: give a number.";
+        value = static_cast<bool> (v) ? 1.0f : 0.0f;
+    }
+    else if (v.isString())
+    {
+        const auto parsed = parseParamValue (spec, v.toString().toStdString());
+        if (! parsed)
+            problem = "\"" + v.toString().toStdString() + "\" isn't a value of \"" + param + "\""
+                    + (spec.choices != nullptr ? ". Its choices: " + choiceList (spec) : std::string (": give a number."));
+        else
+            value = *parsed;
+    }
+    else if (v.isInt() || v.isInt64() || v.isDouble())
+    {
+        value = std::clamp (static_cast<float> (static_cast<double> (v)), spec.min, spec.max);
+        if (spec.taper == Taper::integer || spec.taper == Taper::toggle)
+            value = std::round (value);
+    }
+    else
+        problem = "Give value as a number, a choice name or true/false.";
+    return problem.empty();
+}
+
+/** A level the live rig's 6 dB limit guards: any decibel param but a threshold. */
+bool isLevel (const ParamSpec& spec)
+{
+    return spec.taper == Taper::decibels && lower (spec.id).find ("thresh") == std::string::npos;
+}
 } // namespace
 
 //==============================================================================
@@ -1060,33 +1096,12 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
         const auto* spec = findParam (model, id, param, problem);
         if (spec == nullptr)
             return Reply::failure (yup::String (problem));
-        const auto v = args.getProperty ("value", var());
         float value = 0.0f;
-        if (v.isBool())
-        {
-            if (spec->taper != Taper::toggle)
-                return Reply::failure (yup::String ("\"" + param + "\" isn't a toggle: give a number."));
-            value = static_cast<bool> (v) ? 1.0f : 0.0f;
-        }
-        else if (v.isString())
-        {
-            const auto parsed = parseParamValue (*spec, v.toString().toStdString());
-            if (! parsed)
-                return Reply::failure (yup::String ("\"" + v.toString().toStdString() + "\" isn't a value of \"" + param + "\""
-                                                    + (spec->choices != nullptr ? ". Its choices: " + choiceList (*spec) : std::string (": give a number."))));
-            value = *parsed;
-        }
-        else if (v.isInt() || v.isInt64() || v.isDouble())
-        {
-            value = std::clamp (static_cast<float> (static_cast<double> (v)), spec->min, spec->max);
-            if (spec->taper == Taper::integer || spec->taper == Taper::toggle)
-                value = std::round (value);
-        }
-        else
-            return Reply::failure ("Give value as a number, a choice name or true/false.");
+        if (! readValue (*spec, args.getProperty ("value", var()), value, problem))
+            return Reply::failure (yup::String (problem));
 
         const float previous = storedValue (model, id, *spec);
-        if (limitRises && spec->taper == Taper::decibels && lower (param).find ("thresh") == std::string::npos && value > previous + maxRiseDb)
+        if (limitRises && isLevel (*spec) && value > previous + maxRiseDb)
         {
             value = previous + maxRiseDb;
             set (r, "limited", yup::String ("Raised by " + std::to_string (static_cast<int> (maxRiseDb)) + " dB only (a safety limit per call): call again to go further."));
@@ -1101,6 +1116,88 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
                 set (r, "warning", yup::String ("A binding drives this param (Target " + (b.targets.empty() ? std::string ("?") : b.targets.front())
                                                 + "): it overwrites this value while the bindings run."));
         report.blocks = { id };
+        return done();
+    }
+
+    if (tool == "set_params")
+    {
+        // Everything is checked before anything changes: it all lands, in one undo step, or none
+        const auto* params = args.getProperty ("params", var()).getArray();
+        const auto* cordList = args.getProperty ("cords", var()).getArray();
+        const auto at = [] (const char* list, int i, const std::string& problem)
+        { return Reply::failure (yup::String (std::string (list) + "[" + std::to_string (i) + "]: " + problem + " Nothing was changed.")); };
+        std::vector<edits::ParamValue> values;
+        std::vector<std::pair<int, bool>> compensation;
+        yup::Array<var> changed, changedCords, warnings;
+        float rise = 0.0f;
+        const auto bound = context.boundParams();
+        for (int i = 0; params != nullptr && i < params->size(); ++i)
+        {
+            const auto& p = params->getReference (i);
+            const auto id = argText (p, "id"), param = argText (p, "param");
+            std::string problem;
+            const auto* spec = findParam (model, id, param, problem);
+            float value = 0.0f;
+            if (spec == nullptr || ! readValue (*spec, p.getProperty ("value", var()), value, problem))
+                return at ("params", i, problem);
+            for (const auto& other : values)
+                if (other.id == id && other.param == param)
+                    return at ("params", i, "\"" + id + "\" " + param + " is there twice.");
+            const float previous = storedValue (model, id, *spec);
+            if (isLevel (*spec))
+                rise += std::max (0.0f, value - previous);
+            values.push_back ({ id, param, value });
+            auto c = object();
+            set (c, "id", yup::String (id));
+            set (c, "param", yup::String (param));
+            set (c, "value", paramValue (*spec, value));
+            set (c, "previous", paramValue (*spec, previous));
+            changed.add (c);
+            report.blocks.insert (id);
+            for (const auto& b : bound)
+                if (b.node == id && b.param == param)
+                    warnings.add (yup::String (id + " " + param + " is driven by a binding (Target " + (b.targets.empty() ? std::string ("?") : b.targets.front())
+                                               + "): it overwrites this value while the bindings run."));
+        }
+        const auto all = edits::cords (model);
+        for (int i = 0; cordList != nullptr && i < cordList->size(); ++i)
+        {
+            const auto& c = cordList->getReference (i);
+            std::string problem;
+            const int index = findCord (model, c, problem);
+            const auto on = c.getProperty ("latency_compensation", var());
+            if (index >= 0 && ! on.isBool())
+                problem = "latency_compensation is true or false.";
+            for (const auto& other : compensation)
+                if (index >= 0 && other.first == index)
+                    problem = "that cord is there twice.";
+            if (! problem.empty())
+                return at ("cords", i, problem);
+            compensation.push_back ({ index, static_cast<bool> (on) });
+            const auto& cord = all[static_cast<std::size_t> (index)];
+            auto e = object();
+            set (e, "index", index);
+            set (e, "from", yup::String (str (cord, ids::from)));
+            set (e, "to", yup::String (str (cord, ids::to)));
+            set (e, "latency_compensation", on);
+            set (e, "previous", edits::compensates (cord));
+            changedCords.add (e);
+            report.blocks.insert (str (cord, ids::from));
+            report.blocks.insert (str (cord, ids::to));
+        }
+        if (values.empty() && compensation.empty())
+            return Reply::failure ("Give params (a list of id, param, value), cords (a list of cords with latency_compensation), or both.");
+        // Blocks in series add up, so the limit is on all the rises together
+        if (limitRises && rise > maxRiseDb + 1.0e-3f)
+            return Reply::failure (yup::String ("Those levels rise by " + std::to_string (static_cast<int> (std::ceil (rise))) + " dB in all; on the live rig one call may raise them by "
+                                                + std::to_string (static_cast<int> (maxRiseDb)) + " dB together (a safety limit). Use a candidate, or go in steps. Nothing was changed."));
+        edits::setParams (model, values, compensation);
+        if (! changed.isEmpty())
+            set (r, "params", changed);
+        if (! changedCords.isEmpty())
+            set (r, "cords", changedCords);
+        if (! warnings.isEmpty())
+            set (r, "warnings", warnings);
         return done();
     }
 

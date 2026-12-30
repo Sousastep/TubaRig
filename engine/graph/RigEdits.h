@@ -125,6 +125,13 @@ void moveBlocks (RigModel& model, const std::vector<std::pair<std::string, std::
 /** Inspector: sets a parameter. newTransaction false appends to the current undo
     transaction (a knob drag: beginNewTransaction() on mouse-down, then one undo step). */
 void setParam (RigModel& model, const std::string& id, const std::string& param, float value, bool newTransaction = true);
+struct ParamValue
+{
+    std::string id, param;
+    float value = 0.0f;
+};
+/** Several params, and cords' latency compensation (cord index, on), in one undo step. */
+void setParams (RigModel& model, const std::vector<ParamValue>& values, const std::vector<std::pair<int, bool>>& compensation = {});
 
 /** A block's file slot (FileSlot): "builtin:<sound>" or an absolute path (a folder, if the slot takes them). One undo step. */
 void setFile (RigModel& model, const std::string& id, const std::string& slot, const std::string& path);

@@ -267,7 +267,7 @@ Studio::~Studio() = default;
 
 bool Studio::handles (const yup::String& tool)
 {
-    static const std::set<yup::String> mine { "list_takes", "get_take", "add_reference", "list_references", "analyse_take",
+    static const std::set<yup::String> mine { "list_takes", "get_take", "add_reference", "list_references", "analyse_take", "measure_blocks",
                                               "analyse_reference", "compare", "create_candidate", "list_candidates", "diff_candidate",
                                               "drop_candidate", "render_candidates", "get_job", "show_candidate", "apply_candidate" };
     return mine.count (tool) != 0;
@@ -436,8 +436,12 @@ std::string Studio::uniqueTakeFolder (const std::string& take, std::string& prob
 
 std::vector<std::string> Studio::commandFor (const RenderSpec& spec) const
 {
-    std::vector<std::string> a { paths.renderer, "--analyse", spec.jsonPath, "--take", spec.takeFolder };
-    if (spec.render)
+    std::vector<std::string> a { paths.renderer };
+    if (spec.blocksPath.empty())
+        a.insert (a.end(), { "--analyse", spec.jsonPath, "--take", spec.takeFolder });
+    else
+        a.insert (a.end(), { "--take", spec.takeFolder, "--blocks", spec.blocksPath });
+    if (spec.render && spec.blocksPath.empty())
         a.push_back ("--render");
     if (! spec.rigPath.empty())
         a.insert (a.end(), { "--rig", spec.rigPath });
@@ -577,6 +581,17 @@ Reply Studio::jobResult (int id)
     if (! paths.rendererNote.empty())
         set (r, "renderer_note", yup::String (paths.rendererNote));
 
+    if (task.kind == "measure")
+    {
+        auto reply = measured (task, r);
+        if (reply.ok)
+        {
+            std::lock_guard<std::mutex> g (taskLock);
+            tasks[id].result = reply.result;
+        }
+        return reply;
+    }
+
     // Compose: each output's analysis (and its score against the reference)
     std::string error;
     const auto reference = task.reference.empty() ? var() : mix::readAnalysisJson (task.reference, error);
@@ -666,6 +681,8 @@ Reply Studio::handle (const yup::String& tool, const yup::var& args, Context& li
         return listReferences();
     if (tool == "analyse_take")
         return analyseTake (args, live);
+    if (tool == "measure_blocks")
+        return measureBlocks (args, live);
     if (tool == "analyse_reference")
         return analyseReference (args);
     if (tool == "compare")
@@ -989,6 +1006,83 @@ Reply Studio::analyseTake (const var& args, Context& live)
     o.poolId = pool.submit (commandFor (spec));
     task.outputs.push_back (o);
     return startTask (task);
+}
+
+Reply Studio::measureBlocks (const var& args, Context& live)
+{
+    std::string problem;
+    const auto folder = uniqueTakeFolder (text (args, "take"), problem);
+    if (folder.empty())
+        return Reply::failure (yup::String (problem));
+    const auto takeName = yup::File (yup::String (folder)).getFileName().toStdString();
+    auto who = text (args, "as");
+    if (who.empty())
+        who = "take";
+    const bool isCandidate = who.rfind ("candidate:", 0) == 0;
+    if (isCandidate)
+        who = who.substr (10);
+    if (isCandidate ? find (who) == nullptr : who != "take" && who != "live")
+        return Reply::failure (yup::String ("as: \"take\", \"live\" or \"candidate:<name>\" (no candidate \"" + who + "\")."));
+    RenderSpec spec;
+    spec.takeFolder = folder;
+    spec.render = true;
+    spec.from = std::max (0.0, numberArg (args, "from_s", 0.0));
+    spec.to = numberArg (args, "to_s", -1.0);
+    if (spec.to >= 0.0 && spec.to <= spec.from)
+        return Reply::failure ("to_s must be after from_s.");
+    if (recording || paths.renderer.empty())
+        return startTask ({});  // its refusal
+
+    const auto dir = paths.data.getChildFile ("analyses");
+    dir.createDirectory();
+    if (isCandidate || who == "live")
+    {
+        const auto snap = dir.getChildFile (yup::String ("rigs-" + slug (who) + "-" + std::to_string (yup::Time::currentTimeMillis())));
+        if (candidateFiles (who, live, snap, problem).empty())
+            return Reply::failure (yup::String (problem));
+        spec.rigPath = snap.getChildFile (rigFile).getFullPathName().toStdString();
+        spec.bindingsPath = snap.getChildFile (bindingsFile).getFullPathName().toStdString();
+    }
+    spec.blocksPath = dir.getChildFile (yup::String ("blocks-" + slug (takeName) + "-" + (isCandidate ? "candidate-" : "") + slug (who) + regionSuffix (spec.from, spec.to) + ".json"))
+                          .getFullPathName().toStdString();
+    Task task;
+    task.kind = "measure";
+    task.blocks = stringList (args.getProperty ("blocks", var()));
+    Output o;
+    o.candidate = (isCandidate ? "candidate:" : "") + who;
+    o.take = takeName;
+    o.json = spec.blocksPath;
+    o.poolId = pool.submit (commandFor (spec));
+    task.outputs.push_back (o);
+    return startTask (task);
+}
+
+/** A finished measure_blocks: the file's contents, with only the blocks asked for. */
+Reply Studio::measured (const Task& task, var reply)
+{
+    const auto& o = task.outputs.front();
+    set (reply, "take", yup::String (o.take));
+    set (reply, "as", yup::String (o.candidate));
+    if (pool.status (o.poolId).state != RenderPool::State::done)
+        return Reply::success (reply);
+    var doc;
+    if (yup::JSON::parse (yup::File (yup::String (o.json)).loadFileAsString(), doc).failed() || doc["blocks"].getArray() == nullptr)
+        return Reply::failure (yup::String ("Can't read the measurements in " + o.json + "."));
+    set (reply, "file", yup::String (o.json));
+    for (const char* key : { "from_s", "to_s", "same_as_recorded", "notes", "over_0_db", "red_light" })
+        set (reply, key, doc[key]);
+    yup::Array<var> blocks;
+    std::set<std::string> missing (task.blocks.begin(), task.blocks.end());
+    for (const auto& b : *doc["blocks"].getArray())
+    {
+        const auto id = b["id"].toString().toStdString();
+        if (task.blocks.empty() || missing.erase (id) > 0)
+            blocks.add (b);
+    }
+    set (reply, "blocks", blocks);
+    if (! missing.empty())
+        set (reply, "not_in_that_rig", strings ({ missing.begin(), missing.end() }));
+    return Reply::success (reply);
 }
 
 Reply Studio::compareTool (const var& args)

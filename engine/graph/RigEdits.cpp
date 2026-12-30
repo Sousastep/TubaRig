@@ -669,6 +669,17 @@ void setParam (RigModel& model, const std::string& id, const std::string& param,
     }
 }
 
+void setParams (RigModel& model, const std::vector<ParamValue>& values, const std::vector<std::pair<int, bool>>& compensation)
+{
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Change parameters");
+    for (const auto& v : values)
+        setParam (model, v.id, v.param, v.value, false);
+    const auto all = cords (model);
+    for (const auto& [index, on] : compensation)
+        if (index >= 0 && index < static_cast<int> (all.size()) && compensates (all[static_cast<std::size_t> (index)]) != on)
+            writeCompensation (model, all[static_cast<std::size_t> (index)], on);
+}
+
 void setFile (RigModel& model, const std::string& id, const std::string& slot, const std::string& path)
 {
     if (! model.findNode (yup::String (id)).isValid())

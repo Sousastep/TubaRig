@@ -209,6 +209,7 @@ at once, so live audio is never starved. A render is cancelled if the human star
 | `list_takes` / `get_take` | Takes with length, size, tempo, damaged flag, manual edit count, notes. |
 | `add_reference` / `list_references` | A WAV or AIFF path, an optional region and name. |
 | `analyse_take` | A take as heard, or rendered with live or a candidate, whole or a region. |
+| `measure_blocks` | Every Rig block's levels, peaks and gain reduction while a take replays (its own rig, live or a candidate). |
 | `analyse_reference` | A reference region. |
 | `compare` | Two analyses: per-band deltas, loudness, dynamics, width, motion, a score, an overlay PNG. |
 | `create_candidate` / `list_candidates` / `diff_candidate` / `drop_candidate` | From live, the take's rig, or another candidate. |

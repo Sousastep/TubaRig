@@ -136,6 +136,7 @@ ReplayResult replayTake (const std::string& folder, const ReplayOptions& options
                 return RigModel::fromJsonString (yup::String (json), into).wasOk();
         return false;
     };
+    BlockLevelMeter blockMeter (options.measureFrom, options.measureTo);
     std::uint32_t foldedBefore = 0;  // pre-take actions already in the replay's model
     const auto foldPreTake = [&]
     {
@@ -187,6 +188,8 @@ ReplayResult replayTake (const std::string& folder, const ReplayOptions& options
         const auto& c = feeder.next();
         const int n = c.n;
         engine->processRecorded (c, outs.data(), numOuts);
+        if (options.measureBlocks)
+            blockMeter.read (*engine, static_cast<double> (c.at) / rate, n);
 
         // Compare with what the take heard
         const auto before = feeder.diverged;
@@ -255,6 +258,10 @@ ReplayResult replayTake (const std::string& folder, const ReplayOptions& options
         ++result.callbacks;
     }
     result.samples = take->samples;
+    result.blocks = blockMeter.take();
+    for (auto& b : result.blocks)
+        if (const auto node = rig.findNode (yup::String (b.id)); node.isValid())
+            b.name = node.getProperty (ids::name).toString().toStdString();
     result.callbacksDiverged = feeder.diverged;
     result.firstDivergent = feeder.firstDivergent;
     if (feeder.firstDivergent >= 0)
