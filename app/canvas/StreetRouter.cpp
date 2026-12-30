@@ -16,9 +16,11 @@ using Router = StreetRouter;
 
 // What a route costs, in canvas units of detour. Going in at the side of a box reads worse than under it.
 constexpr float bendCost = 12, crossingCost = 10, conflictCost = 600, closeCost = 15;
-constexpr float underCost = 30, underLength = 2.5f, underLevel = 6, ownBoxCost = 5000;
+constexpr float underCost = 30, underLength = 2.5f, underLevel = 6, ownBoxCost = 5000, hiddenBend = 300;
 constexpr float sharing = 0.7f;   // of a length shared with the outlet's other cables, how much is free
 constexpr float nearEdge = 4;     // closer than this to a box is too close
+constexpr float onEdge = 3;       // a street this close along the top of a box is as bad as one behind it
+constexpr float crowdAbove = 35, crowdBelow = 20;  // a street right along the top or bottom of a box; less farther off
 constexpr float same = 0.01f;
 
 bool equal (float a, float b) { return std::abs (a - b) < same; }
@@ -135,6 +137,23 @@ public:
                                CordGeometry::port (boxes[to->second], cords[i].toPort, true),
                                number (outlets, from->second, cords[i].fromPort), number (inlets, to->second, cords[i].toPort) });
         }
+        // Where a street over or under each box likes to be: `airAbove` or `airBelow` away, or halfway
+        // to the next box when that is nearer
+        for (const auto& box : boxes)
+        {
+            const auto b = box.bounds;
+            float over = 2 * Router::airAbove, under = 2 * Router::airBelow;
+            for (const auto& other : boxes)
+                if (const auto o = other.bounds; o.x < b.x + b.width && o.x + o.width > b.x)
+                {
+                    if (const float gap = b.y - (o.y + o.height); gap >= 0)
+                        over = std::min (over, gap);
+                    if (const float gap = o.y - (b.y + b.height); gap >= 0)
+                        under = std::min (under, gap);
+                }
+            above.push_back (b.y - std::max (over / 2, Router::stub));
+            below.push_back (b.y + b.height + std::max (under / 2, Router::stub));
+        }
         nets.resize (outlets.size());
         ends.resize (inlets.size());
         paths.resize (cords.size());
@@ -174,6 +193,7 @@ public:
 
 private:
     std::span<const Box> boxes;
+    std::vector<float> above, below;       // by box
     std::vector<Wire> wires;
     std::vector<Path> paths;               // by cord
     std::vector<std::vector<Index>> nets;  // the cords of each outlet, and of each inlet
@@ -226,8 +246,8 @@ private:
             low = { std::min (low.x, p.x), std::min (low.y, p.y) };
             high = { std::max (high.x, p.x), std::max (high.y, p.y) };
         }
-        low = { low.x - nearEdge, low.y - nearEdge };
-        high = { high.x + nearEdge, high.y + nearEdge };
+        low = { low.x - nearEdge, low.y - Router::airBelow };
+        high = { high.x + nearEdge, high.y + Router::airAbove };
         float cost = 0;
         for (Index i = 0; i < boxes.size() && cost < limit; ++i)
         {
@@ -239,15 +259,24 @@ private:
             {
                 const auto p = path.points[k - 1], q = path.points[k];
                 const float left = std::min (p.x, q.x), right = std::max (p.x, q.x), top = std::min (p.y, q.y), bottom = std::max (p.y, q.y);
+                if (equal (p.y, q.y) && right > r.x && left < r.x + r.width)
+                {
+                    if (const float gap = r.y - p.y; gap >= 0 && gap < Router::airAbove)
+                        cost += crowdAbove * (1 - gap / Router::airAbove);
+                    else if (const float under = p.y - (r.y + r.height); under >= 0 && under < Router::airBelow)
+                        cost += crowdBelow * (1 - under / Router::airBelow);
+                }
                 if (left >= r.x + r.width + nearEdge || right <= r.x - nearEdge || top >= r.y + r.height + nearEdge || bottom <= r.y - nearEdge)
                     continue;
                 const float across = std::min (right, r.x + r.width) - std::max (left, r.x), down = std::min (bottom, r.y + r.height) - std::max (top, r.y);
                 const bool level = equal (p.y, q.y);
-                const bool inside = level ? (across > 0 && p.y > r.y && p.y < r.y + r.height) : (down > 0 && p.x > r.x && p.x < r.x + r.width);
+                const bool inside = level ? (across > 0 && p.y > r.y - onEdge && p.y < r.y + r.height + onEdge) : (down > 0 && p.x > r.x && p.x < r.x + r.width);
                 if (inside)
                     cost += own ? ownBoxCost : underCost + (level ? underLevel * across : underLength * down);
                 else if (! own)
                     cost += closeCost;
+                if (k > 1 && ! own && p.x > r.x && p.x < r.x + r.width && p.y > r.y && p.y < r.y + r.height)
+                    cost += hiddenBend;
             }
         }
         return cost;
@@ -282,9 +311,13 @@ private:
     {
         Path best;
         float bestCost = std::numeric_limits<float>::max();
+        int bestConflicts = 0;
         const float drop = w.b.y - w.a.y;
         const float out = w.a.y + (drop > 0 ? std::min (Router::stub, drop / 2) : Router::stub);
         const float in = w.b.y - (drop > 0 ? std::min (Router::stub, drop / 2) : Router::stub);
+        // Where its streets like to be, with some air to its own boxes
+        float leave = drop > 0 ? std::max (out, std::min (below[w.from], w.a.y + drop / 2)) : below[w.from];
+        float arrive = drop > 0 ? std::min (in, std::max (above[w.to], w.b.y - drop / 2)) : above[w.to];
 
         const auto consider = [&] (Plan plan)
         {
@@ -336,7 +369,7 @@ private:
             }
             float cost = path.length() - sharing * shared + bendCost * float (path.count - 2) + conflictCost * float (conflicts);
             // Of streets as good, the one nearest the inlet: then the outlet's cables share the longest trunk
-            cost += 0.02f * std::abs (plan.y2 - in);
+            cost += 0.02f * std::abs (plan.y2 - arrive);
             if (cost >= bestCost)
                 return;
             cost += obstruction (w, path, bestCost - cost);
@@ -346,77 +379,92 @@ private:
             if (cost < bestCost)
             {
                 bestCost = cost;
+                bestConflicts = conflicts;
                 best = path;
             }
         };
 
-        // One street, at any height between the two boxes
-        const float left = std::min (w.a.x, w.b.x), right = std::max (w.a.x, w.b.x);
-        const auto street = [&] (float y, float step)
+        // Once with air at both ends. If that puts it on top of another cable (one ending right over
+        // this inlet, say), again with the streets close to the boxes, which leaves more room.
+        for (const bool close : { false, true })
         {
-            if (y >= out - same && y <= in + same)
-                consider ({ y, w.a.x, y, 0, 0, step });
-        };
-        if (drop > 4)
-        {
-            street (in, -1);
-            street (out, 1);
-            street ((out + in) / 2, -1);
-            for (const auto i : nets[Index (w.net)])
-                for (Index k = 1; k < paths[i].count; ++k)
-                    if (equal (paths[i].points[k - 1].y, paths[i].points[k].y))
-                        street (paths[i].points[k].y, 0);
-            for (const auto& box : boxes)
-                if (const auto r = box.bounds; r.x < right + nearEdge && r.x + r.width > left - nearEdge && r.y < in && r.y + r.height > out)
-                {
-                    street (r.y - Router::stub, -1);
-                    street (r.y + r.height + Router::stub, 1);
-                }
-        }
-
-        // Two streets and an avenue between them, beside a box. The first street may be one this
-        // outlet has already.
-        std::vector<float> first;
-        for (const auto i : nets[Index (w.net)])
-            if (const auto& p = paths[i]; p.count > 2 && std::find_if (first.begin(), first.end(), [&] (float y) { return equal (y, p.points[1].y); }) == first.end())
-                first.push_back (p.points[1].y);
-        const auto avenue = [&] (float x, float step)
-        {
-            consider ({ out, x, in, 1, step, -1 });
-            for (const float y : first)
-                consider ({ y, x, in, 0, step, -1 });
-        };
-        for (const auto i : nets[Index (w.net)])
-            for (Index k = 2; k + 1 < paths[i].count; ++k)
-                if (const auto p = paths[i].points[k - 1], q = paths[i].points[k]; equal (p.x, q.x))
-                {
-                    // Along another cable of this outlet, and off it
-                    consider ({ paths[i].points[1].y, p.x, in, 0, 0, -1 });
-                }
-        // The least detour first: most of the others then need no closer look
-        std::vector<std::tuple<float, float, float>> sides;  // detour, x, and the way to step aside
-        const auto side = [&] (float x, float step)
-        {
-            sides.push_back ({ std::max ({ 0.f, left - x, x - right }), x, step });
-        };
-        const float top = std::min (out, in), bottom = std::max (out, in);
-        for (Index i = 0; i < boxes.size(); ++i)
-            if (const auto r = boxes[i].bounds; i == w.from || i == w.to || (r.y < bottom + nearEdge && r.y + r.height > top - nearEdge))
+            if (close)
             {
-                side (r.x - Router::beside, -1);
-                side (r.x + r.width + Router::beside, 1);
+                if (bestConflicts == 0)
+                    break;
+                leave = out;
+                arrive = in;
             }
-        std::sort (sides.begin(), sides.end());
-        sides.erase (std::unique (sides.begin(), sides.end()), sides.end());
-        float longest = 0;  // of this outlet's cables: no more than that can be shared
-        for (const auto i : nets[Index (w.net)])
-            longest = std::max (longest, paths[i].length());
-        for (const auto& [detour, x, step] : sides)
-        {
-            const float least = right - left + std::abs (in - out) + 2 * detour;
-            if (least - sharing * std::min (least, longest) + 2 * bendCost >= bestCost)
-                break;  // the rest can only be worse
-            avenue (x, step);
+            // One street, at any height between the two boxes
+            const float left = std::min (w.a.x, w.b.x), right = std::max (w.a.x, w.b.x);
+            const auto street = [&] (float y, float step)
+            {
+                if (y >= out - same && y <= in + same)
+                    consider ({ y, w.a.x, y, 0, 0, step });
+            };
+            if (drop > 4)
+            {
+                street (arrive, -1);
+                street (leave, 1);
+                street (in, -1);
+                street (out, 1);
+                street ((out + in) / 2, -1);
+                for (const auto i : nets[Index (w.net)])
+                    for (Index k = 1; k < paths[i].count; ++k)
+                        if (equal (paths[i].points[k - 1].y, paths[i].points[k].y))
+                            street (paths[i].points[k].y, 0);
+                for (Index i = 0; i < boxes.size(); ++i)
+                    if (const auto r = boxes[i].bounds; r.x < right + nearEdge && r.x + r.width > left - nearEdge && r.y < in && r.y + r.height > out)
+                    {
+                        street (above[i], -1);
+                        street (below[i], 1);
+                    }
+            }
+
+            // Two streets and an avenue between them, beside a box. The first street may be one this
+            // outlet has already.
+            std::vector<float> first;
+            for (const auto i : nets[Index (w.net)])
+                if (const auto& p = paths[i]; p.count > 2 && std::find_if (first.begin(), first.end(), [&] (float y) { return equal (y, p.points[1].y); }) == first.end())
+                    first.push_back (p.points[1].y);
+            const auto avenue = [&] (float x, float step)
+            {
+                consider ({ leave, x, arrive, 1, step, -1 });
+                for (const float y : first)
+                    consider ({ y, x, arrive, 0, step, -1 });
+            };
+            for (const auto i : nets[Index (w.net)])
+                for (Index k = 2; k + 1 < paths[i].count; ++k)
+                    if (const auto p = paths[i].points[k - 1], q = paths[i].points[k]; equal (p.x, q.x))
+                    {
+                        // Along another cable of this outlet, and off it
+                        consider ({ paths[i].points[1].y, p.x, arrive, 0, 0, -1 });
+                    }
+            // The least detour first: most of the others then need no closer look
+            std::vector<std::tuple<float, float, float>> sides;  // detour, x, and the way to step aside
+            const auto side = [&] (float x, float step)
+            {
+                sides.push_back ({ std::max ({ 0.f, left - x, x - right }), x, step });
+            };
+            const float top = std::min (leave, arrive), bottom = std::max (leave, arrive);
+            for (Index i = 0; i < boxes.size(); ++i)
+                if (const auto r = boxes[i].bounds; i == w.from || i == w.to || (r.y < bottom + nearEdge && r.y + r.height > top - nearEdge))
+                {
+                    side (r.x - Router::beside, -1);
+                    side (r.x + r.width + Router::beside, 1);
+                }
+            std::sort (sides.begin(), sides.end());
+            sides.erase (std::unique (sides.begin(), sides.end()), sides.end());
+            float longest = 0;  // of this outlet's cables: no more than that can be shared
+            for (const auto i : nets[Index (w.net)])
+                longest = std::max (longest, paths[i].length());
+            for (const auto& [detour, x, step] : sides)
+            {
+                const float least = right - left + std::abs (arrive - leave) + 2 * detour;
+                if (least - sharing * std::min (least, longest) + 2 * bendCost >= bestCost)
+                    break;  // the rest can only be worse
+                avenue (x, step);
+            }
         }
 
         for (Index k = 1; k < best.count; ++k)

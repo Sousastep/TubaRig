@@ -23,6 +23,8 @@ public:
     static constexpr float pitch = 8;   // between the lanes of different outlets
     static constexpr float stub = 6;    // straight out of an outlet and into an inlet
     static constexpr float beside = 8;  // from an avenue to the box it passes
+    static constexpr float airAbove = 16;  // from a street down to the box under it, where there is room
+    static constexpr float airBelow = 12;  // and up to the box over it
     static constexpr float radius = 3;  // of a bend
 
     void rebuild (std::span<const Box>, std::span<const Cord>, std::span<CordRoute>) override;

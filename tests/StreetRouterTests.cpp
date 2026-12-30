@@ -139,6 +139,52 @@ TEST_F (StreetRouterTest, DensePatchesKeepTheirLanes)
     }
 }
 
+// Streets keep off the boxes they pass over, where there is room.
+TEST_F (StreetRouterTest, BoxTopsHaveAir)
+{
+    for (const auto* g : { &rig, &bindings })
+    {
+        int over = 0, tight = 0;
+        for (std::size_t i = 0; i < g->cords().size(); ++i)
+        {
+            const auto& p = g->route (int (i))->points;
+            for (std::size_t k = 1; k < p.size(); ++k)
+            {
+                const auto a = p[k - 1].position, b = p[k].position;
+                if (! equal (a.y, b.y))
+                    continue;
+                for (const auto& box : g->boxes())
+                {
+                    const auto r = box.bounds;
+                    const float gap = r.y - a.y;
+                    if (std::min (std::max (a.x, b.x), r.x + r.width) - std::max (std::min (a.x, b.x), r.x) < 4 || gap < 0 || gap > 24)
+                        continue;
+                    ++over;
+                    tight += gap < 7.5f ? 1 : 0;
+                }
+            }
+        }
+        EXPECT_GT (over, 20);
+        EXPECT_LE (tight, 4);  // about 43 and 30 when every street ran 6 above its inlet
+    }
+}
+
+TEST (StreetRouter, ArrivesWithAirAboveTheInlet)
+{
+    StreetRouter router;
+    G g;
+    const auto gapOver = [&] (float top)
+    {
+        g.rebuild ({ box ("from", 0, 0), box ("to", 100, top) }, { { "from", 0, "to", 0 } }, 4, &router);
+        for (const auto& p : g.route (0)->points)
+            if (p.position.x > 50)
+                return top - p.position.y;
+        return 0.f;
+    };
+    EXPECT_NEAR (gapOver (150), StreetRouter::airAbove, 0.01f);
+    EXPECT_NEAR (gapOver (44), 12, 0.01f);  // little room: halfway
+}
+
 TEST_F (StreetRouterTest, DraggingMatchesARebuild)
 {
     auto dragged = bindings.boxes()[bindings.boxIndices().at ("right fan")];
@@ -155,7 +201,7 @@ TEST_F (StreetRouterTest, DraggingMatchesARebuild)
     checkRoutes (bindings);
     std::sort (times.begin(), times.end());
     std::cout << "drag median " << times[12] << " ms\n";
-    EXPECT_LT (times[12], 40.0);  // about 18 in Debug, 1.4 in Release
+    EXPECT_LT (times[12], 40.0);  // about 20 in Debug, 1.5 in Release
 }
 
 TEST (StreetRouter, OneOutletsCablesAreATree)
@@ -265,9 +311,9 @@ TEST (StreetRouter, RandomPatches)
         checkRoutes (g);
         crowded += overlaps (g, 1);
     }
-    // Of 1080 cables; boxes lie on top of each other here, so some have no room
+    // Of 1080 cables; boxes lie on top of each other here, so some might have no room
     std::cout << crowded << " pairs on top of each other\n";
-    EXPECT_LE (crowded, 20);
+    EXPECT_LE (crowded, 5);
 }
 }
 } // namespace tubarig

@@ -817,3 +817,15 @@ After the graph drawing of Hydridae (MIT; the idea, no code), which the human fo
 - Clicks follow the flat street, not the raised bridge (3.5 u higher).
 - A corner without a tangent in a route is a junction and gets a dot; a new corner that isn't one needs tangents.
 - A dot also marks cables from different outlets joining on the way into one inlet.
+
+## Underpass: air above the boxes — 2026-12-30
+
+**Built.** Underpass's level cables ran 6 u above the boxes they enter or pass. They now run 16 u above and 12 u below, or halfway to the next box when that is nearer (`StreetRouter::airAbove`, `airBelow`), and streets close along a box cost more. Two things came with it: a cable no longer turns a corner hidden behind a box when there is another way, and one that would land on another cable tries again close to the boxes.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); canvas-fps passes, Underpass at 60 fps on every fixture. New: `StreetRouterTest.BoxTopsHaveAir`, `StreetRouter.ArrivesWithAirAboveTheInlet`. Level pieces within 8 u of a box's top: dense Bindings 43 before, 1 now; dense Rig 30, 3. Random cables on top of each other: 3 pairs before, 0 now. Seen in captures, not tried by hand.
+
+**Try.** Underpass with your own Bindings: the cables over a Target sit well clear of it, or midway between two stacked ones.
+
+**Gotchas.**
+- Where many cables enter one box, the last still runs 6 to 8 u above it, and so does one with a box close overhead.
+- Routing takes a little longer: 21 ms per drag step on the 64-box Bindings in Debug, under 2 ms optimised.
