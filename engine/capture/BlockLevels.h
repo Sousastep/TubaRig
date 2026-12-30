@@ -56,7 +56,7 @@ private:
     std::map<std::string, std::size_t> index;
 };
 
-/** { "blocks": [...], "over_0_db": [...], "red_light": [...] }, levels in dB (null: silent). */
+/** { "blocks": [...], "over_0_db": [...] }, levels in dB (null: silent). */
 yup::var toVar (const std::vector<BlockLevels>& blocks);
 
 } // namespace tubarig::capture

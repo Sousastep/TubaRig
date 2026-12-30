@@ -58,7 +58,6 @@ void MeterBank::update (double elapsedSeconds)
             m.holdUntil = now + 1.5;
         }
         m.clipped = ! m.modulator && (in.clipped || out.clipped);
-        m.hot = ! m.modulator && (m.hot || out.peak > 0.891f || in.peak > 0.891f);  // -1 dBFS
         order.push_back (v.id);
         next[v.id] = m;
     }
@@ -75,7 +74,7 @@ void MeterBank::clearLatches()
 {
     for (auto& [id, m] : meters)
     {
-        m.hot = m.clipped = false;
+        m.clipped = false;
         m.node->getInputMeter().clearClip();
         m.node->getOutputMeter().clearClip();
     }

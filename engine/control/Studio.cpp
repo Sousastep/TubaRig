@@ -1069,7 +1069,7 @@ Reply Studio::measured (const Task& task, var reply)
     if (yup::JSON::parse (yup::File (yup::String (o.json)).loadFileAsString(), doc).failed() || doc["blocks"].getArray() == nullptr)
         return Reply::failure (yup::String ("Can't read the measurements in " + o.json + "."));
     set (reply, "file", yup::String (o.json));
-    for (const char* key : { "from_s", "to_s", "same_as_recorded", "notes", "over_0_db", "red_light" })
+    for (const char* key : { "from_s", "to_s", "same_as_recorded", "notes", "over_0_db" })
         set (reply, key, doc[key]);
     yup::Array<var> blocks;
     std::set<std::string> missing (task.blocks.begin(), task.blocks.end());

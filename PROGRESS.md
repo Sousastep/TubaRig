@@ -747,10 +747,10 @@ The late playback at 0:57 of the take `2026-12-28 21-23-40`: not the Looper (its
 From a day of mixing through `tubarig-mcp`: most of the extra work was finding levels inside the rig, and one gain move between two blocks only shifted an overload along.
 
 **Built.**
-- **measure_blocks** (`engine/capture/BlockLevels`; by hand `tubarig-render --take DIR --blocks OUT.json`): every block's own meters while a take replays with its own rig, the live one or a candidate: input and output peak and RMS, when the peak came, gain reduction (most, mean, % of the time), and lists of the blocks over 0 dBFS and over -1 dB (the Gain Strip's red light).
+- **measure_blocks** (`engine/capture/BlockLevels`; by hand `tubarig-render --take DIR --blocks OUT.json`): every block's own meters while a take replays with its own rig, the live one or a candidate: input and output peak and RMS, when the peak came, gain reduction (most, mean, % of the time), and a list of the blocks at 0 dBFS or over (the Gain Strip's red light).
 - **set_params**: several params, and cords' latency compensation, in one undo step; all or nothing. On the live rig the rises may total 6 dB per call.
 
-**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards; six Link tests and one Capture test skipped, another Link app was on the network); replay-test passes. New: `ControlStudio.MeasureBlocksFollowsGainThroughTheRig`, `ControlEdits.SetParamsIsAllOrNothing`. On the take `2026-12-29 20-29-18` it finds the overload that was missed by hand (compressor3's input, +0.98 dB at 83.0 s). The two tools haven't been called through the running app yet.
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards; six Link tests and one Capture test skipped, another Link app was on the network); replay-test passes. New: `ControlStudio.MeasureBlocksFollowsGainThroughTheRig`, `ControlEdits.SetParamsIsAllOrNothing`. On the take `2026-12-29 20-29-18` it finds the overload that was missed by hand (compressor3's input, +0.98 dB at 83.0 s). Both tools were then called through the running app.
 
 **Try.** Restart TubaRig (`just run-release`) and the Claude session, then ask which blocks clip or work hardest in the last take.
 
@@ -758,4 +758,15 @@ From a day of mixing through `tubarig-mcp`: most of the extra work was finding l
 - A whole take replays at about 9x real time: 147 s take 17 s, so the first reply is usually `pending` (`get_job`).
 - The output meter is a block's first outlet (a dry/wet block's wet): read a Crossover's highs as the input of what they feed.
 - RMS counts silence too: give `from_s` / `to_s` for one passage.
-- The red light comes on at -1 dB, not 0: a last limiter with its ceiling at -1 or above is always listed there.
+
+## The red light means 0 dB — 2026-12-29
+
+**Built.** The Gain Strip's red light comes on when a block's input or output reaches 0 dBFS, not -1 dB (the human's wish: a last limiter with its ceiling between the two lit it with nothing wrong). `MeterBank::Meter::hot` is gone; `clipped` is the one latch. `measure_blocks` lost its `red_light` list: `over_0_db` is the same thing now.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards; Link tests skip while another Link app is on the network); replay-test and canvas-fps pass. The light itself was not watched in the app.
+
+**Try.** Play loud into the output limiters (ceiling -0.5): no light. Turn a block's In trim up until its input passes 0 dB: it lights, and a click clears it.
+
+**Gotchas.**
+- The meter bar's own red zone still starts at -1 dB, but it follows the RMS, not the peak.
+- The light reads sample peaks: a true peak between samples can pass 0 dB unseen. Keep True Peak on for the last limiter.

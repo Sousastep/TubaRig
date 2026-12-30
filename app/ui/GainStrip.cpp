@@ -174,7 +174,7 @@ void GainStrip::paint (yup::Graphics& g)
             }
             g.setStrokeColor (ink);
             g.strokeRect (x, top, barW, bottom - top);
-            if (m->hot || m->clipped)
+            if (m->clipped)
             {
                 g.setFillColor (red);
                 g.fillRect (x, top - 7.0f, barW, 5.0f);

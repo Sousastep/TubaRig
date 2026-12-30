@@ -27,8 +27,7 @@ public:
         double holdUntil = 0.0;
         float grShare = -1.0f;  // dynamics blocks: gain reduction, 0..1 of the meter (24 dB, a Gate's range); -1 = none
         bool modulator = false;  // output 0 is a mod port, or a VFX Send: readings unsmoothed, never latched
-        bool clipped = false;  // the slots' >= 0 dBFS latch
-        bool hot = false;      // out peak > -1 dBFS, latched until clearLatches()
+        bool clipped = false;  // the slots' >= 0 dBFS latch (in or out), until clearLatches()
     };
 
     explicit MeterBank (Engine& e)

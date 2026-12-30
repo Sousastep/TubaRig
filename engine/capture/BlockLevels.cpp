@@ -11,7 +11,6 @@ namespace tubarig::capture
 namespace
 {
 constexpr double workingDb = 0.5;
-constexpr double redLight = 0.891;  // -1 dBFS: where the Gain Strip's light comes on (MeterBank)
 
 yup::var tenth (double v) { return std::round (v * 10.0) / 10.0; }
 
@@ -104,7 +103,7 @@ std::vector<BlockLevels> BlockLevelMeter::take()
 
 yup::var toVar (const std::vector<BlockLevels>& blocks)
 {
-    yup::Array<yup::var> list, over, red;
+    yup::Array<yup::var> list, over;
     for (const auto& b : blocks)
     {
         auto v = yup::var (new yup::DynamicObject());
@@ -146,13 +145,10 @@ yup::var toVar (const std::vector<BlockLevels>& blocks)
         const double peak = b.modulator ? b.in.peak : std::max (b.in.peak, b.out.peak);
         if (peak >= 1.0)
             over.add (yup::String (b.id));
-        if (peak > redLight)
-            red.add (yup::String (b.id));
     }
     auto result = yup::var (new yup::DynamicObject());
     auto* o = result.getDynamicObject();
     o->setProperty ("over_0_db", over);
-    o->setProperty ("red_light", red);
     o->setProperty ("blocks", list);
     return result;
 }

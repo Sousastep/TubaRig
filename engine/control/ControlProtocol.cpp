@@ -203,11 +203,11 @@ const std::vector<Tool>& tools()
         { "measure_blocks", "Measure every block in a take",
           "What each Rig block's meters read while a take replays: input peak and RMS (after In trim), output peak and RMS "
           "(after Out trim; a dry/wet block's wet outlet, else its first outlet), when the peak came, and a dynamics block's "
-          "gain reduction (most, mean, and % of the time at 0.5 dB or more). `over_0_db` lists blocks that reach 0 dBFS (no "
-          "distortion inside the rig, which is float, but it is at a device output), `red_light` those above -1 dB, where the "
-          "Gain Strip's light comes on. Use it to find where a level goes wrong, and after moving gain between blocks to check "
+          "gain reduction (most, mean, and % of the time at 0.5 dB or more). `over_0_db` lists blocks that reach 0 dBFS, "
+          "where the Gain Strip's red light comes on (no distortion inside the rig, which is float, but it is at a device "
+          "output). Use it to find where a level goes wrong, and after moving gain between blocks to check "
           "each one, not only the output. Runs as analyse_take does (`pending`: get_job).",
-          R"json({"type":"object","properties":{"take":{"type":"string"},"as":{"type":"string","description":"The rig it replays with: take (default, the one it was recorded with), live, or candidate:<name>"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"},"blocks":{"type":"array","items":{"type":"string"},"description":"Only these block ids (default: all; the over_0_db and red_light lists always cover all)"}},"required":["take"],"additionalProperties":false})json" },
+          R"json({"type":"object","properties":{"take":{"type":"string"},"as":{"type":"string","description":"The rig it replays with: take (default, the one it was recorded with), live, or candidate:<name>"},"from_s":{"type":"number","minimum":0},"to_s":{"type":"number"},"blocks":{"type":"array","items":{"type":"string"},"description":"Only these block ids (default: all; the over_0_db list always covers all)"}},"required":["take"],"additionalProperties":false})json" },
         { "analyse_reference", "Analyse a reference",
           "Measures a reference's region (as analyse_take). Its tempo is the one given to add_reference, else detected "
           "(70-180 BPM: give tempo_bpm for half- or double-time music). An analysis of the unchanged file is reused "

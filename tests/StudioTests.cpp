@@ -658,7 +658,6 @@ TEST (ControlStudio, MeasureBlocksFollowsGainThroughTheRig)
     ASSERT_TRUE (call (c, live, "set_param", args ({ { "id", yup::String (comp) }, { "param", "trim_in" }, { "value", 12.0 }, { "target", "candidate:moved" } })).ok);
     const auto moved = waitJob (studio, live, c, call (c, live, "measure_blocks", args ({ { "take", "10-00-00" }, { "as", "candidate:moved" }, { "from_s", 1.0 }, { "to_s", 1.6 } })));
     EXPECT_TRUE (has (moved["over_0_db"], comp)) << toJsonLine (moved);
-    EXPECT_TRUE (has (moved["red_light"], comp));
     EXPECT_FALSE (has (moved["over_0_db"], gain));
     const double over = static_cast<double> (block (moved, comp)["in"]["first_over_0_db_s"]);
     EXPECT_GE (over, 1.0);
