@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigEdits.h"
+#include "shared/MeterBank.cpp"  // the test target has only the engine and the tests
 
 #include <gtest/gtest.h>
 
@@ -186,4 +187,51 @@ TEST (Power, IdempotentAndStoresRig)
     EXPECT_TRUE (engine.getNodes().empty());
     EXPECT_EQ (engine.setPower (true), "");  // audio not running: waits for the fade, gives up, compiles
     EXPECT_EQ (nodeIds (engine), (std::vector<std::string> { "input", "output" }));
+}
+
+// Power off empties every meter, a modulator's held value included; the clip lights stay.
+TEST (Power, OffEmptiesTheMetersButNotTheClipLights)
+{
+    RigModel model;
+    const auto input = edits::addBlock (model, "Input", "", 0.0f, 0.0f);
+    const auto lfo = edits::addBlock (model, "LFO", "", 0.0f, 100.0f);
+    const auto output = edits::addBlock (model, "Output", "", 0.0f, 200.0f);
+    ASSERT_TRUE (edits::connect (model, input, 0, output, 0));
+
+    Engine engine;
+    engine.prepare (rate, block);
+    ASSERT_EQ (engine.setRigNow (RigDescription::fromModel (model)), "");
+    MeterBank meters (engine);
+    std::vector<float> loud (block, 1.2f), l (block), r (block);
+    for (std::size_t i = 0; i < loud.size(); ++i)
+        loud[i] = i % 32 < 16 ? 1.2f : -1.2f;
+    const float* ins[] = { loud.data() };
+    float* outs[] = { l.data(), r.data() };
+    float held = 0.0f;
+    for (int i = 0; i < 2000 && (held < 0.2f || meters.find (input)->outPeak < 1.0f); ++i)
+    {
+        engine.process (ins, 1, outs, 2, block);
+        meters.update (1.0 / 60.0);
+        ASSERT_NE (meters.find (lfo), nullptr);
+        held = meters.find (lfo)->outPeak;
+    }
+    ASSERT_GE (held, 0.2f);
+    ASSERT_GT (meters.find (input)->outPeak, 1.0f);
+    ASSERT_TRUE (meters.find (input)->clipped);
+
+    engine.setPower (false);
+    meters.update (1.0 / 60.0);
+    for (const auto& id : { input, lfo, output })
+    {
+        const auto* m = meters.find (id);
+        ASSERT_NE (m, nullptr) << id;
+        EXPECT_EQ (m->inPeak, 0.0f) << id;
+        EXPECT_EQ (m->outPeak, 0.0f) << id;
+        EXPECT_EQ (m->levelRms, 0.0f) << id;
+        EXPECT_EQ (m->levelHold, 0.0f) << id;
+        EXPECT_LE (m->grShare, 0.0f) << id;
+    }
+    EXPECT_TRUE (meters.find (input)->clipped);
+    meters.clearLatches();
+    EXPECT_FALSE (meters.find (input)->clipped);
 }

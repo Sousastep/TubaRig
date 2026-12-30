@@ -140,8 +140,11 @@ of the patch, the view and the clock, so a replayed picture matches.
   (Ion Kiln), a micro energy cell (Mecha HUD), a data-chip wafer (Cyberdeck) and a calibration
   prism (Callout). The animal sprints to it (`sprintToFood`), stops a short stand-off away
   and eats (`eatFood`) with its own bite animation and crumbs, then chains to the next treat or
-  goes back to roaming without cutting through boxes. Up to **four** treats queue; a fifth replaces
+  goes back to roaming. Any empty spot will do: it finds a way round the boxes, squeezes past them
+  in a narrow gap, and goes behind them only when there is no other way. Up to **four** treats queue; a fifth replaces
   the oldest. Treats survive the clock wrapping at the hour.
+- **Treks.** Most minutes an animal walks to a far spot and stays there for the next one, so it gets
+  round the whole visible canvas; at `4×`, where the view follows it, round the whole patch.
 - **Object inspection.** Now and then, instead of a plain stroll, an animal walks up to a box and
   looks it over (`inspectBox`), keeping a per-animal stand-off from the edge it picked and facing
   the edge's outward normal.

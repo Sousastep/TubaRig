@@ -770,3 +770,20 @@ From a day of mixing through `tubarig-mcp`: most of the extra work was finding l
 **Gotchas.**
 - The meter bar's own red zone still starts at -1 dB, but it follows the RMS, not the peak.
 - The light reads sample peaks: a true peak between samples can pass 0 dB unseen. Keep True Peak on for the last limiter.
+
+## Clear meters, treats anywhere, wandering critters — 2026-12-30
+
+**Built.**
+- The meters beside the Rig's boxes have no backing of their own in any biome: the canvas shows through. (The Looper's readout and the Pitch Tracker's square keep theirs.)
+- Power off empties every meter (`MeterBank::update`): modulators held their last value before. The clip lights stay until cleared.
+- Food lands on any empty spot. The sprint could get round one box only, and food it couldn't reach vanished without a word. Now it finds a way through (`findWay`, A* over a 12 u grid), close by the boxes in a narrow gap, behind them if there is no other way.
+- Critters trek (`findTrek`): most minutes end at a far spot, which is home from then on (`CritterPlan::open`, `end`). They cover the visible canvas, and at 4x (`ecology::followZoom`, where the view follows) the whole patch.
+
+**Checked.** `just build`, `just yui-verify`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (`just test` as parallel shards; `ControlRenderPool.CapAndCancel` failed once under load, passed alone); canvas-fps passes. New: `LivingEcology.FoodIsReachedWhereverItIsDropped`, `LivingEcology.TreksAcrossThePatch` (both fail with the old code), `Power.OffEmptiesTheMetersButNotTheClipLights`. In ten simulated minutes at 4x the view scrolls 2400 u (inchworm) to 7000 u (robot); before, 0 to 55. Not seen in the app: the meters with sound, and the animals moving (captures show neither).
+
+**Try.** Zoom to 4x on a critter and leave it: the view goes with it across the patch. Click between two close boxes: it comes to eat. Power off with an LFO running: its meter empties.
+
+**Gotchas.**
+- A click that only clears a selection still drops no food: click again.
+- Where an animal is now depends on where its earlier treks led, not only on patch, view and time.
+- At zooms below 4x it stays inside the view it started the minute in.

@@ -12,7 +12,17 @@ namespace tubarig
 void MeterBank::update (double elapsedSeconds)
 {
     if (! engine.isPowered())
-        return;  // frozen
+    {
+        // Nothing plays: no level, no modulator value, no gain reduction. Only the clip latches
+        // stay, until they are cleared (power on starts fresh nodes)
+        for (auto& [id, m] : meters)
+        {
+            m.inPeak = m.outPeak = m.levelRms = m.levelHold = 0.0f;
+            m.holdUntil = 0.0;
+            m.grShare = std::min (m.grShare, 0.0f);  // -1: it has no such meter
+        }
+        return;
+    }
 
     // Tuned per 60 Hz frame: a peak falls to 0.85 of itself each 1/60 s
     const float framesAt60 = static_cast<float> (std::clamp (elapsedSeconds, 0.0, 0.1) * 60.0);

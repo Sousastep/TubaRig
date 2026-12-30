@@ -1074,4 +1074,101 @@ TEST (LivingEcology, KoiTurnsInsteadOfFlipping)
         EXPECT_GT (up, 0.85f * across) << "seed " << seed.x;
     }
 }
+
+// Food dropped on any empty spot is eaten: behind other boxes, in narrow gaps, in a closed pocket.
+TEST (LivingEcology, FoodIsReachedWhereverItIsDropped)
+{
+    Patch patch;
+    // A tight cluster: 12 u between columns, 8 u between rows; and a pocket with boxes all round
+    patch.boxes.clear();
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 3; ++c)
+            patch.boxes.push_back (box ("t" + std::to_string (r * 3 + c), 300.0f + 92.0f * static_cast<float> (c), 150.0f + 42.0f * static_cast<float> (r), 80.0f));
+    patch.boxes.push_back (box ("n", 40.0f, 400.0f, 120.0f));
+    patch.boxes.push_back (box ("s", 40.0f, 474.0f, 120.0f));
+    patch.boxes.push_back (box ("w", 10.0f, 400.0f, 32.0f, 108.0f));
+    patch.boxes.push_back (box ("e", 158.0f, 400.0f, 32.0f, 108.0f));
+    patch.geo.rebuild (patch.boxes, {});
+    const CordPoint spots[] { { 386.0f, 250.0f }, { 340.0f, 188.0f }, { 478.0f, 272.0f }, { 100.0f, 454.0f }, { 5.0f, 5.0f }, { 895.0f, 555.0f }, { 440.0f, 330.0f } };
+    for (const auto kind : allKinds)
+        for (const auto spot : spots)
+        {
+            auto in = patch.input (kind);
+            CritterState st;
+            in.t = 10.0;
+            updateCritter (st, in, noEvents);
+            ASSERT_TRUE (st.pose.visible);
+            ASSERT_TRUE (dropCritterFood (st, spot, in.t));
+            bool ate = false;
+            CordPoint prev = st.pose.at;
+            for (int i = 1; i <= 30 * 90; ++i)
+            {
+                in.t = 10.0 + i / 30.0;
+                updateCritter (st, in, noEvents);
+                ASSERT_TRUE (actionFinite (st.pose));
+                ASSERT_LT (dist (st.pose.at, prev), 12.0f) << "kind " << int (kind) << " spot " << spot.x << " " << spot.y << " frame " << i;
+                prev = st.pose.at;
+                if (st.pose.action == CritterAction::eatFood)
+                {
+                    ate = true;
+                    EXPECT_LT (dist (st.pose.actionTarget, spot), 14.0f) << "kind " << int (kind) << " spot " << spot.x << " " << spot.y;
+                }
+            }
+            EXPECT_TRUE (ate) << "kind " << int (kind) << " spot " << spot.x << " " << spot.y;
+            EXPECT_FALSE (anyFood (st));
+            EXPECT_GT (dist (st.pose.at, spot), kind == CritterKind::inchworm ? 20.0f : 40.0f) << "it stayed there: kind " << int (kind) << " spot " << spot.x << " " << spot.y;
+        }
+}
+
+// Where the view follows it (the deepest zoom) it treks across the patch, with no jump from one
+// minute to the next; below that it uses the view it is in, and stays there.
+TEST (LivingEcology, TreksAcrossThePatch)
+{
+    for (const auto kind : allKinds)
+        for (const bool follow : { true, false })
+        {
+            const Patch patch;
+            auto in = patch.input (kind);
+            CritterState st;
+            seedCritter (st, clearPoint, 0.0f);
+            if (follow)
+            {
+                in.zoom = 4.0f;
+                in.view = { clearPoint.x - 150.0f, clearPoint.y - 95.0f, 300.0f, 190.0f };
+            }
+            float x0 = 1.0e9f, x1 = -1.0e9f, y0 = 1.0e9f, y1 = -1.0e9f, scrolled = 0.0f;
+            CordPoint prev = clearPoint;
+            for (int i = 0; i < 30 * 600; ++i)
+            {
+                in.t = 24.5 + i / 30.0;
+                updateCritter (st, in, noEvents);
+                const auto& p = st.pose;
+                ASSERT_TRUE (p.visible);
+                ASSERT_TRUE (actionFinite (p));
+                ASSERT_EQ (p.alpha, 1.0f) << "kind " << int (kind) << " follow " << follow << " frame " << i;
+                ASSERT_LT (dist (p.at, prev), 6.0f) << "kind " << int (kind) << " follow " << follow << " frame " << i;
+                for (const auto& b : patch.boxes)
+                    ASSERT_FALSE (insideBox (p.at, b)) << "kind " << int (kind) << " follow " << follow << " frame " << i;
+                prev = p.at;
+                x0 = std::min (x0, p.at.x), x1 = std::max (x1, p.at.x), y0 = std::min (y0, p.at.y), y1 = std::max (y1, p.at.y);
+                if (follow)
+                {
+                    // As the canvas: the animal is kept off the outer fifth of the view
+                    const float x = std::clamp (in.view.x, p.at.x - 240.0f, p.at.x - 60.0f), y = std::clamp (in.view.y, p.at.y - 152.0f, p.at.y - 38.0f);
+                    scrolled += dist ({ x, y }, { in.view.x, in.view.y });
+                    in.view.x = x;
+                    in.view.y = y;
+                }
+                else
+                {
+                    ASSERT_TRUE (contains (in.view, p.at)) << "kind " << int (kind) << " frame " << i << " at " << p.at.x << " " << p.at.y;
+                }
+            }
+            RecordProperty (std::string (nameOf (kind)) + (follow ? "_follow" : "_view"), std::to_string (x1 - x0) + " x " + std::to_string (y1 - y0) + " scrolled " + std::to_string (scrolled));
+            EXPECT_GT (x1 - x0, 350.0f) << "kind " << int (kind) << " follow " << follow;
+            EXPECT_GT (y1 - y0, 200.0f) << "kind " << int (kind) << " follow " << follow;
+            if (follow)
+                EXPECT_GT (scrolled, 600.0f) << "kind " << int (kind);  // in ten minutes
+        }
+}
 } // namespace tubarig

@@ -1703,7 +1703,7 @@ private:
         {
             gamepadView.setReplayed (nullptr);
         }
-        // Nothing repaints unless it changed: with power off (meters frozen) the window is
+        // Nothing repaints unless it changed: with power off (meters empty) the window is
         // still, except what the gamepad, the clock or the user moves
         if (gamepad.pollUi() > 0 && gamepadView.isShowing())
             gamepadView.repaint();

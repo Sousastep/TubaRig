@@ -428,6 +428,11 @@ struct CritterPlan
     std::vector<Encounter> encounters;
     double start = 0.0;
     float length = 0.0f;
+    // A trek ends its minute somewhere else, which is home from the next one on; an ordinary stroll
+    // comes back (end is home, open false)
+    bool open = false;
+    CordPoint end {};
+    float endHeading = 0.0f;
     // The explorers' one visit: the leg arriving at it (-1 absent), what it looks at, and its span
     // [tc, tl] (minute seconds). A gesture stop (the pig's or beetle's first ordinary stop when there
     // is no landmark) has a span but no landmark: W stays 0 there.
@@ -465,7 +470,8 @@ struct CritterState
     bool hasHome = false;
     CordPoint home {};
     float homeHeading = 0.0f, roam = 120.0f, scale = 1.0f;
-    CordRect area {};  // where it strolls: the view it was given its home in
+    CordRect area {};  // where it strolls: the view, or the whole patch where the view follows it
+    CordPoint cameFrom {};  // where its last trek began: the next one leads elsewhere
     int serial = 0;
     double fadeStart = -1.0e9, lastT = -1.0;
     std::uint64_t homeSignature = 0;
@@ -530,6 +536,7 @@ struct CritterState
     int feedCycles = 0;
     float feedPeriod = 0.0f;
     std::uint64_t feedSignature = 0;
+    bool feedLoose = false;     // the only way there leads close by a box, or underneath one
     bool feedFromPlan = false;  // the sprint broke off this minute's plan at feedPlanTm (the koi's trail)
     double feedPlanTm = 0.0;
 
@@ -554,6 +561,10 @@ struct CritterState
     } still;
 };
 
+/** From this zoom on (the deepest) the canvas scrolls after the animal, so it roams the whole patch;
+    below it, the visible part. */
+inline constexpr float followZoom = 3.99f;
+
 struct CritterInput
 {
     CritterKind kind = CritterKind::squirrel;
@@ -573,7 +584,7 @@ float critterReach (CritterKind, float scale) noexcept;
 
 /** Moves an animal to time t: keeps or picks its home, plans its minute's stroll and encounters,
     and fills its pose and particles. Deterministic: the same patch, view and t give the same pose,
-    whatever came before (only its home persists while it stays valid and in view), until it is
+    whatever came before but where home is (a minute's trek moves it), until it is
     seeded or fed or a box moves into its way. It never jumps for an edit: it carries on, or makes
     way and starts again from there. Food preempts everything; t = 0 never touches the food. */
 void updateCritter (CritterState&, const CritterInput&, const EventSource&);
@@ -583,7 +594,8 @@ void updateCritter (CritterState&, const CritterInput&, const EventSource&);
 void seedCritter (CritterState&, CordPoint pos, float heading) noexcept;
 
 /** Queues food at a canvas point: the first free slot, else the oldest is replaced. False when the
-    point isn't finite. timeSeconds < 0: already landed. */
+    point isn't finite. timeSeconds < 0: already landed. The animal reaches it wherever it is: round
+    the boxes, close by them in a narrow gap, behind them if there is no other way. */
 bool dropCritterFood (CritterState&, CordPoint pos, double timeSeconds) noexcept;
 
 /** Seconds since a food landed began (large when it was handed over already landed). */

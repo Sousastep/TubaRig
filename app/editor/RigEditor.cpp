@@ -546,7 +546,7 @@ void RigEditor::paintOnset (yup::Graphics& g, const std::string& id, yup::Rectan
     g.setStrokeColor (ink);
     g.setStrokeWidth (1.0f);
     g.strokeRect (dot);
-    if (now < flash.until)
+    if (engine.isPowered() && now < flash.until)
     {
         g.setFillColor (ink);
         g.fillRect (dot);
@@ -571,14 +571,12 @@ void RigEditor::paintMeters (yup::Graphics& g, const CanvasBox& box, yup::Rectan
         // A modulator's output is its 0..1 value, drawn linearly in the mod colour
         const bool modOut = isOut && m->modulator;
         const float h = r.getHeight() * (modOut ? std::clamp (v, 0.0f, 1.0f) : meterFill (v));
-        backing (g, { x, r.getY(), w, r.getHeight() });
         g.setFillColor (modOut ? theme::colors.mod : (m->clipped ? red : ink));
         g.fillRect (x, r.getBottom() - h, w, h);
         x += w + 1.0f;
     }
     if (m->grShare >= 0.0f)  // gain reduction: down from the top, 0..24 dB (a Gate: how closed)
     {
-        backing (g, { x, r.getY(), w, r.getHeight() });
         g.setFillColor (theme::colors.mod);
         g.fillRect (x, r.getY(), w, r.getHeight() * m->grShare);
         x += w + 1.0f;

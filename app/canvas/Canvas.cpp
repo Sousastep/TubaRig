@@ -546,7 +546,7 @@ void Canvas::zoomBy (float factor, yup::Point<float> about)
     const auto anchor = screenToCanvas (about);
     zoom = std::clamp (zoom * factor, 0.25f, 4.0f);
     offset = about - anchor * zoom;
-    if (zoom < 3.99f)
+    if (zoom < ecology::followZoom)
         pauseCritterFollow();  // zoomed out below the deepest zoom
     setTooltipPort (std::nullopt, {});
     repaint();
@@ -1418,7 +1418,7 @@ void Canvas::tickBiomeAnimation()
     // Step 7E: at the deepest zoom the view follows the animal once it shows, keeping it inside
     // safe margins (critically damped; not clamped to the content, so it may walk off the patch)
     bool following = false;
-    if (zoom < 3.99f || previewBiome.has_value() || interaction != Interaction::idle)
+    if (zoom < ecology::followZoom || previewBiome.has_value() || interaction != Interaction::idle)
     {
         critterFollowActive = false;
         critterFollowVel = {};

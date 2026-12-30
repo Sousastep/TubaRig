@@ -12,7 +12,7 @@ namespace tubarig
 
 /** The one reader of every block's MeterSlot (take() has a single consumer), shared by the
     Rig editor's box meters and the Gain Strip (PLAN_APPENDIX §A6). Main thread, 60 Hz.
-    While the engine's power is off the readings freeze. */
+    While the engine's power is off every level reads empty; the clip latches stay. */
 class MeterBank
 {
 public:
