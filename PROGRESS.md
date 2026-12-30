@@ -844,3 +844,15 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 - Leave the Delay's `dry` unwired here: it carries the Stutter's repeats too.
 - A gap of about 0.7 s between loud echoes counts as silence, so a long delay's next echo can still get in (as in SousaFX).
 - Notes played while the echoes never pause are recorded without their echoes. A gated Stutter held over the press mutes the dry, so the loop is silent until it is let go.
+
+## Hover help grows to fit its text — 2026-12-30
+
+**Built.** The help panel at the bottom of the Inspector and of the Bindings settings starts higher when a text needs more room (over the rows there, never over the one pointed at), so long descriptions show whole (Auto Gain, Fundamental). A parameter's range and "Driven by a binding…" wrap instead of being cut. Both panels share `app/ui/HelpText.h`.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards; `Link.StartStopSync` failed once, passed alone); canvas-fps passes. Seen in a scratch copy, in a normal and a short window: Auto Gain's and Fundamental's texts whole. In the Bindings panel only texts that already fitted were tried.
+
+**Try.** Select a Fundamental, point at its name: the panel rises and shows the text and its source.
+
+**Gotchas.**
+- In a very short window, a long text for a low row can still be cut: the row stays in view.
+- Two Sampler tests wrote the same temporary WAV and could fail when run as parallel shards; they have their own now. Give each test's file its own name.

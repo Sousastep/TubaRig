@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingSettingsPanel.h"
+#include "app/ui/HelpText.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
@@ -488,72 +489,58 @@ void BindingSettingsPanel::mouseExit (const yup::MouseEvent&)
 
 void BindingSettingsPanel::paintHelp (yup::Graphics& g, const yup::Font& font, const BindingBlockInfo* info)
 {
-    const float top = listBottom();
-    g.setFillColor (paper);  // over any row that reaches into it
-    g.fillRect (yup::Rectangle<float> (1.0f, top, getWidth() - 1.0f, getHeight() - top));
-    g.setStrokeColor (ink);
-    g.setStrokeWidth (1.0f);
-    g.strokeLine (0.0f, top + 0.5f, getWidth(), top + 0.5f);
-
-    auto area = yup::Rectangle<float> (10.0f, top + 6.0f, getWidth() - 20.0f, getHeight() - top - 10.0f);
-    const float line = text::lineHeight (font);
-    yup::String title, detail, body;
+    HelpText help;
+    float highest = headerHeight();
     if (info != nullptr && hoverHeader)
     {
-        title = info->type;
-        body = yup::String (bdescriptions::about (info->type));
+        help.title = info->type;
+        help.body = yup::String (bdescriptions::about (info->type));
     }
     else if (info != nullptr && hoverSetting >= 0 && hoverSetting < static_cast<int> (info->settings.size()))
     {
         const auto& spec = info->settings[static_cast<std::size_t> (hoverSetting)];
-        title = spec.key;
+        highest = valueBounds (hoverSetting).getBottom() + 2.0f;  // what is pointed at stays in view
+        help.title = spec.key;
         if (spec.kind == SettingSpec::Kind::number)
-            detail = "default " + yup::String (spec.def, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+            help.detail = "default " + yup::String (spec.def, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
         else if (spec.kind == SettingSpec::Kind::choice)
-            detail = "default " + yup::String (spec.defaultChoice());
+            help.detail = "default " + yup::String (spec.defaultChoice());
         else if (spec.kind == SettingSpec::Kind::row)
-            detail = "default " + yup::String (spec.defText);
-        body = yup::String (bdescriptions::settingText (info->type, spec.key));
+            help.detail = "default " + yup::String (spec.defText);
+        help.body = yup::String (bdescriptions::settingText (info->type, spec.key));
         if (spec.kind == SettingSpec::Kind::row)  // a list is often too long for its box
-            body = "Now: " + yup::String (storedOr (spec.key, spec.defText)) + ". " + body;
+            help.body = "Now: " + yup::String (storedOr (spec.key, spec.defText)) + ". " + help.body;
     }
     else if (info != nullptr && hoverPort >= 0 && hoverPort < static_cast<int> (portRows.size()))
     {
         const auto& row = portRows[static_cast<std::size_t> (hoverPort)];
+        highest = row.bounds.getBottom();
         const auto& ports = row.input ? info->inputs : info->outputs;
         if (row.index < static_cast<int> (ports.size()))
         {
             const auto& p = ports[static_cast<std::size_t> (row.index)];
-            title = yup::String (row.input ? "inlet " : "outlet ") + yup::String (row.index + 1) + ": " + p.name;
-            detail = toString (p.type);
-            body = yup::String (bdescriptions::portText (info->type, row.input, p.name));
+            help.title = yup::String (row.input ? "inlet " : "outlet ") + yup::String (row.index + 1) + ": " + p.name;
+            help.detail = toString (p.type);
+            help.body = yup::String (bdescriptions::portText (info->type, row.input, p.name));
         }
     }
-    if (title.isEmpty())
+
+    const auto panelFrom = [this] (float top) { return yup::Rectangle<float> (0.0f, top, getWidth(), getHeight() - top); };
+    if (help.title.isEmpty())
     {
+        const auto panel = panelFrom (listBottom());
+        const auto area = HelpText::textArea (panel);
+        HelpText::paintPanel (g, panel, paper);
         g.setFillColor (dim);
         text::fillLines (g, info != nullptr ? "Point at a setting, a port, or the block's name to see what it does."
                                             : "Point at a block (in the palette or on the canvas) to see what it does, or select one for its settings.",
-                         font, area, yup::Justification::topLeft, std::max (1, static_cast<int> (area.getHeight() / line)));
+                         font, area, yup::Justification::topLeft, std::max (1, static_cast<int> (area.getHeight() / text::lineHeight (font))));
         return;
     }
 
-    const auto take = [&] (int lines) { return area.removeFromTop (static_cast<float> (lines) * line); };
-    const auto linesLeft = [&] { return static_cast<int> (std::floor (area.getHeight() / line)); };
-    g.setFillColor (ink);
-    text::fillLine (g, title, font.withHeight (12.0f), take (1), yup::Justification::topLeft);
-    if (detail.isNotEmpty() && linesLeft() > 0)
-    {
-        g.setFillColor (dim);
-        text::fillLine (g, detail, font, take (1), yup::Justification::topLeft);
-    }
-    area.removeFromTop (4.0f);
-    if (body.isNotEmpty() && linesLeft() > 0)
-    {
-        g.setFillColor (ink);
-        const int lines = std::min (text::numLines (body, font, area.getWidth()), linesLeft());
-        text::fillLines (g, body, font, take (lines), yup::Justification::topLeft, lines);
-    }
+    const float top = textEditor.isOpen() ? listBottom() : help.top (font, getLocalBounds(), listBottom(), highest);
+    HelpText::paintPanel (g, panelFrom (top), paper);
+    help.paint (g, font, panelFrom (top));
 }
 
 void BindingSettingsPanel::showPaletteHelp (const std::string& type)

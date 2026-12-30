@@ -616,7 +616,7 @@ TEST (Sampler, RollPlaysTheLengthASubdivParamWouldAtEveryIndex)
 {
     std::vector<float> impulse (16, 0.0f);
     impulse[0] = 0.5f;
-    const auto path = writeWav ("impulse", 48000.0, impulse);
+    const auto path = writeWav ("impulse_c", 48000.0, impulse);
     for (int index = 0; index <= numSubdivisions; ++index)
     {
         const bool off = index == numSubdivisions;

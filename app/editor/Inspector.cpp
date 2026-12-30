@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Inspector.h"
+#include "app/ui/HelpText.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
@@ -623,7 +624,7 @@ void Inspector::paint (yup::Graphics& g)
 
 float Inspector::listBottom() const
 {
-    // The help panel: about a third of the height, enough for ~6-13 lines
+    // The help panel: about a third of the height, enough for ~6-13 lines (a longer text covers some rows)
     return getHeight() - std::clamp (getHeight() * 0.3f, 96.0f, 180.0f);
 }
 
@@ -681,85 +682,63 @@ void Inspector::paintPaletteHelp (yup::Graphics& g, const yup::Font& font, const
 
 void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
 {
-    const float top = listBottom();
-    g.setFillColor (surface);  // over any row that scrolled into it
-    g.fillRect (yup::Rectangle<float> (1.0f, top, getWidth() - 1.0f, getHeight() - top));
-    g.setStrokeColor (ink);
-    g.setStrokeWidth (1.0f);
-    g.strokeLine (0.0f, top + 0.5f, getWidth(), top + 0.5f);
-
-    auto area = yup::Rectangle<float> (10.0f, top + 6.0f, getWidth() - 20.0f, getHeight() - top - 10.0f);
-    const float line = text::lineHeight (font);
     const auto* e = entry();
     const auto* s = specs();
     const auto* f = fileSlots();
     const int numParams = s != nullptr ? static_cast<int> (s->size()) : 0;
 
-    yup::String title, detail, body, sources;
+    HelpText help;
+    float highest = headerHeight;
     if (e != nullptr && hoverHeader)
     {
         const auto* b = e;
-        title = yup::String (b->type + (b->variant.empty() ? "" : " " + b->variant));
-        body = yup::String (b->description);
-        sources = "Source: " + yup::String (b->sources);
+        help.title = yup::String (b->type + (b->variant.empty() ? "" : " " + b->variant));
+        help.body = yup::String (b->description);
+        help.sources = "Source: " + yup::String (b->sources);
     }
     else if (s != nullptr && hoverRow >= 0 && hoverRow < numParams)
     {
         const auto& spec = (*s)[static_cast<std::size_t> (hoverRow)];
-        title = spec.name;
+        help.title = spec.name;
         if (spec.taper != Taper::toggle && spec.choices == nullptr && ! isDeviceMenu (spec) && ! isBound (spec))
-            detail = format (spec, spec.min) + " to " + format (spec, spec.max) + ", default " + format (spec, spec.def);
+            help.detail = format (spec, spec.min) + " to " + format (spec, spec.max) + ", default " + format (spec, spec.def);
         if (isBound (spec))
-            detail = "Driven by a binding (edit the binding to change it)";
-        body = yup::String (spec.description);
+            help.detail = "Driven by a binding (edit the binding to change it)";
+        help.body = yup::String (spec.description);
     }
     else if (f != nullptr && hoverRow >= numParams && hoverRow - numParams < static_cast<int> (f->size()))
     {
         const auto& slot = (*f)[static_cast<std::size_t> (hoverRow - numParams)];
-        title = slot.name;
-        body = yup::String (slot.description);
+        help.title = slot.name;
+        help.body = yup::String (slot.description);
         if (const auto node = liveNode())
         {
             const int k = hoverRow - numParams;
             if (node->isFileMissing (k))
-                detail = "Can't be read (no WAV there): plays the built-in sound";
+                help.detail = "Can't be read (no WAV there): plays the built-in sound";
             else if (const auto warning = node->fileWarning (k); ! warning.empty())
-                detail = "This folder: " + yup::String (warning);
+                help.detail = "This folder: " + yup::String (warning);
         }
     }
-    else
+
+    const auto panelFrom = [this] (float top) { return yup::Rectangle<float> (0.0f, top, getWidth(), getHeight() - top); };
+    if (help.title.isEmpty())
     {
+        const auto panel = panelFrom (listBottom());
+        const auto area = HelpText::textArea (panel);
+        HelpText::paintPanel (g, panel, surface);
         g.setFillColor (dim);
         text::fillLines (g, e != nullptr ? "Point at a parameter, or at the block's name, to see what it does."
                                          : "Point at a block (in the palette or on the canvas) to see what it does, or select one for its parameters.",
-                         font, area, yup::Justification::topLeft, std::max (1, static_cast<int> (area.getHeight() / line)));
+                         font, area, yup::Justification::topLeft, std::max (1, static_cast<int> (area.getHeight() / text::lineHeight (font))));
         return;
     }
 
-    const auto take = [&] (int lines) { return area.removeFromTop (static_cast<float> (lines) * line); };
-    const auto linesLeft = [&] { return static_cast<int> (std::floor (area.getHeight() / line)); };
-
-    g.setFillColor (ink);
-    text::fillLine (g, title, font.withHeight (12.0f), take (1), yup::Justification::topLeft);
-    if (detail.isNotEmpty() && linesLeft() > 0)
-    {
-        g.setFillColor (dim);
-        text::fillLine (g, detail, font, take (1), yup::Justification::topLeft);
-    }
-    area.removeFromTop (4.0f);
-    if (body.isNotEmpty() && linesLeft() > 0)
-    {
-        const int lines = std::min (text::numLines (body, font, area.getWidth()), linesLeft());
-        g.setFillColor (ink);
-        text::fillLines (g, body, font, take (lines), yup::Justification::topLeft, lines);
-        area.removeFromTop (4.0f);
-    }
-    if (sources.isNotEmpty() && linesLeft() > 0)
-    {
-        const int lines = std::min (text::numLines (sources, font, area.getWidth()), linesLeft());
-        g.setFillColor (dim);
-        text::fillLines (g, sources, font, take (lines), yup::Justification::topLeft, lines);
-    }
+    if (! hoverHeader)
+        highest = rowBounds (hoverRow).getBottom();  // the row pointed at stays in view
+    const float top = valueEditor.isOpen() ? listBottom() : help.top (font, getLocalBounds(), listBottom(), highest);
+    HelpText::paintPanel (g, panelFrom (top), surface);
+    help.paint (g, font, panelFrom (top));
 }
 
 void Inspector::mouseMove (const yup::MouseEvent& e)
