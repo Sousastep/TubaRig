@@ -149,5 +149,19 @@ TEST (BiomeGeometry, CrossingsKnowWhereTheyLandOnTheOtherCord)
     g.updateBoxes ({ pin ("c", 90, -90) });
     expectOtherTMirrorsAndMeets (g);
 }
+
+// A biome may set the outer ports in from the corners: evenly spread between them, on the edges.
+TEST (BiomeGeometry, PortsKeepTheirInset)
+{
+    const G::Box box { "a", { 100, 50, 90, 34 }, 3, 1, 15.0f };
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto p = G::port (box, i, true);
+        EXPECT_FLOAT_EQ (p.x, 115.0f + 30.0f * float (i));
+        EXPECT_FLOAT_EQ (p.y, 50.0f);
+    }
+    EXPECT_FLOAT_EQ (G::port (box, 0, false).x, 115.0f);
+    EXPECT_FLOAT_EQ (G::port (box, 0, false).y, 84.0f);
+}
 } // namespace
 } // namespace tubarig

@@ -49,6 +49,7 @@ public:
         std::string id;
         Rect bounds;
         int numInputs = 1, numOutputs = 1;
+        float portInset = 4.5f;  // from the left and right edges to the first and last port
     };
     enum class Style { audio, control, dotted, dashed, doubled, mod };
     struct Cord
@@ -341,8 +342,8 @@ public:
     {
         const auto r = box.bounds;
         const int count = input ? box.numInputs : box.numOutputs;
-        const float span = count <= 1 ? 0.0f : (r.width - 9.0f) * float (index) / float (count - 1);
-        return { r.x + 4.5f + span, input ? r.y : r.y + r.height };
+        const float span = count <= 1 ? 0.0f : (r.width - 2.0f * box.portInset) * float (index) / float (count - 1);
+        return { r.x + box.portInset + span, input ? r.y : r.y + r.height };
     }
 
 private:

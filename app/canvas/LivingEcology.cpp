@@ -470,7 +470,7 @@ bool clearOfPorts (CordRect ink, const CordGeometry::Box& box) noexcept
         const int n = input ? box.numInputs : box.numOutputs;
         for (int k = 0; k < n; ++k)
         {
-            const auto p = CordGeometry::port ({ box.id, local, box.numInputs, box.numOutputs }, k, input);
+            const auto p = CordGeometry::port ({ box.id, local, box.numInputs, box.numOutputs, box.portInset }, k, input);
             if (rectDistance (p, ink) < portExclusion)
                 return false;
         }

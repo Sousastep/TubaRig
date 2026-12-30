@@ -1551,7 +1551,7 @@ void LivingBiome::paintPorts (const BiomeFrame& f, const BoxPaintState& st, cons
     const bool hc = f.highContrast, mono = hc || f.nonColor;
     const float rim = hc ? std::max (1.25f, z) : std::max (px, 0.6f * z);
     const auto tiers = Tiers::of (f);
-    const float span = st.bounds.getWidth() - Canvas::portWidth * z;
+    const float span = st.bounds.getWidth() - 2.0f * look.metrics.portInset * z;
 
     for (const bool input : { true, false })
     {

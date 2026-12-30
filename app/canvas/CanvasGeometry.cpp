@@ -6,9 +6,8 @@ namespace tubarig
 {
 CordGeometry::Box geometryBox (const Canvas& canvas, const CanvasBox& box)
 {
-    static_assert (Canvas::portWidth == 9.0f, "Keep CordGeometry::port aligned with Canvas");
     const auto b = canvas.boxBounds (box);
-    return { box.id, { b.getX(), b.getY(), b.getWidth(), b.getHeight() }, box.numInputs, box.numOutputs };
+    return { box.id, { b.getX(), b.getY(), b.getWidth(), b.getHeight() }, box.numInputs, box.numOutputs, canvas.getPortInset() };
 }
 
 CordGeometry::Cord geometryCord (const CanvasCord& cord)

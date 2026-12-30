@@ -787,3 +787,15 @@ From a day of mixing through `tubarig-mcp`: most of the extra work was finding l
 - A click that only clears a selection still drops no food: click again.
 - Where an animal is now depends on where its earlier treks led, not only on patch, view and time.
 - At zooms below 4x it stays inside the view it started the minute in.
+
+## Living biomes: sockets clear of the corners — 2026-12-30
+
+**Built.** In Mossgrove, Sporeglow and Clearwater the outer inlets and outlets sit 13, 17 and 15 u from a box's sides (4.5 before), so a bundle's outline meets the flat of the edge instead of hanging past the rounded corner. `BoxMetrics::portInset`, passed on in `CordGeometry::Box::portInset`; the other biomes keep 4.5.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); canvas-fps passes. New: `BiomeGeometry.PortsKeepTheirInset`. A six-cable fan seen in captures of all three (dark, zoom 2.6). Not tried by hand.
+
+**Try.** Any of the three, zoomed in on the main Input: the outline joins the box all the way across.
+
+**Gotchas.**
+- Narrow boxes with several ports are a little wider in these three (ports stay at least 15 u apart).
+- A wider bundle bed or rounder corner needs a bigger inset: about the radius plus half the bed.

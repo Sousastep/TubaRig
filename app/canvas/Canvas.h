@@ -82,6 +82,8 @@ public:
     // Geometry (canvas units unless named screen)
     static constexpr float boxHeight = 20.0f, portWidth = 9.0f, portHeight = 3.0f, fontHeight = 12.0f;
     float getBoxHeight() const;
+    /** From a box's left and right edges to its first and last port (canvas units). */
+    float getPortInset() const;
     yup::Rectangle<float> boxBounds (const CanvasBox& box) const;
     yup::Point<float> inletPos (const CanvasBox& box, int port) const;
     yup::Point<float> outletPos (const CanvasBox& box, int port) const;

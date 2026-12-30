@@ -14,7 +14,7 @@ const LivingLook& MossgroveBiome::lookOf() noexcept
 {
     static const LivingLook look {
         "mossgrove.yui", "MossgroveFace", bundles::vines,
-        BoxMetrics { 34.0f, 14.0f, 0.0f, 1.0f, 16.0f },
+        BoxMetrics { 34.0f, 14.0f, 0.0f, 1.0f, 16.0f, 13.0f },  // ports inset: a trunk's bed meets the flat of the edge, not its corner
         BoxTypography { "Georgia", "Bold", "Palatino", "Bold", 15.0f, false },
         6.0f, 14.0f, false,
         LivingLook::Shadow { 0x241804u, 3.0f, 7.0f, 7.0f, 0.42f, 0.21f },

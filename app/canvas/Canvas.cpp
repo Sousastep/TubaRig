@@ -147,6 +147,12 @@ float Canvas::getBoxHeight() const
     return biomeRenderer != nullptr ? biomeRenderer->boxMetrics().height : boxHeight;
 }
 
+float Canvas::getPortInset() const
+{
+    syncBiomeIfNeeded();
+    return biomeRenderer != nullptr ? biomeRenderer->boxMetrics().portInset : portWidth * 0.5f;
+}
+
 yup::Rectangle<float> Canvas::boxBounds (const CanvasBox& box) const
 {
     syncBiomeIfNeeded();
@@ -192,25 +198,26 @@ yup::Rectangle<float> Canvas::variantBounds (const CanvasBox& box) const
     return { x0, r.getY(), r.getRight() - x0, r.getHeight() };
 }
 
-// Pd places ports at the edges, spread evenly: first at the left, last at the right
-static float portX (const yup::Rectangle<float>& b, int port, int count)
+// Pd places ports at the edges, spread evenly: first at the left, last at the right. A biome may
+// inset them (as CordGeometry::port)
+static float portX (const yup::Rectangle<float>& b, int port, int count, float inset)
 {
     if (count <= 1)
-        return b.getX() + Canvas::portWidth * 0.5f;
-    const float span = b.getWidth() - Canvas::portWidth;
-    return b.getX() + Canvas::portWidth * 0.5f + span * static_cast<float> (port) / static_cast<float> (count - 1);
+        return b.getX() + inset;
+    const float span = b.getWidth() - 2.0f * inset;
+    return b.getX() + inset + span * static_cast<float> (port) / static_cast<float> (count - 1);
 }
 
 yup::Point<float> Canvas::inletPos (const CanvasBox& box, int port) const
 {
     const auto b = boxBounds (box);
-    return { portX (b, port, box.numInputs), b.getY() };
+    return { portX (b, port, box.numInputs, getPortInset()), b.getY() };
 }
 
 yup::Point<float> Canvas::outletPos (const CanvasBox& box, int port) const
 {
     const auto b = boxBounds (box);
-    return { portX (b, port, box.numOutputs), b.getBottom() };
+    return { portX (b, port, box.numOutputs, getPortInset()), b.getBottom() };
 }
 
 int Canvas::findBox (const std::string& id) const
@@ -1592,7 +1599,9 @@ BoxLayout Canvas::measureHudBoxLayout (const CanvasBox& box, const BoxMetrics& m
     place (layout.type);
     place (layout.variant);
 
-    const float portMin = 15.0f * static_cast<float> (std::max ({ 0, box.numInputs, box.numOutputs }));
+    // At least 15 u a port, however far the outer ones are inset
+    const auto ports = static_cast<float> (std::max ({ 1, box.numInputs, box.numOutputs }));
+    const float portMin = std::max (15.0f * ports, 2.0f * metrics.portInset + 15.0f * (ports - 1.0f));
     layout.width = std::ceil (std::max ({ 40.0f, portMin, cursor + metrics.padX + 2.0f }));
     return layout;
 }

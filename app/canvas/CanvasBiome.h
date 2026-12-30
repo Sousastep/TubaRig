@@ -22,6 +22,7 @@ struct BoxMetrics
 {
     float height = 20.0f, padX = 5.0f, labelDy = 0.0f;
     float border = 1.0f, bleed = 0.0f;
+    float portInset = 4.5f;  // from the left and right edges to the first and last port's center
 };
 
 struct BoxTypography

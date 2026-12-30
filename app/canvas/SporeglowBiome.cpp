@@ -14,7 +14,7 @@ const LivingLook& SporeglowBiome::lookOf() noexcept
 {
     static const LivingLook look {
         "sporeglow.yui", "SporeglowFace", bundles::mycelium,
-        BoxMetrics { 34.0f, 15.0f, 0.5f, 1.0f, 17.0f },
+        BoxMetrics { 34.0f, 15.0f, 0.5f, 1.0f, 17.0f, 17.0f },  // ports inset: a trunk's bed meets the flat of the edge, not its corner
         BoxTypography { "Trebuchet MS", "Bold", "Gill Sans", "SemiBold", 16.0f, false },
         12.0f, 15.0f, false,
         LivingLook::Shadow { 0x20062eu, 2.0f, 9.0f, 10.0f, 0.46f, 0.20f },

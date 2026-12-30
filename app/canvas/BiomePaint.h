@@ -302,7 +302,7 @@ struct CordPass
                 return 1.0e6f;
             const auto& b = boxes[it->second];
             const int n = input ? b.numInputs : b.numOutputs;
-            return n <= 1 ? 1.0e6f : (b.bounds.width - 9.0f) / static_cast<float> (n - 1);
+            return n <= 1 ? 1.0e6f : (b.bounds.width - 2.0f * b.portInset) / static_cast<float> (n - 1);
         };
         for (std::size_t i = 0; i < count; ++i)
         {
