@@ -32,9 +32,13 @@ const char* const doubler = "plugin:vst3|abc|Maker|Doubler|/Library/Audio/Plug-I
 class FakePlugin final : public PluginInstance
 {
 public:
-    void process (float* const* stereo, int n, const TempoContext&, const PluginControlValues& controls) noexcept override
+    void process (float* const* stereo, const float* const* key, int n, const TempoContext&, const PluginControlValues& controls) noexcept override
     {
         given = controls;
+        keyed = key != nullptr;
+        if (keyed && useKey)
+            for (int ch = 0; ch < 2; ++ch)
+                std::copy_n (key[ch], n, stereo[ch]);
         for (int i = 0; i < n; ++i)
         {
             for (int ch = 0; ch < 2; ++ch)
@@ -48,6 +52,7 @@ public:
 
     float gain = 2.0f;
     int delay = 0;
+    bool keyed = false, useKey = false;  // useKey: plays its sidechain instead
     PluginControlValues given;
 
 private:
@@ -229,6 +234,45 @@ TEST (Plugin, OfflineItPlaysFromTheFirstSample)
     std::size_t t = 0;
     EXPECT_LT (peak (play (e, 100, t), 100 * block), 1.0e-5f);  // no dry sound first, and the direct path waits
     EXPECT_TRUE (e.getPluginProblems().empty());
+}
+
+TEST (Plugin, HearsItsSidechain)
+{
+    // Input -> Plugin -> Output, and Input -> Gain (-6 dB) -> the sidechain inlet
+    auto wired = rig (doubler);
+    RigDescription::Node gain;
+    gain.id = "g";
+    gain.type = "Gain";
+    gain.params = { { "gain_db", -6.0206f } };
+    wired.nodes.push_back (gain);
+    wired.cords.push_back ({ "in", "g" });
+    RigDescription::Cord key { "g", "p" };
+    key.toPort = 1;
+    wired.cords.push_back (key);
+
+    FakeHost host;
+    Engine e;
+    e.prepare (48000.0, block);
+    ASSERT_EQ (e.setRigNow (rig (doubler)), "");
+    host.ready (1.0f);
+    auto* plugin = dynamic_cast<FakePlugin*> (host.last()->getInstance());
+    ASSERT_NE (plugin, nullptr);
+    plugin->useKey = true;
+    std::size_t t = 0;
+    EXPECT_NEAR (peak (play (e, 100, t), 1000), 0.1f, 0.002f);
+    EXPECT_FALSE (plugin->keyed);  // nothing there: the plugin gets silence, not the input
+    ASSERT_EQ (e.setRigNow (wired), "");
+    EXPECT_NEAR (peak (play (e, 200, t), 1000), 0.05f, 0.002f);
+    EXPECT_TRUE (plugin->keyed);
+    ASSERT_EQ (e.setRigNow (rig (doubler)), "");
+    wired.nodes.pop_back();  // the Gain goes: only silence is left there, and then nothing
+    wired.cords.resize (2);
+    ASSERT_EQ (e.setRigNow (wired), "");
+    play (e, 200, t);
+    ASSERT_EQ (e.setRigNow (rig (doubler)), "");
+    EXPECT_NEAR (peak (play (e, 100, t), 1000), 0.1f, 0.002f);
+    EXPECT_FALSE (plugin->keyed);
+    EXPECT_EQ (host.loads, 1);
 }
 
 TEST (Plugin, ProblemsAreNamed)

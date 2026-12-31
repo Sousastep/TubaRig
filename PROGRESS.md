@@ -849,7 +849,7 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 
 **Built.** The help panel at the bottom of the Inspector and of the Bindings settings starts higher when a text needs more room (over the rows there, never over the one pointed at), so long descriptions show whole (Auto Gain, Fundamental). A parameter's range and "Driven by a binding…" wrap instead of being cut. Both panels share `app/ui/HelpText.h`.
 
-**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards; `Link.StartStopSync` failed once, passed alone); canvas-fps passes. Seen in a scratch copy, in a normal and a short window: Auto Gain's and Fundamental's texts whole. In the Bindings panel only texts that already fitted were tried.
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards; `Link.StartStopSync` flaked, as noted under Standing gotchas, and passed on reruns); canvas-fps passes. Seen in a scratch copy, in a normal and a short window: Auto Gain's and Fundamental's texts whole. In the Bindings panel only texts that already fitted were tried.
 
 **Try.** Select a Fundamental, point at its name: the panel rises and shows the text and its source.
 
@@ -971,7 +971,7 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 **Gotchas.**
 - The Pi needs this build (`just push-pi`, `just build-linux`) before it gets a rig with a Plugin: an older player doesn't know the block and skips it, which breaks the chain.
 - In-app replay runs plugins, but a plugin needn't repeat itself exactly.
-- No instruments, sidechain, MIDI or AUv3.
+- No instruments, MIDI or AUv3.
 - A plugin that crashes while it runs takes TubaRig with it (YUP can run them in another process; not used).
 - Settings are read when a parameter has moved and settled, when the window closes, and before saves while it is open. A change that moves no parameter counts only at the last two.
 - Attach a plugin's editor after its window is shown (`Window::open`), or some stay blank.
@@ -1016,3 +1016,19 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 - Plugins want the event loop: a new offline render loop must call `PluginHost::current()->idle()` between callbacks.
 - With plugins used, `tubarig-render` leaves by `_Exit` (some crash on the way out): write and close every file before `run()` returns.
 - A plugin whose latency changes during a render isn't compensated anew.
+
+## Plugin: a sidechain inlet — 2026-12-31
+
+**Built.**
+- The Plugin block has a `sidechain` inlet (in2). It feeds the plugin's own sidechain (its second input bus), stereo, or summed to mono for a plugin that wants that. Unwired, or wired while the plugin has none, nothing changes: the plugin's sidechain hears silence.
+- `HostedPlugin` hands a plugin its audio bus by bus now, not as one row of channels.
+- `patches/yup/0003`: YUP's Audio Unit host gets a sidechain at all (it connected the first input only). VST3 had it.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone; `Link.StartStopSync` flaked, as noted under Standing gotchas, and passed on reruns); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `Plugin.HearsItsSidechain`. With tubarig-render and the plugins' external input switched on: Comp DIODE-609 (VST3) and UltraChannel (AU) compress by 6 and 13 dB with a sound wired there and not at all without; soothe2 (AU) hears it too. 157 installed VST3 and AU effects opened, rendered and exited cleanly; Temperance Lite, which macOS can't open, was named. Not tried: by hand in the app, by ear, a mono sidechain.
+
+**Try.** A Plugin with Comp DIODE-609 on the solo, the drums wired into `sidechain`, and the external sidechain turned on in the plugin's window: the drums duck the solo.
+
+**Gotchas.**
+- Most plugins ignore the inlet until their external sidechain is on (Configure can pick that switch).
+- Nothing says whether a plugin has a sidechain; look for the switch in its window.
+- Found on the way, not fixed: delete the block that feeds a sidechain and the inlet still counts as wired, to silence, until the next edit. A plugin doesn't mind, but a Compressor lets everything through (26 dB louder in a test).

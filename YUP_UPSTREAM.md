@@ -335,3 +335,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: `AUInstance::processBlock` (yup_AudioPluginInstance_AU.mm) never reads `context.params`; the VST3 host does. The other way to move a parameter, setting its value with notification, ends in `AUParameterSet`, which takes locks: not for the audio thread.
 - Our workaround: the patch calls `AudioUnitSetParameter` for each change before rendering, and tells the unit's window from a 30 Hz timer (`AUParameterListenerNotify`).
 - Suggested message: Parameter changes in `AudioProcessContext::params` reach a VST3 plugin but not an Audio Unit, whose `processBlock` ignores them. Could it apply them with `AudioUnitSetParameter` before rendering, and notify the view's listeners from the message thread?
+
+## The Audio Unit host has no sidechain
+- Kind: missing feature
+- Status: patched (`patches/yup/0003-au-sidechain.patch`)
+- Upstream? yes
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: `AUInstance` makes one audio input bus and gives only input element 0 a format and a render callback, so an effect with a second input element (Eventide UltraChannel, soothe2) never hears a sidechain. The VST3 host takes it from `AudioProcessContext::inputs`.
+- Our workaround: the patch adds an auxiliary bus for element 1 of an effect, gives it the element's own channel count and the same callback, and feeds it from `context.inputs[1]`.
+- Suggested message: The Audio Unit host only connects input element 0, so sidechains can't be used, while the VST3 host maps every bus. Could it add a bus for each input element and read them from `AudioProcessContext::inputs`?

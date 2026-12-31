@@ -35,8 +35,9 @@ class PluginInstance
 {
 public:
     virtual ~PluginInstance() = default;
-    /** Audio thread: stereo, in place, at most the prepared block size. */
-    virtual void process (float* const* stereo, int numSamples, const TempoContext& tempo, const PluginControlValues& controls) noexcept = 0;
+    /** Audio thread: stereo, in place, at most the prepared block size. key: the sidechain, stereo, or
+        nullptr if nothing is wired there. */
+    virtual void process (float* const* stereo, const float* const* key, int numSamples, const TempoContext& tempo, const PluginControlValues& controls) noexcept = 0;
 };
 
 class PluginHost;

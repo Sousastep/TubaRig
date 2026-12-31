@@ -31,7 +31,7 @@ session, so keep it small: when a milestone's entries stop being current, move t
 ## Build notes
 
 - `just configure` applies `patches/yup/*.patch` idempotently, then generates the Xcode project in `build/`.
-- The YUP submodule shows as dirty after configure when patches are applied (two today: the VST3 maker names, parameter changes for Audio Units); `.gitmodules` sets `ignore = dirty`. Never commit inside it.
+- The YUP submodule shows as dirty after configure when patches are applied (three today: the VST3 maker names, parameter changes and the sidechain for Audio Units); `.gitmodules` sets `ignore = dirty`. Never commit inside it.
 - The engine (`engine/`) is a source list compiled into each target, because YUP modules are INTERFACE libraries. It must not use `yup_gui` or its split-out modules.
 - `shared/` holds what the app and the headless player (`player/`, Linux only, `just build-linux` on the Pi) both
   use: gamepad, MIDI, OSC, AI control, `RigSession`. No `yup_gui` there either.

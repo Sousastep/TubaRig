@@ -69,6 +69,9 @@ const std::vector<Block>& portEntries()
             { "in:mute", "Turns the result down (orange, 1 = silent): wire a Noise Gate's \"isGating\" here to stop the "
                          "modulation when you stop playing." },
             { "out:out", "The blend of \"a\" and \"b\" (orange, 0 to 1): wire it into an orange inlet." } } },
+        { "Plugin", "", "", "",
+          { { "in:sidechain", "Sidechain (optional): the sound the plugin's own sidechain or external input hears. Often you must turn "
+                              "that on in the plugin's window. A plugin without one ignores it; unwired, it hears silence." } } },
         { "Compressor", "", "", "", { sidechainIn, grOut } },
         { "Limiter", "", "", "", { sidechainIn, grOut } },
         { "Transient Shaper", "", "", "",

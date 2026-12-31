@@ -12,7 +12,7 @@ BlockInfo PluginBlock::info() const
 {
     BlockInfo i;
     i.type = "Plugin";
-    i.inputs = { { "in" } };
+    i.inputs = { { "in" }, PortSpec::sidechainInput ("sidechain") };
     i.outputs = { { "out", 2 } };
     i.files = { { fileSlot, "Plugin", "" } };
     static constexpr const char* help = "A control of the plugin, picked with Configure: moves its parameter, 0 to 100 % of its range.";
@@ -72,7 +72,9 @@ void PluginBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
         values.used = slot->usedControls();
         for (int k = 0; k < plugincontrols::count; ++k)
             values.value[k] = getParam (k) * 0.01f;
-        plugin->process (wet.channels(), n, *control.tempo, values);
+        const auto* side = audio.numInputs > 1 && audio.connected[1] ? audio.inputs[1] : nullptr;
+        const float* key[] = { side != nullptr ? side->channel (0) : nullptr, side != nullptr ? side->channel (1) : nullptr };
+        plugin->process (wet.channels(), side != nullptr ? key : nullptr, n, *control.tempo, values);
         mix.setTarget (1.0f);
         for (int i = 0; i < n; ++i)
         {

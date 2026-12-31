@@ -51,12 +51,9 @@ public:
         , sampleRate (rate)
         , block (maxBlock)
     {
-        // As many channels as it uses; those after the first two stay silent (a sidechain)
-        const auto& d = plugin->getDescription();
         const auto& layout = plugin->getBusLayout();
-        channels = std::clamp (std::max ({ 2, d.numInputChannels, d.numOutputChannels, layout.getNumAudioInputChannels(), layout.getNumAudioOutputChannels() }), 2, maxChannels);
-        outputs = std::max (d.numOutputChannels, layout.getNumAudioOutputChannels());
-        spare.assign (static_cast<std::size_t> (std::max (0, channels - 2) * block), 0.0f);
+        outputs = layout.getAudioBusNumChannels (0, false);
+        mono.assign (static_cast<std::size_t> (block), 0.0f);
         midi.ensureSize (2048);
         params.reserve (plugincontrols::count);
         for (const auto& param : plugin->getParameters())
@@ -64,18 +61,32 @@ public:
         prepare();
     }
 
-    void prepare() { plugin->prepareToPlay (yup::AudioSpec (static_cast<float> (sampleRate), block)); }
+    void prepare()
+    {
+        plugin->prepareToPlay (yup::AudioSpec (static_cast<float> (sampleRate), block));
+        sideChannels = plugin->getBusLayout().getAudioBusNumChannels (1, true);
+    }
 
     /** Audio thread. */
-    void process (float* const* stereo, int n, const TempoContext& tempo, const PluginControlValues& controls) noexcept override
+    void process (float* const* stereo, const float* const* key, int n, const TempoContext& tempo, const PluginControlValues& controls) noexcept override
     {
-        float* all[maxChannels] = { stereo[0], stereo[1] };
-        for (int ch = 2; ch < channels; ++ch)
+        // By bus: the main ones are the sound, the second input is the sidechain, any other stays silent
+        using Role = yup::AudioBus::Role;
+        yup::AudioBusBufferView<const float> side;
+        const float* const middle[] = { mono.data() };
+        if (key != nullptr && sideChannels == 1)
         {
-            all[ch] = spare.data() + static_cast<std::ptrdiff_t> ((ch - 2) * block);
-            std::fill_n (all[ch], n, 0.0f);
+            for (int i = 0; i < n; ++i)
+                mono[static_cast<std::size_t> (i)] = 0.5f * (key[0][i] + key[1][i]);
+            side = { middle, 1, Role::Auxiliary };
         }
-        yup::AudioBuffer<float> buffer (all, channels, n);
+        else if (key != nullptr)
+        {
+            side = { key, 2, Role::Auxiliary };
+        }
+        const yup::AudioBusBufferView<const float> ins[] = { { stereo, 2 }, side };
+        yup::AudioBusBufferView<float> outs[] = { { stereo, 2 } };
+        yup::AudioBuffer<float> buffer (stereo, 2, n);
         midi.clear();
         params.clear();
         for (int k = 0; k < plugincontrols::count; ++k)
@@ -95,7 +106,7 @@ public:
         }
         playHead.set (tempo, sampleRate, position);
         position += n;
-        yup::AudioProcessContext<float> context { buffer, midi, params, &playHead, {}, {}, nullptr };
+        yup::AudioProcessContext<float> context { buffer, midi, params, &playHead, ins, outs, nullptr };
         plugin->processBlock (context);
         if (outputs == 1)
             std::copy_n (stereo[0], n, stereo[1]);
@@ -175,15 +186,14 @@ public:
 
     const std::vector<yup::AudioParameter::Ptr>& parameters() const noexcept { return parameterList; }
 
-    static constexpr int maxChannels = 16;
     std::unique_ptr<yup::AudioPluginInstance> plugin;
     std::string defaults;  // its settings as it came
 
 private:
     std::vector<yup::AudioParameter::Ptr> parameterList;
     double sampleRate;
-    int block, channels = 2, outputs = 2;
-    std::vector<float> spare;
+    int block, outputs = 2, sideChannels = 0;  // sideChannels: 0 = it has no sidechain
+    std::vector<float> mono;                   // the key for a mono sidechain
     yup::MidiBuffer midi;
     yup::ParameterChangeBuffer params;
     PlayHead playHead;

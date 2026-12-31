@@ -1,0 +1,137 @@
+--- a/modules/yup_audio_plugin_host/native/yup_AudioPluginInstance_AU.mm
++++ b/modules/yup_audio_plugin_host/native/yup_AudioPluginInstance_AU.mm
+@@ -551,6 +551,7 @@
+         currentInputBuffer = &inputBuffer;
+         currentInputNumChannels = numChannels;
+         currentInputNumSamples = numSamples;
++        currentSidechain = context.inputs.size() > 1 ? context.inputs[1] : AudioBusBufferView<const float>();
+         currentPlayHead = context.playHead;
+         currentPlayHeadPositionQueried = false;
+         currentPlayHeadPosition = std::nullopt;
+@@ -573,6 +574,7 @@
+         currentInputBuffer = nullptr;
+         currentInputNumChannels = 0;
+         currentInputNumSamples = 0;
++        currentSidechain = {};
+         currentMidiOutputBuffer = nullptr;
+         currentPlayHead = nullptr;
+         currentPlayHeadPositionQueried = false;
+@@ -888,7 +890,10 @@
+         if (loadedDesc.numMidiOutputPorts <= 0 && hasMidiOutput(unit))
+             loadedDesc.numMidiOutputPorts = 1;
+ 
+-        AudioBusLayout busLayout = makeBusLayout(loadedDesc, acd.componentType);
++        const int sidechainChannels = acd.componentType == kAudioUnitType_Effect || acd.componentType == kAudioUnitType_MusicEffect
++                                        ? getBusChannelCount(unit, kAudioUnitScope_Input, 1)
++                                        : 0;
++        AudioBusLayout busLayout = makeBusLayout(loadedDesc, acd.componentType, sidechainChannels);
+ 
+         auto instance = std::make_unique<AUInstance>(loadedDesc, unit, std::move(busLayout));
+         instance->setNonRealtime(context.isNonRealtime);
+@@ -911,25 +916,25 @@
+         return count > 0;
+     }
+ 
+-    /** The channels of the first bus of a scope, or 0 when the AU has none there. */
+-    static int getBusChannelCount(AudioUnit unit, AudioUnitScope scope)
++    /** The channels of a bus of a scope, or 0 when the AU has none there. */
++    static int getBusChannelCount(AudioUnit unit, AudioUnitScope scope, AudioUnitElement element = 0)
+     {
+         UInt32 elementCount = 0;
+         UInt32 size = sizeof(elementCount);
+ 
+-        if (AudioUnitGetProperty(unit, kAudioUnitProperty_ElementCount, scope, 0, &elementCount, &size) != noErr || elementCount == 0)
++        if (AudioUnitGetProperty(unit, kAudioUnitProperty_ElementCount, scope, 0, &elementCount, &size) != noErr || elementCount <= element)
+             return 0;
+ 
+         AudioStreamBasicDescription format{};
+         size = sizeof(format);
+ 
+-        if (AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, scope, 0, &format, &size) != noErr)
++        if (AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, scope, element, &format, &size) != noErr)
+             return 0;
+ 
+         return static_cast<int>(format.mChannelsPerFrame);
+     }
+ 
+-    static AudioBusLayout makeBusLayout(const AudioPluginDescription& desc, OSType componentType)
++    static AudioBusLayout makeBusLayout(const AudioPluginDescription& desc, OSType componentType, int sidechainChannels)
+     {
+         std::vector<AudioBus> inputs;
+         std::vector<AudioBus> outputs;
+@@ -951,6 +956,9 @@
+         if (inputChannels > 0)
+             inputs.emplace_back("Input", AudioBus::Type::Audio, AudioBus::Direction::Input, inputChannels);
+ 
++        if (sidechainChannels > 0)
++            inputs.emplace_back("Sidechain", AudioBus::Type::Audio, AudioBus::Direction::Input, sidechainChannels, AudioBus::Role::Auxiliary);
++
+         if (outputChannels > 0)
+             outputs.emplace_back("Output", AudioBus::Type::Audio, AudioBus::Direction::Output, outputChannels);
+ 
+@@ -1036,7 +1044,7 @@
+     static OSStatus inputRenderCallback(void* refCon,
+                                         AudioUnitRenderActionFlags*,
+                                         const AudioTimeStamp*,
+-                                        UInt32,
++                                        UInt32 busNumber,
+                                         UInt32 numFrames,
+                                         AudioBufferList* ioData)
+     {
+@@ -1071,11 +1079,15 @@
+             if (dest == nullptr)
+                 continue;
+ 
+-            if (static_cast<int>(bufferIndex) < instance->currentInputNumChannels)
++            const float* source = nullptr;
++            if (busNumber > 0)
++                source = instance->currentSidechain.getReadPointer(static_cast<int>(bufferIndex));
++            else if (static_cast<int>(bufferIndex) < instance->currentInputNumChannels)
++                source = instance->currentInputBuffer->getReadPointer(static_cast<int>(bufferIndex));
++
++            if (source != nullptr)
+             {
+-                FloatVectorOperations::copy(dest,
+-                                            instance->currentInputBuffer->getReadPointer(static_cast<int>(bufferIndex)),
+-                                            framesToCopy);
++                FloatVectorOperations::copy(dest, source, framesToCopy);
+             }
+             else
+             {
+@@ -1127,6 +1139,15 @@
+                              kAudioUnitProperty_StreamFormat,
+                              kAudioUnitScope_Output, 0,
+                              &streamFormat, sizeof(streamFormat));
++
++        if (const int sidechainChannels = getBusLayout().getAudioBusNumChannels(1, true); sidechainChannels > 0)
++        {
++            streamFormat.mChannelsPerFrame = static_cast<UInt32>(sidechainChannels);
++            AudioUnitSetProperty(audioUnit,
++                                 kAudioUnitProperty_StreamFormat,
++                                 kAudioUnitScope_Input, 1,
++                                 &streamFormat, sizeof(streamFormat));
++        }
+     }
+ 
+     void installInputCallback()
+@@ -1139,6 +1160,12 @@
+                              kAudioUnitProperty_SetRenderCallback,
+                              kAudioUnitScope_Input, 0,
+                              &callback, sizeof(callback));
++
++        if (getBusLayout().getAudioBusNumChannels(1, true) > 0)
++            AudioUnitSetProperty(audioUnit,
++                                 kAudioUnitProperty_SetRenderCallback,
++                                 kAudioUnitScope_Input, 1,
++                                 &callback, sizeof(callback));
+     }
+ 
+     void installHostCallbacks()
+@@ -1784,6 +1811,7 @@
+     std::optional<AudioPlayHead::PositionInfo> currentPlayHeadPosition;
+     int currentInputNumChannels = 0;
+     int currentInputNumSamples = 0;
++    AudioBusBufferView<const float> currentSidechain;
+     int preparedNumChannels = 0;
+     int preparedMaxBlockSize = 0;
+     std::vector<uint8_t> outputABLStorage;
