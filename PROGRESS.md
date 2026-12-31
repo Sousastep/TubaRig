@@ -1061,3 +1061,15 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 - An instrument's own latency isn't compensated: the tuba beside it would be held back.
 - MIDI notes start at the next device block. Program changes aren't passed on.
 - `notes` sits after the 16 controls in the block's params.
+
+## App icon — 2026-12-31
+
+**Built.** `app/resources/app-icon.png` (`TARGET_ICON` in CMakeLists.txt): the human's green LED bell from sousastep.quest, 512 px of art on a 636 px canvas, the margin macOS icons have.
+
+**Checked.** `just build`, and the Release app; macOS shows the new icon for both. Only the bundle changed, so no tests were run.
+
+**Try.** `just run-release`: the bell in the Dock.
+
+**Gotchas.**
+- A bundle built before this keeps YUP's own icon in `Contents/Resources/Assets.car`, which macOS prefers: delete that file and build again.
+- The art is 512 px, so the largest sizes are a little soft on Retina.

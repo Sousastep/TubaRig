@@ -151,6 +151,7 @@ if (TUBARIG_BUILD_APP)
         TARGET_VERSION ${tubarig_version}
         TARGET_IDE_GROUP "TubaRig"
         TARGET_APP_NAMESPACE "quest.sousastep"
+        TARGET_ICON "${CMAKE_CURRENT_LIST_DIR}/app/resources/app-icon.png"  # 512 px of art on a 636 px canvas: macOS's margin
         MICROPHONE_USAGE "TubaRig processes your microphone in real time."
         # Ableton Link's local network prompt, added to YUP's plist template
         PLIST_ENTRIES
