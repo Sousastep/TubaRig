@@ -75,6 +75,14 @@ How it differs from the sketch below:
 - A script's own help comes from `declare description`; the block's text covers the catalog.
 - The inputs `sidechain`, `mod`, `pitch` and `env` are found by name.
 
+**Deferred: scripts on the Pi.** Looks small (read through 2026-12-31, nothing built there): YUP's YDSP
+supports Linux on ARM64 and `scripting/` has nothing Mac-specific. Widen the `APPLE` condition in
+`CMakeLists.txt`, add the compiler to `tubarig-player`, set a `YdspHost` when it starts, run `Script.*` on
+the Pi. Then measure there: the load of a real rig (the try-out runs on the Mac, so the player needs a check
+of its own) and how long compiling delays a rig's loading. If compiling there turns out to be a problem, YUP
+can also compile scripts ahead of time on the Mac for Linux ARM64 (`third_party/yup/docs/audio/ydsp/`:
+`command-line.md`, `bundle-format.md`), but that is more work.
+
 The investigation it started from (YUP v3.0.0, 2026-12-15) follows; both modules are moving:
 `third_party/yup/docs/audio/cmajor.md` and `third_party/yup/docs/audio/ydsp/` (`language.md` §5–8,
 `generated-c.md`).
