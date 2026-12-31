@@ -944,3 +944,14 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 - They are macOS child windows of the main one: they move and minimise with it, and have no minimise button (it would minimise all of them).
 - Don't use `SDL_SetWindowParent` for this: SDL shows a focused child again as it hides it, and destroys children with their parent.
 - "Save to file..." doesn't suggest the folder or name (YUP_UPSTREAM: the save dialog ignores a file that doesn't exist yet).
+
+## Left edges spaced evenly — 2026-12-30
+
+**Built.** Cmd+Opt+Ctrl+Shift+H spaces three or more selected boxes so their left edges are the same distance apart, between the leftmost and the rightmost left edge, whatever the widths (`arrange::distributeLeftEdges`). Rig, Bindings and Visuals; one undo step. Cmd+Opt+Shift+H still makes the gaps between boxes equal.
+
+**Checked.** `just test`; every `just rtsan` test (parallel shards, the timing-sensitive tests alone) and all 27 RTSan renders pass; canvas-fps passes. New: `Arrange.DistributeLeftEdgesIgnoresWidths`. The keys were not pressed in the app.
+
+**Try.** Select a row of boxes of different widths and press it.
+
+**Gotchas.**
+- Boxes wider than the spacing overlap. There is no vertical version: with Ctrl, V does what it does without.

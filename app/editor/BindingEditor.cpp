@@ -298,7 +298,9 @@ void BindingEditor::arrange (int how)
     std::vector<arrange::Box> boxes;
     for (const auto& [id, r] : selected)
         boxes.push_back ({ r.getX(), r.getY(), r.getWidth(), r.getHeight() });
-    const auto to = how == 0 ? arrange::align (boxes) : arrange::distribute (boxes, how == 1);
+    const auto to = how == 0   ? arrange::align (boxes)
+                    : how == 3 ? arrange::distributeLeftEdges (boxes)
+                               : arrange::distribute (boxes, how == 1);
     std::vector<std::pair<std::string, std::pair<float, float>>> moves;
     for (std::size_t i = 0; i < selected.size(); ++i)
         if (to[i].x != boxes[i].x || to[i].y != boxes[i].y)
@@ -593,7 +595,9 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
         return true;  // read-only: nothing that edits
     auto& model = document.getForEdit();
     const int k = key.getKey();
-    if (mods.isShiftDown() && mods.isAltDown() && (k == yup::KeyPress::textHKey || k == yup::KeyPress::textVKey))
+    if (mods.isShiftDown() && mods.isAltDown() && mods.isControlDown() && k == yup::KeyPress::textHKey)
+        arrange (3);
+    else if (mods.isShiftDown() && mods.isAltDown() && (k == yup::KeyPress::textHKey || k == yup::KeyPress::textVKey))
         arrange (k == yup::KeyPress::textHKey ? 1 : 2);
     else if (k == yup::KeyPress::textYKey)
         mods.isShiftDown() ? tidy() : arrange (0);

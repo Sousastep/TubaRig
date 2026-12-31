@@ -66,6 +66,22 @@ TEST (Arrange, DistributeEvensTheGapsBetweenEdges)
     EXPECT_EQ (arrange::distribute (two, true)[1], (arrange::Pos { 50, 0 }));
 }
 
+TEST (Arrange, DistributeLeftEdgesIgnoresWidths)
+{
+    // Out of order, and the widest box isn't the one with the rightmost left edge
+    const std::vector<arrange::Box> boxes { { 300, 0, 20, 20 }, { 10, 5, 40, 20 }, { 250, 9, 400, 20 }, { 30, 3, 90, 20 } };
+    const auto p = arrange::distributeLeftEdges (boxes);
+    EXPECT_EQ (p[1].x, 10.0f);   // the outer left edges stay
+    EXPECT_EQ (p[0].x, 300.0f);
+    EXPECT_EQ (p[3].x, std::round (10.0f + 290.0f / 3.0f));
+    EXPECT_EQ (p[2].x, std::round (10.0f + 580.0f / 3.0f));
+    for (std::size_t i = 0; i < boxes.size(); ++i)
+        EXPECT_EQ (p[i].y, boxes[i].y);
+
+    const std::vector<arrange::Box> two { { 0, 0, 10, 10 }, { 50, 0, 10, 10 } };
+    EXPECT_EQ (arrange::distributeLeftEdges (two)[1], (arrange::Pos { 50, 0 }));
+}
+
 TEST (Arrange, MoveBlocksIsOneUndoStep)
 {
     RigModel rig;

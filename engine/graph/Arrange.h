@@ -89,6 +89,25 @@ inline std::vector<Pos> distribute (const std::vector<Box>& boxes, bool horizont
     return p;
 }
 
+/** Ctrl+Shift+Opt+Cmd+H: spreads three or more boxes so that their left edges are the same distance
+    apart, whatever their widths. The boxes with the leftmost and rightmost left edges stay put, and
+    the order of the left edges is kept. Only x changes. Fewer than three boxes: unchanged. */
+inline std::vector<Pos> distributeLeftEdges (const std::vector<Box>& boxes)
+{
+    auto p = detail::unchanged (boxes);
+    const std::size_t n = boxes.size();
+    if (n < 3)
+        return p;
+    std::vector<std::size_t> order (n);
+    std::iota (order.begin(), order.end(), std::size_t { 0 });
+    std::stable_sort (order.begin(), order.end(), [&] (std::size_t a, std::size_t b) { return boxes[a].x < boxes[b].x; });
+    const float first = boxes[order.front()].x;
+    const float step = (boxes[order.back()].x - first) / static_cast<float> (n - 1);
+    for (std::size_t k = 1; k + 1 < n; ++k)
+        p[order[k]].x = std::round (first + step * static_cast<float> (k));
+    return p;
+}
+
 /** How far to pan a view (screen units) so that `area` (screen units, the same space as the
     view) shows with `margin` around it: zero per axis if it already does, else the smallest
     shift that brings it in. An area larger than the view (less the margins) puts its left / top

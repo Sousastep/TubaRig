@@ -126,7 +126,7 @@ private:
     /** learnt: dropped by Learn, so it is revealed and flashed. */
     std::string add (const std::string& type, yup::Point<float> at, const std::vector<std::pair<std::string, yup::var>>& blockSettings, bool learnt = false);
 
-    void arrange (int how);  // 0 align, 1 distribute horizontally, 2 vertically
+    void arrange (int how);  // 0 align, 1 distribute horizontally, 2 vertically, 3 left edges evenly
     /** Shift+Cmd+Y / the canvas menu: tidies the selection (2+ boxes; the rest stay put), else
         everything (engine/graph/Layout), one undo step. */
     void tidy();
