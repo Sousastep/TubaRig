@@ -498,7 +498,7 @@ New for us because of the bump:
 **Try.** `just docs`, and read "Your first rig" beside the app.
 
 **Gotchas.**
-- Not published: `just docs-deploy` waits for the human's OK. Then: Pages on in the repo's settings (`gh-pages`, root), a DNS record for `tubarig.sousastep.quest` pointing at `sousastep.github.io`, and that domain entered under Pages.
+- Published as `dev` on https://sousastep.github.io/TubaRig/ (publish again only when the human asks). Still theirs to do: a DNS record for `tubarig.sousastep.quest` pointing at `sousastep.github.io`, and that domain entered under Pages in the repo's settings. GitHub then adds a CNAME file to the branch; `docs-deploy` fetches it first.
 - `docs-deploy` publishes `dev`; a release is `just docs-deploy 1.0 latest`, and visitors land on it from then on.
 - The pictures of the Presets, Takes and Script windows and of Perform are taken by hand (a scratch copy playing a recording through BlackHole into VB-Cable).
 - The reference leaves out the developer notes in the blocks' source lines ("rated 5"), which the app still shows.
