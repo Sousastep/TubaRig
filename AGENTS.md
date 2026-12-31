@@ -3,7 +3,7 @@
 TubaRig is an open multieffects rig for electronic tuba and low brass, built on
 [YUP](https://github.com/kunitoki/yup) + CMake. The plan is `PLAN.md` (core) and
 `PLAN_APPENDIX.md` (read sections on demand). Recent progress and the standing gotchas are in
-`PROGRESS.md`; older entries (1a–8j) are in `PROGRESS_HISTORY.md` (not loaded; grep it on demand).
+`PROGRESS.md`; older entries are in `PROGRESS_HISTORY.md` (not loaded; grep it on demand).
 
 Work in sub-steps (PLAN.md §8). A sub-step is done when its gates pass, it has appended a
 short entry to `PROGRESS.md` (what was built, what to try and what you should hear,
