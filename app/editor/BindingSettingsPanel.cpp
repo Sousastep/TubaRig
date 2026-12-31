@@ -586,7 +586,7 @@ float BindingSettingsPanel::paintPorts (yup::Graphics& g, const yup::Font& font,
         for (std::size_t i = 0; i < list.size(); ++i, y += 14.0f)
         {
             portRows.push_back ({ { 10.0f, y, getWidth() - 20.0f, 14.0f }, &list == &info.inputs, static_cast<int> (i) });
-            text::fillLine (g, yup::String (static_cast<int> (i)) + "  " + list[i].name + "  " + toString (list[i].type), font,
+            text::fillLine (g, yup::String (static_cast<int> (i) + 1) + "  " + list[i].name + "  " + toString (list[i].type), font,
                               { 18.0f, y, getWidth() - 28.0f, 14.0f }, yup::Justification::centerLeft);
         }
         y += 6.0f;

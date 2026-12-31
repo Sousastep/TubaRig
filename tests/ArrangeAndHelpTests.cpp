@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <regex>
 
 using namespace tubarig;
 
@@ -150,6 +151,58 @@ TEST (BindingDescriptions, EveryBlockSettingAndPortIsDescribed)
             EXPECT_TRUE (known) << b.type << ": describes an unknown setting or port " << id;
         }
     }
+}
+
+namespace
+{
+/** Every `"name" (in3)`, `"name" inlet (in3)` or `"name", out2` in a text must be that port of the block:
+    ports count from 1 for people. Returns how many it found. */
+int checkPortNumbers (const std::string& text, const std::vector<std::string>& ins, const std::vector<std::string>& outs, const std::string& where)
+{
+    static const std::regex numbered ("\"([^\"]+)\"(?: inlet| outlet)?,? \\(?(in|out)([0-9]+)\\b");
+    int found = 0;
+    for (std::sregex_iterator it (text.begin(), text.end(), numbered), end; it != end; ++it, ++found)
+    {
+        const auto& names = (*it)[2] == "in" ? ins : outs;
+        const auto n = static_cast<std::size_t> (std::stoi ((*it)[3]));
+        EXPECT_TRUE (n >= 1 && n <= names.size() && names[n - 1] == (*it)[1]) << where << ": " << it->str() << " in: " << text;
+    }
+    // Nothing numbered slips past the pattern above
+    static const std::regex any ("\\b(in|out)[0-9]+(?=[,)])");
+    EXPECT_EQ (found, std::distance (std::sregex_iterator (text.begin(), text.end(), any), std::sregex_iterator())) << where << ": " << text;
+    return found;
+}
+} // namespace
+
+TEST (Descriptions, PortNumbersCountFromOneAndAreRight)
+{
+    int found = 0;
+    for (const auto& b : bdescriptions::all())
+    {
+        const auto* info = bedits::infoForType (b.type);
+        ASSERT_NE (info, nullptr);
+        std::vector<std::string> ins, outs;
+        for (const auto& p : info->inputs) ins.push_back (p.name);
+        for (const auto& p : info->outputs) outs.push_back (p.name);
+        found += checkPortNumbers (b.about, ins, outs, b.type);
+        for (const auto& t : b.texts)
+            found += checkPortNumbers (t.text, ins, outs, std::string (b.type) + "." + t.id);
+    }
+    EXPECT_GT (found, 40);
+
+    found = 0;
+    for (const auto& e : blockCatalog())
+    {
+        const auto where = e.type + " " + e.variant;
+        const std::vector<std::string> ins (e.inputNames.begin(), e.inputNames.end()), outs (e.outputNames.begin(), e.outputNames.end());
+        found += checkPortNumbers (e.description, ins, outs, where);
+        for (const auto& s : e.params)
+            found += checkPortNumbers (descriptions::paramText (e.type, e.variant, s.id, nullptr), ins, outs, where + "." + s.id);
+        for (const auto* list : { &e.inputHelp, &e.outputHelp })
+            for (const auto& t : *list)
+                found += checkPortNumbers (t, ins, outs, where);
+    }
+    EXPECT_GT (found, 40);
 }
 
 TEST (Catalog, EveryPortHasATooltip)

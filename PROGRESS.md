@@ -897,3 +897,15 @@ First of two steps to make big Bindings easier to read (the human's live ones ha
 
 **Gotchas.**
 - Open a panel's menu with `panelMenuOptions (*this, area)`, never with the panel as its parent.
+
+## Port names in quotes, ports counted from 1 — 2026-12-30
+
+**Built.** Every description that names an inlet or outlet puts it in quotes, and the block's own ports get their number: `"when" (in3)`. Ports count from 1 everywhere on screen; the port list in the Bindings settings still counted from 0. Rig texts that said "the orange mod inlet" use its real name ("cutoff", "fold", "sweep"...).
+
+**Checked.** `just build`; every `just test` and `just rtsan` test passes (parallel shards); canvas-fps passes. Only texts changed in the engine, so the RTSan renders were not run. New: `Descriptions.PortNumbersCountFromOneAndAreRight` (each numbered port must be that port). Not looked at in the app.
+
+**Try.** Select a ChangeWhen and point at its name and inlets.
+
+**Gotchas.**
+- Files and the AI tools still count ports from 0; `describe_*` replies say so (`port_numbers`).
+- Select's inlets are named "in0" to "in3" after the index that picks them, but are inlets 2 to 5: write them without a number.

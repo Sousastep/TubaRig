@@ -70,7 +70,7 @@ class ButtonBlock final : public BindingBlock
 public:
     TUBARIG_BINDING_INFO ("Button", {}, { { "held", P::gate }, { "press", P::trigger }, { "release", P::trigger } },
                           { { "button", SettingSpec::Kind::choice, "a|b|x|y|lb|rb|ls|rs|start|back|guide|share|up|down|left|right|p1|p2|p3|p4", 0, "", true } },
-                          "a gamepad button: held, press, release", "Gamepad")
+                          "a gamepad button: \"held\", \"press\", \"release\"", "Gamepad")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -275,7 +275,7 @@ class DeadzoneBlock final : public BindingBlock
 public:
     TUBARIG_BINDING_INFO ("Deadzone", { { "xy", P::vec2 } }, { { "xy", P::vec2 }, { "inDeadzone", P::gate } },
                           { { "mode", SettingSpec::Kind::choice, "scaled_radial|radial|axial", 0, "", true }, { "inner", SettingSpec::Kind::number, "", 0.15f }, { "outer", SettingSpec::Kind::number, "", 1.0f } },
-                          "stick deadzone; inDeadzone while inside it", "Gamepad")
+                          "stick deadzone; \"inDeadzone\" is on while inside it", "Gamepad")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -317,7 +317,7 @@ class SplitAxesBlock final : public BindingBlock
 public:
     TUBARIG_BINDING_INFO ("SplitAxes", { { "xy", P::vec2 } },
                           { { "x", P::value }, { "y", P::value }, { "up", P::value }, { "down", P::value }, { "left", P::value }, { "right", P::value } },
-                          {}, "stick -> x, y (-1..1) and up, down, left, right (0..1)", "Gamepad")
+                          {}, "stick -> \"x\", \"y\" (-1..1) and \"up\", \"down\", \"left\", \"right\" (0..1)", "Gamepad")
 
     std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
 
@@ -406,7 +406,7 @@ class LongPressBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("LongPress", { { "gate", P::gate } }, { { "long", P::trigger }, { "short", P::trigger } },
-                          { { "ms", SettingSpec::Kind::number, "", 500.0f } }, "held for ms: long; released sooner: short", "Logic")
+                          { { "ms", SettingSpec::Kind::number, "", 500.0f } }, "held for ms: \"long\"; released sooner: \"short\"", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -512,7 +512,7 @@ class LatchBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("Latch", { { "set", P::gate }, { "reset", P::gate }, { "reset_when", P::gate } }, { { "on", P::gate } },
-                          { { "initial", SettingSpec::Kind::number, "", 0.0f } }, "set turns it on, reset turns it off; it remembers in between", "Logic")
+                          { { "initial", SettingSpec::Kind::number, "", 0.0f } }, "\"set\" turns it on, \"reset\" turns it off; it remembers in between", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -548,7 +548,7 @@ class ChangeWhenBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("ChangeWhen", { { "on", P::gate }, { "off", P::gate }, { "when", P::gate } }, { { "on", P::gate } }, {},
-                          "goes on with on and off with off (unwired: the opposite of on), but only while when is on; otherwise it holds", "Logic")
+                          "goes on with \"on\" and off with \"off\" (unwired: the opposite of \"on\"), but only while \"when\" is on; otherwise it holds", "Logic")
 
     std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
 
@@ -574,7 +574,7 @@ class EdgeBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("Edge", { { "in", P::gate } }, { { "rise", P::trigger }, { "fall", P::trigger } }, {},
-                          "a trigger when an on/off signal turns on (rise) or off (fall)", "Logic")
+                          "a trigger when an on/off signal turns on (\"rise\") or off (\"fall\")", "Logic")
 
     std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
 
@@ -665,7 +665,7 @@ class LogicBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("Logic", { { "a", P::gate }, { "b", P::gate }, { "c", P::gate }, { "d", P::gate } }, { { "out", P::gate } },
-                          { { "op", SettingSpec::Kind::choice, "and|or|xor|not", 0, "", true } }, "and / or / xor over the wired inputs; not a", "Logic")
+                          { { "op", SettingSpec::Kind::choice, "and|or|xor|not", 0, "", true } }, "and / or / xor over the wired inlets; not flips \"a\"", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -709,7 +709,7 @@ public:
                             { "value", SettingSpec::Kind::number, "", 0.5f, "", true, 1 },
                             { "hysteresis", SettingSpec::Kind::number, "", 0.0f },
                             { "tolerance", SettingSpec::Kind::number, "", 0.0001f } },
-                          "on while a is >=, >, ==, !=, <= or < b (or a typed value)", "Logic")
+                          "on while \"a\" is >=, >, ==, !=, <= or < \"b\" (or a typed value)", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {
@@ -1024,7 +1024,7 @@ public:
                           { { "index", P::index } },
                           { { "items", SettingSpec::Kind::number, "", 4.0f }, { "wrap", SettingSpec::Kind::number, "", 1.0f },
                             { "initial", SettingSpec::Kind::number, "", 0.0f }, { "names", SettingSpec::Kind::text } },
-                          "an index stepped by next / prev", "Logic")
+                          "an index stepped by \"next\" / \"prev\"", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override
     {

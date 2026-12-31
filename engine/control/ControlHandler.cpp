@@ -220,6 +220,9 @@ Reply listEffectBlocks (const var& args)
     return Reply::success (r);
 }
 
+/** The help texts are written for people, whose ports count from 1. */
+constexpr const char* portNumbersNote = "\"port\" counts from 0, as the tools do. In the help texts ports count from 1: (in1) is port 0, (out2) is port 1.";
+
 var ports (const CatalogEntry& e, bool inputs)
 {
     const auto& kinds = inputs ? e.inputKinds : e.outputKinds;
@@ -269,6 +272,7 @@ Reply describeEffectBlock (const var& args)
         set (r, "experimental", true);
     if (e->dryWet)
         set (r, "dry_wet", "Outlet 0 is the dry signal, outlet 1 the wet: wire both onward (they are not summed).");
+    set (r, "port_numbers", portNumbersNote);
     set (r, "inputs", ports (*e, true));
     set (r, "outputs", ports (*e, false));
 
@@ -528,6 +532,7 @@ Reply describeBindingBlock (const var& args)
     set (r, "group", info->group);
     const auto about = bdescriptions::about (type);
     set (r, "description", yup::String (about.empty() ? std::string (info->description) : about));
+    set (r, "port_numbers", portNumbersNote);
     set (r, "inputs", bindingPorts (*info, true));
     set (r, "outputs", bindingPorts (*info, false));
     yup::Array<var> settings;

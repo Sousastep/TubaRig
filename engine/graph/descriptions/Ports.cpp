@@ -9,13 +9,13 @@ namespace tubarig::descriptions
 namespace
 {
 const Param grOut { "out:gr", "Gain reduction (orange, 0 to 1 over 0 to 24 dB): how hard it is turning the sound down right now. "
-                              "Wire it into a Gain's mod inlet to duck something else." };
+                              "Wire it into a Gain's \"mod\" to duck something else." };
 const Param sidechainIn { "in:sidechain", "Sidechain (optional): what it listens to instead of its input. Unwired, it listens "
                                           "to its input. Right-click this cord to turn latency compensation off: lookahead." };
 const Param laneIn { "in:mod", "Modulation to record with the sound (orange, 0 to 1), e.g. the wobble, so a light can follow "
                                "it when it comes back. It doesn't change the sound. Unwired: nothing." };
-const Param modOut { "out:out", "The wave (orange, 0 to 1). Wire it into an orange inlet: a filter's cutoff, a Gain's mod, a "
-                                "Crossfade's mix..." };
+const Param modOut { "out:out", "The wave (orange, 0 to 1). Wire it into an orange inlet: a filter's \"cutoff\", a Gain's \"mod\", a "
+                                "Crossfade's \"mix\"..." };
 } // namespace
 
 const std::vector<Block>& portEntries()
@@ -49,7 +49,7 @@ const std::vector<Block>& portEntries()
                         "tuba's playing level." } } },
         { "Pitch Tracker", "", "", "",
           { { "in:in", "The sound to track: wire the Input here, before any effects. Unwired, it tracks the Input by itself." },
-            { "out:pitch", "The note (orange, 0 to 1 = C0 to C6), held between notes: wire it into a pitch inlet. In another "
+            { "out:pitch", "The note (orange, 0 to 1 = C0 to C6), held between notes: wire it into a \"pitch\" inlet. In another "
                            "orange inlet, higher notes push further." } } },
         { "LFO", "", "", "", { modOut } },
         { "Env Follower", "", "", "",
@@ -58,17 +58,17 @@ const std::vector<Block>& portEntries()
         { "Env Window", "", "", "",
           { { "in:env", "An envelope (orange, 0 to 1), e.g. an Env Follower: used instead of the tuba's playing level. "
                         "Unwired, it follows the tuba." },
-            { "in:gating", "Wire a Noise Gate's isGating here (1 = gate shut): holds the output at 0 (dry) between notes, "
+            { "in:gating", "Wire a Noise Gate's \"isGating\" here (1 = gate shut): holds the output at 0 (dry) between notes, "
                            "so each note starts dry. Unwired: no helper." },
-            { "out:out", "The fade position (orange, 0 = dry, 1 = wet): wire it into a Crossfade's mix inlet, Fade mode JB, "
+            { "out:out", "The fade position (orange, 0 = dry, 1 = wet): wire it into a Crossfade's \"mix\" inlet, Fade mode JB, "
                          "dry on A and wet on B." } } },
         { "Mod Crossfade", "", "", "",
           { { "in:a", "Modulator A (orange, 0 to 1): what comes out at Position 0 %." },
             { "in:b", "Modulator B (orange, 0 to 1): what comes out at Position 100 %." },
             { "in:pos", "Moves Position (orange, 0 to 1 added to it): e.g. an Env Follower or an LFO." },
-            { "in:mute", "Turns the result down (orange, 1 = silent): wire a Noise Gate's isGating here to stop the "
+            { "in:mute", "Turns the result down (orange, 1 = silent): wire a Noise Gate's \"isGating\" here to stop the "
                          "modulation when you stop playing." },
-            { "out:out", "The blend of a and b (orange, 0 to 1): wire it into an orange inlet." } } },
+            { "out:out", "The blend of \"a\" and \"b\" (orange, 0 to 1): wire it into an orange inlet." } } },
         { "Compressor", "", "", "", { sidechainIn, grOut } },
         { "Limiter", "", "", "", { sidechainIn, grOut } },
         { "Transient Shaper", "", "", "",
@@ -79,42 +79,42 @@ const std::vector<Block>& portEntries()
             { "out:isGating", "1 while the gate is shut, 0 while it is open (orange): wire it in for a \"when I stop "
                               "playing\" move." } } },
         { "Delay", "", "", "",
-          { { "out:dry", "Dry (left): your sound, untouched (Delay send doesn't change it). Wire it AND the wet outlet onward." },
-            { "out:wet", "Wet (right): only the echoes, at Out trim. Wire it AND the dry outlet onward." } } },
+          { { "out:dry", "Dry (left): your sound, untouched (Delay send doesn't change it). Wire it AND \"wet\" (out2) onward." },
+            { "out:wet", "Wet (right): only the echoes, at Out trim. Wire it AND \"dry\" (out1) onward." } } },
         { "Granular", "", "", "",
-          { { "out:dry", "Dry (left): your sound, untouched (Delay send doesn't change it). Wire it AND the wet outlet onward." },
-            { "out:wet", "Wet (right): only the grain cloud, at Out trim. Wire it AND the dry outlet onward." } } },
+          { { "out:dry", "Dry (left): your sound, untouched (Delay send doesn't change it). Wire it AND \"wet\" (out2) onward." },
+            { "out:wet", "Wet (right): only the grain cloud, at Out trim. Wire it AND \"dry\" (out1) onward." } } },
         { "Octaver", "", "", "",
-          { { "out:dry", "Dry (left): your sound at Dry thru (-inf = off). Wire it AND the wet outlet onward." },
-            { "out:wet", "Wet (right): only the octave sound, none of your dry. Wire it AND the dry outlet onward." } } },
+          { { "out:dry", "Dry (left): your sound at Dry thru (-inf = off). Wire it AND \"wet\" (out2) onward." },
+            { "out:wet", "Wet (right): only the octave sound, none of your dry. Wire it AND \"dry\" (out1) onward." } } },
         { "Stutter", "", "", "",
           { { "out:dry", "Dry (left): your sound, turned off while the repeats play (Dry mode Gated), or always on (Thru). "
-                         "Wire it AND the stutter outlet onward." },
-            { "out:stutter", "Wet (second): only the repeats (silent while not stuttering). Wire it AND the dry outlet onward, "
+                         "Wire it AND \"stutter\" (out2) onward." },
+            { "out:stutter", "Wet (second): only the repeats (silent while not stuttering). Wire it AND \"dry\" (out1) onward, "
                              "or you lose them." },
             laneIn,
-            { "out:mod dry", "The mod inlet (orange), off while the repeats play if Dry mode is Gated. Wire it AND mod wet onward." },
-            { "out:mod wet", "The modulation of the repeats (orange), fading with each one. Wire it AND mod dry onward, to a "
-                             "Looper's mod fx or a VFX Send." } } },
+            { "out:mod dry", "What comes in at \"mod\" (in2, orange), off while the repeats play if Dry mode is Gated. Wire it AND \"mod wet\" (out4) onward." },
+            { "out:mod wet", "The modulation of the repeats (orange), fading with each one. Wire it AND \"mod dry\" (out3) onward, to a "
+                             "Looper's \"mod fx\" or a VFX Send." } } },
         { "Looper", "", "", "",
-          { { "in:fx", "Effects placed before the looper: a Stutter's or Delay's wet outlet, with its dry outlet wired to in. You "
+          { { "in:fx", "Effects placed before the looper: a Stutter's or Delay's wet outlet, with its \"dry\" wired to \"in\" (in1). You "
                        "always hear them, but any still sounding when you press record stay out of the loop until they have "
                        "gone quiet." },
-            { "in:mod fx", "The same for modulation (orange): a Stutter's mod wet, with its mod dry wired to mod." },
-            { "out:dry", "Dry (left): your live sound, with everything from in and fx. Wire it AND the loop outlet onward." },
-            { "out:loop", "Wet (second): only the loop playing back. Wire it AND the dry outlet onward." },
+            { "in:mod fx", "The same for modulation (orange): a Stutter's \"mod wet\", with its \"mod dry\" wired to \"mod\" (in2)." },
+            { "out:dry", "Dry (left): your live sound, with everything from \"in\" and \"fx\". Wire it AND \"loop\" (out2) onward." },
+            { "out:loop", "Wet (second): only the loop playing back. Wire it AND \"dry\" (out1) onward." },
             laneIn,
-            { "out:mod dry", "The mod and mod fx inlets together, untouched (orange). Wire it AND mod wet onward." },
-            { "out:mod wet", "The modulation recorded with the loop (orange), playing back with it. Wire it AND mod dry onward, "
-                             "to a Stutter's mod or a VFX Send." } } },
+            { "out:mod dry", "\"mod\" (in2) and \"mod fx\" (in4) together, untouched (orange). Wire it AND \"mod wet\" (out4) onward." },
+            { "out:mod wet", "The modulation recorded with the loop (orange), playing back with it. Wire it AND \"mod dry\" (out3) onward, "
+                             "to a Stutter's \"mod\" or a VFX Send." } } },
         { "RissetDrop", "", "", "",
           { { "out:dry", "Dry (left): your sound, untouched (Dry mode Thru), or faded out while the drop plays (Gated). "
-                         "Wire it AND the wet outlet onward." },
-            { "out:wet", "Wet (right): only the accelerating loop (silent until you drop). Wire it AND the dry outlet "
+                         "Wire it AND \"wet\" (out2) onward." },
+            { "out:wet", "Wet (right): only the accelerating loop (silent until you drop). Wire it AND \"dry\" (out1) "
                          "onward." } } },
         { "Sampler", "", "", "",
           { { "out:out", "The sample, in stereo." },
-            { "out:env", "The level of what plays (orange, 0 to 1): wire a kick's into a Gain's mod inlet to duck the tuba on "
+            { "out:env", "The level of what plays (orange, 0 to 1): wire a kick's into a Gain's \"mod\" to duck the tuba on "
                          "each kick." } } },
         { "Metronome", "", "", "",
           { { "out:out", "The clicks. Wire them to an Output on your headphone pair (3-4), so the audience doesn't hear "

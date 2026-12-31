@@ -20,8 +20,8 @@ void addTimeAndSpace (std::vector<Block>& b)
                      { "tone_hz", "Darkens the echoes above this frequency, in Hz." },
                      { "delay_send", "How much of your sound goes into the delay, in dB (-inf = none). Turn it down and the "
                                      "echoes already going keep ringing. Your dry sound isn't affected." },
-                     { "trim_out", "How loud the echoes are (the wet outlet), in dB. The dry outlet isn't affected." },
-                     { "bypass", "Off: the dry outlet plays your sound; the echoes already going ring out." },
+                     { "trim_out", "How loud the echoes are (\"wet\", out2), in dB. \"dry\" (out1) isn't affected." },
+                     { "bypass", "Off: \"dry\" (out1) plays your sound; the echoes already going ring out." },
                      { "sync", "Free: Time is in milliseconds. Sync: the echo time locks to the toolbar tempo, using "
                                "Subdivision." },
                      { "subdiv", "The echo time when Sync is on: 1/4 = one beat, 1/8. = a dotted eighth." },
@@ -33,7 +33,7 @@ void addTimeAndSpace (std::vector<Block>& b)
                    "A dub filter delay. The repeats pass a high-pass and a limiter every time round; at full Feedback they "
                    "swell by Bar boost each bar, whatever the length, into the limiter. Wire the D-pad's pressed gate to "
                    "Press: a tap changes the length on release with no pitch bend, a long press bends to it. Two outlets: "
-                   "wire the dry and the wet onward.",
+                   "wire \"dry\" and \"wet\" onward.",
                    "Port of the human's SousaFX gp.filterdelaywrap (RNBO); written for TubaRig.",
                    { { "hp_hz", "Thins the repeats below this frequency, in Hz, every time round. Its resonance rises "
                                 "a little as it goes up." },
@@ -52,7 +52,7 @@ void addTimeAndSpace (std::vector<Block>& b)
                      { "quick_ms", "How long a tap's crossfade to the new length takes, in ms." } } });
     b.push_back ({ "Delay", "Digital",
                    "A clean echo. At full Feedback, Bar boost swells the echoes into a limiter that keeps them safe, and Freeze "
-                   "holds the echoes forever. Two outlets: wire the dry and the wet onward.",
+                   "holds the echoes forever. Two outlets: wire \"dry\" and \"wet\" onward.",
                    "Written for TubaRig.",
                    { { "hp_hz", "Thins each repeat below this frequency, in Hz." },
                      { "lp_hz", "Darkens each repeat above this frequency, in Hz." },
@@ -84,7 +84,7 @@ void addTimeAndSpace (std::vector<Block>& b)
                      { "pingpong", "How much the echoes bounce between left and right, in %." } } });
     b.push_back ({ "Granular", "Grain cloud",
                    "Chops the last moments into tiny grains and scatters them: shimmering clouds, backwards bits, octaves. "
-                   "Two outlets: wire the dry and the wet onward.",
+                   "Two outlets: wire \"dry\" and \"wet\" onward.",
                    "sousa_fx_generator dly_grain_cloud (rated 5, the human's own).",
                    { { "time_ms", "How far back the grains are taken from, in milliseconds." },
                      { "grain_ms", "How long each grain is, in milliseconds." },
@@ -96,11 +96,11 @@ void addTimeAndSpace (std::vector<Block>& b)
                      { "lowcut_hz", "Thins the grains below this frequency, in Hz." },
                      { "delay_send", "How much of your sound goes into the cloud, in dB (-inf = none). Turn it down and the "
                                      "cloud already going keeps sounding. Your dry sound isn't affected." },
-                     { "trim_out", "How loud the cloud is (the wet outlet), in dB. The dry outlet isn't affected." },
-                     { "bypass", "Off: the dry outlet plays your sound; the cloud already going rings out." } } });
+                     { "trim_out", "How loud the cloud is (\"wet\", out2), in dB. \"dry\" (out1) isn't affected." },
+                     { "bypass", "Off: \"dry\" (out1) plays your sound; the cloud already going rings out." } } });
     b.push_back ({ "Stutter", "",
                    "Repeats a slice of what you just played in time with the beat, like a DJ stutter. Two outlets: wire both "
-                   "the dry (left) and the stutter (right) into the Output.",
+                   "\"dry\" (left) and \"stutter\" (right) into the Output.",
                    "Port of the human's SousaFX jb.stutter (RNBO); written for TubaRig from its spec.",
                    { { "active", "On: the stutter starts at the next slice; off: it stops there. Best bound to a button." },
                      { "subdiv", "How long each repeat is, at the toolbar tempo: 1/8, 1/16, ..." },
@@ -111,13 +111,13 @@ void addTimeAndSpace (std::vector<Block>& b)
                                  "in gently, 50 % glides straight in fastest. Above 50 % they swing past the beat and back: "
                                  "70 % a little, 90 % keep swinging, 100 % never settle (wild)." },
                      { "autopan", "Moves the repeats between left and right, in %." },
-                     { "dry_mode", "Gated: the dry outlet goes quiet while stuttering. Thru: the dry keeps playing." },
+                     { "dry_mode", "Gated: \"dry\" (out1) goes quiet while stuttering. Thru: it keeps playing." },
                      { "wet_db", "How loud the repeats are, in dB." },
                      { "window_ms", "The fade at each end of a repeat, in milliseconds. Shorter is choppier." },
                      { "bandpass", "Thins out very low and very high frequencies in the repeats." },
                      { "scatter", "Re-slices what you're playing now instead of freezing the slice." },
                      { "offset", "Moves the slices a little earlier in the bar, in % (100 % = 5 % of a bar earlier)." },
-                     { "trim_out", "How loud the repeats are (the stutter outlet), in dB. The dry outlet isn't affected." },
+                     { "trim_out", "How loud the repeats are (\"stutter\", out2), in dB. \"dry\" (out1) isn't affected." },
                      { "accel_dip", "Turns the repeats down while they're short and fast, in %." },
                      { "staircase_latch", "Keeps stepping through the slice after Accel returns to 0 %." },
                      { "staircase", "With Accel up: each repeat starts a step further into the slice, in %." } } });
@@ -204,7 +204,7 @@ void addPerformance (std::vector<Block>& b)
 
     b.push_back ({ "Sampler", "",
                    "Plays a sample of yours from a gamepad button, with tempo-synced rolls: one WAV file, or a folder of them "
-                   "that Randomize picks from. The orange outlet follows its level, to duck the tuba on each kick.",
+                   "that Randomize picks from. The orange outlet \"env\" (out2) follows its level, to duck the tuba on each kick.",
                    "Written for TubaRig; Randomize works as RNBO's urn. The built-in sounds are synthesized, 808 style.",
                    { { "pad", "Plays the sample when pressed. Bind it to a gamepad button." },
                      { "level_db", "How loud the sample is, in dB. -inf = off." },
@@ -225,8 +225,8 @@ void addPerformance (std::vector<Block>& b)
                    "", "",
                    { { "button", "The looper's one button: bind it to a gamepad button (press = on, release = off)." },
                      { "trim_in", "Turns the sound going into the looper down or up, in dB." },
-                     { "trim_out", "How loud the loop is (the loop outlet), in dB. The dry outlet isn't affected." },
-                     { "bypass", "Off: stops the loop (it finishes or fades); you keep hearing the dry outlet." } } });
+                     { "trim_out", "How loud the loop is (\"loop\", out2), in dB. \"dry\" (out1) isn't affected." },
+                     { "bypass", "Off: stops the loop (it finishes or fades); you keep hearing \"dry\" (out1)." } } });
     b.push_back ({ "Looper", "Dual-head",
                    "A one-button phrase looper: press to record, and after the set number of bars it plays back, keeping the "
                    "last note's ring. Tap once to stop, 2-4 times to clear.",
@@ -266,11 +266,11 @@ void addPerformance (std::vector<Block>& b)
                                "(grains)." },
                      { "capture", "Freeze: loops what you played before the drop. Live: the loop keeps updating with what "
                                   "you play, once per loop." },
-                     { "dry_mode", "Thru: the dry outlet always plays your sound. Gated: it fades out while the drop plays "
+                     { "dry_mode", "Thru: \"dry\" (out1) always plays your sound. Gated: it fades out while the drop plays "
                                    "(the original plugin's sound)." },
-                     { "trim_out", "How loud the drop is (the wet outlet), in dB. The dry outlet isn't affected." },
-                     { "bypass", "Off: releases the drop (it still lands on the beat), then the wet goes quiet; the dry "
-                                 "outlet plays your sound." } } });
+                     { "trim_out", "How loud the drop is (\"wet\", out2), in dB. \"dry\" (out1) isn't affected." },
+                     { "bypass", "Off: releases the drop (it still lands on the beat), then \"wet\" (out2) goes quiet; \"dry\" "
+                                 "(out1) plays your sound." } } });
 }
 
 } // namespace tubarig::descriptions

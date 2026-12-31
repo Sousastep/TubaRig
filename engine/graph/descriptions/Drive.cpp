@@ -17,7 +17,7 @@ void addDrive (std::vector<Block>& b)
                      { "mid_hz", "The frequency Mid trim works on, in Hz." },
                      { "tone_hz", "Darkens the distortion above this frequency, in Hz." },
                      { "mix", "Blends the distortion with your clean sound. Lower keeps the tuba's body." },
-                     { "mod_db", "How much the orange mod inlet adds to the drive, in dB. An Env Follower there makes drive "
+                     { "mod_db", "How much the orange inlet \"drive\" (in2) adds to the drive, in dB. An Env Follower there makes drive "
                                  "that follows your playing." } } });
     b.push_back ({ "Overdrive", "Simper",
                    "A warm diode overdrive that stays about as loud as the clean tuba, with more bark on loud notes.",
@@ -82,7 +82,7 @@ void addDrive (std::vector<Block>& b)
     b.push_back ({ "Distortion", "",
                    "", "",
                    { { "drive_db", "How hard the sound is pushed into the distortion, in dB." },
-                     { "mod_db", "How much the orange mod inlet adds to the drive, in dB." },
+                     { "mod_db", "How much the orange inlet \"drive\" (in2) adds to the drive, in dB." },
                      { "mix", "Blends the distortion with your clean sound." } } });
     b.push_back ({ "Distortion", "Rectifier sag",
                    "A tube power stage whose power supply droops on loud notes: spongy, compressing sustain.",
@@ -128,7 +128,7 @@ void addDrive (std::vector<Block>& b)
                    "the output.",
                    "sousa_fx_generator buchla259_parallel_wavefolder (rated 4, the human's own).",
                    { { "timbre_v", "How hard the wave is folded, in volts. More = brighter, more harmonics." },
-                     { "mod_v", "How much the orange mod inlet adds to Timbre, in volts." },
+                     { "mod_v", "How much the orange inlet \"fold\" (in2) adds to Timbre, in volts." },
                      { "symmetry_v", "Offsets the folding, in volts: adds even harmonics. Left and right move opposite ways." },
                      { "lowpass_hz", "Darkens the result above this frequency, in Hz." },
                      { "env_amount", "How much your playing level opens the folding, in %." },
@@ -137,7 +137,7 @@ void addDrive (std::vector<Block>& b)
                    "Morphs between a sine wavefolder and a shaper that adds chosen harmonics (Chebyshev polynomials).",
                    "sousa_fx_generator 12_adaa_chebyshev_wavefolder (rated 4, the human's own).",
                    { { "drive_db", "How hard the wave is folded, in dB." },
-                     { "mod_db", "How much the orange mod inlet adds to the drive, in dB." },
+                     { "mod_db", "How much the orange inlet \"fold\" (in2) adds to the drive, in dB." },
                      { "fold_cheby", "0 % sine folder, 100 % Chebyshev shaper." },
                      { "asymmetry", "Makes it uneven, in %, adding even harmonics." },
                      { "sub_keep", "Keeps the lows below 95 Hz clean, in %." } } });
@@ -146,7 +146,7 @@ void addDrive (std::vector<Block>& b)
                    "the bars.",
                    "sousa_fx_generator adaa_fold_liquid (rated 4, the human's own).",
                    { { "drive_db", "How hard the upper band is folded, in dB." },
-                     { "mod_db", "How much the orange mod inlet adds to the drive, in dB." },
+                     { "mod_db", "How much the orange inlet \"fold\" (in2) adds to the drive, in dB." },
                      { "bias", "Makes the folding uneven, in %, adding even harmonics." },
                      { "keytrack", "Eases the folding on high notes, in %, so they don't get harsh." },
                      { "bar_swell", "How much the folding swells in time with the bars, in %." },
@@ -157,7 +157,7 @@ void addDrive (std::vector<Block>& b)
                    "Lo-fi crunch: fewer bits and a stepped sample rate locked to your note, so it stays in tune.",
                    "sousa_fx_generator bitcrush_pitch_hold (rated 4, the human's own).",
                    { { "bits", "How many bits are kept (1-16). Fewer = crunchier." },
-                     { "mod_bits", "How many bits the orange mod inlet adds or removes." },
+                     { "mod_bits", "How many bits the orange inlet \"crush\" (in2) adds or removes." },
                      { "mix", "Blends the crushed sound with your clean sound." },
                      { "hold_hz", "The sample rate when Pitch lock is off, in Hz. Lower = more aliasing." },
                      { "pitch_ratio", "With Pitch lock on: the sample rate as a multiple of your note (x)." },
@@ -183,7 +183,7 @@ void addDrive (std::vector<Block>& b)
                      { "angle_deg", "Rotates the harmonics' phases, in degrees: changes the waveshape, not the brightness." },
                      { "spin", "Keeps the angle turning, in time with the bars, for a swirl." },
                      { "spread", "Puts left and right a quarter turn apart, in %." },
-                     { "mod_depth", "How far the orange mod inlet turns the angle, in half-turns (pi)." },
+                     { "mod_depth", "How far the orange inlet \"phase\" (in2) turns the angle, in half-turns (pi)." },
                      { "mix", "Blends the shaper with your clean sound." } } });
 }
 

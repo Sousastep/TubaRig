@@ -46,8 +46,8 @@ void addFilters (std::vector<Block>& b)
                      { "resonance", "Boosts the sound right at the cutoff, in %: higher = a sharper, whistling, vocal peak." },
                      { "drive_db", "Pushes the sound into the filter harder, in dB, for grit. Quiet notes stay clean." },
                      { "env_amount", "How far your playing level moves the cutoff, in octaves. + opens it when you play loud. Wire an "
-                                     "Env Follower into the env inlet to use that instead." },
-                     { "mod_depth", "How far the orange cutoff inlet moves the cutoff, in octaves. Wire an LFO there for a wobble." },
+                                     "Env Follower into \"env\" (in3) to use that instead." },
+                     { "mod_depth", "How far the orange inlet \"cutoff\" (in2) moves the cutoff, in octaves. Wire an LFO there for a wobble." },
                      { "mix", "Blends the filtered sound with the untouched one. 100 % = only filtered." },
                      { "width", "Spreads the filter in stereo (a second copy tuned higher on the sides), in %. Mono stays the "
                                 "plain filter." },
@@ -74,20 +74,20 @@ void addFilters (std::vector<Block>& b)
                    "jb.lpf.gendsp (Max gen~, the human's own): two Cytomic SVF stages in series; ported for TubaRig.", {} });
     b.push_back ({ "Multimode Filter", "",
                    "A clean synth filter: low-pass, band-pass, high-pass or notch, with resonance. Patch an LFO into its "
-                   "orange inlet for wobble bass.",
+                   "orange inlet \"cutoff\" (in2) for wobble bass.",
                    "TPT (zero-delay-feedback) state-variable filter after Zavalishin, The Art of VA Filter Design; written "
                    "for TubaRig.",
                    { { "cutoff_hz", "Where the filter starts cutting, in Hz. Sweep it to hear the classic wah-like filter move." },
                      { "resonance", "Boosts the sound right at the cutoff, in %: higher = a sharper, whistling, vocal peak." },
                      { "drive_db", "Pushes the sound into the filter harder, in dB, for grit. Quiet notes stay clean." },
                      { "env_amount", "How far your playing level moves the cutoff, in octaves. + opens it when you play loud." },
-                     { "mod_depth", "How far the orange mod inlet moves the cutoff, in octaves. Wire an LFO there for a wobble." },
+                     { "mod_depth", "How far the orange inlet \"cutoff\" (in2) moves the cutoff, in octaves. Wire an LFO there for a wobble." },
                      { "mix", "Blends the filtered sound with the untouched one. 100 % = only filtered." },
                      { "mode", "LP keeps the lows (darker), BP keeps a band, HP keeps the highs (thinner), Notch removes a band." },
                      { "slope", "12 dB is gentle, 24 dB cuts twice as steeply." } } });
     b.push_back ({ "DJ Filter", "",
                    "", "",
-                   { { "mod_depth", "How far the orange mod inlet moves the sweep, in %. + pushes toward the high-pass, - toward "
+                   { { "mod_depth", "How far the orange inlet \"sweep\" (in2) moves the sweep, in %. + pushes toward the high-pass, - toward "
                                     "the low-pass." } } });
     b.push_back ({ "DJ Filter", "Sweep",
                    "One knob filter, like a DJ mixer: turn left to darken the sound, right to thin it out, the middle is "
@@ -122,7 +122,7 @@ void addFilters (std::vector<Block>& b)
                      { "shift_st", "Moves all the vowel's peaks up or down, in semitones: smaller or bigger 'mouth'." },
                      { "resonance", "How strong and narrow the vowel peaks are, in %." },
                      { "env_amount", "How much your playing level moves the vowel, in %: + opens toward I when you play loud." },
-                     { "mod_depth", "How far the orange mod inlet moves the vowel, in %. An LFO there makes the 'yoi' wobble." },
+                     { "mod_depth", "How far the orange inlet \"vowel\" (in2) moves the vowel, in %. An LFO there makes the 'yoi' wobble." },
                      { "mix", "Blends the vowel sound with the untouched one. 100 % = only filtered." },
                      { "width", "Spreads the sound in stereo, in %." } } });
     b.push_back ({ "Formant", "Cascade",
@@ -151,7 +151,7 @@ void addFilters (std::vector<Block>& b)
                    "", "",
                    { { "tune_hz", "The note the comb rings at, in Hz. Set it to the note you play for a singing resonance." },
                      { "feedback", "How long it rings, in %. High values sing on after the note." },
-                     { "mod_depth", "How far the orange mod inlet moves the tuning, in octaves." },
+                     { "mod_depth", "How far the orange inlet \"tune\" (in2) moves the tuning, in octaves." },
                      { "mix", "Blends the comb with the untouched sound. 100 % = only the comb." },
                      { "width", "Spreads the sound in stereo, in %." } } });
     b.push_back ({ "Comb", "Scream",
@@ -167,7 +167,7 @@ void addFilters (std::vector<Block>& b)
                      { "feedback", "How long it rings, in %. Negative flips the loop for a hollow sound." },
                      { "damping", "How dark the ringing is, in %: 100 % is darkest." },
                      { "detune", "Detunes left and right a little for a wider sound, in %." },
-                     { "mod_depth", "How far the orange mod inlet moves the tuning, in octaves." } } });
+                     { "mod_depth", "How far the orange inlet \"tune\" (in2) moves the tuning, in octaves." } } });
     b.push_back ({ "Comb", "Allpass",
                    "A chain of allpass filters in a loop: metallic, bell-like ringing.",
                    "sousa_fx_generator comb_allpass_cascade (rated 4, the human's own).",

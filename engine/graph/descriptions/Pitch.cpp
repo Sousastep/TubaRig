@@ -8,7 +8,7 @@ namespace tubarig::descriptions
 void addPitch (std::vector<Block>& b)
 {
     b.push_back ({ "Pitch Tracker", "",
-                   "Finds the note you play and sends it out as an orange signal for any pitch inlet. Select it "
+                   "Finds the note you play and sends it out as an orange signal for any \"pitch\" inlet. Select it "
                    "and the Inspector shows the note, how sure it is and your level. A square beside its box flashes on each "
                    "tongued note.",
                    "Port of tuba_freq_tracker_v3 from sousa_fx_generator pitch_lab (rated 5): a lag-adaptive sliding NSDF "
@@ -18,13 +18,13 @@ void addPitch (std::vector<Block>& b)
     // Octaver
     b.push_back ({ "Octaver", "",
                    "", "",
-                   { { "dry_db", "Dry thru: how loud your own sound is on the dry outlet, in dB (-inf = off). The wet outlet "
+                   { { "dry_db", "Dry thru: how loud your own sound is on \"dry\" (out1), in dB (-inf = off). \"wet\" (out2) "
                                  "isn't affected." },
-                     { "trim_out", "How loud the octave sound is (the wet outlet), in dB. The dry outlet isn't affected." },
-                     { "bypass", "Off: the dry outlet plays your sound at full level and the wet goes quiet." } } });
+                     { "trim_out", "How loud the octave sound is (\"wet\", out2), in dB. \"dry\" (out1) isn't affected." },
+                     { "bypass", "Off: \"dry\" (out1) plays your sound at full level and \"wet\" (out2) goes quiet." } } });
     b.push_back ({ "Octaver", "Sub",
                    "Synth notes one and two octaves below what you play (and a 12th above), following your pitch: huge sub "
-                   "bass. Two outlets: your sound (dry) and the synth (wet).",
+                   "bass. Two outlets: your sound (\"dry\") and the synth (\"wet\").",
                    "Written for TubaRig (uses the tuba pitch tracker).",
                    { { "sub1_db", "Level of the note one octave down, in dB. -inf = off." },
                      { "sub2_db", "Level of the note two octaves down, in dB. -inf = off." },
@@ -34,7 +34,7 @@ void addPitch (std::vector<Block>& b)
                      { "glide_ms", "How long the synth notes slide to a new pitch, in milliseconds." } } });
     b.push_back ({ "Octaver", "Sideband growl",
                    "A growling sub and multiphonic effect: frequency modulation of your own sound adds sidebands below and "
-                   "above. Two outlets: your sound (dry) and the growl (wet).",
+                   "above. Two outlets: your sound (\"dry\") and the growl (\"wet\").",
                    "sousa_fx_generator sideband_sub_growl (rated 5, the human's own).",
                    { { "cm_ratio", "The ratio of the carrier to the modulator: sets which sideband notes appear." },
                      { "index", "How strong the modulation is: more = more sidebands and growl. Opens as you play louder." },
@@ -42,18 +42,18 @@ void addPitch (std::vector<Block>& b)
                      { "odd_even", "Leans toward odd (-) or even (+) sidebands: hollow or full." },
                      { "bar_morph", "How much the sound morphs in time with the bars, in %." },
                      { "morph_div", "How many morphs per bar." },
-                     { "dry_db", "Dry thru: your own sound on the dry outlet, in dB (-inf = off). It is phase-matched to the "
+                     { "dry_db", "Dry thru: your own sound on \"dry\" (out1), in dB (-inf = off). It is phase-matched to the "
                                  "growl, so the two blend without hollowness." },
-                     { "out_gain_db", "The growl's level (the wet outlet), in dB." } } });
+                     { "out_gain_db", "The growl's level (\"wet\", out2), in dB." } } });
     b.push_back ({ "Octaver", "Octave-up fuzz",
                    "A classic octave-up fuzz: rectifies the sound (an octave higher) and fuzzes it. Two outlets: your sound "
-                   "(dry) and the fuzz (wet).",
+                   "(\"dry\") and the fuzz (\"wet\").",
                    "sousa_fx_generator octave_fwr_fuzz (rated 4, the human's own).",
                    { { "octave_pct", "0 % half-wave (keeps the note), 100 % full-wave (strong octave up)." },
                      { "track_ratio", "A lowpass follows your note at this multiple (x), to tame the fuzz." },
                      { "fixed_hz", "The pitch it assumes when it can't hear a note, in Hz." },
                      { "fuzz_db", "How much fuzz, in dB." },
-                     { "output_db", "The fuzz's level (the wet outlet), in dB." } } });
+                     { "output_db", "The fuzz's level (\"wet\", out2), in dB." } } });
 
     b.push_back ({ "Fundamental", "",
                    "Fills in the bottom of your note: measures its fundamental and adds a sine at the same pitch, in phase with "
@@ -109,7 +109,7 @@ void addPitch (std::vector<Block>& b)
     b.push_back ({ "Freq Shifter", "",
                    "", "",
                    { { "mix", "Blends the shifted sound with yours. 100 % = only shifted." },
-                     { "mod_depth", "How far the orange mod inlet moves the shift, in Hz." } } });
+                     { "mod_depth", "How far the orange inlet \"shift\" (in2) moves the shift, in Hz." } } });
     b.push_back ({ "Freq Shifter", "Bode SSB",
                    "Moves every frequency by the same number of Hz, so harmonics stop lining up: metallic, barber-pole, "
                    "inharmonic sounds.",

@@ -31,11 +31,11 @@ void addUtility (std::vector<Block>& b)
                      { "trim_in", "The master volume of this output, in dB." },
                      { "trim_out", "Does nothing: an Output has no outlet. Use In trim as the master volume." } } });
     b.push_back ({ "Gain", "",
-                   "Makes the sound louder or quieter. Its orange mod inlet turns it into a VCA: an LFO there makes tremolo, an "
+                   "Makes the sound louder or quieter. Its orange inlet \"mod\" (in2) turns it into a VCA: an LFO there makes tremolo, an "
                    "Env Follower makes ducking or swells.",
                    "Written for TubaRig.",
                    { { "gain_db", "How much louder (+) or quieter (-), in dB. +6 dB is about twice the level, -inf is silent." },
-                     { "mod_db", "How far the orange mod inlet moves the gain, in dB, when the modulation is at full. -12 dB: "
+                     { "mod_db", "How far the orange inlet \"mod\" (in2) moves the gain, in dB, when the modulation is at full. -12 dB: "
                                  "the modulator dips the sound by up to 12 dB." } } });
     b.push_back ({ "Auto Gain", "",
                    "A gain you set by playing, so a touchy input knob doesn't change your level from day to day. Turn "
@@ -53,7 +53,7 @@ void addUtility (std::vector<Block>& b)
                    "", "Linkwitz-Riley crossovers built from TPT state-variable filters (Zavalishin); written for TubaRig.",
                    { { "slope", "How sharply the bands split: 12, 24 or 48 dB per octave. Steeper keeps each band cleaner. The "
                                 "bands always add back up to the full sound." },
-                     { "bypass", "Off: the whole sound comes out of the low outlet; the other outlets go silent." } } });
+                     { "bypass", "Off: the whole sound comes out of \"low\" (out1); the other outlets go silent." } } });
     b.push_back ({ "Crossover", "2-band",
                    "Splits the sound into a low band and a high band, each on its own outlet, so you can treat them "
                    "differently (e.g. drive only the highs) and mix them back.",
@@ -66,14 +66,14 @@ void addUtility (std::vector<Block>& b)
                          { "high_hz", "Where the mid band ends and the high band begins, in Hz." } } });
 
     std::vector<Param> mixer;
-    static const char* const levels[] = { "How loud inlet 1 is in the mix, in dB. -inf = off.",
-                                          "How loud inlet 2 is in the mix, in dB. -inf = off.",
-                                          "How loud inlet 3 is in the mix, in dB. -inf = off.",
-                                          "How loud inlet 4 is in the mix, in dB. -inf = off." };
-    static const char* const pans[] = { "Where inlet 1 sits left to right: -100 % left, 0 centre, +100 % right.",
-                                        "Where inlet 2 sits left to right: -100 % left, 0 centre, +100 % right.",
-                                        "Where inlet 3 sits left to right: -100 % left, 0 centre, +100 % right.",
-                                        "Where inlet 4 sits left to right: -100 % left, 0 centre, +100 % right." };
+    static const char* const levels[] = { "How loud \"in 1\" is in the mix, in dB. -inf = off.",
+                                          "How loud \"in 2\" is in the mix, in dB. -inf = off.",
+                                          "How loud \"in 3\" is in the mix, in dB. -inf = off.",
+                                          "How loud \"in 4\" is in the mix, in dB. -inf = off." };
+    static const char* const pans[] = { "Where \"in 1\" sits left to right: -100 % left, 0 centre, +100 % right.",
+                                        "Where \"in 2\" sits left to right: -100 % left, 0 centre, +100 % right.",
+                                        "Where \"in 3\" sits left to right: -100 % left, 0 centre, +100 % right.",
+                                        "Where \"in 4\" sits left to right: -100 % left, 0 centre, +100 % right." };
     static const char* const levelIds[] = { "level_1", "level_2", "level_3", "level_4" };
     static const char* const panIds[] = { "pan_1", "pan_2", "pan_3", "pan_4" };
     for (int k = 0; k < 4; ++k)
@@ -87,11 +87,11 @@ void addUtility (std::vector<Block>& b)
                    "Written for TubaRig.", mixer });
     b.push_back ({ "Crossfade", "A/B",
                    "Fades between two sounds, A and B. Move it by hand, by how loud you play, or with a modulator on its "
-                   "orange inlet.",
+                   "orange inlet \"mix\" (in3).",
                    "Written for TubaRig.",
                    { { "position", "0 % = only A, 100 % = only B, in between = a blend." },
                      { "env_amount", "How much your playing level moves the fade: + plays louder toward B, - toward A." },
-                     { "mod_depth", "How far the orange mod inlet moves the fade. 100 %: the modulator can sweep all the way." },
+                     { "mod_depth", "How far the orange inlet \"mix\" (in3) moves the fade. 100 %: the modulator can sweep all the way." },
                      { "fade_a", "How A fades out. Equal power (both sides): steady loudness in the middle. Linear (both): "
                                  "a straight blend, which dips in the middle for different sounds. Dry on A, wet on B (an "
                                  "Env Window): A Linear, B Equal power." },
@@ -103,11 +103,11 @@ void addUtility (std::vector<Block>& b)
                    "drum, solo. Everything wired into it adds up.",
                    "Written for TubaRig; the level detector is SousaVFX's drum envelope.",
                    { { "active", "Off: it sends 0, so the light that follows it rests." },
-                     { "floor_db", "The level of the audio inlet, in dB, at which the light starts to move." },
-                     { "top_db", "The level of the audio inlet, in dB, that gives full light. Kept above Floor." },
-                     { "attack_ms", "How fast the light follows a rising sound, in milliseconds (audio inlet only)." },
-                     { "release_ms", "How slowly the light falls after a sound, in milliseconds (audio inlet only)." },
-                     { "trim_in", "Turns the audio inlet down or up before its level is measured, in dB. Not the mod inlet." },
+                     { "floor_db", "The level at \"audio\" (in1), in dB, at which the light starts to move." },
+                     { "top_db", "The level at \"audio\" (in1), in dB, that gives full light. Kept above Floor." },
+                     { "attack_ms", "How fast the light follows a rising sound, in milliseconds (\"audio\", in1, only)." },
+                     { "release_ms", "How slowly the light falls after a sound, in milliseconds (\"audio\", in1, only)." },
+                     { "trim_in", "Turns \"audio\" (in1) down or up before its level is measured, in dB. Not \"mod\" (in2)." },
                      { "trim_out", "Does nothing: a VFX Send has no outlet." } } });
 }
 
@@ -169,7 +169,7 @@ void addModulators (std::vector<Block>& b)
     b.push_back ({ "Env Window", "",
                    "Moves a Crossfade between dry and wet by how you play, as SousaFX did: each phrase starts dry, then follows "
                    "your playing into the wet sound; play louder and it leans back toward dry. Wire its outlet into a "
-                   "Crossfade's orange inlet (Fade mode JB, dry on A, wet on B) and a Noise Gate's isGating into its gating inlet.",
+                   "Crossfade's \"mix\" (Fade mode JB, dry on A, wet on B) and a Noise Gate's \"isGating\" into \"gating\" (in2).",
                    "Ported from the human's SousaFX jb.crossfade (RNBO).",
                    { { "position", "Slides the window: + toward the wet sound (+100 %: wet all the time), - toward the dry "
                                    "(-100 %: dry all the time). 0 %: your playing level decides." },
@@ -179,17 +179,17 @@ void addModulators (std::vector<Block>& b)
                                  "leave the wet end (at Position 0 %)." },
                      { "top", "The playing level at which the fade reaches the dry end (at Position 0 %). Kept above Bottom." },
                      { "helper", "The transient helper: while the Noise Gate wired to gating is shut, the output is held at 0 "
-                                 "(dry), so each note starts dry. 0 %: off. Nothing wired to gating: no helper." },
+                                 "(dry), so each note starts dry. 0 %: off. Nothing wired to \"gating\" (in2): no helper." },
                      { "helper_ms", "How slowly the helper lets go after a note starts, in milliseconds (a time constant)." },
                      { "smooth_ms", "Smooths the output, in milliseconds, so the fade never jumps." },
                      { "ceiling", "The most it goes toward the wet sound. 93.7 % keeps the dry at least 24 dB down underneath "
                                   "(SousaFX's floor); 100 % lets it go fully wet." },
                      modTrimOut, modBypass } });
     b.push_back ({ "Mod Crossfade", "",
-                   "Blends two modulators into one: wire them into its a and b inlets and its outlet into an orange inlet. "
+                   "Blends two modulators into one: wire them into \"a\" (in1) and \"b\" (in2) and its outlet into an orange inlet. "
                    "Bind a held button to Position (normalized) to switch from one to the other while it's held.",
                    "Written for TubaRig.",
-                   { { "position", "0 %: only a. 100 %: only b. In between, a straight blend of the two." },
+                   { { "position", "0 %: only \"a\". 100 %: only \"b\". In between, a straight blend of the two." },
                      { "glide_ms", "How long a move of Position takes to arrive (within 1 %), in milliseconds. It starts "
                                    "and ends gently, so a switch never jumps." },
                      { "curve", "1: a straight blend. Higher: b takes over early in the move, so a little Position already "
@@ -206,7 +206,7 @@ void addDynamics (std::vector<Block>& b)
                               "compressed." } } });
     b.push_back ({ "Compressor", "Clean",
                    "Evens out loud and soft notes by turning down what goes over the threshold. Clean and transparent, with "
-                   "the controls of Ableton Live's Compressor. Orange outlet: how much it turns down.",
+                   "the controls of Ableton Live's Compressor. Orange outlet \"gr\" (out2): how much it turns down.",
                    "Written for TubaRig, on the controls of Ableton Live 12's Compressor; soft knee after Giannoulis et al.",
                    { { "threshold_db", "The level, in dB, above which it starts turning the sound down. Lower = more compression." },
                      { "ratio", "How hard it squashes above the threshold. 4:1: 4 dB louder in gives 1 dB louder out. 100 = a "
@@ -238,7 +238,7 @@ void addDynamics (std::vector<Block>& b)
                      { "harmonics", "The VCA chip's colour (soft extra harmonics), in %." } } });
     b.push_back ({ "Compressor", "Vari-mu",
                    "A thick, slow tube limiter modelled on the Fairchild 670: smooths the sound and adds warmth. Its "
-                   "orange outlet shows how much it turns down.",
+                   "orange outlet \"gr\" (out2) shows how much it turns down.",
                    "sousa_fx_generator comp_fairchild_6386_varimu (rated 5, the human's own).",
                    { { "drive_db", "How hard you push the input, in dB. More drive = more compression and tube warmth." },
                      { "ac_threshold", "How easily it starts compressing, in %. Higher = it compresses sooner." },
@@ -293,8 +293,8 @@ void addDynamics (std::vector<Block>& b)
                      { "mode", "Boost: louder and clipped. Match: same level, clipped. Clip Only: you hear just what is removed." } } });
 
     b.push_back ({ "Noise Gate", "",
-                   "Silences the sound when you're not playing, removing room, breath and valve noise. Orange outlet: 1 when "
-                   "the gate is shut. Its sidechain inlet, wired straight from the Input with latency compensation off, opens "
+                   "Silences the sound when you're not playing, removing room, breath and valve noise. Orange outlet \"isGating\" (out2): 1 when "
+                   "the gate is shut. Its \"sidechain\" inlet (in2), wired straight from the Input with latency compensation off, opens "
                    "it ahead of a late place in the chain (lookahead).",
                    "Written for TubaRig.",
                    { { "threshold_db", "The level, in dB, above which the gate opens. Set it just above the noise." },
