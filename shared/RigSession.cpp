@@ -5,6 +5,7 @@
 #include "engine/graph/BoundParams.h"
 #include "engine/graph/GraphActionEdit.h"
 #include "engine/graph/RigEdits.h"
+#include "engine/presets/PresetFiles.h"
 
 #include <algorithm>
 #include <utility>
@@ -98,7 +99,7 @@ yup::Result RigSession::saveVisualsAs (const yup::File& file)
     {
         auto tree = visuals.getTree();
         auto tx = tree.beginTransaction();
-        tx.setProperty (bids::name, file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false));
+        tx.setProperty (bids::name, presetfiles::nameOf (file));
     }
     if (auto r = visuals.saveToFile (file); r.failed())
         return r;
@@ -189,7 +190,7 @@ yup::Result RigSession::loadPerformanceFile (const yup::File& file)
     RigModel::fromJsonString (loaded.rig.toJsonString(), model);
     BindingModel::fromJsonString (loaded.bindings.toJsonString(), bindings);
     VisualModel::fromJsonString (loaded.visuals.toJsonString(), visuals);
-    performanceName = loaded.name.isNotEmpty() ? loaded.name : file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false);
+    performanceName = loaded.name.isNotEmpty() ? loaded.name : presetfiles::nameOf (file);
     performanceNotes = loaded.notes;
     engine.applyTempoDefaults (loaded.tempo);
     commit();
@@ -220,7 +221,7 @@ yup::Result RigSession::exportForPlayer (playerexport::Report& report) const
 
 yup::Result RigSession::savePerformanceAs (const yup::File& file)
 {
-    const auto name = file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false);
+    const auto name = presetfiles::nameOf (file);
     if (! file.replaceWithText (Performance::toJsonString (model, bindings, name, performanceNotes, engine.captureTempoDefaults(), &visuals)))
         return yup::Result::fail ("could not write " + file.getFullPathName());
     performanceName = name;
@@ -281,7 +282,7 @@ yup::Result RigSession::saveBindingsAs (const yup::File& file)
     {
         auto tree = bindings.getTree();
         auto tx = tree.beginTransaction();
-        tx.setProperty (bids::name, file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false));
+        tx.setProperty (bids::name, presetfiles::nameOf (file));
     }
     if (auto r = bindings.saveToFile (file); r.failed())
         return r;
@@ -355,7 +356,7 @@ yup::Result RigSession::saveAs (const yup::File& file)
     {
         auto tree = model.getTree();
         auto tx = tree.beginTransaction();  // not an undo step
-        tx.setProperty (ids::name, file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false));
+        tx.setProperty (ids::name, presetfiles::nameOf (file));
     }
     if (auto r = model.saveToFile (file); r.failed())
         return r;

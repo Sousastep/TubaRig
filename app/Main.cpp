@@ -35,18 +35,19 @@
 #include "shared/AutoGainPoll.h"
 #include "shared/ControlStatus.h"
 #include "app/ui/PointerWindow.h"
+#include "app/ui/PresetsWindow.h"
 #include "app/ui/TakesWindow.h"
 #include "app/ui/PaneZoom.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 #include "app/ui/Biome.h"
 #include "app/ui/BiomeGalleryWindow.h"
+#include "app/ui/FloatAbove.h"
 #include "app/ui/TransportBar.h"
 #include "app/ui/WindowBounds.h"
 
 #include <yup_audio_gui/yup_audio_gui.h>
 #include <yup_gui_widgets/yup_gui_widgets.h>
-#include <yup_gui_dialogs/yup_gui_dialogs.h>
 
 #include <SDL3/SDL.h>
 
@@ -380,13 +381,9 @@ public:
         };
         bindingEditor.getSettingsPanel().midiDevices = [this] (bool inputs) { return midi.getOpen (inputs); };
 
-        loadButton.setButtonText ("Load rig...");
-        loadButton.onClick = [this] { chooseRig(); };
-        addAndMakeVisible (loadButton);
-
-        saveButton.setButtonText ("Save rig...");
-        saveButton.onClick = [this] { showSaveMenu(); };
-        addAndMakeVisible (saveButton);
+        presetsButton.setButtonText ("Presets...");
+        presetsButton.onClick = [this] { showPresets(); };
+        addAndMakeVisible (presetsButton);
 
         addAndMakeVisible (rigEditor);
 
@@ -657,7 +654,7 @@ public:
     }
 
     /** A mouse-down anywhere (before the component under it sees it): in Split view the editor
-        clicked becomes the active one (its side panel shows, Load/Save follow it). */
+        clicked becomes the active one (its side panel shows, Presets... opens on its kind). */
     void noteMouseDown (yup::Point<float> p)
     {
         if (! split)
@@ -1073,7 +1070,7 @@ private:
 
     //==============================================================================
     // The toolbar: items that don't fit go into the >> overflow menu, in this order
-    // (status first, BPM last); Power, Load, Save, View, Learn and Play never hide.
+    // (status first, BPM last); Power, Presets, View, Learn and Play never hide.
     enum Hideable { hideStatus = 1, hideTheme = 2, hideBeats = 4, hideLink = 8, hideSignature = 16, hideAudio = 32, hideTap = 64, hideBpm = 128, hideAi = 256, hideRec = 512, hideBiome = 1024 };
     static constexpr int hideOrder[] = { hideStatus, hideBiome, hideTheme, hideAi, hideBeats, hideLink, hideSignature, hideAudio, hideTap, hideRec, hideBpm };
 
@@ -1104,7 +1101,7 @@ private:
         const float statusWidth = tubarig::text::width (laidOutStatus, font) + 4.0f;
         const auto needed = [&] (int mask)
         {
-            float w = 90.0f + 8.0f + 110.0f + 8.0f + 110.0f + 16.0f + 120.0f + 16.0f
+            float w = 90.0f + 8.0f + 110.0f + 16.0f + 120.0f + 16.0f
                     + tubarig::TransportBar::widthFor (transportMask (mask)) + 8.0f + 100.0f;
             if ((mask & hideAudio) == 0) w += 2.0f * (80.0f + 8.0f);
             if ((mask & hideStatus) == 0) w += 16.0f + statusWidth;
@@ -1137,9 +1134,7 @@ private:
             midiButton.setBounds (bar.removeFromLeft (80.0f));
             bar.removeFromLeft (8.0f);
         }
-        loadButton.setBounds (bar.removeFromLeft (110.0f));
-        bar.removeFromLeft (8.0f);
-        saveButton.setBounds (bar.removeFromLeft (110.0f));
+        presetsButton.setBounds (bar.removeFromLeft (110.0f));
         bar.removeFromLeft (16.0f);
         viewButton.setBounds (bar.removeFromLeft (120.0f));
         bar.removeFromLeft (16.0f);
@@ -1318,6 +1313,9 @@ private:
         updateThemeButton();
         if (auto* top = getTopLevelComponent())
             top->repaint();
+        for (yup::Component* window : { static_cast<yup::Component*> (takesWindow.get()), static_cast<yup::Component*> (presetsWindow.get()) })
+            if (window != nullptr)
+                window->repaint();
         repaint();
     }
 
@@ -1528,7 +1526,6 @@ private:
 
     void updateViewButtons()
     {
-        const char* what = view == View::rig ? "rig" : view == View::bindings ? "bind" : view == View::visuals ? "vfx" : "perf";
         viewButton.setButtonText (split ? "View: split" : view == View::rig ? "View: rig" : view == View::bindings ? "View: bindings" : view == View::visuals ? "View: visuals" : "View: perform");
         if (split)
             viewButton.setIndicator (0, 2);
@@ -1536,8 +1533,6 @@ private:
             viewButton.setIndicator (static_cast<int> (view), 1);
         learnButton.setButtonText (bindingEditor.isLearning() ? "Learn: ON" : "Learn: off");
         aiButton.setButtonText (! aiControl.isEnabled() ? "AI: off" : aiClients.empty() ? "AI: ON" : "AI: live");
-        loadButton.setButtonText (yup::String ("Load ") + what + "...");
-        saveButton.setButtonText (yup::String ("Save ") + what + "...");
     }
 
     /** Says what became of the LED bell (found, unplugged, taken by Max), and why the visuals don't run. */
@@ -1581,98 +1576,6 @@ private:
         return error.empty() ? yup::String() : yup::String ("  (error: ") + error + ")";
     }
 
-    void chooseRig()
-    {
-        const auto v = view;
-        const auto documents = yup::File::getSpecialLocation (yup::File::userDocumentsDirectory);
-        if (v == View::perform)
-            chooser = yup::FileChooser::create ("Load a performance", RigSession::getFactoryDirectory(), "*.tubaperf.json");
-        else if (v == View::visuals)
-            chooser = yup::FileChooser::create ("Load visuals", RigSession::getFactoryDirectory(), "*.tubavfx.json");
-        else if (v == View::bindings)
-            chooser = yup::FileChooser::create ("Load bindings", documents, "*.tubabind.json");
-        else
-            chooser = yup::FileChooser::create ("Load a rig", documents, "*.json");
-        chooser->browseForFileToOpen ([this, alive = SafePointer<yup::Component> (this), v] (bool success, const yup::Array<yup::File>& results)
-        {
-            if (alive == nullptr || ! success || results.isEmpty())
-                return;  // window closed (e.g. quit) while the dialog was open
-            const auto r = v == View::visuals ? rig.loadVisualsFile (results[0])
-                         : v == View::perform ? rig.loadPerformanceFile (results[0])
-                         : v == View::bindings ? rig.loadBindingsFile (results[0])
-                                               : rig.loadFile (results[0]);
-            if (r.failed())
-                flash (r.getErrorMessage());
-            else
-            {
-                // A newly loaded file is centred on screen (the saved scroll is for launch only)
-                if (v == View::rig || v == View::perform)
-                    rigEditor.centreNextRebuild();
-                if (v == View::bindings || v == View::perform)
-                    bindingEditor.centreNextRebuild();
-                if (v == View::visuals || v == View::perform)
-                    visualsEditor.centreNextRebuild();
-            }
-            repaint();
-        });
-    }
-
-    void showSaveMenu()
-    {
-        saveMenu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (saveButton.getBounds()));
-        saveMenu->addItem (saveButton.getButtonText(), 1);
-        saveMenu->addItem ("Export for player (rig, bindings and samples)", 2);
-        saveMenu->show ([this] (int chosen)
-        {
-            if (chosen == 1)
-                saveRig();
-            else if (chosen == 2)
-                exportForPlayer();
-        });
-    }
-
-    /** A folder for the headless player (PLAN_PI 13d), shown in Finder. */
-    void exportForPlayer()
-    {
-        tubarig::playerexport::Report report;
-        if (const auto r = rig.exportForPlayer (report); r.failed())
-        {
-            flash ("Export failed: " + r.getErrorMessage());
-            return;
-        }
-        yup::String text = "Exported for the player, " + yup::String (report.samples) + " samples";
-        if (! report.missing.empty())
-            text << ". MISSING: " << yup::String (report.missing.front())
-                 << (report.missing.size() > 1 ? " and " + yup::String (static_cast<int> (report.missing.size()) - 1) + " more" : yup::String());
-        flash (text);
-        report.folder.revealToUser();
-    }
-
-    void saveRig()
-    {
-        const auto v = view;
-        const yup::String ext = v == View::perform ? ".tubaperf.json" : v == View::bindings ? ".tubabind.json" : v == View::visuals ? ".tubavfx.json" : ".tubarig.json";
-        const auto name = v == View::perform ? (rig.getPerformanceName().isNotEmpty() ? rig.getPerformanceName() : rig.getName())
-                        : v == View::bindings ? rig.getBindings().getTree().getProperty (bids::name, "Bindings").toString()
-                        : v == View::visuals ? rig.getVisuals().getTree().getProperty (bids::name, "Visuals").toString()
-                                              : rig.getName();
-        chooser = yup::FileChooser::create (v == View::perform ? "Save the performance" : v == View::bindings ? "Save the bindings" : v == View::visuals ? "Save the visuals" : "Save the rig",
-                                            yup::File::getSpecialLocation (yup::File::userDocumentsDirectory).getChildFile (name + ext), "*.json");
-        chooser->browseForFileToSave ([this, alive = SafePointer<yup::Component> (this), v, ext] (bool success, const yup::Array<yup::File>& results)
-        {
-            if (alive == nullptr || ! success || results.isEmpty())
-                return;  // window closed (e.g. quit) while the dialog was open
-            auto file = results[0];
-            if (! file.getFileName().endsWithIgnoreCase (ext))
-                file = file.getSiblingFile (file.getFileNameWithoutExtension().upToFirstOccurrenceOf (".", false, false) + ext);
-            const auto r = v == View::perform ? rig.savePerformanceAs (file) : v == View::bindings ? rig.saveBindingsAs (file)
-                         : v == View::visuals ? rig.saveVisualsAs (file) : rig.saveAs (file);
-            if (r.failed())
-                flash (r.getErrorMessage());
-            repaint();
-        }, true);
-    }
-
     yup::String deviceStatus() const
     {
         if (! audio.isStarted())
@@ -1692,7 +1595,15 @@ private:
         if (audio.getEngine().isRecording() || wasRecording || audio.getEngine().isReplaying() || wasReplaying)
             updateRecButton();
         if (takesWindow != nullptr)
+        {
             takesWindow->update();
+            keepAbove (*takesWindow, takesShown);
+        }
+        if (presetsWindow != nullptr)
+        {
+            presetsWindow->update();
+            keepAbove (*presetsWindow, presetsShown);
+        }
         if (audio.getEngine().getReplayPad (replayPad))
         {
             gamepadView.setReplayed (&replayPad);
@@ -1825,6 +1736,45 @@ private:
         takesWindow->refresh();
         takesWindow->setVisible (true);
         takesWindow->toFront (true);
+        keepAbove (*takesWindow, takesShown);
+    }
+
+    /** Presets..., on the tab of the view in front. */
+    void showPresets()
+    {
+        if (presetsWindow == nullptr)
+            presetsWindow = std::make_unique<PresetsWindow> (rig, [this] (presetfiles::Kind kind)
+            {
+                // A newly loaded file is centred on screen (the saved scroll is for launch only)
+                const bool all = kind == presetfiles::Kind::performance;
+                if (all || kind == presetfiles::Kind::rig)
+                    rigEditor.centreNextRebuild();
+                if (all || kind == presetfiles::Kind::bindings)
+                    bindingEditor.centreNextRebuild();
+                if (all || kind == presetfiles::Kind::visuals)
+                    visualsEditor.centreNextRebuild();
+                repaint();
+            });
+        presetsWindow->open (view == View::perform    ? presetfiles::Kind::performance
+                             : view == View::bindings ? presetfiles::Kind::bindings
+                             : view == View::visuals  ? presetfiles::Kind::visuals
+                                                      : presetfiles::Kind::rig);
+        presetsWindow->setVisible (true);
+        presetsWindow->toFront (true);
+        keepAbove (*presetsWindow, presetsShown);
+    }
+
+    /** The Takes and Presets windows stay in front of this one; it gets the keyboard back when one
+        closes (macOS gives it to no window). `shown`: whether that one was open last time. */
+    void keepAbove (yup::Component& window, bool& shown)
+    {
+        auto* top = getTopLevelComponent();
+        if (std::exchange (shown, window.isVisible()) && ! shown && top != nullptr)
+            top->toFront (true);
+        const auto* own = top != nullptr ? top->getNativeComponent() : nullptr;
+        const auto* native = window.getNativeComponent();
+        if (own != nullptr && native != nullptr)
+            floatAbove (native->getNativeHandle(), own->getNativeHandle());
     }
 
     void showMidiSettings()
@@ -1856,7 +1806,7 @@ private:
     MidiMonitorView midiMonitor;
     tubarig::TransportBar transportBar;
     View view = View::rig;
-    yup::TextButton powerButton, settingsButton, midiButton, loadButton, saveButton, learnButton, aiButton, themeButton, overflowButton;
+    yup::TextButton powerButton, settingsButton, midiButton, presetsButton, learnButton, aiButton, themeButton, overflowButton;
     ViewButton viewButton;
     StepButton biomeButton;
     bool split = false;
@@ -1865,14 +1815,15 @@ private:
     yup::Rectangle<float> statusArea;
     yup::String laidOutStatus;
     std::unique_ptr<BiomeGalleryWindow> biomeGallery;
-    yup::PopupMenu::Ptr overflowMenu, biomeMenu, saveMenu;
+    yup::PopupMenu::Ptr overflowMenu, biomeMenu;
     bool learnOn = false;  // the Learn button (holding Option turns it on too, updateLearning)
     yup::String flashText;
     double flashUntil = 0.0;
-    yup::FileChooser::Ptr chooser;
     std::unique_ptr<yup::AudioDeviceManagerWindow> settingsWindow;
     std::unique_ptr<MidiWindow> midiWindow;
     std::unique_ptr<TakesWindow> takesWindow;
+    std::unique_ptr<PresetsWindow> presetsWindow;
+    bool takesShown = false, presetsShown = false;  // keepAbove
     ControllerState replayPad;  // the pad a replaying take plays (the gamepad view shows it)
     bool redrawing = true, forceRedraw = false;
     int gainStripRevision = -1;

@@ -299,3 +299,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: crossfading two translucent pictures exactly means adding them premultiplied, `(1 - F) A + F B`, in a transparent layer. `BlendMode::Additive` adds no coverage to a transparent target, so the sum can't be built that way and a two-LOD crossfade can't be exact.
 - Our workaround: `LivingBiome::paintBox` draws the two bodies source-over, the older at `(1 - F) / (1 - F a)` under the newer at `F`, which keeps a coat of coverage `a` from thinning; colours are only approximately mixed.
 - Suggested message: Could there be a "plus lighter" blend that adds premultiplied RGBA, alpha included, so two layers can be crossfaded exactly inside a transparent target?
+
+## The macOS save dialog ignores a starting file that doesn't exist yet
+- Kind: bug
+- Status: open
+- Upstream? yes
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: `FileChooser::showPlatformDialog` (yup_gui_dialogs, macOS) sets the panel's folder and name only `if (startingFile.exists())`. For a save the starting file is usually new, so the dialog opens in the last used folder with "Untitled" as its name.
+- Our workaround: none for "Save to file..."; the Presets window's own Save doesn't use the dialog.
+- Suggested message: On macOS, `FileChooser` in save mode drops the suggested folder and file name when the starting file doesn't exist yet, which is the normal case for a save. Could it use the parent folder and the file name whenever the parent exists?

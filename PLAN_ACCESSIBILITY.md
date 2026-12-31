@@ -138,7 +138,7 @@ Matched to the oeksound `soothe3` high-contrast UI (`/Users/jbaylies/Desktop/soo
 | --- | --- | --- | --- |
 | **Toolbar** | `NSAccessibilityToolbarRole` | `"Toolbar"` | — |
 | Power button | `NSAccessibilityCheckBoxRole` (`Switch`) | `"Audio Power"`, value `1`/`0` (`"On"`/`"Off"`) | Press |
-| Audio, Load, Save, Overflow | `NSAccessibilityButtonRole` | `"Audio settings"`, `"Load rig"`, `"Save rig"`, `"More toolbar items"` | Press |
+| Audio, Presets, Overflow | `NSAccessibilityButtonRole` | `"Audio settings"`, `"Presets"`, `"More toolbar items"` | Press |
 | View switcher (`ViewButton`) | `NSAccessibilityGroupRole` with 3 child buttons | `"Previous view"`, `"Split view"` (toggle), `"Next view"` + current view label | Press |
 | Learn toggle | `NSAccessibilityCheckBoxRole` (`Switch`) | `"Learn binding"`, value `1`/`0` | Press |
 | Theme / Accessibility menu | `NSAccessibilityPopUpButtonRole` | `"Appearance"`, value `"Light"` / `"Dark"` / `"High Contrast"` | Press / ShowMenu |

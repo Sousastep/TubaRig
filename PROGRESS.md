@@ -928,3 +928,19 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 **Gotchas.**
 - The speed is `omega` in `CordGlide` (8 for cables up to 800 px, down to 3 for very long ones).
 - The route is taken at the click: a box moved during the glide doesn't change it.
+
+## Presets window; Takes and Presets float — 2026-12-30
+
+**Built.**
+- **Presets...** in the toolbar replaces Load and Save. The window has a tab each for performance, rig, bindings and visuals presets (it opens on the one in view): Save under a name (asks before it replaces one), the list with the factory's presets below the user's own, Load (or double-click), rename, Delete to the Trash, Show in Finder, and a performance's notes. "Load file..." and "Save to file..." are the old dialogs; Export for player moved here too. Files are in `Application Support/TubaRig/presets`, where a preset Graph Action already looks. `app/ui/PresetsWindow`, `engine/presets/PresetFiles.h`.
+- The Takes and Presets windows stay in front of the main window, whichever is clicked, but not in front of other apps (`app/ui/FloatAbove`). The main window gets the keyboard back when one closes.
+- A preset's name may have a dot in it ("Mix 1.5").
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); canvas-fps passes. New: `PresetFiles.*`. By hand in a scratch copy (`--no-audio`): save, the replace question, rename, loading a factory performance, the load dialog, both windows open at once, closing, reopening, moving the main window, quitting with one open. Not tried: Delete, "Save to file...", Export, a full-screen main window.
+
+**Try.** Presets..., type a name, Save rig. Click the main window: Presets stays on top. Double-click a preset to load it.
+
+**Gotchas.**
+- They are macOS child windows of the main one: they move and minimise with it, and have no minimise button (it would minimise all of them).
+- Don't use `SDL_SetWindowParent` for this: SDL shows a focused child again as it hides it, and destroys children with their parent.
+- "Save to file..." doesn't suggest the folder or name (YUP_UPSTREAM: the save dialog ignores a file that doesn't exist yet).

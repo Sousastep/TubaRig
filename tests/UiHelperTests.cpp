@@ -8,6 +8,8 @@
 #include "app/ui/WindowBounds.h"
 #include "engine/core/Params.h"
 #include "engine/graph/Arrange.h"
+#include "engine/graph/RigModel.h"
+#include "engine/presets/PresetFiles.h"
 
 #include <gtest/gtest.h>
 
@@ -316,6 +318,53 @@ TEST (CanvasEdgeScroll, APressInTheZoneWaitsUntilItGoesNearerTheEdge)
     EXPECT_LT (s.velocity ({ 797.0f, 300.0f }, view).x, 0.0f);
     s.pointerAt ({ 700.0f, 300.0f }, view);  // moved away and back: the whole zone counts
     EXPECT_LT (s.velocity ({ 790.0f, 300.0f }, view).x, 0.0f);
+}
+
+TEST (PresetFiles, NamesOnDisk)
+{
+    using namespace presetfiles;
+    EXPECT_EQ (nameOf (yup::File ("/x/Mix 1.5.tubarig.json")), yup::String ("Mix 1.5"));
+    EXPECT_EQ (nameOf (yup::File ("/x/old.json")), yup::String ("old"));
+    EXPECT_EQ (cleanName ("  a/b:c "), yup::String ("a-b-c"));
+    EXPECT_EQ (cleanName (" ..hidden"), yup::String ("hidden"));
+    EXPECT_TRUE (cleanName (" . ").isEmpty());
+}
+
+TEST (PresetFiles, ListsOneKindAndRenames)
+{
+    using presetfiles::Kind;
+    const auto dir = yup::File::createTempFile ("presetfiles");
+    const auto user = dir.getChildFile ("user"), factory = dir.getChildFile ("factory");
+    EXPECT_TRUE (presetfiles::list (user, factory, Kind::rig).empty());  // no folder yet
+    ASSERT_TRUE (user.createDirectory().wasOk() && factory.createDirectory().wasOk());
+
+    RigModel model;
+    model.addNode ("in", "Input", {}, 0.0f, 0.0f);
+    for (const auto& file : { user.getChildFile ("Zed.tubarig.json"), user.getChildFile ("Mix 10.tubarig.json"), user.getChildFile ("Mix 2.tubarig.json"),
+                              factory.getChildFile ("Able.tubarig.json"), user.getChildFile ("Other.tubabind.json") })
+        ASSERT_TRUE (model.saveToFile (file).wasOk());
+
+    const auto names = [&]
+    {
+        yup::StringArray result;
+        for (const auto& e : presetfiles::list (user, factory, Kind::rig))
+            result.add (e.name + (e.factory ? "*" : ""));
+        return result.joinIntoString (", ");
+    };
+    EXPECT_EQ (names(), yup::String ("Mix 2, Mix 10, Zed, Able*"));
+
+    // A rename never replaces another preset, and the file still loads, with its new name in it
+    const auto zed = user.getChildFile ("Zed.tubarig.json");
+    EXPECT_TRUE (presetfiles::rename (zed, "Mix 2", Kind::rig).isNotEmpty());
+    EXPECT_TRUE (presetfiles::rename (zed, "", Kind::rig).isNotEmpty());
+    EXPECT_TRUE (zed.existsAsFile());
+    EXPECT_EQ (presetfiles::rename (zed, "Solo 1.5", Kind::rig), yup::String());
+    EXPECT_EQ (names(), yup::String ("Mix 2, Mix 10, Solo 1.5, Able*"));
+    RigModel loaded;
+    ASSERT_TRUE (RigModel::loadFromFile (user.getChildFile ("Solo 1.5.tubarig.json"), loaded).wasOk());
+    EXPECT_EQ (loaded.getTree().getProperty ("name").toString(), yup::String ("Solo 1.5"));
+    EXPECT_EQ (loaded.getTree().getNumChildren(), 1);
+    dir.deleteRecursively();
 }
 
 } // namespace tubarig
