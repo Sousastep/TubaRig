@@ -206,6 +206,8 @@ yup::File RigSession::getExportDirectory()
 
 yup::Result RigSession::exportForPlayer (playerexport::Report& report) const
 {
+    if (beforeSave)
+        beforeSave();
     Performance p;
     if (auto r = RigModel::fromJsonString (model.toJsonString(), p.rig); r.failed())
         return r;
@@ -221,6 +223,8 @@ yup::Result RigSession::exportForPlayer (playerexport::Report& report) const
 
 yup::Result RigSession::savePerformanceAs (const yup::File& file)
 {
+    if (beforeSave)
+        beforeSave();
     const auto name = presetfiles::nameOf (file);
     if (! file.replaceWithText (Performance::toJsonString (model, bindings, name, performanceNotes, engine.captureTempoDefaults(), &visuals)))
         return yup::Result::fail ("could not write " + file.getFullPathName());
@@ -353,6 +357,8 @@ void RigSession::commit (bool recompile)
 
 yup::Result RigSession::saveAs (const yup::File& file)
 {
+    if (beforeSave)
+        beforeSave();
     {
         auto tree = model.getTree();
         auto tx = tree.beginTransaction();  // not an undo step
@@ -368,6 +374,8 @@ void RigSession::saveOnQuit()
 {
     if (! autoSave)
         return;
+    if (beforeSave)
+        beforeSave();
     tempoMemory.flush();
     getCurrentRigFile().getParentDirectory().createDirectory();
     model.saveToFile (getCurrentRigFile());

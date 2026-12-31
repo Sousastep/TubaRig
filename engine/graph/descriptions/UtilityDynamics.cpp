@@ -109,6 +109,13 @@ void addUtility (std::vector<Block>& b)
                      { "release_ms", "How slowly the light falls after a sound, in milliseconds (\"audio\", in1, only)." },
                      { "trim_in", "Turns \"audio\" (in1) down or up before its level is measured, in dB. Not \"mod\" (in2)." },
                      { "trim_out", "Does nothing: a VFX Send has no outlet." } } });
+    b.push_back ({ "Plugin", "",
+                   "Runs an effect plugin installed on this Mac: Audio Unit (AUv2) or VST3. Search the list below for one and "
+                   "double-click it, then open its window for its controls. Its settings are saved with the rig. On the "
+                   "Raspberry Pi player it does nothing: the sound passes through.",
+                   "Whoever made the plugin; hosted with YUP.",
+                   { { "bypass", "Turns the plugin off: you hear the sound as it came in. Echoes and reverb tails ring out." },
+                     { "file:plugin", "The plugin that runs here. Click to open its window; choose another in the list below." } } });
 }
 
 void addModulators (std::vector<Block>& b)

@@ -17,6 +17,8 @@
 namespace tubarig
 {
 
+class PluginSlot;  // engine/core/PluginHost.h
+
 /** What happens to a block's output when it is swapped out or deleted (PLAN.md §6). */
 enum class TailPolicy { instant, crossfade, ringOut };
 
@@ -226,6 +228,13 @@ public:
         (void) onsets;
         return false;
     }
+
+    /** The Plugin block only. Its plugin's settings, before prepareNode(); the link to its plugin;
+        and, when the rig starts fresh, the link of the block it replaces, so the plugin needn't
+        load again (before prepareNode() too). */
+    virtual void setPluginState (const std::string& state) { (void) state; }
+    virtual std::shared_ptr<PluginSlot> getPlugin() const { return nullptr; }
+    virtual void adoptPlugin (std::shared_ptr<PluginSlot> plugin) { (void) plugin; }
 
     //==============================================================================
     /** Called once after construction (by the registry): builds the parameter table. */

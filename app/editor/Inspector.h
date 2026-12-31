@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "app/editor/PluginPicker.h"
 #include "app/ui/Flash.h"
+#include "app/ui/HelpText.h"
 #include "shared/RigSession.h"
 #include "engine/graph/RigEdits.h"
 
@@ -40,6 +42,9 @@ namespace tubarig
     plays now. A file that can't be read is shown in red (the block plays a built-in sound); its
     help panel says so, and which files of a folder were left out.
 
+    A Plugin block has the list of installed plugins (PluginPicker) under its rows; its file slot
+    shows the one it runs (red if it doesn't), and a click there opens the plugin's window.
+
     A Pitch Tracker's live values follow its parameters: the note it hears (and cents), its
     frequency, how sure it is and the level, dimmed while nothing plays.
 
@@ -64,7 +69,9 @@ public:
     void showPaletteHelp (const CatalogEntry* entry);
 
     /** A value or the name is being typed. */
-    bool isEditing() const noexcept { return valueEditor.isOpen() || nameEditor.isOpen(); }
+    bool isEditing() const noexcept { return valueEditor.isOpen() || nameEditor.isOpen() || (picker != nullptr && picker->isVisible() && picker->isTyping()); }
+    /** Once: the plugins a Plugin block can choose from. */
+    void setPlugins (PluginManager& plugins);
     /** Types the shown block's name over its title. */
     void openNameEditor();
     /** Shows a candidate's values read-only (nullptr: the live rig again). */
@@ -72,6 +79,7 @@ public:
     {
         preview = candidate;
         shownRevision = -1;
+        placePicker();
         repaint();
     }
 
@@ -94,6 +102,7 @@ public:
     /** "3-4" for first_channel 2. */
     static yup::String pairName (int firstChannel);
 
+    void resized() override { placePicker(); }
     void paint (yup::Graphics& g) override;
     void mouseDown (const yup::MouseEvent& e) override;
     void mouseDrag (const yup::MouseEvent& e) override;
@@ -127,6 +136,12 @@ private:
     void setHover (int row, bool header);
     bool isBound (const ParamSpec& spec) const { return bound.count (spec.id) != 0; }
     void openValueEditor (int row);
+    bool isPlugin() const;  // a Plugin block is shown
+    void setPath (const std::string& slot, const std::string& path);
+    void openPluginWindow();
+    void placePicker();
+    HelpText hoverHelp() const;
+    float helpTop (const HelpText& help, const yup::Font& font) const;
     void paintHelp (yup::Graphics& g, const yup::Font& font);
     void paintPaletteHelp (yup::Graphics& g, const yup::Font& font, const CatalogEntry& entry);
 
@@ -161,6 +176,9 @@ private:
     std::string editParam;
     yup::InPlaceTextEditor nameEditor;  // a click on the title: the block's name
     yup::Component nameAnchor;
+
+    PluginManager* plugins = nullptr;
+    std::unique_ptr<PluginPicker> picker;  // shown for a Plugin block
 
     std::string markedParam;   // showParam: its row is marked
     double markedSince = 0.0;  // ms, getMillisecondCounterHiRes

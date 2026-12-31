@@ -47,6 +47,9 @@ public:
         std::vector<CompiledCord> cords;
         std::map<std::string, std::shared_ptr<CompensationDelay>> delays;  // by cord key
         std::vector<GhostPtr> ghosts;  // still sounding
+        /** The plugins of the nodes startFresh() dropped, by node id: the next compile's new nodes
+            take them over instead of loading them again. */
+        std::map<std::string, std::shared_ptr<PluginSlot>> plugins;
         bool hasPrevious = false;
         bool fades = true;  // false: every change swaps hard (swap-test reference)
 
@@ -56,7 +59,19 @@ public:
             cords.clear();
             delays.clear();
             ghosts.clear();
+            plugins.clear();
             hasPrevious = false;
+        }
+
+        /** Forgets every node, as clear(), but the plugins they ran. */
+        void startFresh()
+        {
+            std::map<std::string, std::shared_ptr<PluginSlot>> running;
+            for (const auto& [id, node] : nodes)
+                if (auto plugin = node->getPlugin())
+                    running[id] = std::move (plugin);
+            clear();
+            plugins = std::move (running);
         }
     };
 

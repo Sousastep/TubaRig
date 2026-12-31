@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "RigModel.h"
 
+#include "engine/core/PluginHost.h"
 #include "engine/presets/migrations/RigMigrations.h"
 
 namespace tubarig
@@ -21,6 +22,7 @@ const char* schemaJson = R"({
         "variant": { "type": "string", "default": "" },
         "name": { "type": "string", "default": "" },
         "focus_key": { "type": "string", "default": "" },
+        "plugin_state": { "type": "string", "default": "" },
         "x": { "type": "number", "default": 0 },
         "y": { "type": "number", "default": 0 }
       },
@@ -146,7 +148,7 @@ void RigModel::resolveFiles (const yup::File& folder)
             if (file.getType() != ids::File)
                 continue;
             const auto path = file.getProperty (ids::path).toString();
-            if (path.isEmpty() || path.startsWith ("builtin:") || yup::File::isAbsolutePath (path))
+            if (path.isEmpty() || path.startsWith ("builtin:") || PluginRef::isPlugin (path.toStdString()) || yup::File::isAbsolutePath (path))
                 continue;
             auto t = file.beginTransaction();
             t.setProperty (ids::path, folder.getChildFile (path).getFullPathName());
@@ -296,6 +298,7 @@ RigDescription RigDescription::fromModel (const RigModel& model)
             n.id = c.getProperty (ids::id).toString().toStdString();
             n.type = c.getProperty (ids::type).toString().toStdString();
             n.variant = c.getProperty (ids::variant).toString().toStdString();
+            n.pluginState = c.getProperty (ids::plugin_state).toString().toStdString();
             for (int p = 0; p < c.getNumChildren(); ++p)
             {
                 const auto param = c.getChild (p);

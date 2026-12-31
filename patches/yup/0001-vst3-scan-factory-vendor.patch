@@ -1,0 +1,22 @@
+--- a/modules/yup_audio_plugin_host/native/yup_AudioPluginInstance_VST3.cpp
++++ b/modules/yup_audio_plugin_host/native/yup_AudioPluginInstance_VST3.cpp
+@@ -2825,6 +2825,10 @@
+     IPtr<IPluginFactory> factory (rawFactory, false);
+     auto* factory2 = FUnknownPtr<IPluginFactory2> (factory).getInterface();
+ 
++    // Most plugins name their maker once, for the whole factory
++    PFactoryInfo factoryInfo {};
++    factory->getFactoryInfo (&factoryInfo);
++
+     std::vector<AudioPluginDescription> results;
+ 
+     for (int i = 0; i < factory->countClasses(); ++i)
+@@ -2852,7 +2856,7 @@
+         results.push_back (makeVST3Description (file,
+                                                 info2.cid,
+                                                 String (info2.name),
+-                                                String (info2.vendor),
++                                                String (info2.vendor[0] != 0 ? info2.vendor : factoryInfo.vendor),
+                                                 String (info2.version),
+                                                 String (info2.subCategories)));
+     }

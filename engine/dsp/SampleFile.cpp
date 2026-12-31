@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "SampleFile.h"
 
+#include "engine/core/PluginHost.h"
+
 #include <yup_audio_formats/yup_audio_formats.h>
 
 #include <algorithm>
@@ -95,6 +97,8 @@ std::string displayName (const std::string& path)
 {
     if (path.empty() || isBuiltin (path))
         return path.size() > builtinPrefix.size() ? "built-in " + path.substr (builtinPrefix.size()) : "built-in";
+    if (const auto plugin = PluginRef::parse (path))
+        return plugin->name;
     const auto end = path.find_last_not_of ('/');
     const auto name = path.substr (0, end == std::string::npos ? path.size() : end + 1);
     const auto slash = name.find_last_of ("/:");

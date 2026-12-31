@@ -256,6 +256,9 @@ public:
         int latency = 0;
     };
     std::vector<NodeView> getNodes() const;
+    /** Compiles the same rig again, in the background: what it is built from changed (the visuals'
+        sources, a plugin's latency). Not a change a take has to replay. */
+    void recompile();
     /** Main thread view of the rig's cords as last compiled, with their compensation delays. */
     std::vector<RigCompiler::State::CompiledCord> getCords() const;
 
@@ -333,7 +336,6 @@ private:
     void waitForCpu (RigDescription& rig, Origin& origin);
     void publish (std::unique_ptr<RenderPlan> plan, std::unique_ptr<BindingProgram> bindings);
     void waitForTransition();
-    void recompileForVisuals();
     void workerLoop();
     void dropWhileOffLocked();
     bool computePowerGains (int n) noexcept;

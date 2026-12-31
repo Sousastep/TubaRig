@@ -17,6 +17,7 @@
 // 1 the latency test failed, 2 wrong options or an unreadable rig (restarting won't help).
 
 #include "player/AlsaDuplex.h"
+#include "engine/core/PluginHost.h"
 #include "engine/graph/RigEdits.h"
 #include "engine/io/ChannelMap.h"
 #include "engine/presets/PlayerExport.h"
@@ -390,9 +391,13 @@ private:
                 {
                     if (const auto warning = v.node->fileWarning (static_cast<int> (i)); ! warning.empty())
                         problems << "samples: " << yup::String (edits::spokenName (session.getModel(), v.id)) << ": " << yup::String (warning) << "\n";
-                    if (v.node->isFileMissing (static_cast<int> (i)))
+                    const auto file = edits::filePath (session.getModel(), v.id, entry->files[i].id);
+                    if (const auto plugin = PluginRef::parse (file))
+                        problems << "plugin skipped (they only run on the Mac): " << yup::String (edits::spokenName (session.getModel(), v.id)) << ", "
+                                 << yup::String (plugin->name) << ": the sound passes through\n";
+                    else if (v.node->isFileMissing (static_cast<int> (i)))
                         problems << "MISSING SAMPLE: " << yup::String (edits::spokenName (session.getModel(), v.id)) << ", " << entry->files[i].name << ": "
-                                 << yup::String (edits::filePath (session.getModel(), v.id, entry->files[i].id)) << "\n";
+                                 << yup::String (file) << "\n";
                 }
         if (problems != lastProblems && problems.isNotEmpty())
             say (problems.trimEnd());

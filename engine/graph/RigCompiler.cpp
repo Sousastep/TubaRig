@@ -65,7 +65,10 @@ RigCompiler::Result RigCompiler::compile (const RigDescription& rig, State& stat
         std::set<std::string> more;
         auto result = compileOnce (rig, state, sampleRate, maxBlock, rebuild, attempt < 4 ? &more : nullptr);
         if (more.empty())
+        {
+            state.plugins.clear();  // taken over, or no longer in the rig
             return result;
+        }
         rebuild.insert (more.begin(), more.end());
     }
 }
@@ -141,6 +144,9 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
         if (created)
         {
             node->setFiles (desc.files);
+            node->setPluginState (desc.pluginState);
+            if (const auto it = state.plugins.find (desc.id); it != state.plugins.end())
+                node->adoptPlugin (it->second);
             node->prepareNode (sampleRate, maxBlock);  // after params, so smoothers start at their values; loads the files
         }
 

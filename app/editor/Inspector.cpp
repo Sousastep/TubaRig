@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Inspector.h"
-#include "app/ui/HelpText.h"
 #include "app/ui/PanelMenu.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
@@ -99,6 +98,8 @@ void Inspector::show (const std::string& blockId)
     if (blockId != id)
     {
         id = blockId;
+        if (picker != nullptr)
+            picker->clearSearch();
         valueEditor.close();
         nameEditor.close();
         scroll = 0.0f;
@@ -115,6 +116,49 @@ void Inspector::show (const std::string& blockId)
     shownRevision = session.getRevision();
     refreshBound();
     refreshReadout();
+    placePicker();
+}
+
+void Inspector::setPlugins (PluginManager& p)
+{
+    plugins = &p;
+    picker = std::make_unique<PluginPicker> (p);
+    addChildComponent (*picker);
+    picker->onOpenWindow = [this] { openPluginWindow(); };
+    picker->onChoose = [this] (const std::string& ref)
+    {
+        if (isPlugin() && preview == nullptr && ref != edits::filePath (model(), id, "plugin"))
+            setPath ("plugin", ref);
+    };
+}
+
+bool Inspector::isPlugin() const
+{
+    const auto node = model().findNode (yup::String (id));
+    return node.isValid() && prop (node, ids::type) == "Plugin";
+}
+
+void Inspector::openPluginWindow()
+{
+    if (plugins != nullptr)
+        picker->say (plugins->openWindow (id));
+}
+
+void Inspector::placePicker()
+{
+    if (picker == nullptr)
+        return;
+    const bool wanted = preview == nullptr && paletteEntry == nullptr && isPlugin();
+    if (picker->isVisible() != wanted)
+        picker->setVisible (wanted);
+    if (! wanted)
+        return;
+    // From the last row to the help, however tall that is now
+    const float top = headerHeight + rowTops().back() + 4.0f;
+    const float bottom = std::max (top + PluginPicker::minHeight, helpTop (hoverHelp(), labelFont()));
+    if (const yup::Rectangle<float> area { 1.0f, top, getWidth() - 1.0f, bottom - top }; picker->getBounds() != area)
+        picker->setBounds (area);
+    picker->show (edits::filePath (model(), id, "plugin"));
 }
 
 void Inspector::showParam (const std::string& paramId)
@@ -173,6 +217,7 @@ void Inspector::showPaletteHelp (const CatalogEntry* e)
     if (e != paletteEntry)
     {
         paletteEntry = e;
+        placePicker();
         repaint();
     }
 }
@@ -336,6 +381,15 @@ EffectNodePtr Inspector::liveNode() const
     return nullptr;
 }
 
+void Inspector::setPath (const std::string& slot, const std::string& path)
+{
+    edits::setFile (session.getModelForEdit(), id, slot, path);
+    session.commit();
+    if (onCommitted)
+        onCommitted();
+    repaint();
+}
+
 void Inspector::chooseFile (int slot, yup::Rectangle<float> area)
 {
     const auto* f = fileSlots();
@@ -345,14 +399,7 @@ void Inspector::chooseFile (int slot, yup::Rectangle<float> area)
     const std::string slotId = fileSlot.id;
     const auto current = edits::filePath (model(), id, slotId);
 
-    const auto apply = [this, slotId] (const std::string& path)
-    {
-        edits::setFile (session.getModelForEdit(), id, slotId, path);
-        session.commit();
-        if (onCommitted)
-            onCommitted();
-        repaint();
-    };
+    const auto apply = [this, slotId] (const std::string& path) { setPath (slotId, path); };
 
     constexpr int fileItem = 1, folderItem = 2, firstBuiltin = 10;
     yup::StringArray builtins;
@@ -585,19 +632,22 @@ void Inspector::paint (yup::Graphics& g)
             const auto& slot = (*f)[k];
             const auto path = edits::filePath (model(), id, slot.id);
             const auto live = liveNode();
-            const bool missing = ! path.empty() && ! samples::isBuiltin (path)
+            const bool plugin = isPlugin();
+            const bool missing = plugin ? live != nullptr && live->isFileMissing (static_cast<int> (k))
+                               : ! path.empty() && ! samples::isBuiltin (path)
                               && ((live != nullptr && live->isFileMissing (static_cast<int> (k))) || ! yup::File::isAbsolutePath (yup::String (path))
                                   || ! yup::File (yup::String (path)).exists());
             g.setFillColor (ink);
             g.fillFittedText (yup::String (slot.name), font, { 10.0f, r.getY(), labelWidth - 12.0f, r.getHeight() }, yup::Justification::centerLeft);
             const auto bar = yup::Rectangle<float> (labelWidth, r.getCenterY() - (rowHeight - 6.0f) * 0.5f, getWidth() - labelWidth - 10.0f, rowHeight - 6.0f);
             auto inner = bar.reduced (4.0f, 0.0f);
-            text::fillLine (g, "v", font, inner.removeFromRight (10.0f), yup::Justification::centerRight);
-            auto name = yup::String (samples::displayName (path));
+            if (! plugin)
+                text::fillLine (g, "v", font, inner.removeFromRight (10.0f), yup::Justification::centerRight);
+            auto name = plugin && path.empty() ? yup::String ("choose below") : yup::String::fromUTF8 (samples::displayName (path).c_str());
             const auto playing = live != nullptr ? live->currentFile (static_cast<int> (k)) : std::string();
             const bool partly = live != nullptr && ! live->fileWarning (static_cast<int> (k)).empty();
             if (missing)
-                name << " (missing)";
+                name << (plugin ? " (doesn't run)" : " (missing)");
             else if (! playing.empty())
                 name << ": " << yup::String (playing) << (partly ? " (!)" : "");
             g.setFillColor (missing || partly ? theme::colors.red : (path == slot.def ? dim : ink));
@@ -635,6 +685,7 @@ void Inspector::setHover (int row, bool header)
     {
         hoverRow = row;
         hoverHeader = header;
+        placePicker();
         repaint();
     }
 }
@@ -681,7 +732,7 @@ void Inspector::paintPaletteHelp (yup::Graphics& g, const yup::Font& font, const
         paragraph ("Parameters: " + names (params), dim);
 }
 
-void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
+HelpText Inspector::hoverHelp() const
 {
     const auto* e = entry();
     const auto* s = specs();
@@ -689,7 +740,6 @@ void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
     const int numParams = s != nullptr ? static_cast<int> (s->size()) : 0;
 
     HelpText help;
-    float highest = headerHeight;
     if (e != nullptr && hoverHeader)
     {
         const auto* b = e;
@@ -715,13 +765,30 @@ void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
         if (const auto node = liveNode())
         {
             const int k = hoverRow - numParams;
-            if (node->isFileMissing (k))
+            if (isPlugin())
+                help.detail = yup::String::fromUTF8 (node->fileWarning (k).c_str());
+            else if (node->isFileMissing (k))
                 help.detail = "Can't be read (no WAV there): plays the built-in sound";
             else if (const auto warning = node->fileWarning (k); ! warning.empty())
                 help.detail = "This folder: " + yup::String (warning);
         }
     }
 
+    return help;
+}
+
+float Inspector::helpTop (const HelpText& help, const yup::Font& font) const
+{
+    if (help.title.isEmpty() || valueEditor.isOpen())
+        return listBottom();
+    // The row pointed at stays in view
+    return help.top (font, getLocalBounds(), listBottom(), hoverHeader ? headerHeight : rowBounds (hoverRow).getBottom());
+}
+
+void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
+{
+    const auto* e = entry();
+    const auto help = hoverHelp();
     const auto panelFrom = [this] (float top) { return yup::Rectangle<float> (0.0f, top, getWidth(), getHeight() - top); };
     if (help.title.isEmpty())
     {
@@ -735,9 +802,7 @@ void Inspector::paintHelp (yup::Graphics& g, const yup::Font& font)
         return;
     }
 
-    if (! hoverHeader)
-        highest = rowBounds (hoverRow).getBottom();  // the row pointed at stays in view
-    const float top = valueEditor.isOpen() ? listBottom() : help.top (font, getLocalBounds(), listBottom(), highest);
+    const float top = helpTop (help, font);
     HelpText::paintPanel (g, panelFrom (top), surface);
     help.paint (g, font, panelFrom (top));
 }
@@ -776,6 +841,16 @@ void Inspector::mouseDown (const yup::MouseEvent& e)
         const auto r = rowBounds (dragRow);
         const int slot = dragRow - static_cast<int> (s->size());
         dragRow = -1;
+        if (isPlugin())
+        {
+            if (picker == nullptr)
+                return;
+            if (edits::filePath (model(), id, "plugin").empty())
+                picker->startSearch();
+            else
+                openPluginWindow();
+            return;
+        }
         chooseFile (slot, { labelWidth, r.getY(), getWidth() - labelWidth - 10.0f, r.getHeight() });
         return;
     }
@@ -897,6 +972,8 @@ void Inspector::openValueEditor (int row)
 
 bool Inspector::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel)
 {
+    if (picker != nullptr && picker->isVisible())
+        return true;  // the list scrolls, not the few rows above it
     valueEditor.close();  // its row scrolls away
     scroll = std::clamp (scroll - wheel.getDeltaY() * 20.0f, 0.0f, std::max (0.0f, contentHeight() - (listBottom() - headerHeight)));
     setHover (rowAt (e.getPosition()), hoverHeader);  // the row now under the pointer

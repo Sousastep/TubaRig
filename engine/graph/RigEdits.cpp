@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "RigEdits.h"
+#include "engine/core/PluginHost.h"
 #include "engine/graph/FocusKeys.h"
 #include "engine/graph/descriptions/Descriptions.h"
 
@@ -682,10 +683,32 @@ void setParams (RigModel& model, const std::vector<ParamValue>& values, const st
 
 void setFile (RigModel& model, const std::string& id, const std::string& slot, const std::string& path)
 {
-    if (! model.findNode (yup::String (id)).isValid())
+    auto node = model.findNode (yup::String (id));
+    if (! node.isValid())
         return;
-    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Change sample");
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), PluginRef::isPlugin (path) ? "Change plugin" : "Change sample");
+    if (node.getProperty (ids::plugin_state).toString().isNotEmpty() && filePath (model, id, slot) != path)
+    {
+        auto change = node.beginTransaction (&model.getUndoManager());
+        change.setProperty (ids::plugin_state, yup::String());  // another plugin's settings mean nothing to this one
+    }
     model.setFile (yup::String (id), yup::String (slot), yup::String (path));
+}
+
+std::string pluginState (const RigModel& model, const std::string& id)
+{
+    const auto node = model.findNode (yup::String (id));
+    return node.isValid() ? node.getProperty (ids::plugin_state).toString().toStdString() : std::string();
+}
+
+bool setPluginState (RigModel& model, const std::string& id, const std::string& state)
+{
+    auto node = model.findNode (yup::String (id));
+    if (! node.isValid() || pluginState (model, id) == state)
+        return false;
+    auto change = node.beginTransaction();  // not an undo step
+    change.setProperty (ids::plugin_state, yup::String (state));
+    return true;
 }
 
 std::string filePath (const RigModel& model, const std::string& id, const std::string& slot)

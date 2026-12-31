@@ -955,3 +955,25 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 
 **Gotchas.**
 - Boxes wider than the spacing overlap. There is no vertical version: with Ctrl, V does what it does without.
+
+## Plugin: Audio Units and VST3 effects in the Rig — 2026-12-31
+
+**Built.**
+- One block, **Plugin** (Utility): stereo, runs an AUv2 or VST3 effect installed on this Mac. The Inspector has the list under its rows: type any words of a name, maker, kind or format ("arturia tape vst3"), All / AU / VST3, Return or a double-click to choose. "Open window" (or a click on the plugin's name) shows its own window, or plain sliders if it has none; it stays in front of the main window.
+- Its settings are saved with the rig (`plugin_state` on the node) as they change; choosing another plugin is one undo step, settings and all. Its latency is compensated, tempo and transport are passed on. A plugin that isn't there or fails lets the sound through and is shown in red.
+- The engine knows only `engine/core/PluginHost.h`; the host is `app/plugins/PluginManager`, in the app alone. Without one (the Pi player, tubarig-render) the block passes its input through. Exports for the player leave plugins out and don't call them missing.
+- Plugins are found by a second copy of the app (`app/plugins/ScanWorker`), so a crashing one can't take the rig down while scanning; the list is kept in `plugins.db`.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `tests/PluginTests.cpp` (a stand-in host). By hand in a scratch copy playing the metronome into VB-Cable: 159 effects found in a few seconds; AUDelay, Pro-Q 3, The Drop and Delay TAPE-201 (VST3) load and show their windows; Pro-Q's band survives a restart and an undo; power off and on, deleting a block with its window open and quitting with one open. Not tried: a tuba through it, a plugin with latency (only the stand-in), presets, Rec and replay, the slider window, `just run-release`. The player was not built on the Pi.
+
+**Try.** Drag in a Plugin, type "reverb" in the Inspector, arrow down, Return, Open window.
+
+**Gotchas.**
+- The Pi needs this build (`just push-pi`, `just build-linux`) before it gets a rig with a Plugin: an older player doesn't know the block and skips it, which breaks the chain.
+- tubarig-render hears no plugins: candidates, `measure_blocks` and offline replay of such a rig differ from the live sound. In-app replay runs them, but a plugin needn't repeat itself exactly.
+- A plugin's own parameters can't be bound or set by the AI; only In / Out trim and Bypass can. No instruments, sidechain, MIDI or AUv3.
+- A plugin that crashes while it runs takes TubaRig with it (YUP can run them in another process; not used).
+- Settings are read when a parameter has moved and settled, when the window closes, and before saves while it is open. A change that moves no parameter counts only at the last two.
+- Attach a plugin's editor after its window is shown (`Window::open`), or some stay blank.
+- The first YUP patch: after a fresh clone or a change in `patches/yup`, `just configure` applies it.
+- Release signing with a hardened runtime will need `com.apple.security.cs.disable-library-validation`.

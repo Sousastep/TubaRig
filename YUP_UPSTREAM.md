@@ -308,3 +308,21 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: `FileChooser::showPlatformDialog` (yup_gui_dialogs, macOS) sets the panel's folder and name only `if (startingFile.exists())`. For a save the starting file is usually new, so the dialog opens in the last used folder with "Untitled" as its name.
 - Our workaround: none for "Save to file..."; the Presets window's own Save doesn't use the dialog.
 - Suggested message: On macOS, `FileChooser` in save mode drops the suggested folder and file name when the starting file doesn't exist yet, which is the normal case for a save. Could it use the parent folder and the file name whenever the parent exists?
+
+## The VST3 scan leaves the vendor empty when only the factory names it
+- Kind: bug
+- Status: patched (`patches/yup/0001-vst3-scan-factory-vendor.patch`)
+- Upstream? yes
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: `scanVST3` without a moduleinfo.json (yup_AudioPluginInstance_VST3.cpp) takes the vendor from `PClassInfo2::vendor` only, which many plugins leave empty (all of Arturia's and FabFilter's here), as the SDK allows: the factory's vendor applies then. The moduleinfo.json path already falls back.
+- Our workaround: the patch reads `getFactoryInfo` and falls back to its vendor.
+- Suggested message: Scanning a VST3 without a moduleinfo.json gives an empty vendor when the plugin only names it in PFactoryInfo. Could it fall back to the factory's vendor, as the moduleinfo.json path does?
+
+## A VST3 editor attached before its window is shown can stay blank
+- Kind: bug (or documentation)
+- Status: open
+- Upstream? unsure
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: docs/audio/plugin-hosting.md and the audiograph example call `editor->attachedToNative()` in the window's constructor, before `setVisible (true)`. FabFilter Pro-Q 3 (VST3, macOS 15) then never draws: its window stays empty. Others (The Drop) don't mind.
+- Our workaround: `PluginManager::Window::open()` shows the window first, then adds and attaches the editor.
+- Suggested message: On macOS, FabFilter Pro-Q 3's VST3 editor stays blank when attached to a window that isn't shown yet, which is what the hosting docs' example does. Attaching after `setVisible (true)` works; could the docs and the audiograph example do that?

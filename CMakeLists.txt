@@ -161,7 +161,15 @@ if (TUBARIG_BUILD_APP)
             yup::yup_gui_theme
             yup::yup_gui_dialogs
             yup::yup_gui_markup     # YUI biome drawings (PLAN_BIOMES §5): the app only, never engine/shared/CLI/tests
-            yup::yup_audio_gui)
+            yup::yup_audio_gui
+            yup::yup_audio_processors
+            yup::yup_audio_plugin_host  # the Plugin block (app/plugins): the app only
+        DEFINITIONS
+            YUP_AUDIO_PLUGIN_HOST_ENABLE_VST3=1
+            YUP_AUDIO_PLUGIN_HOST_ENABLE_AU=1)
+    if (TARGET validator)  # the VST3 SDK's own tool: not needed
+        set_target_properties (validator PROPERTIES EXCLUDE_FROM_ALL ON)
+    endif()
     file (GLOB_RECURSE app_sources CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_LIST_DIR}/app/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/app/*.h")
     if (APPLE)

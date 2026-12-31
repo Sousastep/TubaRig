@@ -2125,6 +2125,11 @@ var diffModels (const RigModel& fromRig, const BindingModel& fromBindings, const
                 set (e, "files", "changed");
                 any = true;
             }
+            if (na.getProperty (ids::plugin_state).toString() != nb.getProperty (ids::plugin_state).toString())
+            {
+                set (e, "plugin_settings", "changed");
+                any = true;
+            }
             if (any)
             {
                 set (e, "id", yup::String (id));

@@ -184,7 +184,7 @@ void Engine::dropWhileOffLocked()
     // node so the next compile builds fresh, reset() ones
     releasePool.retire (current.exchange (nullptr, std::memory_order_seq_cst));
     livePlan = nullptr;
-    compileState.clear();
+    compileState.startFresh();
 }
 
 void Engine::setBindings (BindingDescription bindings)
@@ -245,7 +245,7 @@ std::uint32_t Engine::setVisualSources (std::vector<VisualSourceRef> sources)
         visualSources = std::move (sources);
         layout = ++visualLayout;
     }
-    recompileForVisuals();
+    recompile();
     return layout;
 }
 
@@ -257,10 +257,10 @@ void Engine::stopVisuals()
             return;
         visualSources.reset();
     }
-    recompileForVisuals();
+    recompile();
 }
 
-void Engine::recompileForVisuals()
+void Engine::recompile()
 {
     if (! powered.load (std::memory_order_acquire))
         return;  // compiled at power on

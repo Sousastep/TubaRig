@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "PlayerExport.h"
 
+#include "engine/core/PluginHost.h"
 #include "engine/dsp/SampleFile.h"
 #include "engine/graph/FocusKeys.h"
 #include "engine/graph/RigEdits.h"
@@ -49,8 +50,8 @@ public:
             for (const auto& slot : entry->files)
             {
                 const auto path = edits::filePath (rig, id, slot.id);
-                if (path.empty() || samples::isBuiltin (path))
-                    continue;
+                if (path.empty() || samples::isBuiltin (path) || PluginRef::isPlugin (path))
+                    continue;  // a plugin can't run there: its block passes the sound through
                 yup::String name;
                 if (auto r = copy (path, name); r.failed())
                     return r;

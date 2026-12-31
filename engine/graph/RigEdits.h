@@ -136,6 +136,11 @@ void setParams (RigModel& model, const std::vector<ParamValue>& values, const st
 /** A block's file slot (FileSlot): "builtin:<sound>" or an absolute path (a folder, if the slot takes them). One undo step. */
 void setFile (RigModel& model, const std::string& id, const std::string& slot, const std::string& path);
 
+/** A Plugin block's plugin's settings (base64), "" = the plugin's own defaults. Setting them isn't an undo step: they
+    follow the plugin's window, which has its own undo. Returns whether they changed. */
+std::string pluginState (const RigModel& model, const std::string& id);
+bool setPluginState (RigModel& model, const std::string& id, const std::string& state);
+
 /** The path a block's file slot has in the model (its default if the model names none). */
 std::string filePath (const RigModel& model, const std::string& id, const std::string& slot);
 

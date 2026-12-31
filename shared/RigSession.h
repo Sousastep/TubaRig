@@ -11,6 +11,7 @@
 #include "engine/visuals/Visuals.h"
 
 #include <array>
+#include <functional>
 #include <map>
 
 namespace tubarig
@@ -34,6 +35,9 @@ public:
 
     /** Saves the rig as a preset file and names the rig after it. */
     yup::Result saveAs (const yup::File& file);
+
+    /** Called before anything is saved or exported: the plugins' settings go into the model then. */
+    std::function<void()> beforeSave;
 
     /** App quit: saves current.tubarig.json and backs it up. */
     void saveOnQuit();

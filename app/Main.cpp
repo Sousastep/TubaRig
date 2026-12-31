@@ -15,6 +15,7 @@
 
 #include "app/audio/AudioEngine.h"
 #include "shared/RigSession.h"
+#include "app/plugins/PluginManager.h"
 #include "app/audio/LatencyProbe.h"
 #include "shared/io/AiControl.h"
 #include "engine/control/Studio.h"
@@ -211,12 +212,13 @@ class MainComponent final : public yup::Component
     , private yup::Timer
 {
 public:
-    MainComponent (AudioEngine& audioEngine, GamepadInput& gamepadInput, MidiDevices& midiDevices, OscOutput& oscOutput, RigSession& rigSession, bool transientLayout)
+    MainComponent (AudioEngine& audioEngine, GamepadInput& gamepadInput, MidiDevices& midiDevices, OscOutput& oscOutput, RigSession& rigSession, PluginManager& pluginManager, bool transientLayout)
         : audio (audioEngine)
         , gamepad (gamepadInput)
         , midi (midiDevices)
         , osc (oscOutput)
         , rig (rigSession)
+        , plugins (pluginManager)
         , meterBank (audioEngine.getEngine())
         , rigEditor (rigSession, audioEngine.getEngine(), meterBank)
         , bindingsDocument (rigSession, audioEngine.getEngine())
@@ -230,6 +232,7 @@ public:
         , midiMonitor (midiDevices, oscOutput)
         , transportBar (audioEngine.getEngine())
     {
+        rigEditor.getInspector().setPlugins (plugins);
         addAndMakeVisible (transportBar);
         powerButton.onClick = [this] { togglePower(); };
         updatePowerButton();
@@ -1452,6 +1455,7 @@ private:
             showTakes();  // where the folder can be changed
             return;
         }
+        plugins.captureSettings();  // the take's rig has them
         studio.setRecording (true);  // renders stop: the live audio comes first
         capture::TakeSettings settings;
         auto folder = getTakesDirectory().getChildFile (yup::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S"));
@@ -1604,6 +1608,7 @@ private:
             presetsWindow->update();
             keepAbove (*presetsWindow, presetsShown);
         }
+        updatePlugins();
         if (audio.getEngine().getReplayPad (replayPad))
         {
             gamepadView.setReplayed (&replayPad);
@@ -1764,6 +1769,23 @@ private:
         keepAbove (*presetsWindow, presetsShown);
     }
 
+    /** The plugins' settings and latency; their windows stay in front of this one, as Takes. */
+    void updatePlugins()
+    {
+        plugins.update();
+        auto* top = getTopLevelComponent();
+        const auto* own = top != nullptr ? top->getNativeComponent() : nullptr;
+        if (own == nullptr)
+            return;
+        if (std::exchange (pluginWindows, plugins.numWindows()) > plugins.numWindows())
+            top->toFront (true);
+        plugins.forEachWindow ([own] (yup::Component& window)
+        {
+            if (const auto* native = window.getNativeComponent())
+                floatAbove (native->getNativeHandle(), own->getNativeHandle());
+        });
+    }
+
     /** The Takes and Presets windows stay in front of this one; it gets the keyboard back when one
         closes (macOS gives it to no window). `shown`: whether that one was open last time. */
     void keepAbove (yup::Component& window, bool& shown)
@@ -1791,6 +1813,8 @@ private:
     MidiDevices& midi;
     OscOutput& osc;
     RigSession& rig;
+    PluginManager& plugins;
+    std::size_t pluginWindows = 0;  // open last time
     std::string bellText;
     MeterBank meterBank;
     AutoGainPoll autoGains;
@@ -2064,9 +2088,9 @@ class MainWindow final : public yup::DocumentWindow
                        , private yup::Timer
 {
 public:
-    MainWindow (AudioEngine& audio, GamepadInput& gamepad, MidiDevices& midi, OscOutput& osc, RigSession& rig, bool transientLayout)
+    MainWindow (AudioEngine& audio, GamepadInput& gamepad, MidiDevices& midi, OscOutput& osc, RigSession& rig, PluginManager& plugins, bool transientLayout)
         : yup::DocumentWindow (yup::ComponentNative::Options().withResizableWindow (true), tubarig::theme::colors.paper)
-        , content (audio, gamepad, midi, osc, rig, transientLayout)
+        , content (audio, gamepad, midi, osc, rig, plugins, transientLayout)
         , panes (content)
     {
         setTitle ("TubaRig");
@@ -2499,6 +2523,9 @@ public:
 
     void initialise (const yup::String& commandLine) override
     {
+        if (tubarig::PluginManager::startAsScanWorker (commandLine))
+            return;  // started by the plugin scan: no window, no rig
+
         auto args = yup::StringArray::fromTokens (commandLine, true);
         for (auto& a : args)
             a = a.unquoted();
@@ -2595,6 +2622,9 @@ public:
         osc = std::make_unique<tubarig::OscOutput> (audio->getEngine());
 
         rig = std::make_unique<tubarig::RigSession> (audio->getEngine());
+        plugins = std::make_unique<tubarig::PluginManager>();
+        plugins->attach (audio->getEngine(), *rig);
+        tubarig::PluginHost::setCurrent (plugins.get());  // before a rig with plugins loads
         if (snapshot || benchmark)
             rig->setAutoSave (false);
         const auto loadFailed = [this, benchmark] (const yup::Result& result)
@@ -2652,7 +2682,7 @@ public:
                 yup::Logger::outputDebugString ("TubaRig: audio device error: " + error);
         }
 
-        window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *midi, *osc, *rig, transientLayout);
+        window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *midi, *osc, *rig, *plugins, transientLayout);
         const yup::Size<int> defaultSize (tubarig::windowbounds::defaultWidth, tubarig::windowbounds::defaultHeight);
         window->centreWithSize (showGallery ? defaultSize : size.value_or (defaultSize));
         window->setVisible (true);
@@ -2720,6 +2750,9 @@ public:
         if (! snapshot && rig != nullptr)
             rig->saveOnQuit();  // auto-save on quit, into the backup ring
 
+        if (plugins != nullptr)
+            plugins->detach();  // closes their windows
+
         if (! snapshot && window != nullptr)
             window->saveBounds();
         window.reset();
@@ -2730,6 +2763,8 @@ public:
         osc.reset();
         midi.reset();
         rig.reset();
+        tubarig::PluginHost::setCurrent (nullptr);
+        plugins.reset();  // after the engine, which used them
         gamepad.reset();
     }
 
@@ -2814,6 +2849,7 @@ private:
     std::unique_ptr<tubarig::MidiDevices> midi;
     std::unique_ptr<tubarig::OscOutput> osc;
     std::unique_ptr<tubarig::RigSession> rig;
+    std::unique_ptr<tubarig::PluginManager> plugins;
     std::unique_ptr<tubarig::Visuals> visuals;
     std::unique_ptr<tubarig::MainWindow> window;
     std::unique_ptr<tubarig::GamepadRateRun> rateRun;

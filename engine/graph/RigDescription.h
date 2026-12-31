@@ -19,6 +19,7 @@ struct RigDescription
         std::string id, type, variant;
         std::vector<std::pair<std::string, float>> params;
         std::vector<std::pair<std::string, std::string>> files {};  // File children: (id, path)
+        std::string pluginState {};  // a Plugin block's: its plugin's settings (base64)
     };
 
     struct Cord
