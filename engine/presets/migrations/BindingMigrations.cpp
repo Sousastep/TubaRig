@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <set>
+#include <vector>
 
 namespace tubarig::presets
 {
@@ -107,13 +108,82 @@ yup::Result drumPadsToSamplers (yup::DynamicObject& root)
     return yup::Result::ok();
 }
 
+// Bindings v4: for one day (2026-12-30) a Target could move several params, the others listed in its
+// `also` ("delay2.hp_hz (Delay); delay3.hp_hz (Delay)"). Each is a Target of its own again, below the
+// first, with the same settings and the same wire.
+yup::Result groupedTargetsToSingles (yup::DynamicObject& root)
+{
+    auto* children = root.getProperty ("bindings").getProperty ("children", {}).getArray();
+    if (children == nullptr)
+        return yup::Result::ok();
+
+    std::set<yup::String> ids;
+    for (auto& c : *children)
+        if (auto* p = propertiesOf (c); p != nullptr && c.getProperty ("type", {}).toString() == "Block")
+            ids.insert (p->getProperty ("id").toString());
+
+    const int count = children->size();  // those added below have no `also`
+    for (int i = 0; i < count; ++i)
+    {
+        const auto tree = (*children)[i];
+        auto* p = propertiesOf (tree);
+        if (p == nullptr || p->getProperty ("type").toString() != "Target" || ! p->hasProperty ("also"))
+            continue;
+        const auto id = p->getProperty ("id").toString();
+        auto rest = p->getProperty ("also").toString();
+        p->removeProperty ("also");
+
+        std::vector<yup::var> wires;  // those into it, for each of the others too
+        for (int k = 0; k < count; ++k)
+            if (auto* w = propertiesOf ((*children)[k]); w != nullptr && (*children)[k].getProperty ("type", {}).toString() == "Wire"
+                                                         && w->getProperty ("to").toString() == id)
+                wires.push_back ((*children)[k]);
+
+        for (int n = 1; rest.isNotEmpty();)
+        {
+            const auto entry = rest.upToFirstOccurrenceOf (";", false, false).trim();
+            rest = rest.fromFirstOccurrenceOf (";", false, false);
+            const auto name = entry.upToFirstOccurrenceOf (" (", false, false);
+            const auto type = entry.fromFirstOccurrenceOf (" (", false, false).upToLastOccurrenceOf (")", false, false);
+            const auto node = name.upToLastOccurrenceOf (".", false, false).trim(), param = name.fromLastOccurrenceOf (".", false, false).trim();
+            if (! name.containsChar ('.') || node.isEmpty() || param.isEmpty())
+                continue;
+
+            yup::String newId;
+            for (int k = 2; newId.isEmpty() || ids.count (newId) != 0; ++k)
+                newId = "target" + yup::String (k);
+            ids.insert (newId);
+
+            auto block = object ("Block", {});
+            auto* q = propertiesOf (block);
+            for (const auto& property : p->getProperties())
+                if (property.name.toString() != "focus_key")
+                    q->setProperty (property.name, property.value);
+            q->setProperty ("id", newId);
+            q->setProperty ("node", node);
+            q->setProperty ("param", param);
+            q->setProperty ("node_type", type);
+            q->setProperty ("y", static_cast<double> (p->getProperty ("y")) + 45.0 * n++);
+            children->add (block);
+            for (const auto& w : wires)
+            {
+                const auto* from = propertiesOf (w);
+                children->add (object ("Wire", { { "from", from->getProperty ("from") }, { "fromPort", from->getProperty ("fromPort") },
+                                                 { "to", newId }, { "toPort", from->getProperty ("toPort") } }));
+            }
+        }
+    }
+    return yup::Result::ok();
+}
+
 constexpr const char* what = "EngineInput is_playing becomes GateState open (the first Noise Gate)";
 } // namespace
 
 const std::vector<Migration>& bindingMigrations()
 {
     static const std::vector<Migration> all { { 1, what, [] (yup::DynamicObject& root) { return isPlayingToGateState (root, "bindings"); } },
-                                               { 2, "Targets on a Drum Sampler's pads move to the four Samplers", drumPadsToSamplers } };
+                                               { 2, "Targets on a Drum Sampler's pads move to the four Samplers", drumPadsToSamplers },
+                                               { 3, "A Target that moved several params becomes one Target each", groupedTargetsToSingles } };
     return all;
 }
 

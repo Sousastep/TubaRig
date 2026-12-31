@@ -859,33 +859,14 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 
 ## ChangeWhen — 2026-12-30
 
-First of two steps to make big Bindings easier to read (the human's live ones had 268 blocks).
-
 **Built.** **ChangeWhen** (`on`, `off`, `when`): an on/off memory that may change only while `when` is on, and holds in between. It replaces two Logics and a Latch, the "only change over while the stick is at rest" wiring. It reads levels, not rises: what `on` and `off` did meanwhile is forgotten. `off` wins; unwired, it is the opposite of `on`.
 
-**Checked.** With the next entry.
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards); swap-test, edit-test, replay-test and canvas-fps pass. New: `ChangeWhenBinding.*`. The human's live bindings with it ran side by side with the old ones on the three takes' controller moves and on random ones: every bound param and the audio identical.
 
 **Try.** A Gate into `on`, a Deadzone's `in_deadzone` into `when`: the switch changes over only with the stick at rest.
 
 **Gotchas.**
 - GateState's `open` and `closed` are both off while the gate moves: wire both (`on`, `off`) to hold through that.
-
-## Targets that move several params — 2026-12-30
-
-**Built.**
-- A Target can move several params with one signal, mode and combine. Its box names every one (`Target hp_hz: bassline looper, solo, bassline, drum Delay`). Select Targets fed by the same signal and right-click one: Merge; right-click the merged box: Split, or show any of its params on the Rig. One undo step each. If a Rig block is missing the others keep working, and the box says which is gone.
-- They are kept in one more setting, `also` (`engine/bindings/TargetParams.h`); the compiler makes an internal Target of each, so the audio thread's work is unchanged. Older files load as they are. The AI control can set it too.
-- The user's live bindings use both: 268 blocks to 224, 343 wires to 287. The ones from before are `backups/before-changewhen-merge.tubabind.json`.
-
-**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `ChangeWhenBinding.*`, `MultiTarget.*`. Old and new live bindings ran side by side on the controller moves of the three takes and on 2 min 48 s of random ones (72 s of it with button chords): all 75 bound params and the audio identical, sample for sample. Never moved in any run: both Loopers' `looper_length` and the Octaver's `sub1_db`. Merge, Split, undo and the jump tried by hand in a scratch copy. Not tried with the real gamepad.
-
-**Try.** Right-click `Target hp_hz: ...` and pick the solo Delay: the Rig shows it.
-
-**Gotchas.**
-- Merging needs the same source, mode, combine, priority and rate; the menu says what differs.
-- A build from before this ignores `also`: it would move only the first param of a merged Target.
-- Param names with a dot in them would break `also` (the param is what follows the last dot).
-- The whole live patch zoomed to fit draws below 60 fps in Debug (28 before, 36 now).
 
 ## Side panels' menus show whole — 2026-12-30
 
@@ -923,3 +904,15 @@ First of two steps to make big Bindings easier to read (the human's live ones ha
 - The end lands in the middle, or as near to it as scrolling by hand could bring it.
 - Anything new that sets `Canvas::offset` must call `stopGlide()`, or the glide pulls it back.
 - Option was taken: holding it is Learn.
+
+## Grouped Targets removed: one param each again — 2026-12-30
+
+**Built.** Targets that moved several params (`also`, Merge, Split; commit `fff3764`) are gone. The human's wish: they hid which blocks move many params at once, which the cables show at a glance. Bindings v4: a file with grouped Targets loads as one Target per param, below the first, on the same wire. The human's live bindings are split already (223 blocks to 249), near where the boxes used to be; the ones from before are `backups/before-target-split.tubabind.json`.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `BindingMigration.AGroupedTargetBecomesOneTargetEach`. Grouped and split live bindings ran side by side on the three takes' controller moves and on random ones: all bound params and the audio identical. Seen in one capture; not tried live.
+
+**Try.** Bindings: a stick's four `delay_send` Targets are boxes of their own again, each with its cable.
+
+**Gotchas.**
+- Don't propose grouping Targets again to save boxes: seeing the fan-out matters more.
+- Bindings saved from now on are v4: builds from before this refuse them.

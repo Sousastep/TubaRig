@@ -2,7 +2,6 @@
 #pragma once
 
 #include "engine/bindings/BindingModel.h"
-#include "engine/bindings/TargetParams.h"
 #include "engine/graph/RigModel.h"
 
 namespace tubarig::bedits
@@ -57,23 +56,8 @@ const BindingBlockInfo* infoForType (const std::string& type);
 
 /** "delay.feedback", "a", "scaled_radial": the settings marked inLabel, for the box ("> 0.1" on a
     Compare; only ">" while its b is wired).
-    With the rig, a named Rig block reads by its name: "Drum Delay.feedback" (edits::spokenName).
-    A Target with several parameters names every one: "hp_hz: drum, solo Delay", or
-    "LFO.subdiv, drum Sampler.roll"; with the rig, "(gone)" after one it doesn't have. */
+    With the rig, a named Rig block reads by its name: "Drum Delay.feedback" (edits::spokenName). */
 std::string summary (const yup::DataTree& block, const RigModel* rig = nullptr);
-
-/** A block's settings, as the compiler reads them. */
-BindingSettings settingsOf (const yup::DataTree& block);
-
-/** Why these can't become one Target ("" = they can): two or more Targets, fed by the same outlet
-    (or none), with the same mode, combine, priority and rate. */
-std::string mergeProblem (const BindingModel& model, const std::vector<std::string>& ids);
-/** Makes them one Target that writes all their parameters, where the topmost was. One undo step.
-    Its id, or "" (no change). */
-std::string mergeTargets (BindingModel& model, const std::vector<std::string>& ids);
-/** A Target with several parameters becomes one Target for each, one below the other. One undo step.
-    All their ids, the old one first; empty (no change) if it has one parameter. */
-std::vector<std::string> splitTarget (BindingModel& model, const std::string& id);
 
 /** The Rig block a LooperState or a DelayState reads, as the compiler finds it: its `node` if that is still one of
     the right type, else the first one of `node_type`, else `node` as it is (gone). "" for other

@@ -157,8 +157,7 @@ const std::vector<Tool>& tools()
           false },
         { "set_binding_settings", "Change binding settings",
           "Sets one or more settings of a binding block in one step: choices by name, numbers, a Target's node "
-          "and param (warned if they don't name a Rig block and param). A Target can move more params with the same "
-          "signal and mode: also, as \"delay2.hp_hz; delay3.hp_hz\" (block id.param id; \"\" for none).",
+          "and param (warned if they don't name a Rig block and param).",
           R"json({"type":"object","properties":{"id":{"type":"string"},"settings":{"type":"object","description":"Setting key: value"}},"required":["id","settings"],"additionalProperties":false})json",
           false },
         { "move_binding_blocks", "Move binding blocks",

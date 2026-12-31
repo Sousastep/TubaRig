@@ -4,7 +4,6 @@
 
 #include "engine/bindings/BindingDescriptions.h"
 #include "engine/bindings/BindingEdits.h"
-#include "engine/bindings/TargetParams.h"
 #include "engine/graph/FocusKeys.h"
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/LayoutModels.h"
@@ -1527,27 +1526,6 @@ bool applySettings (Context& context, const std::string& id, const var& settings
         if (! rigNode.isValid())
             notes.push_back ("The rig has no block \"" + node + "\": this Target does nothing until it does.");
     }
-    for (auto& [k, v] : values)
-        if (k == "also" && std::string (info->type) == "Target")
-        {
-            // The same for each further parameter: its block's type as the fallback, and a word if it won't resolve
-            auto more = parseAlso (v.toString().toStdString());
-            if (more.empty() && v.toString().trim().isNotEmpty())
-            {
-                problem = "also reads \"block id.param id; block id.param id\".";
-                return false;
-            }
-            for (auto& p : more)
-            {
-                const auto rigNode = context.rig().findNode (yup::String (p.node));
-                if (rigNode.isValid())
-                    p.type = rigNode.getProperty (ids::type).toString().toStdString();
-                const auto* e = entryOf (context.rig(), p.node);
-                if (e == nullptr || std::none_of (e->params.begin(), e->params.end(), [&p] (const auto& sp) { return p.param == sp.id; }))
-                    notes.push_back ("The rig has no \"" + p.node + "." + p.param + "\": that part of the Target does nothing until it does.");
-            }
-            v = var (yup::String (alsoText (more)));
-        }
     if (! node.empty() && ! param.empty())
         if (const auto* e = entryOf (context.rig(), node))
         {

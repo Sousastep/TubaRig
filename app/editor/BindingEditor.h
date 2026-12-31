@@ -121,8 +121,6 @@ private:
     bool handleKey (const yup::KeyPress& key);
     void paintValues (yup::Graphics& g, const CanvasBox& box, yup::Rectangle<float> r);
     void showBoxMenu (const std::string& id, yup::Point<float> screen, const yup::String& note = {});  // note: a dimmed first line
-    /** Show each parameter in the Rig, Merge the selected Targets, Split this one. */
-    void showTargetMenu (const std::string& id, yup::Point<float> screen);
     void showAddMenu (yup::Point<float> canvasPos, yup::Point<float> screen);
     yup::Point<float> learnSpot (bool source) const;
     /** learnt: dropped by Learn, so it is revealed and flashed. */

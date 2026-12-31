@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Engine.h"
-#include "engine/bindings/TargetParams.h"
 
 #include <yup_audio_basics/yup_audio_basics.h>
 
@@ -373,7 +372,7 @@ std::vector<Engine::BoundParam> Engine::getBoundParams() const
         BoundParam b;
         for (std::size_t k = 0; k < program.steps.size(); ++k)
             if (program.steps[k].config.slot == static_cast<int> (si))
-                b.targets.push_back (baseBlockId (program.ids[k]));
+                b.targets.push_back (program.ids[k]);
         for (std::size_t i = 0; i < plan.nodes.size(); ++i)
             if (plan.nodes[i].get() == slot.node)
                 b.node = plan.nodeIds[i];

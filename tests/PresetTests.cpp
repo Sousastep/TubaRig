@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <algorithm>
 #include <map>
+#include "engine/bindings/BindingModel.h"
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/RigDescription.h"
 #include "engine/graph/RigEdits.h"
@@ -463,4 +465,37 @@ TEST (Presets, BackupRingKeepsTwentyNewestFirst)
 
     dir.deleteRecursively();
     source.deleteFile();
+}
+
+// For a day a Target could move several params (`also`): each becomes a Target of its own on load
+TEST (BindingMigration, AGroupedTargetBecomesOneTargetEach)
+{
+    const yup::String v3 = R"({ "schemaVersion": 3, "kind": "bindings", "bindings": { "type": "Bindings", "properties": {}, "children": [
+        { "type": "Block", "properties": { "id": "stick", "type": "Stick", "x": 0, "y": 0 }, "children": [] },
+        { "type": "Block", "properties": { "id": "target2", "type": "Target", "node": "gain", "param": "gain_db", "x": 5, "y": 6 }, "children": [] },
+        { "type": "Block", "properties": { "id": "target", "type": "Target", "node": "delay2", "node_type": "Delay", "param": "hp_hz", "mode": "absolute",
+          "focus_key": "a", "x": 10, "y": 100, "also": "delay3.hp_hz (Delay); my.delay.lp_hz; ; nonsense" }, "children": [] },
+        { "type": "Wire", "properties": { "from": "stick", "fromPort": 1, "to": "target", "toPort": 0 }, "children": [] } ] } })";
+    BindingModel m;
+    const auto r = BindingModel::fromJsonString (v3, m);
+    ASSERT_TRUE (r.wasOk()) << r.getErrorMessage().toRawUTF8();
+
+    const auto d = BindingDescription::fromModel (m);
+    ASSERT_EQ (d.blocks.size(), 5u);
+    const auto text = [&m] (const char* id, const char* property) { return m.findBlock (id).getProperty (property).toString().toStdString(); };
+    for (const char* id : { "target", "target3", "target4" })
+    {
+        ASSERT_TRUE (m.findBlock (id).isValid()) << id;
+        EXPECT_FALSE (m.findBlock (id).hasProperty ("also")) << id;
+        EXPECT_EQ (text (id, "mode"), "absolute") << id;
+        EXPECT_EQ (std::count_if (d.wires.begin(), d.wires.end(), [id] (const auto& w)
+                                  { return w.from == "stick" && w.fromPort == 1 && w.to == id && w.toPort == 0; }), 1) << id;
+    }
+    EXPECT_EQ (d.wires.size(), 3u);
+    EXPECT_EQ (text ("target", "node") + "." + text ("target", "param"), "delay2.hp_hz");
+    EXPECT_EQ (text ("target3", "node") + "." + text ("target3", "param") + " " + text ("target3", "node_type"), "delay3.hp_hz Delay");
+    EXPECT_EQ (text ("target4", "node") + "." + text ("target4", "param") + " " + text ("target4", "node_type"), "my.delay.lp_hz ");
+    EXPECT_EQ (static_cast<int> (m.findBlock ("target4").getProperty ("y")), 190);
+    EXPECT_TRUE (m.findBlock ("target").hasProperty ("focus_key"));
+    EXPECT_FALSE (m.findBlock ("target3").hasProperty ("focus_key"));
 }
