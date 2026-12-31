@@ -136,7 +136,7 @@ struct AudioPorts
 {
     static constexpr int maxPorts = 4;
     const ChannelBuffer* inputs[maxPorts] {};
-    bool connected[maxPorts] {};  // a cord (live, or from a block fading out) feeds the inlet
+    bool connected[maxPorts] {};  // a cord feeds the inlet (or a deleted block still sounding, but for a sidechain)
     int numInputs = 0;
     ChannelBuffer* outputs[maxPorts] {};
     int numOutputs = 0;

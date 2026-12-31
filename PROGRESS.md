@@ -1031,4 +1031,15 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 **Gotchas.**
 - Most plugins ignore the inlet until their external sidechain is on (Configure can pick that switch).
 - Nothing says whether a plugin has a sidechain; look for the switch in its window.
-- Found on the way, not fixed: delete the block that feeds a sidechain and the inlet still counts as wired, to silence, until the next edit. A plugin doesn't mind, but a Compressor lets everything through (26 dB louder in a test).
+
+## A deleted sidechain source counts as unwired — 2026-12-31
+
+**Built.** Deleting the block that fed a sidechain left the inlet wired to silence until the next edit, so a Compressor stopped compressing (8 to 27 dB louder in tests). Now the detector returns to its input at once, as when only the cord is deleted. Every other inlet stays wired until the deleted block's tail is over (`RenderPlan::Source::ghost`) and then counts as unwired: an Env Follower or Pitch Tracker goes back to the tuba by itself.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `Sidechain.DeletingItsSourceReturnsToTheInput` (all nine Dynamics blocks with the inlet, keyed by a Gain and by a Delay; fails with the old code), `Sidechain.AnEnvFollowerReturnsToTheTubaWhenItsSourceIsGone`. Not tried by hand.
+
+**Try.** Key a Compressor from a Gain, play, delete the Gain: it goes on compressing, by its own input.
+
+**Gotchas.**
+- A deleted Delay's or Reverb's tail no longer keys a sidechain it fed.
+- A take in which a sidechain's source was deleted replays differently from that moment.

@@ -660,9 +660,13 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
                     src.delay = static_cast<int> (plan->delays.size());
                     plan->delays.push_back (e.delay);
                 }
+                // A deleted block's tail keeps an inlet wired while it sounds, but not a detector's:
+                // it would hear the fade as a level change, so it returns to its input at once
+                if (e.kind == Kind::ghost && ! isGhost && ! inlet.replacesEngine && ! inlet.sidechain)
+                    src.ghost = ghosts[static_cast<std::size_t> (e.from - numNodes)].get();
                 plan->sources.push_back (src);
                 ++port.numSources;
-                port.connected = port.connected || e.kind == Kind::graph || (e.kind == Kind::ghost && (isGhost || ! inlet.replacesEngine));
+                port.connected = port.connected || e.kind == Kind::graph || (e.kind == Kind::ghost && isGhost);
             }
 
             if (! isGhost && std::any_of (edges.begin(), edges.end(), [&] (const Edge& e)

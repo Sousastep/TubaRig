@@ -118,11 +118,13 @@ void RenderPlan::process (DeviceIO& device, int n, const AnalysisContext& analys
         {
             auto& port = inputPorts[static_cast<std::size_t> (step.firstInput + p)];
             port.mix.clear (n);
+            bool connected = port.connected;
 
             for (int k = 0; k < port.numSources; ++k)
             {
                 const auto& src = sources[static_cast<std::size_t> (port.firstSource + k)];
                 const auto& buffer = outputBuffers[static_cast<std::size_t> (src.buffer)];
+                connected = connected || (src.ghost != nullptr && ! src.ghost->finished.load (std::memory_order_relaxed));
                 if (port.pitch)
                 {
                     // The last note on any cord. Its env is the source's own fade-in: until that
@@ -171,7 +173,7 @@ void RenderPlan::process (DeviceIO& device, int n, const AnalysisContext& analys
                 applyEnvelope (step.outEnv, port.mix, g, n);
 
             ports.inputs[p] = &port.mix;
-            ports.connected[p] = port.connected;
+            ports.connected[p] = connected;
         }
 
         for (int p = 0; p < step.numOutputs; ++p)

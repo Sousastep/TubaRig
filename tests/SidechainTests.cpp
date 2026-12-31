@@ -216,6 +216,62 @@ TEST (Sidechain, UnwiringReturnsToTheInput)
     EXPECT_NEAR (rmsDb (out, out.size() / 2, out.size()), rmsDb (loud, loud.size() / 2, loud.size()), 0.5);
 }
 
+TEST (Sidechain, DeletingItsSourceReturnsToTheInput)
+{
+    // The key's block is deleted, not only its cord: no other edit follows, and the block must
+    // work on its input again. A Gain is crossfaded out, a Delay rings out (its tail is no key)
+    const auto in = notes (static_cast<int> (sr * 1.5));
+    for (const auto& b : keyedBlocks())
+        for (const char* source : { "Gain", "Delay" })
+        {
+            const auto unwired = chain (b, false, std::string (b.type) == "Noise Gate" ? std::vector<std::pair<std::string, float>> { { "threshold_db", -20.0f } }
+                                                                                       : std::vector<std::pair<std::string, float>> {});
+            auto keyed = unwired;
+            keyed.nodes.push_back (node ("key", source));
+            keyed.cords.push_back ({ "in", "key", 0, 0 });
+            keyed.cords.push_back ({ "key", "dyn", 0, 1 });
+
+            Engine never, deleted;
+            never.prepare (sr, 64);
+            deleted.prepare (sr, 64);
+            ASSERT_EQ (never.setRigNow (unwired), "");
+            ASSERT_EQ (deleted.setRigNow (keyed), "");
+            render (never, in);
+            render (deleted, in);
+            ASSERT_EQ (deleted.setRigNow (unwired), "");
+            const auto expected = render (never, in);
+            const auto out = render (deleted, in);
+            EXPECT_NEAR (rmsDb (out, out.size() / 3, out.size()), rmsDb (expected, out.size() / 3, out.size()), 0.1)
+                << b.type << " " << b.variant << " keyed by a " << source;
+        }
+}
+
+TEST (Sidechain, AnEnvFollowerReturnsToTheTubaWhenItsSourceIsGone)
+{
+    // Its envelope fades the tuba out (a Crossfade to nothing), so the level tells what it hears
+    const auto in = notes (static_cast<int> (sr * 1.5));
+    RigDescription rig;
+    rig.nodes = { node ("in", "Input", {}, { { "hpf_hz", 0.0f } }), node ("env", "Env Follower"),
+                  node ("dyn", "Crossfade"), node ("out", "Output") };
+    rig.cords = { { "in", "dyn", 0, 0 }, { "env", "dyn", 0, 2 }, { "dyn", "out", 0, 0 } };
+    auto wired = rig;
+    wired.nodes.push_back (node ("key", "Gain", {}, { { "gain_db", -60.0f } }));
+    wired.cords.push_back ({ "in", "key", 0, 0 });
+    wired.cords.push_back ({ "key", "env", 0, 0 });
+    Engine never, deleted;
+    never.prepare (sr, 64);
+    deleted.prepare (sr, 64);
+    ASSERT_EQ (never.setRigNow (rig), "");
+    ASSERT_EQ (deleted.setRigNow (wired), "");
+    const auto tuba = render (never, in);
+    const auto quiet = render (deleted, in);
+    ASSERT_GT (std::abs (rmsDb (tuba, tuba.size() / 3, tuba.size()) - rmsDb (quiet, quiet.size() / 3, quiet.size())), 1.0);
+    ASSERT_EQ (deleted.setRigNow (rig), "");
+    const auto expected = render (never, in);
+    const auto out = render (deleted, in);
+    EXPECT_NEAR (rmsDb (out, out.size() / 3, out.size()), rmsDb (expected, out.size() / 3, out.size()), 0.1);
+}
+
 //==============================================================================
 TEST (CordCompensation, OffMeansNoDelayAndNoWait)
 {

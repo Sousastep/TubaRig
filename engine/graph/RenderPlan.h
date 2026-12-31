@@ -37,13 +37,14 @@ struct RenderPlan
         int buffer = -1;  // index into outputBuffers
         int delay = -1;   // index into delays, or -1 for a direct cord
         SwapEnvelope env; // fade for a cord that appeared or went away
+        const Ghost* ghost = nullptr;  // a deleted block that keeps its inlet wired until it has finished
     };
 
     struct InputPort
     {
         ChannelBuffer mix;
         int firstSource = 0, numSources = 0;
-        bool connected = false;  // fed by a cord of the rig (or a ghost link), not only one fading away
+        bool connected = false;  // fed by a cord of the rig, not only one fading away (or see Source::ghost)
         bool pitch = false;      // carries a note (PortSpec::pitch): not summed, not faded
     };
 
