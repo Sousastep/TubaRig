@@ -326,3 +326,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: docs/audio/plugin-hosting.md and the audiograph example call `editor->attachedToNative()` in the window's constructor, before `setVisible (true)`. FabFilter Pro-Q 3 (VST3, macOS 15) then never draws: its window stays empty. Others (The Drop) don't mind.
 - Our workaround: `PluginManager::Window::open()` shows the window first, then adds and attaches the editor.
 - Suggested message: On macOS, FabFilter Pro-Q 3's VST3 editor stays blank when attached to a window that isn't shown yet, which is what the hosting docs' example does. Attaching after `setVisible (true)` works; could the docs and the audiograph example do that?
+
+## The Audio Unit host ignores parameter changes given to processBlock
+- Kind: bug
+- Status: patched (`patches/yup/0002-au-parameter-automation.patch`)
+- Upstream? yes
+- YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
+- What happens / what we need: `AUInstance::processBlock` (yup_AudioPluginInstance_AU.mm) never reads `context.params`; the VST3 host does. The other way to move a parameter, setting its value with notification, ends in `AUParameterSet`, which takes locks: not for the audio thread.
+- Our workaround: the patch calls `AudioUnitSetParameter` for each change before rendering, and tells the unit's window from a 30 Hz timer (`AUParameterListenerNotify`).
+- Suggested message: Parameter changes in `AudioProcessContext::params` reach a VST3 plugin but not an Audio Unit, whose `processBlock` ignores them. Could it apply them with `AudioUnitSetParameter` before rendering, and notify the view's listeners from the message thread?

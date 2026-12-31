@@ -43,7 +43,9 @@ namespace tubarig
     help panel says so, and which files of a folder were left out.
 
     A Plugin block has the list of installed plugins (PluginPicker) under its rows; its file slot
-    shows the one it runs (red if it doesn't), and a click there opens the plugin's window.
+    shows the one it runs (red if it doesn't), and a click there opens the plugin's window. Its
+    first rows are its controls, the plugin's parameters picked with Configure, shown in the plugin's
+    own words; while Configure is on, the x at the end of one takes it out.
 
     A Pitch Tracker's live values follow its parameters: the note it hears (and cents), its
     frequency, how sure it is and the level, dimmed while nothing plays.
@@ -116,6 +118,12 @@ private:
     const CatalogEntry* entry() const;
     const std::vector<ParamSpec>* specs() const;
     const std::vector<FileSlot>* fileSlots() const;
+    void refreshControls();
+    /** The x of a control's row (empty while there is none). */
+    yup::Rectangle<float> removeArea (int row) const;
+    yup::String textOf (const ParamSpec& spec, float v) const;
+    yup::Rectangle<float> barOf (int row) const;
+    float maxScroll() const;
     int numRows() const;
     std::shared_ptr<EffectNode> liveNode() const;
     void chooseFile (int slot, yup::Rectangle<float> area);
@@ -185,6 +193,8 @@ private:
     void clearMark();
     void paintMark (yup::Graphics& g, yup::Rectangle<float> row) const;
 
+    std::vector<ParamSpec> pluginSpecs;     // a Plugin's, its controls first
+    std::vector<yup::String> controlTexts;  // their values in the plugin's words
     mutable const std::vector<ParamSpec>* laidOut = nullptr;
     mutable std::vector<float> tops;
 

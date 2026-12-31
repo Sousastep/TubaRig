@@ -378,7 +378,7 @@ std::vector<Engine::BoundParam> Engine::getBoundParams() const
                 b.node = plan.nodeIds[i];
         const auto& spec = slot.node->getParamSpecs()[static_cast<std::size_t> (slot.param)];
         b.param = spec.id;
-        b.name = spec.name;
+        b.name = slot.node->paramName (slot.param);
         b.unit = spec.unit;
         b.value = slot.node->getParam (slot.param);
         b.normalized = toNormalized (spec, b.value);

@@ -43,6 +43,7 @@ PluginPicker::PluginPicker (PluginManager& p)
         addAndMakeVisible (b);
     };
     button (openButton, "Open window", [this] { if (onOpenWindow) onOpenWindow(); });
+    button (configureButton, "Configure", [this] { if (onConfigure) onConfigure(); });
     button (rescanButton, "Rescan", [this] { plugins.scan (true); });
     button (bothButton, "All", [this] { setFormat (""); });
     button (auButton, "AU", [this] { setFormat ("au"); });
@@ -60,6 +61,7 @@ void PluginPicker::show (const std::string& ref)
         repaint();
     }
     openButton.setEnabled (! current.empty());
+    configureButton.setEnabled (! current.empty());
     if (plugins.getRevision() != shownRevision)
     {
         shownRevision = plugins.getRevision();
@@ -74,6 +76,16 @@ void PluginPicker::clearSearch()
     marked = -1;
     if (! search.getText().isEmpty())
         search.setText ({});  // refreshes
+}
+
+void PluginPicker::setConfiguring (bool on)
+{
+    if (on == configuring)
+        return;
+    configuring = on;
+    message.clear();
+    configureButton.setButtonText (on ? "Done" : "Configure");
+    repaint();
 }
 
 void PluginPicker::say (const std::string& text)
@@ -152,7 +164,10 @@ void PluginPicker::chooseMarked()
 void PluginPicker::resized()
 {
     auto area = getLocalBounds().reduced (10.0f, 4.0f);
-    openButton.setBounds (area.removeFromTop (22.0f));
+    auto top = area.removeFromTop (22.0f);
+    configureButton.setBounds (top.removeFromRight (std::min (84.0f, top.getWidth() * 0.45f)));
+    top.removeFromRight (4.0f);
+    openButton.setBounds (top);
     area.removeFromTop (6.0f);
     search.setBounds (area.removeFromTop (24.0f));
     area.removeFromTop (4.0f);
@@ -178,6 +193,11 @@ void PluginPicker::paint (yup::Graphics& g)
     const auto b = shownFormat.getBounds();
     g.setFillColor (c.blue);
     g.fillRect (b.getX(), b.getBottom() + 2.0f, b.getWidth(), 2.0f);
+    if (configuring)
+    {
+        const auto on = configureButton.getBounds();
+        g.fillRect (on.getX(), on.getBottom() + 1.0f, on.getWidth(), 2.0f);
+    }
 
     g.setStrokeColor (c.grey);
     g.setStrokeWidth (1.0f);
@@ -225,6 +245,8 @@ void PluginPicker::paint (yup::Graphics& g)
     const int total = static_cast<int> (plugins.getPlugins().size());
     if (! message.empty())
         status = yup::String::fromUTF8 (message.c_str());
+    else if (configuring)
+        status = "Move a control in its window";
     else if (plugins.isScanning())
         status = total == 0 ? "Looking for plugins..." : "Looking for new plugins...";
     else if (found.empty() && total > 0)
@@ -235,7 +257,7 @@ void PluginPicker::paint (yup::Graphics& g)
         if (const auto bad = plugins.getFailed().size(); bad > 0)
             status << ", " << static_cast<int> (bad) << " unreadable";
     }
-    g.setFillColor (message.empty() ? c.dim : c.red);
+    g.setFillColor (! message.empty() ? c.red : configuring ? c.blue : c.dim);
     text::fillLine (g, status, font, statusArea, yup::Justification::centerLeft);
 }
 

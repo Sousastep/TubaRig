@@ -360,9 +360,10 @@ Reply getRig (const RigModel& model, const std::vector<Engine::BoundParam>& boun
             }
         }
         auto params = object();
+        const auto own = edits::paramsOf (n);
         if (e != nullptr)
         {
-            for (const auto& s : e->params)
+            for (const auto& s : own)
             {
                 const auto it = stored.find (s.id);
                 set (params, s.id, paramValue (s, it != stored.end() ? std::clamp (it->second, s.min, s.max) : s.def));
@@ -374,6 +375,14 @@ Reply getRig (const RigModel& model, const std::vector<Engine::BoundParam>& boun
                 set (params, id.c_str(), number (value));
         }
         set (node, "params", params);
+        // A Plugin's controls: what each is
+        if (const auto controls = plugincontrols::parse (n.getProperty (ids::plugin_controls).toString().toStdString()); ! controls.empty())
+        {
+            auto names = object();
+            for (const auto& c : controls)
+                set (names, plugincontrols::paramId (c.slot), yup::String::fromUTF8 (c.name.c_str()));
+            set (node, "plugin_controls", names);
+        }
         // Params a binding drives: the value it holds now, and which Targets write it
         auto driven = object();
         bool anyDriven = false;
@@ -385,7 +394,7 @@ Reply getRig (const RigModel& model, const std::vector<Engine::BoundParam>& boun
             auto d = object();
             const ParamSpec* spec = nullptr;
             if (e != nullptr)
-                for (const auto& sp : e->params)
+                for (const auto& sp : own)
                     if (b.param == sp.id)
                         spec = &sp;
             set (d, "live_value", spec != nullptr ? paramValue (*spec, b.value) : number (b.value));
@@ -869,22 +878,23 @@ float storedValue (const RigModel& model, const std::string& id, const ParamSpec
     return spec.def;
 }
 
-/** A blockCatalog param spec of a block, or nullptr (problem set). */
-const ParamSpec* findParam (const RigModel& model, const std::string& id, const std::string& param, std::string& problem)
+/** A param spec of a block (edits::paramsOf), or nothing (problem set). */
+std::optional<ParamSpec> findParam (const RigModel& model, const std::string& id, const std::string& param, std::string& problem)
 {
     const auto* e = entryOf (model, id);
     if (e == nullptr)
     {
         problem = model.findNode (yup::String (id)).isValid() ? "\"" + id + "\" has an unknown type." : "No block \"" + id + "\".";
-        return nullptr;
+        return std::nullopt;
     }
-    for (const auto& s : e->params)
+    const auto params = edits::paramsOf (model, id);
+    for (const auto& s : params)
         if (param == s.id)
-            return &s;
+            return s;
     problem = "\"" + id + "\" (" + e->type + (e->variant.empty() ? std::string() : " " + e->variant) + ") has no param \"" + param + "\". Its params:";
-    for (const auto& s : e->params)
+    for (const auto& s : params)
         problem += std::string (" ") + s.id;
-    return nullptr;
+    return std::nullopt;
 }
 
 /** A tool's `value` as this param takes it (clamped); false and `problem` if it doesn't. */
@@ -1098,8 +1108,8 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
     {
         const auto id = argText (args, "id"), param = argText (args, "param");
         std::string problem;
-        const auto* spec = findParam (model, id, param, problem);
-        if (spec == nullptr)
+        const auto spec = findParam (model, id, param, problem);
+        if (! spec)
             return Reply::failure (yup::String (problem));
         float value = 0.0f;
         if (! readValue (*spec, args.getProperty ("value", var()), value, problem))
@@ -1141,9 +1151,9 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
             const auto& p = params->getReference (i);
             const auto id = argText (p, "id"), param = argText (p, "param");
             std::string problem;
-            const auto* spec = findParam (model, id, param, problem);
+            const auto spec = findParam (model, id, param, problem);
             float value = 0.0f;
-            if (spec == nullptr || ! readValue (*spec, p.getProperty ("value", var()), value, problem))
+            if (! spec || ! readValue (*spec, p.getProperty ("value", var()), value, problem))
                 return at ("params", i, problem);
             for (const auto& other : values)
                 if (other.id == id && other.param == param)
@@ -1527,10 +1537,10 @@ bool applySettings (Context& context, const std::string& id, const var& settings
             notes.push_back ("The rig has no block \"" + node + "\": this Target does nothing until it does.");
     }
     if (! node.empty() && ! param.empty())
-        if (const auto* e = entryOf (context.rig(), node))
+        if (entryOf (context.rig(), node) != nullptr)
         {
             bool found = false;
-            for (const auto& sp : e->params)
+            for (const auto& sp : edits::paramsOf (context.rig(), node))
                 found = found || param == sp.id;
             if (! found)
                 notes.push_back ("\"" + node + "\" has no param \"" + param + "\": describe_effect_block lists them.");
@@ -2054,10 +2064,10 @@ var diffModels (const RigModel& fromRig, const BindingModel& fromBindings, const
                 if (const auto v = str (node, ids::variant); ! v.empty())
                     set (e, "variant", yup::String (v));
                 // Its params that aren't at their defaults
-                if (const auto* entry = findCatalogEntry (str (node, ids::type), str (node, ids::variant)))
+                if (findCatalogEntry (str (node, ids::type), str (node, ids::variant)) != nullptr)
                 {
                     auto params = object();
-                    for (const auto& spec : entry->params)
+                    for (const auto& spec : edits::paramsOf (node))
                         if (const float v = storedValue (toRig, id, spec); v != spec.def)
                             set (params, spec.id, paramValue (spec, v));
                     set (e, "params", params);
@@ -2088,12 +2098,13 @@ var diffModels (const RigModel& fromRig, const BindingModel& fromBindings, const
             {
                 auto params = object();
                 bool anyParam = false;
-                for (const auto& spec : eb->params)
+                const auto before = edits::paramsOf (na);
+                for (const auto& spec : edits::paramsOf (nb))
                 {
                     const float vb = storedValue (toRig, id, spec);
                     const ParamSpec* sa = nullptr;
                     if (ea != nullptr)
-                        for (const auto& p : ea->params)
+                        for (const auto& p : before)
                             if (std::string (p.id) == spec.id)
                                 sa = &p;
                     const float va = sa != nullptr ? storedValue (fromRig, id, *sa) : spec.def;
@@ -2123,6 +2134,11 @@ var diffModels (const RigModel& fromRig, const BindingModel& fromBindings, const
             if (filesOf (na) != filesOf (nb))
             {
                 set (e, "files", "changed");
+                any = true;
+            }
+            if (str (na, ids::plugin_controls) != str (nb, ids::plugin_controls))
+            {
+                set (e, "plugin_controls", "changed");
                 any = true;
             }
             if (na.getProperty (ids::plugin_state).toString() != nb.getProperty (ids::plugin_state).toString())

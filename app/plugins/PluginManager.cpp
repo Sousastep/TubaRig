@@ -5,6 +5,7 @@
 #include "app/plugins/ScanWorker.h"
 #include "app/ui/Theme.h"
 #include "engine/control/ControlProtocol.h"
+#include "engine/bindings/BindingModel.h"
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
@@ -75,12 +76,15 @@ public:
         outputs = std::max (d.numOutputChannels, layout.getNumAudioOutputChannels());
         spare.assign (static_cast<std::size_t> (std::max (0, channels - 2) * block), 0.0f);
         midi.ensureSize (2048);
+        params.reserve (plugincontrols::count);
+        for (const auto& param : plugin->getParameters())
+            parameterList.push_back (param);
         prepare();
     }
 
     void prepare() { plugin->prepareToPlay (yup::AudioSpec (static_cast<float> (sampleRate), block)); }
 
-    void process (float* const* stereo, int n, const TempoContext& tempo) noexcept override
+    void process (float* const* stereo, int n, const TempoContext& tempo, const PluginControlValues& controls) noexcept override
     {
         float* all[maxChannels] = { stereo[0], stereo[1] };
         for (int ch = 2; ch < channels; ++ch)
@@ -91,6 +95,21 @@ public:
         yup::AudioBuffer<float> buffer (all, channels, n);
         midi.clear();
         params.clear();
+        for (int k = 0; k < plugincontrols::count; ++k)
+        {
+            // A control's value goes to the plugin when it changes, or when the plugin has lost it
+            auto& c = links[k];
+            const int index = c.index.load (std::memory_order_acquire);
+            if ((controls.used & (1u << k)) == 0 || index < 0)
+                continue;
+            const float v = controls.value[k];
+            c.wanted.store (v, std::memory_order_relaxed);
+            if (! c.lost.exchange (false, std::memory_order_acq_rel) && c.sent.load (std::memory_order_relaxed) == v)
+                continue;
+            c.sent.store (v, std::memory_order_relaxed);
+            parameterList[static_cast<std::size_t> (index)]->setNormalizedValue (v);
+            params.addChange (index, v, 0);
+        }
         playHead.set (tempo, sampleRate, position);
         position += n;
         yup::AudioProcessContext<float> context { buffer, midi, params, &playHead, {}, {}, nullptr };
@@ -112,22 +131,82 @@ public:
         const auto data = fromBase64 (settings.empty() ? defaults : settings);
         if (! data.isEmpty())
             plugin->loadStateFromMemory (data);
+        for (auto& c : links)
+            c.lost.store (true, std::memory_order_release);  // the rig's values win
     }
 
-    /** Changes when a parameter moves. */
+    /** Main thread: finds the controls' parameters. Returns the slots that have one. A new one gets the
+        block's value; but one just picked by moving it (`picked`: its value then) isn't sent back there. */
+    unsigned link (const std::vector<PluginControl>& controls)
+    {
+        unsigned found = 0;
+        for (int k = 0; k < plugincontrols::count; ++k)
+        {
+            int index = -1;
+            for (const auto& c : controls)
+                for (std::size_t i = 0; c.slot == k && index < 0 && i < parameterList.size(); ++i)
+                    if (parameterList[i]->getID() == yup::String (c.id))
+                        index = static_cast<int> (i);
+            if (index != links[k].index.load (std::memory_order_relaxed))
+            {
+                auto& c = links[k];
+                const auto pick = index >= 0 ? picked.find (static_cast<std::size_t> (index)) : picked.end();
+                const bool handPicked = pick != picked.end();
+                if (handPicked)
+                {
+                    c.sent.store (pick->second, std::memory_order_relaxed);
+                    c.seen = pick->second;
+                    c.seenAt = yup::Time::getMillisecondCounterHiRes() + 150.0;  // the new plan lands first
+                    picked.erase (pick);
+                }
+                c.lost.store (! handPicked, std::memory_order_release);
+                c.index.store (index, std::memory_order_release);
+            }
+            if (index >= 0)
+                found |= 1u << k;
+        }
+        return found;
+    }
+
+    /** The control slot that moves parameter `index`, or -1. */
+    int slotOf (std::size_t index) const
+    {
+        for (int k = 0; k < plugincontrols::count; ++k)
+            if (links[k].index.load (std::memory_order_relaxed) == static_cast<int> (index))
+                return k;
+        return -1;
+    }
+
+    /** One control's parameter, as the audio thread and the main thread see it. */
+    struct Link
+    {
+        std::atomic<int> index { -1 };
+        std::atomic<float> sent { -1.0f }, wanted { -1.0f };  // the last value given to the plugin; the block's now
+        std::atomic<bool> lost { true };                      // give it again
+        // Main thread
+        float seen = -1.0f;
+        double seenAt = 0.0;
+    };
+    Link links[plugincontrols::count];
+    std::map<std::size_t, float> picked;  // by parameter
+
+    /** Changes when a parameter moves that isn't a control (those are saved with the block). */
     std::vector<float> paramValues() const
     {
         std::vector<float> values;
-        for (const auto& p : plugin->getParameters())
-            values.push_back (p->isReadOnly() ? 0.0f : p->getNormalizedValue());
+        for (std::size_t i = 0; i < parameterList.size(); ++i)
+            values.push_back (parameterList[i]->isReadOnly() || slotOf (i) >= 0 ? 0.0f : parameterList[i]->getNormalizedValue());
         return values;
     }
+
+    const std::vector<yup::AudioParameter::Ptr>& parameters() const noexcept { return parameterList; }
 
     static constexpr int maxChannels = 16;
     std::unique_ptr<yup::AudioPluginInstance> plugin;
     std::string defaults;  // its settings as it came
 
 private:
+    std::vector<yup::AudioParameter::Ptr> parameterList;
     double sampleRate;
     int block, channels = 2, outputs = 2;
     std::vector<float> spare;
@@ -209,6 +288,32 @@ public:
         return done;
     }
 
+    /** Configure: the parameters moved since the last call (indices), but the controls and those it can't move. */
+    std::vector<std::size_t> takeMoved()
+    {
+        const auto& hosted = static_cast<Hosted&> (*slot->getInstance());
+        const auto& all = hosted.parameters();
+        std::vector<std::size_t> moved;
+        for (std::size_t i = 0; i < std::min (all.size(), watched.size()); ++i)
+        {
+            const float now = all[i]->getNormalizedValue();
+            // A control goes on being watched, or taking it out would look like a move
+            const bool isControl = hosted.slotOf (i) >= 0;
+            if (! isControl && std::abs (now - watched[i]) <= 0.002f)
+                continue;
+            watched[i] = now;
+            if (! isControl && ! all[i]->isReadOnly() && all[i]->isAutomatable())
+                moved.push_back (i);
+        }
+        return moved;
+    }
+    void watchAgain()
+    {
+        watched.clear();
+        for (const auto& p : static_cast<Hosted&> (*slot->getInstance()).parameters())
+            watched.push_back (p->getNormalizedValue());
+    }
+
     const PluginSlotPtr slot;
     yup::Size<int> size { 480, 320 };
 
@@ -216,7 +321,7 @@ private:
     std::unique_ptr<yup::AudioProcessorEditor> editor;
     std::unique_ptr<PluginParams> params;
     std::function<void()> onClose;
-    std::vector<float> lastValues;
+    std::vector<float> lastValues, watched;
     bool moving = false;
 };
 
@@ -267,23 +372,18 @@ void PluginManager::wake()
     });
 }
 
-void PluginManager::load (const PluginSlotPtr& slot)
+void PluginManager::addJob (const PluginSlotPtr& slot, Job::Kind kind)
 {
     {
         const std::lock_guard<std::mutex> guard (lock);
-        jobs.push_back ({ slot, false });
+        jobs.push_back ({ slot, kind });
     }
     wake();
 }
 
-void PluginManager::restart (const PluginSlotPtr& slot)
-{
-    {
-        const std::lock_guard<std::mutex> guard (lock);
-        jobs.push_back ({ slot, true });
-    }
-    wake();
-}
+void PluginManager::load (const PluginSlotPtr& slot) { addJob (slot, Job::Kind::load); }
+void PluginManager::restart (const PluginSlotPtr& slot) { addJob (slot, Job::Kind::restart); }
+void PluginManager::controlsChanged (const PluginSlotPtr& slot) { addJob (slot, Job::Kind::controls); }
 
 void PluginManager::dispose (std::unique_ptr<PluginInstance> plugin)
 {
@@ -303,7 +403,8 @@ void PluginManager::runJobs()
     {
         std::vector<std::unique_ptr<PluginInstance>> gone;
         PluginSlotPtr slot;
-        bool again = false, any = false;
+        bool any = false;
+        auto kind = Job::Kind::load;
         {
             const std::lock_guard<std::mutex> guard (lock);
             gone.swap (disposed);
@@ -311,7 +412,7 @@ void PluginManager::runJobs()
             {
                 any = true;
                 slot = jobs.front().slot.lock();
-                again = jobs.front().restart;
+                kind = jobs.front().kind;
                 jobs.erase (jobs.begin());
             }
         }
@@ -321,11 +422,19 @@ void PluginManager::runJobs()
             break;
         if (slot == nullptr)
             continue;
-        if (! again)
+        if (kind == Job::Kind::load)
         {
             loadNow (slot);
+            continue;
         }
-        else if (auto* hosted = static_cast<Hosted*> (slot->getInstance()))  // else it is still to be loaded
+        auto* hosted = static_cast<Hosted*> (slot->getInstance());
+        if (hosted == nullptr)
+            continue;  // still to be loaded
+        if (kind == Job::Kind::controls)
+        {
+            slot->enableControls (hosted->link (slot->getControls()));
+        }
+        else
         {
             slot->pause();
             hosted->prepare();
@@ -382,6 +491,7 @@ void PluginManager::loadNow (const PluginSlotPtr& slot)
     if (const auto settings = slot->getState(); ! settings.empty())
         hosted->loadSettings (settings);
     slot->setLatency (hosted->latency());
+    slot->enableControls (hosted->link (slot->getControls()));
     slot->publish (std::move (hosted));
     ++revision;
     if (slot->getLatency() != 0 && engine != nullptr)
@@ -408,12 +518,19 @@ void PluginManager::update()
         captureSettings();
         windows.erase (id);
     }
+    if (! configuring.empty() && windows.count (configuring) == 0)
+        configuring.clear();
     const auto now = yup::Time::getMillisecondCounterHiRes();
+    const auto slots = slotsById();
+    if (! engine->isReplaying())
+    {
+        addMovedControls();
+        followControls (slots, now);
+    }
     if (now < nextCheck)
         return;
     nextCheck = now + 250.0;
 
-    const auto slots = slotsById();
     // A window goes with its plugin (deleted, swapped, a new sample rate)
     for (auto it = windows.begin(); it != windows.end();)
     {
@@ -441,6 +558,145 @@ void PluginManager::update()
             changed = capture (id, window->slot) || changed;
     if (changed)
         session->commit (false);
+}
+
+// ==== Controls
+std::string PluginManager::configure (const std::string& id, bool on)
+{
+    if (! on)
+    {
+        if (configuring == id)
+            configuring.clear();
+        return {};
+    }
+    if (engine != nullptr && engine->isReplaying())
+        return "Not while a take plays";
+    if (auto problem = openWindow (id); ! problem.empty())
+        return problem;
+    windows.at (id)->watchAgain();
+    configuring = id;
+    return {};
+}
+
+void PluginManager::addMovedControls()
+{
+    if (configuring.empty())
+        return;
+    const auto& id = configuring;
+    const auto& window = *windows.at (id);
+    if (edits::filePath (session->getModel(), id, "plugin") != window.slot->ref)
+        return;
+    const auto moved = windows.at (id)->takeMoved();
+    // Many at once is a preset of the plugin's, not a hand on a knob
+    if (moved.empty() || moved.size() > 4)
+        return;
+
+    // A Target left from before would take over a new control in its slot
+    unsigned taken = 0;
+    for (const auto& c : edits::pluginControls (session->getModel(), id))
+        taken |= 1u << c.slot;
+    for (const auto& b : BindingDescription::fromModel (session->getBindings()).blocks)
+        if (b.type == "Target" && b.settings.str ("node", "") == id)
+            if (const int slot = plugincontrols::slotOf (b.settings.str ("param", "")); slot >= 0)
+                taken |= 1u << slot;
+
+    auto& hosted = static_cast<Hosted&> (*window.slot->getInstance());
+    bool added = false;
+    for (const auto index : moved)
+    {
+        PluginControl control;
+        while (control.slot < plugincontrols::count && (taken & (1u << control.slot)) != 0)
+            ++control.slot;
+        if (control.slot == plugincontrols::count)
+        {
+            configureProblem = "No more: 16 controls at most";
+            break;
+        }
+        const auto& p = hosted.parameters()[index];
+        control.id = p->getID().toStdString();
+        control.def = p->convertToNormalizedValue (p->getDefaultValue());
+        control.name = p->getName().toStdString();
+        const float value = std::clamp (p->getNormalizedValue(), 0.0f, 1.0f);
+        if (! edits::addPluginControl (session->getModelForEdit(), id, control, value))
+            continue;
+        hosted.picked[index] = value * 100.0f * 0.01f;  // as process() will see it
+        taken |= 1u << control.slot;
+        added = true;
+    }
+    if (added)
+        session->commit();
+}
+
+/** A control's parameter moved in the plugin's window (or by a preset chosen there): the block's param
+    goes along, unless a binding drives it; then the plugin gets the binding's value back. */
+void PluginManager::followControls (const std::map<std::string, PluginSlotPtr>& slots, double now)
+{
+    std::optional<std::vector<Engine::BoundParam>> bound;
+    for (const auto& [id, slot] : slots)
+    {
+        auto* hosted = static_cast<Hosted*> (slot->getInstance());
+        const unsigned used = slot->usedControls();
+        if (hosted == nullptr || used == 0 || edits::filePath (session->getModel(), id, "plugin") != slot->ref)
+            continue;
+        for (int k = 0; k < plugincontrols::count; ++k)
+        {
+            auto& c = hosted->links[k];
+            const int index = c.index.load (std::memory_order_relaxed);
+            if ((used & (1u << k)) == 0 || index < 0)
+                continue;
+            const float sent = c.sent.load (std::memory_order_relaxed);
+            if (sent != c.seen)  // on its way there from this side: plugins take a moment to answer
+            {
+                c.seen = sent;
+                c.seenAt = now;
+            }
+            if (now - c.seenAt < 150.0 || c.lost.load (std::memory_order_acquire) || c.wanted.load (std::memory_order_relaxed) != sent)
+                continue;
+            const auto& p = *hosted->parameters()[static_cast<std::size_t> (index)];
+            const float is = p.getNormalizedValue();
+            const float expected = p.convertToNormalizedValue (p.getMetadata().valueRange.snapToLegalValue (p.convertToDenormalizedValue (sent)));
+            if (std::abs (is - expected) < 0.0005f)
+                continue;
+            if (! bound)
+                bound = session->getBoundParams();
+            const std::string param = plugincontrols::paramId (k);
+            if (std::any_of (bound->begin(), bound->end(), [&, &node = id] (const auto& b) { return b.node == node && b.param == param; }))
+            {
+                c.lost.store (true, std::memory_order_release);
+                c.seenAt = now;
+                continue;
+            }
+            if (! edits::followPluginControl (session->getModelForEdit(), id, k, is))
+                continue;
+            const float value = is * 100.0f;
+            for (const auto& n : engine->getNodes())
+                if (n.id == id)
+                    n.node->setParam (k, value);
+            c.seen = value * 0.01f;
+            c.sent.store (c.seen, std::memory_order_relaxed);  // after the block's: the plugin has it already
+            followedAt = now;
+        }
+    }
+    if (followedAt > 0.0 && now - followedAt > 300.0)
+    {
+        followedAt = 0.0;
+        session->commit();
+    }
+}
+
+std::string PluginManager::controlText (const std::string& id, int slot, float value) const
+{
+    if (engine != nullptr)
+        for (const auto& n : engine->getNodes())
+            if (n.id == id)
+                if (const auto s = n.node->getPlugin(); s != nullptr && slot >= 0 && slot < plugincontrols::count)
+                    if (const auto* hosted = static_cast<const Hosted*> (s->getInstance()))
+                        if (const int index = hosted->links[slot].index.load (std::memory_order_relaxed); index >= 0)
+                        {
+                            const auto& p = *hosted->parameters()[static_cast<std::size_t> (index)];
+                            return p.convertToString (p.convertToDenormalizedValue (std::clamp (value, 0.0f, 1.0f))).toStdString();
+                        }
+    return {};
 }
 
 void PluginManager::applySettings (const std::map<std::string, PluginSlotPtr>& slots)

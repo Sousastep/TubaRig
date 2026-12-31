@@ -365,6 +365,8 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
         }
         else if (spec.kind == SettingSpec::Kind::node)
             v = yup::String (edits::spokenName (session.getModel(), v.toStdString()));
+        else if (spec.kind == SettingSpec::Kind::param)
+            v = yup::String::fromUTF8 (edits::spokenParam (session.getModel(), prop (document.get().findBlock (yup::String (id)), "node"), v.toStdString()).c_str());
         g.setStrokeColor (ink);
         if (spec.kind == SettingSpec::Kind::row)
         {
@@ -675,11 +677,8 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
                 items.push_back ({ "", "(name a ToVisuals block in Bindings)" });
             break;
         case SettingSpec::Kind::param:
-            if (const auto* entry = rigNode.isValid() ? findCatalogEntry (rigNode.getProperty (ids::type).toString().toStdString(),
-                                                                          rigNode.getProperty (ids::variant).toString().toStdString())
-                                                      : nullptr)
-                for (const auto& p : entry->params)
-                    items.push_back ({ p.id, std::string (p.id) + "  " + p.name });
+            for (const auto& p : edits::paramsOf (rigNode))
+                items.push_back ({ p.id, std::string (p.id) + "  " + p.name });
             break;
         case SettingSpec::Kind::arg:
         {

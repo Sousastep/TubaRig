@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace tubarig
@@ -64,9 +65,20 @@ public:
     /** Puts the settings of the plugins whose window is or was open into the model. */
     void captureSettings();
 
+    // ==== Controls (engine/core/PluginControls.h)
+    /** While on for a block, each parameter moved in its plugin's window becomes a control of the block.
+        Turning it on opens the window; closing that turns it off. Returns why it can't ("" = it does). */
+    std::string configure (const std::string& nodeId, bool on);
+    bool isConfiguring (const std::string& nodeId) const { return ! nodeId.empty() && configuring == nodeId; }
+    /** What went wrong while configuring, once ("" = nothing). */
+    std::string takeConfigureProblem() { return std::exchange (configureProblem, {}); }
+    /** A control's value (0..1) in the plugin's own words ("-6.0 dB"); "" if no plugin runs there. */
+    std::string controlText (const std::string& nodeId, int slot, float value) const;
+
     // ==== PluginHost
     void load (const PluginSlotPtr& slot) override;
     void restart (const PluginSlotPtr& slot) override;
+    void controlsChanged (const PluginSlotPtr& slot) override;
     void dispose (std::unique_ptr<PluginInstance> plugin) override;
 
 private:
@@ -74,15 +86,19 @@ private:
     class Window;
     struct Job
     {
+        enum class Kind { load, restart, controls };
         std::weak_ptr<PluginSlot> slot;
-        bool restart = false;
+        Kind kind = Kind::load;
     };
 
+    void addJob (const PluginSlotPtr& slot, Job::Kind kind);
     void wake();
     void runJobs();
     void loadNow (const PluginSlotPtr& slot);
     std::map<std::string, PluginSlotPtr> slotsById() const;
     bool capture (const std::string& nodeId, const PluginSlotPtr& slot);
+    void followControls (const std::map<std::string, PluginSlotPtr>& slots, double now);
+    void addMovedControls();
     void applySettings (const std::map<std::string, PluginSlotPtr>& slots);
     yup::ResultValue<yup::AudioPluginDescription> describe (const PluginRef& ref);
 
@@ -100,6 +116,8 @@ private:
     std::map<std::string, std::unique_ptr<Window>> windows;  // by node id
     std::vector<std::string> closing;  // windows whose close button was pressed
     double nextCheck = 0.0;
+    std::string configuring, configureProblem;
+    double followedAt = 0.0;  // a control was moved in a plugin's window: saved once it rests
 
     std::unique_ptr<yup::AudioPluginScanner> scanner;
     std::shared_ptr<yup::AudioPluginDatabase> database;

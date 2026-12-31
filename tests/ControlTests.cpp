@@ -7,6 +7,7 @@
 #include "engine/control/ControlSocket.h"
 #include "engine/control/Mcp.h"
 #include "engine/graph/BlockRegistry.h"
+#include "engine/graph/BoundParams.h"
 #include "engine/graph/LayoutModels.h"
 #include "engine/graph/RigEdits.h"
 
@@ -697,6 +698,34 @@ TEST (ControlEdits, SetParamValuesAndSafety)
 }
 
 // set_params: all of them in one undo step, or none; the 6 dB limit counts the rises together
+TEST (ControlEdits, APluginsControlsAreParams)
+{
+    FakeContext ctx;
+    Controller c;
+    const auto id = edits::addBlock (ctx.rigModel, "Plugin", "", 0.0f, 0.0f);
+    const auto setTo = [&] (const char* param, float v) { return call (c, ctx, "set_param", args ({ { "id", yup::String (id) }, { "param", param }, { "value", v } })); };
+    EXPECT_FALSE (setTo ("control1", 30.0f).ok);  // none picked yet
+    ASSERT_TRUE (edits::addPluginControl (ctx.rigModel, id, { 0, "7", 0.5f, "Mix" }, 0.5f));
+    const auto r = setTo ("control1", 30.0f);
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_FLOAT_EQ (paramOf (ctx.rigModel, id, "control1"), 30.0f);
+    EXPECT_FALSE (setTo ("control2", 30.0f).ok);
+
+    const auto rig = call (c, ctx, "get_rig", object());
+    ASSERT_TRUE (rig.ok) << rig.error;
+    EXPECT_TRUE (toJsonLine (rig.result).contains ("\"plugin_controls\"")) << toJsonLine (rig.result);
+    EXPECT_TRUE (toJsonLine (rig.result).contains ("Mix"));
+
+    // With the engine off too, only a control that is there is driven
+    BindingModel b;
+    ASSERT_TRUE (BindingModel::fromJsonString (yup::String (R"({"schemaVersion":4,"bindings":{"type":"Bindings","properties":{"name":"t"},"children":[
+        {"type":"Block","properties":{"id":"a","type":"Target","node":")" + id + R"(","param":"control1","node_type":"Plugin"},"children":[]},
+        {"type":"Block","properties":{"id":"b","type":"Target","node":")" + id + R"(","param":"control2","node_type":"Plugin"},"children":[]}]}})"), b).wasOk());
+    const auto bound = boundParamsOf (ctx.rigModel, b);
+    ASSERT_EQ (bound.size(), 1u);
+    EXPECT_EQ (bound[0].name, "Mix");
+}
+
 TEST (ControlEdits, SetParamsIsAllOrNothing)
 {
     FakeContext ctx;

@@ -4,6 +4,7 @@
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
+#include <optional>
 
 namespace tubarig
 {
@@ -13,37 +14,31 @@ namespace
 struct Found
 {
     std::string node;
-    const ParamSpec* spec = nullptr;
+    std::optional<ParamSpec> spec;
 };
 
 std::string text (const yup::DataTree& t, const yup::Identifier& p) { return t.getProperty (p).toString().toStdString(); }
 
-const CatalogEntry* entryOf (const yup::DataTree& node)
+std::optional<ParamSpec> findSpec (const yup::DataTree& node, const std::string& paramId, bool orRole)
 {
-    return findCatalogEntry (text (node, ids::type), text (node, ids::variant));
-}
-
-const ParamSpec* findSpec (const CatalogEntry* entry, const std::string& paramId, bool orRole)
-{
-    if (entry == nullptr)
-        return nullptr;
-    for (const auto& s : entry->params)
+    const auto params = edits::paramsOf (node);
+    for (const auto& s : params)
         if (paramId == s.id)
-            return &s;
+            return s;
     if (orRole)
-        for (const auto& s : entry->params)
+        for (const auto& s : params)
             if (paramId == s.role)
-                return &s;
-    return nullptr;
+                return s;
+    return std::nullopt;
 }
 
 /** resolveTarget() (BindingProgram.cpp) on the model instead of compiled nodes. */
 Found resolve (const RigModel& rig, const std::string& nodeId, const std::string& paramId, const std::string& type)
 {
     if (const auto node = rig.findNode (yup::String (nodeId)); node.isValid())
-        if (const auto* spec = findSpec (entryOf (node), paramId, false))
+        if (const auto spec = findSpec (node, paramId, false))
             return { nodeId, spec };
-    if (type.empty())
+    if (type.empty() || plugincontrols::slotOf (paramId) >= 0)
         return {};
 
     // The first block of that type in signal order: one no other candidate feeds
@@ -51,7 +46,7 @@ Found resolve (const RigModel& rig, const std::string& nodeId, const std::string
     const auto& tree = rig.getTree();
     for (int i = 0; i < tree.getNumChildren(); ++i)
         if (const auto node = tree.getChild (i); node.getType() == ids::Node && text (node, ids::type) == type)
-            if (const auto* spec = findSpec (entryOf (node), paramId, true))
+            if (const auto spec = findSpec (node, paramId, true))
                 candidates.push_back ({ text (node, ids::id), spec });
     for (const auto& c : candidates)
         if (std::none_of (candidates.begin(), candidates.end(), [&] (const Found& other)
@@ -78,7 +73,7 @@ std::vector<Engine::BoundParam> boundParamsOf (const RigModel& rig, const Bindin
         if (block.type != "Target")
             continue;
         const auto found = resolve (rig, block.settings.str ("node", ""), block.settings.str ("param", ""), block.settings.str ("node_type", ""));
-        if (found.spec == nullptr)
+        if (! found.spec)
             continue;
         const auto same = std::find_if (bound.begin(), bound.end(), [&] (const auto& b) { return b.node == found.node && b.param == found.spec->id; });
         if (same != bound.end())

@@ -971,9 +971,29 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 **Gotchas.**
 - The Pi needs this build (`just push-pi`, `just build-linux`) before it gets a rig with a Plugin: an older player doesn't know the block and skips it, which breaks the chain.
 - tubarig-render hears no plugins: candidates, `measure_blocks` and offline replay of such a rig differ from the live sound. In-app replay runs them, but a plugin needn't repeat itself exactly.
-- A plugin's own parameters can't be bound or set by the AI; only In / Out trim and Bypass can. No instruments, sidechain, MIDI or AUv3.
+- No instruments, sidechain, MIDI or AUv3.
 - A plugin that crashes while it runs takes TubaRig with it (YUP can run them in another process; not used).
 - Settings are read when a parameter has moved and settled, when the window closes, and before saves while it is open. A change that moves no parameter counts only at the last two.
 - Attach a plugin's editor after its window is shown (`Window::open`), or some stay blank.
 - The first YUP patch: after a fresh clone or a change in `patches/yup`, `just configure` applies it.
 - Release signing with a hardened runtime will need `com.apple.security.cs.disable-library-validation`.
+
+## Configure: a plugin's own controls in the Rig — 2026-12-31
+
+**Built.**
+- **Configure** beside a Plugin's "Open window": while it is on (or until the window closes), each control moved in the plugin's window becomes a row of the block, in the plugin's own words; the red x takes one out. Up to 16, saved with the rig (`plugin_controls` on the node, `engine/core/PluginControls.h`); adding and removing are undo steps, and choosing another plugin clears them.
+- They are ordinary params, `control1` to `control16`, 0 to 100 % of the parameter's range: Targets, takes and the AI's `set_param` use them like any other. Bindings and `get_rig` show the plugin's names.
+- It works both ways: a control moved in the plugin's window (or by a preset chosen there) moves the row, unless a Target drives it; then the plugin gets the Target's value back.
+- `patches/yup/0002`: YUP's Audio Unit host now applies parameter changes on the audio thread (it ignored them) and its window follows.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `PluginControls.*`, `ControlEdits.APluginsControlsAreParams`. By hand in a scratch copy: AUDelay (AU) picked, moved from both sides, reset, taken out, undone, kept over a restart and driven by a ControlLFO; Pro-Q 3 picked by dragging a band, and 16 rows of it scrolled. Not tried: a gamepad, the AI in the running app, controls during a replayed take, a Target on a VST3.
+
+**Try.** Open a plugin with Configure, move its mix, press Done. In Bindings: a stick through Scale (0 to 100) into a Target on it.
+
+**Gotchas.**
+- A Target's value is 0 to 100, straight across the plugin's range: a frequency may need a Curve.
+- One change per device block, not smoothed here: a plugin that doesn't smooth its own controls can step.
+- More than four parameters moving at once while configuring count as a preset and add nothing.
+- `control*` params aren't in `blockCatalog()`: ask `edits::paramsOf` for a block's params as it stands.
+- A Target on a control that was taken out turns red, and never falls back to another Plugin's. Its slot isn't given to a new control while the Target is there.
+- A new `PluginHost` must answer `controlsChanged` with `enableControls`, or the controls rest.

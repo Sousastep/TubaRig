@@ -31,8 +31,11 @@ public:
 
     std::function<void (const std::string& ref)> onChoose;  // "" = none
     std::function<void()> onOpenWindow;
+    std::function<void()> onConfigure;  // the button: on or off
+    /** Configure is on for the shown block. */
+    void setConfiguring (bool on);
 
-    static constexpr float minHeight = 150.0f;
+    static constexpr float minHeight = 240.0f;
 
     void resized() override;
     void paint (yup::Graphics& g) override;
@@ -61,10 +64,11 @@ private:
 
     PluginManager& plugins;
     SearchField search;
-    yup::TextButton openButton, rescanButton, bothButton, auButton, vst3Button;
+    yup::TextButton openButton, configureButton, rescanButton, bothButton, auButton, vst3Button;
     yup::Rectangle<float> listArea, statusArea;
     std::string current, format, message;
     std::vector<std::size_t> found;
+    bool configuring = false;
     bool noneRow = true;  // nothing typed: the first row takes the plugin out
     int marked = -1, scroll = 0, shownRevision = -1;
 };

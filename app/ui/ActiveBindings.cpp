@@ -122,7 +122,7 @@ void ActiveBindings::paint (yup::Graphics& g)
         auto r = area.removeFromTop (rowH);
         const bool moving = now - row.movedAt < holdMs;
         g.setFillColor (moving ? ink : dim);
-        g.fillFittedText (yup::String (edits::spokenName (session.getModel(), row.param.node)) + "." + row.param.param, mono, r.removeFromLeft (labelW), yup::Justification::centerLeft);
+        g.fillFittedText (yup::String (edits::spokenName (session.getModel(), row.param.node)) + "." + yup::String::fromUTF8 (edits::spokenParam (session.getModel(), row.param.node, row.param.param).c_str()), mono, r.removeFromLeft (labelW), yup::Justification::centerLeft);
         g.fillFittedText (format (row.param), mono, r.removeFromRight (valueW), yup::Justification::centerRight);
         auto bar = r.reduced (8.0f, 7.0f);
         g.setFillColor (faint);

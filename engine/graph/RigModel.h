@@ -78,7 +78,7 @@ namespace ids
 inline const yup::Identifier Rig ("Rig"), Node ("Node"), Param ("Param"), File ("File"), Cord ("Cord");
 inline const yup::Identifier name ("name"), id ("id"), type ("type"), variant ("variant"), x ("x"), y ("y"),
     value ("value"), path ("path"), from ("from"), fromPort ("fromPort"), to ("to"), toPort ("toPort"),
-    compensate ("compensate"), faded ("faded"), plugin_state ("plugin_state");
+    compensate ("compensate"), faded ("faded"), plugin_state ("plugin_state"), plugin_controls ("plugin_controls");
 } // namespace ids
 
 } // namespace tubarig

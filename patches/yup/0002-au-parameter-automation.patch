@@ -1,0 +1,83 @@
+--- a/modules/yup_audio_plugin_host/native/yup_AudioPluginInstance_AU.mm
++++ b/modules/yup_audio_plugin_host/native/yup_AudioPluginInstance_AU.mm
+@@ -390,7 +390,7 @@
+ 
+ //==============================================================================
+ 
+-class AUInstance : public AudioPluginInstance, private AudioParameter::Listener
++class AUInstance : public AudioPluginInstance, private AudioParameter::Listener, private Timer
+ {
+    public:
+     AUInstance(const AudioPluginDescription& desc,
+@@ -400,10 +400,14 @@
+     {
+         buildParameterList();
+         installPropertyListeners();
++
++        automatedParameters = std::vector<std::atomic<bool>>(auParameterIds.size());
++        startTimerHz(30);
+     }
+ 
+     ~AUInstance() override
+     {
++        stopTimer();
+         removePropertyListeners();
+         removeParameterListeners();
+         releaseResources();
+@@ -527,6 +531,7 @@
+         outputMidiBuffer.clear();
+         currentMidiOutputBuffer = &outputMidiBuffer;
+         sendMidiInputEvents(midiBuffer);
++        applyParameterChanges(context.params);
+ 
+         if (numChannels <= 0 || pluginDescription.numOutputChannels <= 0)
+         {
+@@ -1337,6 +1342,40 @@
+             *outCycleEndBeat = loopPoints.has_value() ? loopPoints->ppqEnd : 0.0;
+ 
+         return noErr;
++    }
++
++    void applyParameterChanges(const ParameterChangeBuffer& changes)
++    {
++        const auto params = getParameters();
++        const auto numParams = static_cast<int>(jmin(params.size(), automatedParameters.size()));
++
++        for (const auto& change : changes)
++        {
++            if (!isPositiveAndBelow(change.parameterIndex, numParams))
++                continue;
++
++            const auto index = static_cast<std::size_t>(change.parameterIndex);
++            AudioUnitSetParameter(audioUnit,
++                                  auParameterIds[index],
++                                  kAudioUnitScope_Global,
++                                  0,
++                                  static_cast<AudioUnitParameterValue>(params[index]->convertToDenormalizedValue(change.normalizedValue)),
++                                  static_cast<UInt32>(jmax(0, change.sampleOffset)));
++            automatedParameters[index].store(true);
++        }
++    }
++
++    // AudioUnitSetParameter tells nobody: the AU's view hears of automation from here
++    void timerCallback() override
++    {
++        for (std::size_t i = 0; i < automatedParameters.size(); ++i)
++        {
++            if (automatedParameters[i].exchange(false))
++            {
++                const auto parameter = makeAUParameter(audioUnit, auParameterIds[i]);
++                AUParameterListenerNotify(eventListener, this, &parameter);
++            }
++        }
+     }
+ 
+     void sendMidiInputEvents(const MidiBuffer& midiBuffer)
+@@ -1734,6 +1773,7 @@
+     int currentPreset = 0;
+     double renderSampleTime = 0.0;
+     std::vector<AudioUnitParameterID> auParameterIds;
++    std::vector<std::atomic<bool>> automatedParameters;
+     AudioBuffer<float> inputBuffer;
+     MidiBuffer outputMidiBuffer;
+     AudioBuffer<float>* currentInputBuffer = nullptr;

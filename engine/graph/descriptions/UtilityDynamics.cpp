@@ -111,7 +111,8 @@ void addUtility (std::vector<Block>& b)
                      { "trim_out", "Does nothing: a VFX Send has no outlet." } } });
     b.push_back ({ "Plugin", "",
                    "Runs an effect plugin installed on this Mac: Audio Unit (AUv2) or VST3. Search the list below for one and "
-                   "double-click it, then open its window for its controls. Its settings are saved with the rig. On the "
+                   "double-click it, then open its window. To bind its controls, press Configure and move them there: each becomes a "
+                   "parameter here. Its settings are saved with the rig. On the "
                    "Raspberry Pi player it does nothing: the sound passes through.",
                    "Whoever made the plugin; hosted with YUP.",
                    { { "bypass", "Turns the plugin off: you hear the sound as it came in. Echoes and reverb tails ring out." },

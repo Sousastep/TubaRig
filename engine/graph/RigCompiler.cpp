@@ -145,9 +145,18 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
         {
             node->setFiles (desc.files);
             node->setPluginState (desc.pluginState);
+            node->setPluginControls (desc.pluginControls);
             if (const auto it = state.plugins.find (desc.id); it != state.plugins.end())
                 node->adoptPlugin (it->second);
             node->prepareNode (sampleRate, maxBlock);  // after params, so smoothers start at their values; loads the files
+        }
+        else
+        {
+            // A control starts at its value at once: what it stands for is about to follow it
+            for (int p = 0; p < node->getNumParams(); ++p)
+                if (! node->isParamUsed (p))
+                    node->setParam (p, values[static_cast<std::size_t> (p)]);
+            node->setPluginControls (desc.pluginControls);
         }
 
         newNodes[desc.id] = node;

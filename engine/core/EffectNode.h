@@ -235,6 +235,15 @@ public:
     virtual void setPluginState (const std::string& state) { (void) state; }
     virtual std::shared_ptr<PluginSlot> getPlugin() const { return nullptr; }
     virtual void adoptPlugin (std::shared_ptr<PluginSlot> plugin) { (void) plugin; }
+    /** The Plugin block only, at every compile (before prepareNode() the first time): its node's
+        `plugin_controls` (PluginControls.h). */
+    virtual void setPluginControls (const std::string& controls) { (void) controls; }
+
+    /** False for a param that does nothing now (a Plugin's control without a parameter): no Target
+        finds it. Any thread but audio. */
+    virtual bool isParamUsed (int index) const { (void) index; return true; }
+    /** What to call a param: its spec's name, or that of the plugin's parameter behind it. */
+    virtual std::string paramName (int index) const { return specs[static_cast<std::size_t> (index)].name; }
 
     //==============================================================================
     /** Called once after construction (by the registry): builds the parameter table. */

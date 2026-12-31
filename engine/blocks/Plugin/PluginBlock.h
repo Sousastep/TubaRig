@@ -4,11 +4,14 @@
 #include "engine/core/EffectNode.h"
 #include "engine/core/PluginHost.h"
 
+#include <mutex>
+
 namespace tubarig
 {
 
 /** Plugin: runs one AU or VST3 effect, stereo. The plugin loads on the main thread while the block
-    passes its input through, then fades in; with no host (the Pi player) it stays that way. */
+    passes its input through, then fades in; with no host (the Pi player) it stays that way.
+    Its first params are its controls (PluginControls.h): each moves the plugin's parameter it stands for. */
 class PluginBlock final : public EffectNode
 {
 public:
@@ -27,10 +30,15 @@ public:
     void setPluginState (const std::string& s) override { state = s; }
     PluginSlotPtr getPlugin() const override { return slot; }
     void adoptPlugin (PluginSlotPtr s) override { slot = std::move (s); }
+    void setPluginControls (const std::string& text) override;
+    bool isParamUsed (int index) const override;
+    std::string paramName (int index) const override;
 
 private:
     PluginSlotPtr slot;  // set in prepare(), before the audio thread sees the block
     std::string state;
+    mutable std::mutex lock;
+    std::vector<PluginControl> controls;  // the block's first params, by slot
     ChannelBuffer wet;
     LinearSmoother mix;
 };

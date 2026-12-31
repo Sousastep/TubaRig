@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The Plugin block with a stand-in host (the real one, app/plugins, needs the app and real plugins),
 // its settings in the rig, the export for the player, and the picker's search.
+#include "engine/bindings/BindingModel.h"
 #include "engine/core/PluginHost.h"
 #include "engine/core/PluginList.h"
 #include "engine/dsp/SampleFile.h"
+#include "engine/graph/BoundParams.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigEdits.h"
 #include "engine/presets/PlayerExport.h"
@@ -30,8 +32,9 @@ const char* const doubler = "plugin:vst3|abc|Maker|Doubler|/Library/Audio/Plug-I
 class FakePlugin final : public PluginInstance
 {
 public:
-    void process (float* const* stereo, int n, const TempoContext&) noexcept override
+    void process (float* const* stereo, int n, const TempoContext&, const PluginControlValues& controls) noexcept override
     {
+        given = controls;
         for (int i = 0; i < n; ++i)
         {
             for (int ch = 0; ch < 2; ++ch)
@@ -45,6 +48,7 @@ public:
 
     float gain = 2.0f;
     int delay = 0;
+    PluginControlValues given;
 
 private:
     float line[2][256] = {};
@@ -65,6 +69,7 @@ public:
         ++loads;
     }
     void restart (const PluginSlotPtr&) override { ++restarts; }
+    void controlsChanged (const PluginSlotPtr&) override { ++controlChanges; }
     void dispose (std::unique_ptr<PluginInstance>) override { ++disposed; }
 
     PluginSlotPtr last()
@@ -84,7 +89,7 @@ public:
         slot->publish (std::move (plugin));
     }
 
-    std::atomic<int> loads { 0 }, restarts { 0 }, disposed { 0 };
+    std::atomic<int> loads { 0 }, restarts { 0 }, controlChanges { 0 }, disposed { 0 };
 
 private:
     std::mutex lock;
@@ -336,6 +341,137 @@ TEST (Plugin, ThePlayersExportHasNoFileForIt)
     ASSERT_TRUE (Performance::loadFromFile (playerexport::candidates (report.folder).at (0), back).wasOk());
     EXPECT_EQ (edits::filePath (back.rig, "p", "plugin"), doubler);
     parent.deleteRecursively();
+}
+
+TEST (PluginControls, TextRoundTrip)
+{
+    const std::vector<PluginControl> controls { { 0, "1234", 0.5f, "Band 1 Gain" }, { 3, "x", 0.0f, "Mix" } };
+    EXPECT_EQ (plugincontrols::parse (plugincontrols::toString (controls)), controls);
+    // Names with the separators in them, and lines that make no sense
+    const auto odd = plugincontrols::parse (plugincontrols::toString ({ { 1, "a", 2.0f, "A|B\nC" } }) + "\n\nnonsense\n99|b|0|Out of range\n1|c|0|Slot twice\n2|a|0|Id twice\n4||0|No id");
+    ASSERT_EQ (odd.size(), 1u);
+    EXPECT_EQ (odd[0].name, "A B C");
+    EXPECT_EQ (odd[0].def, 1.0f);
+    EXPECT_EQ (plugincontrols::slotOf ("control1"), 0);
+    EXPECT_EQ (plugincontrols::slotOf ("control16"), 15);
+    EXPECT_EQ (plugincontrols::slotOf ("control17"), -1);
+    EXPECT_EQ (plugincontrols::slotOf ("trim_in"), -1);
+}
+
+TEST (PluginControls, AddingAndRemovingAreUndoSteps)
+{
+    RigModel m;
+    ASSERT_TRUE (RigModel::fromJsonString (yup::String (rigJson (doubler)), m).wasOk());
+    const auto idsOf = [&]
+    {
+        std::string all;
+        for (const auto& s : edits::paramsOf (m, "p"))
+            all += std::string (s.id) + ":" + s.name + " ";
+        return all;
+    };
+    EXPECT_EQ (idsOf(), "trim_in:In trim trim_out:Out trim bypass:Bypass ");
+    EXPECT_TRUE (edits::addPluginControl (m, "p", { 2, "77", 0.25f, "Gain" }, 0.6f));
+    EXPECT_FALSE (edits::addPluginControl (m, "p", { 2, "78", 0.0f, "Other" }, 0.0f));  // the slot is taken
+    EXPECT_FALSE (edits::addPluginControl (m, "p", { 3, "77", 0.0f, "Again" }, 0.0f));  // the parameter has one
+    EXPECT_EQ (idsOf(), "control3:Gain trim_in:In trim trim_out:Out trim bypass:Bypass ");
+    EXPECT_FLOAT_EQ (edits::paramsOf (m, "p")[0].def, 25.0f);
+    EXPECT_EQ (edits::spokenParam (m, "p", "control3"), "Gain");
+    EXPECT_EQ (edits::spokenParam (m, "p", "trim_in"), "trim_in");
+
+    RigModel again;  // as a file
+    ASSERT_TRUE (RigModel::fromJsonString (m.toJsonString(), again).wasOk());
+    EXPECT_EQ (edits::pluginControls (again, "p"), edits::pluginControls (m, "p"));
+    const auto valueOf = [] (const RigModel& model)
+    {
+        for (const auto& n : RigDescription::fromModel (model).nodes)
+            for (const auto& [id, v] : n.params)
+                if (id == "control3")
+                    return v;
+        return -1.0f;
+    };
+    EXPECT_FLOAT_EQ (valueOf (again), 60.0f);
+
+    EXPECT_TRUE (edits::followPluginControl (m, "p", 2, 0.7f));
+    EXPECT_FLOAT_EQ (valueOf (m), 70.0f);
+    EXPECT_TRUE (edits::removePluginControl (m, "p", 2));
+    EXPECT_FALSE (edits::removePluginControl (m, "p", 2));
+    EXPECT_FALSE (edits::followPluginControl (m, "p", 2, 0.1f));
+    EXPECT_EQ (valueOf (m), -1.0f);
+    ASSERT_TRUE (m.getUndoManager().undo());
+    EXPECT_EQ (edits::spokenParam (m, "p", "control3"), "Gain");
+    EXPECT_FLOAT_EQ (valueOf (m), 70.0f);
+
+    edits::setFile (m, "p", "plugin", "plugin:au|x||Other|");  // another plugin has none of them
+    EXPECT_TRUE (edits::pluginControls (m, "p").empty());
+    EXPECT_EQ (valueOf (m), -1.0f);
+    ASSERT_TRUE (m.getUndoManager().undo());
+    EXPECT_EQ (edits::pluginControls (m, "p").size(), 1u);
+    EXPECT_FLOAT_EQ (valueOf (m), 70.0f);
+}
+
+TEST (PluginControls, ReachThePluginOnceItsHostHasFoundThem)
+{
+    FakeHost host;
+    Engine e;
+    ASSERT_EQ (e.setRigNow (rig (doubler)), "");
+    e.prepare (48000.0, block);
+    host.ready();
+    std::size_t t = 0;
+    play (e, 10, t);
+    const auto slot = host.last();
+    const auto& given = static_cast<FakePlugin*> (slot->getInstance())->given;
+    EXPECT_EQ (given.used, 0u);
+
+    auto d = rig (doubler);
+    d.nodes[1].pluginControls = plugincontrols::toString ({ { 1, "9", 0.0f, "Gain" } });
+    d.nodes[1].params = { { "control2", 40.0f } };
+    ASSERT_EQ (e.setRigNow (d), "");
+    EXPECT_EQ (host.loads, 1);  // the same plugin goes on
+    EXPECT_EQ (host.controlChanges, 1);
+    ASSERT_EQ (slot->getControls().size(), 1u);
+    play (e, 10, t);
+    EXPECT_EQ (given.used, 0u);  // not found yet
+    slot->enableControls (2u);
+    play (e, 10, t);
+    EXPECT_EQ (given.used, 2u);
+    EXPECT_FLOAT_EQ (given.value[1], 0.4f);
+
+    // The slot stands for another parameter: it rests until that is found
+    d.nodes[1].pluginControls = plugincontrols::toString ({ { 1, "10", 0.0f, "Mix" } });
+    ASSERT_EQ (e.setRigNow (d), "");
+    play (e, 10, t);
+    EXPECT_EQ (given.used, 0u);
+    EXPECT_EQ (host.controlChanges, 2);
+}
+
+TEST (PluginControls, ATargetMovesAControlButNoOtherPluginsControl)
+{
+    FakeHost host;
+    Engine e;
+    auto d = rig (doubler);
+    auto second = d.nodes[1];
+    second.id = "q";
+    second.pluginControls = plugincontrols::toString ({ { 0, "1", 0.0f, "Its own" } });
+    d.nodes.push_back (second);
+    d.nodes[1].pluginControls = plugincontrols::toString ({ { 0, "9", 0.0f, "Gain" } });
+    d.nodes[1].params = { { "control1", 40.0f } };
+    ASSERT_EQ (e.setRigNow (d), "");
+
+    BindingModel b;
+    ASSERT_TRUE (BindingModel::fromJsonString (R"({"schemaVersion":4,"bindings":{"type":"Bindings","properties":{"name":"t"},"children":[
+        {"type":"Block","properties":{"id":"target1","type":"Target","node":"p","param":"control1","node_type":"Plugin"},"children":[]}]}})", b).wasOk());
+    e.setBindings (BindingDescription::fromModel (b));
+    e.prepare (48000.0, block);
+    std::size_t t = 0;
+    ASSERT_TRUE (waitFor ([&] { play (e, 2, t); return e.getBoundParams().size() == 1; }));
+    EXPECT_EQ (e.getBoundParams()[0].node, "p");
+    EXPECT_EQ (e.getBoundParams()[0].name, "Gain");
+
+    // Without the control, the Target finds nothing, though the other Plugin has a control1
+    d.nodes[1].pluginControls.clear();
+    ASSERT_EQ (e.setRigNow (d), "");
+    EXPECT_TRUE (e.getBoundParams().empty());
+    EXPECT_EQ (e.getUnresolvedTargets().size(), 1u);
 }
 
 TEST (PluginList, Search)

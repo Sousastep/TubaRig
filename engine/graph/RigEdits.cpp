@@ -53,6 +53,11 @@ const std::vector<CatalogEntry>& blockCatalog()
                                                     [] (const ParamSpec& p) { return std::strcmp (p.id, "trim_out") == 0; }),
                                     entry.params.end());
 
+            // A Plugin's controls are there once picked (edits::paramsOf)
+            entry.params.erase (std::remove_if (entry.params.begin(), entry.params.end(),
+                                                [] (const ParamSpec& p) { return plugincontrols::slotOf (p.id) >= 0; }),
+                                entry.params.end());
+
             // A block whose own toggle replaces bypass (Metronome's Active) doesn't show it
             if (! info.hasBypass)
             {
@@ -681,16 +686,131 @@ void setParams (RigModel& model, const std::vector<ParamValue>& values, const st
             writeCompensation (model, all[static_cast<std::size_t> (index)], on);
 }
 
+namespace
+{
+yup::DataTree paramOf (const yup::DataTree& node, const char* param)
+{
+    return node.findChild ([param] (const yup::DataTree& c) { return c.getType() == ids::Param && c.getProperty (ids::id).toString() == yup::String (param); });
+}
+
+/** Takes out the saved values of controls the block no longer has. */
+void dropUnusedControls (RigModel& model, yup::DataTree& node)
+{
+    const auto controls = plugincontrols::parse (str (node, ids::plugin_controls));
+    for (int slot = 0; slot < plugincontrols::count; ++slot)
+        if (std::none_of (controls.begin(), controls.end(), [slot] (const auto& c) { return c.slot == slot; }))
+            if (const auto saved = paramOf (node, plugincontrols::paramId (slot)); saved.isValid())
+            {
+                auto change = node.beginTransaction (&model.getUndoManager());
+                change.removeChild (saved);
+            }
+}
+
+/** `text`, kept for good: ParamSpec holds plain pointers. Main thread. */
+const char* kept (const std::string& text)
+{
+    static std::set<std::string> all;
+    return all.insert (text).first->c_str();
+}
+} // namespace
+
+std::vector<PluginControl> pluginControls (const RigModel& model, const std::string& id)
+{
+    const auto node = model.findNode (yup::String (id));
+    return node.isValid() ? plugincontrols::parse (str (node, ids::plugin_controls)) : std::vector<PluginControl>();
+}
+
+bool addPluginControl (RigModel& model, const std::string& id, const PluginControl& control, float value)
+{
+    auto node = model.findNode (yup::String (id));
+    auto controls = pluginControls (model, id);
+    if (! node.isValid() || control.slot < 0 || control.slot >= plugincontrols::count || control.id.empty()
+        || std::any_of (controls.begin(), controls.end(), [&] (const auto& c) { return c.slot == control.slot || c.id == control.id; }))
+        return false;
+    controls.push_back (control);
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Add plugin control");
+    {
+        auto change = node.beginTransaction (&model.getUndoManager());
+        change.setProperty (ids::plugin_controls, yup::String::fromUTF8 (plugincontrols::toString (controls).c_str()));
+    }
+    model.setParam (yup::String (id), plugincontrols::paramId (control.slot), std::clamp (value, 0.0f, 1.0f) * 100.0f);
+    return true;
+}
+
+bool removePluginControl (RigModel& model, const std::string& id, int slot)
+{
+    auto node = model.findNode (yup::String (id));
+    auto controls = pluginControls (model, id);
+    if (std::erase_if (controls, [slot] (const auto& c) { return c.slot == slot; }) == 0)
+        return false;
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Remove plugin control");
+    {
+        auto change = node.beginTransaction (&model.getUndoManager());
+        change.setProperty (ids::plugin_controls, yup::String::fromUTF8 (plugincontrols::toString (controls).c_str()));
+    }
+    dropUnusedControls (model, node);
+    return true;
+}
+
+bool followPluginControl (RigModel& model, const std::string& id, int slot, float value)
+{
+    const auto node = model.findNode (yup::String (id));
+    auto saved = node.isValid() ? paramOf (node, plugincontrols::paramId (slot)) : yup::DataTree();
+    if (! saved.isValid())
+        return false;
+    auto change = saved.beginTransaction();  // not an undo step
+    change.setProperty (ids::value, static_cast<double> (std::clamp (value, 0.0f, 1.0f) * 100.0f));
+    return true;
+}
+
+std::vector<ParamSpec> paramsOf (const yup::DataTree& node)
+{
+    const auto* entry = node.isValid() ? findCatalogEntry (str (node, ids::type), str (node, ids::variant)) : nullptr;
+    if (entry == nullptr)
+        return {};
+    std::vector<ParamSpec> params;
+    if (const auto controls = plugincontrols::parse (str (node, ids::plugin_controls)); ! controls.empty() && entry->type == "Plugin")
+    {
+        static const auto all = BlockRegistry::getInstance().create ("Plugin", "")->getParamSpecs();
+        for (const auto& c : controls)
+        {
+            auto spec = all[static_cast<std::size_t> (c.slot)];
+            if (! c.name.empty())
+                spec.name = kept (c.name);
+            spec.def = c.def * 100.0f;
+            params.push_back (spec);
+        }
+    }
+    params.insert (params.end(), entry->params.begin(), entry->params.end());
+    return params;
+}
+
+std::vector<ParamSpec> paramsOf (const RigModel& model, const std::string& id) { return paramsOf (model.findNode (yup::String (id))); }
+
+std::string spokenParam (const RigModel& model, const std::string& id, const std::string& param)
+{
+    if (const int slot = plugincontrols::slotOf (param); slot >= 0)
+        for (const auto& c : pluginControls (model, id))
+            if (c.slot == slot && ! c.name.empty())
+                return c.name;
+    return param;
+}
+
 void setFile (RigModel& model, const std::string& id, const std::string& slot, const std::string& path)
 {
     auto node = model.findNode (yup::String (id));
     if (! node.isValid())
         return;
     yup::UndoManager::ScopedTransaction t (model.getUndoManager(), PluginRef::isPlugin (path) ? "Change plugin" : "Change sample");
-    if (node.getProperty (ids::plugin_state).toString().isNotEmpty() && filePath (model, id, slot) != path)
+    if (filePath (model, id, slot) != path)  // another plugin's settings and controls mean nothing to this one
     {
-        auto change = node.beginTransaction (&model.getUndoManager());
-        change.setProperty (ids::plugin_state, yup::String());  // another plugin's settings mean nothing to this one
+        for (const auto& property : { ids::plugin_state, ids::plugin_controls })
+            if (node.getProperty (property).toString().isNotEmpty())
+            {
+                auto change = node.beginTransaction (&model.getUndoManager());
+                change.setProperty (property, yup::String());
+            }
+        dropUnusedControls (model, node);
     }
     model.setFile (yup::String (id), yup::String (slot), yup::String (path));
 }

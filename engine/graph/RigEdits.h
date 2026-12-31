@@ -2,6 +2,7 @@
 #pragma once
 
 #include "engine/core/EffectNode.h"
+#include "engine/core/PluginControls.h"
 #include "engine/graph/RigModel.h"
 
 #include <string>
@@ -140,6 +141,20 @@ void setFile (RigModel& model, const std::string& id, const std::string& slot, c
     follow the plugin's window, which has its own undo. Returns whether they changed. */
 std::string pluginState (const RigModel& model, const std::string& id);
 bool setPluginState (RigModel& model, const std::string& id, const std::string& state);
+
+/** A Plugin block's controls (PluginControls.h). Adding one (in a free slot, for a parameter that has
+    none; `value` 0..1 is where it stands) and removing one are undo steps. */
+std::vector<PluginControl> pluginControls (const RigModel& model, const std::string& id);
+bool addPluginControl (RigModel& model, const std::string& id, const PluginControl& control, float value);
+bool removePluginControl (RigModel& model, const std::string& id, int slot);
+/** A control's parameter was moved in the plugin's own window (0..1): not an undo step, as setPluginState. */
+bool followPluginControl (RigModel& model, const std::string& id, int slot, float value);
+
+/** A block's params as it stands: its catalog entry's, after a Plugin's controls under their own names. Main thread. */
+std::vector<ParamSpec> paramsOf (const yup::DataTree& node);
+std::vector<ParamSpec> paramsOf (const RigModel& model, const std::string& id);
+/** A param as texts name it: its id, or the name of a Plugin's control. */
+std::string spokenParam (const RigModel& model, const std::string& id, const std::string& param);
 
 /** The path a block's file slot has in the model (its default if the model names none). */
 std::string filePath (const RigModel& model, const std::string& id, const std::string& slot);

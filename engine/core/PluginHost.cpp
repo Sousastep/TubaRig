@@ -75,6 +75,27 @@ void PluginSlot::setState (std::string s)
     state = std::move (s);
 }
 
+bool PluginSlot::setControls (std::vector<PluginControl> now)
+{
+    const std::lock_guard<std::mutex> guard (lock);
+    if (now == controls)
+        return false;
+    unsigned same = 0;
+    for (const auto& c : now)
+        for (const auto& old : controls)
+            if (old.slot == c.slot && old.id == c.id)
+                same |= 1u << c.slot;
+    usable.fetch_and (same, std::memory_order_acq_rel);
+    controls = std::move (now);
+    return true;
+}
+
+std::vector<PluginControl> PluginSlot::getControls() const
+{
+    const std::lock_guard<std::mutex> guard (lock);
+    return controls;
+}
+
 std::string PluginSlot::getError() const
 {
     const std::lock_guard<std::mutex> guard (lock);

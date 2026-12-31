@@ -366,6 +366,8 @@ std::string summary (const yup::DataTree& block, const RigModel* rig)
             continue;
         if (spec.kind == SettingSpec::Kind::node && rig != nullptr)
             v = edits::spokenName (*rig, v);
+        if (spec.kind == SettingSpec::Kind::param && rig != nullptr)
+            v = edits::spokenParam (*rig, str (block, "node"), v);
         s += (s.empty() || spec.kind == SettingSpec::Kind::param ? (s.empty() ? "" : ".") : " ") + v;
     }
     return s;

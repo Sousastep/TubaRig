@@ -114,9 +114,81 @@ void Inspector::show (const std::string& blockId)
         repaint();
     }
     shownRevision = session.getRevision();
+    refreshControls();
     refreshBound();
     refreshReadout();
     placePicker();
+}
+
+void Inspector::refreshControls()
+{
+    auto now = isPlugin() ? edits::paramsOf (model(), id) : std::vector<ParamSpec>();
+    const auto same = [] (const ParamSpec& a, const ParamSpec& b) { return a.id == b.id && a.name == b.name && a.def == b.def; };  // the names are kept for good
+    if (! std::equal (now.begin(), now.end(), pluginSpecs.begin(), pluginSpecs.end(), same))
+    {
+        valueEditor.close();
+        dragRow = -1;
+        hoverRow = -1;
+        pluginSpecs = std::move (now);
+        laidOut = nullptr;
+        scroll = std::clamp (scroll, 0.0f, maxScroll());
+        repaint();
+    }
+    std::vector<yup::String> texts;
+    if (plugins != nullptr && preview == nullptr)
+        for (const auto& spec : pluginSpecs)
+            if (const int slot = plugincontrols::slotOf (spec.id); slot >= 0)
+            {
+                const auto live = bound.find (spec.id);
+                const float v = live != bound.end() ? live->second : valueOf (spec);
+                texts.push_back (yup::String::fromUTF8 (plugins->controlText (id, slot, v * 0.01f).c_str()));
+            }
+    if (texts != controlTexts)
+    {
+        controlTexts = std::move (texts);
+        repaint();
+    }
+    if (picker != nullptr)
+    {
+        const bool configuring = preview == nullptr && plugins->isConfiguring (id);
+        picker->setConfiguring (configuring);
+        if (const auto problem = plugins->takeConfigureProblem(); ! problem.empty())
+            picker->say (problem);
+    }
+}
+
+yup::String Inspector::textOf (const ParamSpec& spec, float v) const
+{
+    // The controls are the first rows
+    if (! pluginSpecs.empty() && plugincontrols::slotOf (spec.id) >= 0)
+        for (std::size_t i = 0; i < std::min (pluginSpecs.size(), controlTexts.size()); ++i)
+            if (pluginSpecs[i].id == spec.id && controlTexts[i].isNotEmpty())
+                return controlTexts[i];
+    return format (spec, v);
+}
+
+yup::Rectangle<float> Inspector::barOf (int row) const
+{
+    // The bar keeps its height, centred in a row a wrapped name made taller
+    const auto r = rowBounds (row);
+    const float removeWidth = removeArea (row).isEmpty() ? 0.0f : rowHeight - 2.0f;
+    return { labelWidth, r.getCenterY() - (rowHeight - 6.0f) * 0.5f, getWidth() - labelWidth - 10.0f - removeWidth, rowHeight - 6.0f };
+}
+
+yup::Rectangle<float> Inspector::removeArea (int row) const
+{
+    if (plugins == nullptr || preview != nullptr || row < 0 || row >= static_cast<int> (pluginSpecs.size())
+        || plugincontrols::slotOf (pluginSpecs[static_cast<std::size_t> (row)].id) < 0 || ! plugins->isConfiguring (id))
+        return {};
+    const auto r = rowBounds (row);
+    return { getWidth() - 10.0f - (rowHeight - 6.0f), r.getCenterY() - (rowHeight - 6.0f) * 0.5f, rowHeight - 6.0f, rowHeight - 6.0f };
+}
+
+float Inspector::maxScroll() const
+{
+    // A Plugin's list comes after the rows, never smaller than it needs
+    const float list = picker != nullptr && preview == nullptr && isPlugin() ? 4.0f + PluginPicker::minHeight : 0.0f;
+    return std::max (0.0f, contentHeight() + list - (listBottom() - headerHeight));
 }
 
 void Inspector::setPlugins (PluginManager& p)
@@ -125,6 +197,13 @@ void Inspector::setPlugins (PluginManager& p)
     picker = std::make_unique<PluginPicker> (p);
     addChildComponent (*picker);
     picker->onOpenWindow = [this] { openPluginWindow(); };
+    picker->onConfigure = [this]
+    {
+        if (preview == nullptr)
+            picker->say (plugins->configure (id, ! plugins->isConfiguring (id)));
+        refreshControls();
+        repaint();
+    };
     picker->onChoose = [this] (const std::string& ref)
     {
         if (isPlugin() && preview == nullptr && ref != edits::filePath (model(), id, "plugin"))
@@ -148,14 +227,14 @@ void Inspector::placePicker()
 {
     if (picker == nullptr)
         return;
-    const bool wanted = preview == nullptr && paletteEntry == nullptr && isPlugin();
+    // From the last row to the help, however tall that is now; with many controls, scroll down to it
+    const float top = headerHeight + rowTops().back() + 4.0f - scroll;
+    const float bottom = helpTop (hoverHelp(), labelFont());
+    const bool wanted = preview == nullptr && paletteEntry == nullptr && isPlugin() && bottom - top >= 70.0f;
     if (picker->isVisible() != wanted)
         picker->setVisible (wanted);
     if (! wanted)
         return;
-    // From the last row to the help, however tall that is now
-    const float top = headerHeight + rowTops().back() + 4.0f;
-    const float bottom = std::max (top + PluginPicker::minHeight, helpTop (hoverHelp(), labelFont()));
     if (const yup::Rectangle<float> area { 1.0f, top, getWidth() - 1.0f, bottom - top }; picker->getBounds() != area)
         picker->setBounds (area);
     picker->show (edits::filePath (model(), id, "plugin"));
@@ -175,7 +254,7 @@ void Inspector::showParam (const std::string& paramId)
     if (view > 0.0f && (t[row] < scroll || t[row + 1] > scroll + view))
     {
         valueEditor.close();  // its row scrolls away
-        scroll = std::clamp ((t[row] + t[row + 1] - view) * 0.5f, 0.0f, std::max (0.0f, t.back() - view));
+        scroll = std::clamp ((t[row] + t[row + 1] - view) * 0.5f, 0.0f, maxScroll());
     }
     markedParam = paramId;
     markedSince = yup::Time::getMillisecondCounterHiRes();
@@ -357,6 +436,8 @@ const CatalogEntry* Inspector::entry() const
 const std::vector<ParamSpec>* Inspector::specs() const
 {
     const auto* e = entry();
+    if (e != nullptr && ! pluginSpecs.empty() && isPlugin())
+        return &pluginSpecs;
     return e != nullptr ? &e->params : nullptr;
 }
 
@@ -531,22 +612,6 @@ void Inspector::paint (yup::Graphics& g)
         return;
     }
 
-    const auto node = model().findNode (yup::String (id));
-    const auto blockName = edits::nameOf (model(), id);
-    auto titleArea = yup::Rectangle<float> (10.0f, 4.0f, getWidth() - 20.0f, 18.0f);
-    if (hoverHeader && preview == nullptr)
-    {
-        const yup::String hint (blockName.empty() ? "click to name" : "click to rename");
-        g.setFillColor (dim);
-        text::fillLine (g, hint, font, titleArea.removeFromRight (text::width (hint, font) + 2.0f), yup::Justification::centerRight);
-        titleArea.removeFromRight (6.0f);
-        g.setFillColor (ink);
-    }
-    text::fillLine (g, yup::String (blockName.empty() ? id : blockName), font.withHeight (12.0f), titleArea, yup::Justification::centerLeft);
-    g.setFillColor (dim);
-    text::fillLine (g, yup::String (prop (node, ids::type) + " " + prop (node, ids::variant) + (blockName.empty() ? std::string() : "  (" + id + ")")), font,
-                    { 10.0f, 22.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
-
     for (std::size_t i = 0; i < s->size(); ++i)
     {
         const auto r = rowBounds (static_cast<int> (i));
@@ -565,8 +630,13 @@ void Inspector::paint (yup::Graphics& g)
             g.fillEllipse (8.0f, r.getCenterY() - 2.5f, 5.0f, 5.0f);
         g.fillFittedText (yup::String (spec.name), font, { labelX, r.getY(), labelWidth - labelX - 2.0f, r.getHeight() }, yup::Justification::centerLeft);
 
-        // The bar keeps its height, centred in a row a wrapped name made taller
-        auto bar = yup::Rectangle<float> (labelWidth, r.getCenterY() - (rowHeight - 6.0f) * 0.5f, getWidth() - labelWidth - 10.0f, rowHeight - 6.0f);
+        auto bar = barOf (static_cast<int> (i));
+        if (const auto x = removeArea (static_cast<int> (i)); ! x.isEmpty())
+        {
+            g.setStrokeColor (theme::colors.red);
+            g.strokeLine (x.getX() + 3.0f, x.getY() + 3.0f, x.getRight() - 3.0f, x.getBottom() - 3.0f);
+            g.strokeLine (x.getRight() - 3.0f, x.getY() + 3.0f, x.getX() + 3.0f, x.getBottom() - 3.0f);
+        }
         if (spec.taper == Taper::toggle)
             bar = bar.withWidth (rowHeight - 6.0f);
         if (const auto kind = deviceMenuOf (spec); kind != DeviceMenu::none)
@@ -606,7 +676,7 @@ void Inspector::paint (yup::Graphics& g)
             g.setStrokeColor (ink);
             g.strokeLine (bar.getX() + bar.getWidth() * t, bar.getY(), bar.getX() + bar.getWidth() * t, bar.getBottom());
             g.setFillColor (isBound || static_cast<int> (i) == dragRow ? ink : (std::abs (v - spec.def) > 1.0e-6f ? ink : dim));
-            g.fillFittedText (format (spec, v), font, bar.reduced (4.0f, 0.0f), yup::Justification::centerRight);
+            text::fillLine (g, textOf (spec, v), font, bar.reduced (4.0f, 0.0f), yup::Justification::centerRight);
         }
         if (isBound)
         {
@@ -670,6 +740,25 @@ void Inspector::paint (yup::Graphics& g)
         text::fillLine (g, value, font, r.withTrimmedLeft (labelWidth - 10.0f), yup::Justification::centerLeft);
     }
 
+    // The header last: rows scroll under it
+    g.setFillColor (surface);
+    g.fillRect (1.0f, 0.0f, getWidth() - 1.0f, headerHeight);
+    g.setFillColor (ink);
+    const auto node = model().findNode (yup::String (id));
+    const auto blockName = edits::nameOf (model(), id);
+    auto titleArea = yup::Rectangle<float> (10.0f, 4.0f, getWidth() - 20.0f, 18.0f);
+    if (hoverHeader && preview == nullptr)
+    {
+        const yup::String hint (blockName.empty() ? "click to name" : "click to rename");
+        g.setFillColor (dim);
+        text::fillLine (g, hint, font, titleArea.removeFromRight (text::width (hint, font) + 2.0f), yup::Justification::centerRight);
+        titleArea.removeFromRight (6.0f);
+        g.setFillColor (ink);
+    }
+    text::fillLine (g, yup::String (blockName.empty() ? id : blockName), font.withHeight (12.0f), titleArea, yup::Justification::centerLeft);
+    g.setFillColor (dim);
+    text::fillLine (g, yup::String (prop (node, ids::type) + " " + prop (node, ids::variant) + (blockName.empty() ? std::string() : "  (" + id + ")")), font,
+                    { 10.0f, 22.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
     paintHelp (g, font);
 }
 
@@ -753,6 +842,8 @@ HelpText Inspector::hoverHelp() const
         help.title = spec.name;
         if (spec.taper != Taper::toggle && spec.choices == nullptr && ! isDeviceMenu (spec) && ! isBound (spec))
             help.detail = format (spec, spec.min) + " to " + format (spec, spec.max) + ", default " + format (spec, spec.def);
+        if (plugincontrols::slotOf (spec.id) >= 0)
+            help.detail = "Now " + textOf (spec, valueOf (spec)) + ". " + help.detail;
         if (isBound (spec))
             help.detail = "Driven by a binding (edit the binding to change it)";
         help.body = yup::String (spec.description);
@@ -855,6 +946,18 @@ void Inspector::mouseDown (const yup::MouseEvent& e)
         return;
     }
     const auto& spec = (*s)[static_cast<std::size_t> (dragRow)];
+    if (removeArea (dragRow).contains (e.getPosition()))
+    {
+        dragRow = -1;
+        if (edits::removePluginControl (session.getModelForEdit(), id, plugincontrols::slotOf (spec.id)))
+        {
+            session.commit();
+            refreshControls();
+            if (onCommitted)
+                onCommitted();
+        }
+        return;
+    }
     if (e.isRightButtonDown() || e.getModifiers().isControlDown())
     {
         const int row = dragRow;
@@ -905,7 +1008,7 @@ void Inspector::mouseDrag (const yup::MouseEvent& e)
     const auto& spec = (*s)[static_cast<std::size_t> (dragRow)];
     if (isBound (spec))
         return;  // became bound mid-drag: mouse-up commits what was done
-    const float width = std::max (40.0f, getWidth() - labelWidth - 10.0f);
+    const float width = std::max (40.0f, barOf (dragRow).getWidth());
     const float scale = e.getModifiers().isShiftDown() ? 0.1f : 1.0f;
     const float v = fromNorm (spec, dragStartNorm + (e.getPosition().getX() - dragStartX) / width * scale);
     if (std::abs (v - valueOf (spec)) > 0.0f)
@@ -972,10 +1075,9 @@ void Inspector::openValueEditor (int row)
 
 bool Inspector::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wheel)
 {
-    if (picker != nullptr && picker->isVisible())
-        return true;  // the list scrolls, not the few rows above it
     valueEditor.close();  // its row scrolls away
-    scroll = std::clamp (scroll - wheel.getDeltaY() * 20.0f, 0.0f, std::max (0.0f, contentHeight() - (listBottom() - headerHeight)));
+    scroll = std::clamp (scroll - wheel.getDeltaY() * 20.0f, 0.0f, maxScroll());
+    placePicker();
     setHover (rowAt (e.getPosition()), hoverHeader);  // the row now under the pointer
     repaint();
     return true;

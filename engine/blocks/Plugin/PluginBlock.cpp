@@ -15,6 +15,11 @@ BlockInfo PluginBlock::info() const
     i.inputs = { { "in" } };
     i.outputs = { { "out", 2 } };
     i.files = { { fileSlot, "Plugin", "" } };
+    static constexpr const char* help = "A control of the plugin, picked with Configure: moves its parameter, 0 to 100 % of its range.";
+    static constexpr const char* names[plugincontrols::count] = { "Control 1", "Control 2", "Control 3", "Control 4", "Control 5", "Control 6", "Control 7", "Control 8",
+                                                                  "Control 9", "Control 10", "Control 11", "Control 12", "Control 13", "Control 14", "Control 15", "Control 16" };
+    for (int k = 0; k < plugincontrols::count; ++k)
+        i.params.push_back ({ plugincontrols::paramId (k), names[k], 0.0f, 100.0f, 0.0f, Taper::linear, "%", SmoothMode::linear, 0.0f, "", nullptr, help });
     i.tailPolicy = TailPolicy::ringOut;
     i.latencyMeasurable = false;
     return i;
@@ -36,11 +41,14 @@ void PluginBlock::prepare (double sampleRate, int maxBlockSize)
     }
     else if (same)
     {
+        if (slot->setControls (controls))
+            host->controlsChanged (slot);
         host->restart (slot);
     }
     else
     {
         slot = std::make_shared<PluginSlot> (*host, ref, state, sampleRate, maxBlockSize);
+        slot->setControls (controls);
         host->load (slot);
     }
 }
@@ -59,7 +67,11 @@ void PluginBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
     {
         for (int ch = 0; ch < 2; ++ch)
             std::memcpy (wet.channel (ch), in.channel (ch), bytes);
-        plugin->process (wet.channels(), n, *control.tempo);
+        PluginControlValues values;
+        values.used = slot->usedControls();
+        for (int k = 0; k < plugincontrols::count; ++k)
+            values.value[k] = getParam (k) * 0.01f;
+        plugin->process (wet.channels(), n, *control.tempo, values);
         mix.setTarget (1.0f);
         for (int i = 0; i < n; ++i)
         {
@@ -77,6 +89,31 @@ void PluginBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
         mix.reset (0.0f);
     }
     slot->leave();
+}
+
+void PluginBlock::setPluginControls (const std::string& text)
+{
+    auto now = plugincontrols::parse (text);
+    if (slot != nullptr && slot->setControls (now))
+        if (auto* host = PluginHost::current())
+            host->controlsChanged (slot);
+    const std::lock_guard<std::mutex> guard (lock);
+    controls = std::move (now);
+}
+
+bool PluginBlock::isParamUsed (int index) const
+{
+    const std::lock_guard<std::mutex> guard (lock);
+    return index >= plugincontrols::count || std::any_of (controls.begin(), controls.end(), [index] (const auto& c) { return c.slot == index; });
+}
+
+std::string PluginBlock::paramName (int index) const
+{
+    const std::lock_guard<std::mutex> guard (lock);
+    for (const auto& c : controls)
+        if (c.slot == index && ! c.name.empty())
+            return c.name;
+    return EffectNode::paramName (index);
 }
 
 bool PluginBlock::isFileMissing (int) const noexcept

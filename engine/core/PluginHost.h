@@ -4,6 +4,7 @@
 // a Plugin block passes its input through.
 #pragma once
 
+#include "engine/core/PluginControls.h"
 #include "engine/core/Tempo.h"
 
 #include <atomic>
@@ -11,6 +12,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace tubarig
 {
@@ -33,7 +35,7 @@ class PluginInstance
 public:
     virtual ~PluginInstance() = default;
     /** Audio thread: stereo, in place, at most the prepared block size. */
-    virtual void process (float* const* stereo, int numSamples, const TempoContext& tempo) noexcept = 0;
+    virtual void process (float* const* stereo, int numSamples, const TempoContext& tempo, const PluginControlValues& controls) noexcept = 0;
 };
 
 class PluginHost;
@@ -58,6 +60,11 @@ public:
     std::string getState() const;
     void setState (std::string state);
 
+    /** Which of the plugin's parameters the block's controls move. Any thread but audio. A changed one
+        rests until the host has found its parameter (enableControls). True if any changed. */
+    bool setControls (std::vector<PluginControl> controls);
+    std::vector<PluginControl> getControls() const;
+
     Status getStatus() const noexcept { return status.load (std::memory_order_acquire); }
     std::string getError() const;
     int getLatency() const noexcept { return latency.load (std::memory_order_relaxed); }
@@ -70,10 +77,13 @@ public:
         return active.load (std::memory_order_seq_cst);
     }
     void leave() noexcept { inUse.store (false, std::memory_order_seq_cst); }
+    /** A bit for each control slot in use. */
+    unsigned usedControls() const noexcept { return usable.load (std::memory_order_acquire); }
 
     // ==== The host, main thread
     static constexpr int maxLatency = 65536;
     void setLatency (int samples) noexcept;
+    void enableControls (unsigned slots) noexcept { usable.store (slots, std::memory_order_release); }
     /** The plugin is prepared: the audio thread may run it. */
     void publish (std::unique_ptr<PluginInstance> plugin);
     void fail (std::string error);
@@ -91,6 +101,8 @@ private:
     std::atomic<Status> status { Status::loading };
     mutable std::mutex lock;
     std::string state, error;
+    std::vector<PluginControl> controls;
+    std::atomic<unsigned> usable { 0 };
 };
 
 using PluginSlotPtr = std::shared_ptr<PluginSlot>;
@@ -105,6 +117,8 @@ public:
     virtual void load (const PluginSlotPtr& slot) = 0;
     /** The rig starts fresh (power on, Rec): the plugin forgets its tails, keeping its settings. */
     virtual void restart (const PluginSlotPtr& slot) = 0;
+    /** The slot has other controls (setControls): find their parameters, then enableControls(). */
+    virtual void controlsChanged (const PluginSlotPtr& slot) = 0;
     /** A slot is gone: destroy its plugin on the main thread. */
     virtual void dispose (std::unique_ptr<PluginInstance> plugin) = 0;
 
