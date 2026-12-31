@@ -20,7 +20,7 @@
 namespace tubarig
 {
 
-/** Runs the Plugin blocks' plugins (AUv2 and VST3 effects), lists what is installed, and shows the
+/** Runs the Plugin blocks' plugins (AUv2 and VST3 effects and instruments), lists what is installed, and shows the
     plugins' windows. Main thread, but for the PluginHost calls.
 
     Plugins are made, prepared and destroyed on the main thread, one after the other. Their

@@ -19,6 +19,7 @@ struct PluginEntry
 {
     PluginRef ref;
     std::string category;  // as the plugin says it: "Fx|Reverb"
+    bool instrument = false;
 };
 
 namespace pluginlist
@@ -42,8 +43,8 @@ inline void sort (std::vector<PluginEntry>& list)
                 list.end());
 }
 
-/** The entries (indices) that have every word typed somewhere in their name, maker, category or
-    format, those with a word at the start of their name first. format "": both. */
+/** The entries (indices) that have every word typed somewhere in their name, maker, category,
+    kind ("instrument", "effect") or format, those with a word at the start of their name first. format "": both. */
 inline std::vector<std::size_t> search (const std::vector<PluginEntry>& list, const std::string& typed, const std::string& format)
 {
     std::vector<std::string> words;
@@ -58,7 +59,7 @@ inline std::vector<std::size_t> search (const std::vector<PluginEntry>& list, co
         if (! format.empty() && e.ref.format != format)
             continue;
         const auto name = lower (e.ref.name);
-        const auto text = name + " " + lower (e.ref.vendor + " " + e.category + " " + formatName (e.ref.format));
+        const auto text = name + " " + lower (e.ref.vendor + " " + e.category + (e.instrument ? " instrument " : " effect ") + formatName (e.ref.format));
         if (! std::all_of (words.begin(), words.end(), [&] (const auto& w) { return text.find (w) != std::string::npos; }))
             continue;
         const bool atStart = std::any_of (words.begin(), words.end(), [&] (const auto& w) { return name.rfind (w, 0) == 0; });

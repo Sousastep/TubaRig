@@ -223,9 +223,9 @@ void PluginPicker::paint (yup::Graphics& g)
         {
             // The name gets what it needs; the maker what is left
             const yup::String name (yup::String::fromUTF8 (e->ref.name.c_str()));
-            const yup::String form (pluginlist::formatName (e->ref.format));
+            const yup::String form (std::string (e->instrument ? "instrument " : "") + pluginlist::formatName (e->ref.format));
             g.setFillColor (c.dim);
-            text::fillLine (g, form, font, r.removeFromRight (text::width ("VST3", font) + 2.0f), yup::Justification::centerRight);
+            text::fillLine (g, form, font, r.removeFromRight (std::max (text::width (form, font), text::width ("VST3", font)) + 2.0f), yup::Justification::centerRight);
             r.removeFromRight (6.0f);
             const auto nameArea = r.removeFromLeft (std::min (r.getWidth(), text::width (name, font) + 4.0f));
             const auto maker = yup::String::fromUTF8 (e->ref.vendor.c_str());

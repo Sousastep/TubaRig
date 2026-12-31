@@ -32,8 +32,10 @@ const char* const doubler = "plugin:vst3|abc|Maker|Doubler|/Library/Audio/Plug-I
 class FakePlugin final : public PluginInstance
 {
 public:
-    void process (float* const* stereo, const float* const* key, int n, const TempoContext&, const PluginControlValues& controls) noexcept override
+    void process (float* const* stereo, const float* const* key, int n, const TempoContext&, const PluginControlValues& controls, const PluginNotes& notes) noexcept override
     {
+        for (int i = 0; i < notes.count && heard < 4096; ++i)
+            midi[heard++] = notes.events[static_cast<std::size_t> (i)];
         given = controls;
         keyed = key != nullptr;
         if (keyed && useKey)
@@ -50,6 +52,26 @@ public:
         }
     }
 
+    bool isInstrument() const noexcept override { return instrument; }
+
+    /** The notes since the last call: "+60 -60", with each other message as its status in hex. */
+    std::string takeNotes()
+    {
+        std::string s;
+        for (int i = 0; i < heard; ++i)
+        {
+            const auto& e = midi[i];
+            const int type = e.status & 0xf0;
+            const bool on = type == 0x90 && e.data2 > 0;
+            s += (s.empty() ? "" : " ") + (type == 0x80 || type == 0x90 ? (on ? "+" : "-") + std::to_string (e.data1) : "cc" + std::to_string (e.data1) + "=" + std::to_string (e.data2));
+        }
+        heard = 0;
+        return s;
+    }
+
+    bool instrument = false;
+    MidiInEvent midi[4096];
+    int heard = 0;
     float gain = 2.0f;
     int delay = 0;
     bool keyed = false, useKey = false;  // useKey: plays its sidechain instead
@@ -88,13 +110,14 @@ public:
         return slots.empty() ? nullptr : slots.back().lock();
     }
 
-    void ready (float gain = 2.0f, int delay = 0)
+    void ready (float gain = 2.0f, int delay = 0, bool instrument = false)
     {
         const auto slot = last();
         ASSERT_NE (slot, nullptr);
         auto plugin = std::make_unique<FakePlugin>();
         plugin->gain = gain;
         plugin->delay = delay;
+        plugin->instrument = instrument;
         slot->setLatency (delay);
         slot->publish (std::move (plugin));
     }
@@ -275,6 +298,115 @@ TEST (Plugin, HearsItsSidechain)
     EXPECT_EQ (host.loads, 1);
 }
 
+namespace
+{
+/** One callback with these MIDI messages from device 0. */
+void playMidi (Engine& e, const std::vector<MidiInEvent>& events)
+{
+    std::vector<MidiInRecord> records;
+    for (const auto& event : events)
+        records.push_back ({ 0, event });
+    const MidiInBatch batch { records.data(), static_cast<int> (records.size()), 0 };
+    std::vector<float> in (block, 0.0f), left (block), right (block);
+    const float* ins[] = { in.data() };
+    float* outs[] = { left.data(), right.data() };
+    e.process (ins, 1, outs, 2, block, nullptr, nullptr, &batch);
+}
+
+RigDescription instrumentRig (float notes)
+{
+    auto d = rig (doubler);
+    d.nodes[1].params = { { "notes", notes } };
+    return d;
+}
+
+FakePlugin* startInstrument (Engine& e, FakeHost& host, const RigDescription& d)
+{
+    e.prepare (48000.0, block);
+    EXPECT_EQ (e.setRigNow (d), "");
+    host.ready (1.0f, 0, true);
+    return dynamic_cast<FakePlugin*> (host.last()->getInstance());
+}
+} // namespace
+
+TEST (PluginNotes, AnInstrumentPlaysTheTuba)
+{
+    // A2, then silence
+    FakeHost host;
+    Engine e;
+    auto* plugin = startInstrument (e, host, instrumentRig (0.0f));
+    ASSERT_NE (plugin, nullptr);
+    std::size_t t = 0;
+    const auto tone = [&] (float hz, float amp)
+    {
+        std::vector<float> in (block), left (block), right (block);
+        const float* ins[] = { in.data() };
+        float* outs[] = { left.data(), right.data() };
+        for (int b = 0; b < 400; ++b)
+        {
+            for (auto& x : in)
+                x = amp * static_cast<float> (std::sin (6.283185307 * static_cast<double> (hz) * static_cast<double> (t++) / 48000.0));
+            e.process (ins, 1, outs, 2, block);
+        }
+    };
+    tone (110.0f, 0.5f);
+    EXPECT_EQ (plugin->takeNotes(), "+45");
+    tone (110.0f, 0.0f);
+    EXPECT_EQ (plugin->takeNotes(), "-45");
+}
+
+TEST (PluginNotes, AnInstrumentPlaysMidi)
+{
+    FakeHost host;
+    Engine e;
+    auto* plugin = startInstrument (e, host, instrumentRig (1.0f));
+    ASSERT_NE (plugin, nullptr);
+    playMidi (e, { { 0x90, 60, 100, 3 }, { 0x93, 64, 90, 3 }, { 0xc0, 5, 0, 2 }, { 0xb0, 64, 127, 3 } });
+    EXPECT_EQ (plugin->takeNotes(), "+60 +64 cc64=127");  // a chord, the pedal, no program change
+    playMidi (e, { { 0x90, 60, 0, 3 } });
+    EXPECT_EQ (plugin->takeNotes(), "-60");
+
+    // One channel only: what the others held is let go
+    ASSERT_EQ (e.setRigNow (instrumentRig (2.0f)), "");
+    playMidi (e, { { 0x91, 50, 100, 3 }, { 0x90, 51, 100, 3 } });
+    EXPECT_EQ (plugin->takeNotes(), "cc64=0 cc0=64 -64 +51");
+    // Its keyboard is unplugged
+    playMidi (e, { { 0, 0, 0, 0 } });
+    EXPECT_EQ (plugin->takeNotes(), "-51");
+
+    // Bypassed, it lets go and plays nothing new
+    playMidi (e, { { 0x90, 52, 100, 3 } });
+    auto d = instrumentRig (2.0f);
+    d.nodes[1].params.push_back ({ "bypass", 1.0f });
+    ASSERT_EQ (e.setRigNow (d), "");
+    playMidi (e, { { 0x90, 53, 100, 3 } });
+    EXPECT_EQ (plugin->takeNotes(), "+52 -52");
+    ASSERT_EQ (e.setRigNow (instrumentRig (2.0f)), "");
+    playMidi (e, { { 0x90, 54, 100, 3 } });
+    EXPECT_EQ (plugin->takeNotes(), "+54");
+
+    // Deleted, too
+    d = instrumentRig (2.0f);
+    d.nodes.erase (d.nodes.begin() + 1);
+    d.cords = { { "in", "out" } };
+    ASSERT_EQ (e.setRigNow (d), "");
+    playMidi (e, { { 0x90, 55, 100, 3 } });
+    EXPECT_EQ (plugin->takeNotes(), "-54");
+}
+
+TEST (PluginNotes, AnEffectGetsNone)
+{
+    FakeHost host;
+    Engine e;
+    e.prepare (48000.0, block);
+    ASSERT_EQ (e.setRigNow (instrumentRig (1.0f)), "");
+    host.ready();
+    auto* plugin = dynamic_cast<FakePlugin*> (host.last()->getInstance());
+    ASSERT_NE (plugin, nullptr);
+    playMidi (e, { { 0x90, 60, 100, 3 } });
+    EXPECT_EQ (plugin->takeNotes(), "");
+}
+
 TEST (Plugin, ProblemsAreNamed)
 {
     Engine e;
@@ -450,11 +582,11 @@ TEST (PluginControls, AddingAndRemovingAreUndoSteps)
             all += std::string (s.id) + ":" + s.name + " ";
         return all;
     };
-    EXPECT_EQ (idsOf(), "trim_in:In trim trim_out:Out trim bypass:Bypass ");
+    EXPECT_EQ (idsOf(), "notes:Notes trim_in:In trim trim_out:Out trim bypass:Bypass ");
     EXPECT_TRUE (edits::addPluginControl (m, "p", { 2, "77", 0.25f, "Gain" }, 0.6f));
     EXPECT_FALSE (edits::addPluginControl (m, "p", { 2, "78", 0.0f, "Other" }, 0.0f));  // the slot is taken
     EXPECT_FALSE (edits::addPluginControl (m, "p", { 3, "77", 0.0f, "Again" }, 0.0f));  // the parameter has one
-    EXPECT_EQ (idsOf(), "control3:Gain trim_in:In trim trim_out:Out trim bypass:Bypass ");
+    EXPECT_EQ (idsOf(), "control3:Gain notes:Notes trim_in:In trim trim_out:Out trim bypass:Bypass ");
     EXPECT_FLOAT_EQ (edits::paramsOf (m, "p")[0].def, 25.0f);
     EXPECT_EQ (edits::spokenParam (m, "p", "control3"), "Gain");
     EXPECT_EQ (edits::spokenParam (m, "p", "trim_in"), "trim_in");
@@ -578,4 +710,6 @@ TEST (PluginList, Search)
     EXPECT_EQ (names ("delay", ""), "AUDelay/au echo/vst3 ");
     EXPECT_EQ (names ("echo", "au"), "");
     EXPECT_EQ (names ("vst3 room", ""), "echo/vst3 ValhallaRoom/vst3 ");
+    list.push_back ({ { "au", "5", "Apple", "DLSMusicDevice", "" }, "", true });
+    EXPECT_EQ (names ("instrument", ""), "DLSMusicDevice/au ");
 }

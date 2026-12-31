@@ -971,7 +971,7 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 **Gotchas.**
 - The Pi needs this build (`just push-pi`, `just build-linux`) before it gets a rig with a Plugin: an older player doesn't know the block and skips it, which breaks the chain.
 - In-app replay runs plugins, but a plugin needn't repeat itself exactly.
-- No instruments, MIDI or AUv3.
+- No MIDI for effects, no AUv3 (instruments: "Plugin: instruments").
 - A plugin that crashes while it runs takes TubaRig with it (YUP can run them in another process; not used).
 - Settings are read when a parameter has moved and settled, when the window closes, and before saves while it is open. A change that moves no parameter counts only at the last two.
 - Attach a plugin's editor after its window is shown (`Window::open`), or some stay blank.
@@ -1043,3 +1043,21 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 **Gotchas.**
 - A deleted Delay's or Reverb's tail no longer keys a sidechain it fed.
 - A take in which a sidechain's source was deleted replays differently from that moment.
+
+## Plugin: instruments — 2026-12-31
+
+**Built.**
+- The Plugin block runs instruments too (AU and VST3), from the same list: they are marked "instrument", and searching that word shows only them. An instrument is heard instead of the block's input: to layer it, leave `in` unwired and wire its outlet beside the sound.
+- **Notes**: Tuba (the note you play, one at a time, louder is harder), MIDI (every input switched on in MIDI...) or one MIDI channel. A `pitch` inlet (in3) replaces the main Input's note, for a Pitch Tracker. `engine/dsp/TubaNotes.h` turns the tracked pitch into notes.
+- Bypass, deleting the block, changing Notes and unplugging a MIDI device let go of what is held (`PluginNotes`, in the slot, so it survives a recompile).
+- The first thing in the Rig that reads MIDI: an exception to PLAN_MIDI_OSC decision 1.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass (edit-test at 32 failed once with six other renders beside it, passed twice alone). New: `PluginNotes.*`, `TubaNotes.PlaysTheRecordedNotes`. All 63 instruments on this Mac opened, played the scale recording in tubarig-render and exited cleanly; the pitch, measured for four of them, was right on 29 of 29 notes (Serum 2), 27 (Apple's DLS) and 25 (Mini V3, both formats). By hand in a scratch copy: Mini V3 found, chosen, its window opened, and played by a stand-in MIDI keyboard (its meter moved). Not tried: a tuba live, by ear, a real keyboard, a replayed take with an instrument.
+
+**Try.** A Plugin with nothing in `in`, its outlet into the Output beside your sound; search "instrument", choose a pad and play a slow scale. Then Notes on MIDI, and play it from a keyboard.
+
+**Gotchas.**
+- From the tuba, a note comes about 65 ms after yours (up to 130 ms): good for pads and layers, late for fast lines. On the two recordings 66 of 68 notes were right, with 5 extra neighbours on slurs. No pitch bend.
+- An instrument's own latency isn't compensated: the tuba beside it would be held back.
+- MIDI notes start at the next device block. Program changes aren't passed on.
+- `notes` sits after the 16 controls in the block's params.

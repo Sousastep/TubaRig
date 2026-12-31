@@ -11,6 +11,7 @@ Teensy) from the bindings.
 ## 1. Decisions (from the review)
 
 1. **Bindings only.** MIDI and OSC feed and leave the Binding graph; nothing in the Rig reads MIDI.
+   One exception since 2026-12-31: an instrument in a Plugin block can play the MIDI inputs (its Notes param).
 2. **Devices are told apart.** Every MIDI block names its device (identifier + name) and a channel
    (1-16, or omni for inputs), so two devices sending on the same channel stay separate.
    Inputs also offer **any** device.

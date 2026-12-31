@@ -573,8 +573,8 @@ void PluginManager::scan (bool again)
                 return;
             manager->plugins.clear();
             for (const auto& d : result.discovered)
-                if (d.isEffect && ! d.isInstrument && ! d.isV3)
-                    manager->plugins.push_back ({ PluginFormats::refOf (d), d.category.toStdString() });
+                if ((d.isEffect || d.isInstrument) && ! d.isV3)
+                    manager->plugins.push_back ({ PluginFormats::refOf (d), d.category.toStdString(), d.isInstrument });
             pluginlist::sort (manager->plugins);
             manager->failed.clear();
             for (const auto* paths : { &result.failedPaths, &result.blacklistedPaths })

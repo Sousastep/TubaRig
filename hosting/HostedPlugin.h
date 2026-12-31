@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Running AUv2 and VST3 effects for the Plugin block: shared by the app (app/plugins/PluginManager)
+// Running AUv2 and VST3 effects and instruments for the Plugin block: shared by the app (app/plugins/PluginManager)
 // and tubarig-render (cli/OfflinePlugins). macOS only.
 #pragma once
 
@@ -48,13 +48,14 @@ class HostedPlugin final : public PluginInstance
 public:
     HostedPlugin (std::unique_ptr<yup::AudioPluginInstance> p, double rate, int maxBlock)
         : plugin (std::move (p))
+        , instrument (plugin->getDescription().isInstrument)
         , sampleRate (rate)
         , block (maxBlock)
     {
         const auto& layout = plugin->getBusLayout();
         outputs = layout.getAudioBusNumChannels (0, false);
         mono.assign (static_cast<std::size_t> (block), 0.0f);
-        midi.ensureSize (2048);
+        midi.ensureSize (PluginNotes::capacity * 16);
         params.reserve (plugincontrols::count);
         for (const auto& param : plugin->getParameters())
             parameterList.push_back (param);
@@ -68,7 +69,7 @@ public:
     }
 
     /** Audio thread. */
-    void process (float* const* stereo, const float* const* key, int n, const TempoContext& tempo, const PluginControlValues& controls) noexcept override
+    void process (float* const* stereo, const float* const* key, int n, const TempoContext& tempo, const PluginControlValues& controls, const PluginNotes& notes) noexcept override
     {
         // By bus: the main ones are the sound, the second input is the sidechain, any other stays silent
         using Role = yup::AudioBus::Role;
@@ -88,6 +89,8 @@ public:
         yup::AudioBusBufferView<float> outs[] = { { stereo, 2 } };
         yup::AudioBuffer<float> buffer (stereo, 2, n);
         midi.clear();
+        for (int i = 0; i < notes.count; ++i)
+            midi.addEvent (&notes.events[static_cast<std::size_t> (i)].status, notes.events[static_cast<std::size_t> (i)].size, 0);
         params.clear();
         for (int k = 0; k < plugincontrols::count; ++k)
         {
@@ -112,7 +115,10 @@ public:
             std::copy_n (stereo[0], n, stereo[1]);
     }
 
-    int latency() { return plugin->getLatencySamples(); }
+    bool isInstrument() const noexcept override { return instrument; }
+
+    /** An instrument's isn't reported: compensating for it would hold the tuba beside it back. */
+    int latency() { return instrument ? 0 : plugin->getLatencySamples(); }
 
     /** Its settings, as base64. */
     std::string readSettings() const;
@@ -187,6 +193,7 @@ public:
     const std::vector<yup::AudioParameter::Ptr>& parameters() const noexcept { return parameterList; }
 
     std::unique_ptr<yup::AudioPluginInstance> plugin;
+    const bool instrument;
     std::string defaults;  // its settings as it came
 
 private:

@@ -143,6 +143,8 @@ struct AudioPorts
     DeviceIO* device = nullptr;
 };
 
+struct MidiInBatch;
+
 /** Control-rate context for a node's process() call. */
 struct ControlPorts
 {
@@ -154,6 +156,11 @@ struct ControlPorts
         the transport); the Engine applies them to its clock after this chunk. May be null
         (outside the engine). */
     TempoCommandSink* tempoSink = nullptr;
+    /** The MIDI input drained for this callback (its first chunk only), for instrument plugins; may
+        be null. */
+    const MidiInBatch* midi = nullptr;
+    /** The block is deleted or replaced and only rings out: it starts nothing new. */
+    bool outgoing = false;
 };
 
 /** One block instance. Not derived from yup::AudioProcessor (PLAN.md §3).

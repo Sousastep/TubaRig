@@ -949,7 +949,7 @@ void Engine::processCore (const float* const* inputs, int numInputs, float* cons
             const TempoContext tempo = tempoClock.advance (chunk);
             DeviceIO device { inChunk, numInputs, outChunk, numOutputs };
             blockTempoCommands.clear();
-            plan.process (device, chunk, analyzer.getContext(), tempo, &blockTempoCommands);
+            plan.process (device, chunk, analyzer.getContext(), tempo, &blockTempoCommands, offset == 0 ? midiEvents : nullptr);
             if (snapshot->visuals != nullptr)
                 snapshot->visuals->capture (*visualQueue,
                                             { chunkStart, chunk, n, replaying != nullptr ? replaying->lead : 0, snapshot->freshEpoch, plan.sampleRate,

@@ -3,6 +3,7 @@
 // context reaching every block through the engine. Ground truth for the fixtures comes from
 // sousa_fx_generator's pitch_lab (tests/fixtures/pitch/*.notes.json; times in seconds).
 #include "engine/analysis/TubaAnalyzer.h"
+#include "engine/dsp/TubaNotes.h"
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/Engine.h"
 
@@ -243,6 +244,66 @@ TEST (Analysis, OnsetsAndPlayingFollowTheNotes)
         EXPECT_FALSE (t.playing.back());
     }
     EXPECT_EQ (falseOnsets, 0);
+}
+
+TEST (TubaNotes, PlaysTheRecordedNotes)
+{
+    // What an instrument plugin gets from both fixtures, against their true notes
+    int notes = 0, right = 0, missed = 0, extra = 0;
+    std::vector<double> late;
+    for (const int block : { 64, 512 })
+        for (const auto& [wav, truth] : fixtures)
+        {
+            const double sr = 48000.0;
+            const auto x = readFixture (wav);
+            TubaAnalyzer a;
+            a.prepare (sr);
+            TubaNotes tuba;
+            tuba.prepare (sr);
+            struct Played { double at; int note; };
+            std::vector<Played> played;
+            int sounding = -1;
+            for (std::size_t pos = 0; pos < x.size(); pos += static_cast<std::size_t> (block))
+            {
+                const int n = static_cast<int> (std::min<std::size_t> (static_cast<std::size_t> (block), x.size() - pos));
+                a.process (x.data() + pos, n);
+                const auto c = tuba.process (a.getContext(), n);
+                EXPECT_EQ (c.off >= 0 ? c.off : sounding, sounding);  // only what sounds ends
+                if (c.off >= 0)
+                    sounding = -1;
+                if (c.on >= 0)
+                {
+                    EXPECT_EQ (sounding, -1);
+                    sounding = c.on;
+                    played.push_back ({ static_cast<double> (pos) / sr, c.on });
+                }
+            }
+            EXPECT_EQ (sounding, -1);
+            const auto list = readNotes (truth);
+            std::vector<bool> used (played.size());
+            for (const auto& q : list)
+            {
+                const int wanted = static_cast<int> (std::lround (69.0 + 12.0 * std::log2 (q.hz / 440.0)));
+                ++notes;
+                bool found = false;
+                for (std::size_t i = 0; i < played.size() && ! found; ++i)
+                    if (! used[i] && played[i].note == wanted && played[i].at >= q.on - 0.02 && played[i].at <= q.off)
+                    {
+                        found = used[i] = true;
+                        late.push_back (played[i].at - q.on);
+                    }
+                (found ? right : missed) += 1;
+            }
+            for (std::size_t i = 0; i < played.size(); ++i)
+                extra += used[i] ? 0 : 1;
+        }
+    std::sort (late.begin(), late.end());
+    std::printf ("  tuba notes: %d, right %d, missed %d, extra %d, late median %.0f ms, p90 %.0f ms\n", notes, right, missed, extra,
+                 percentile (late, 0.5) * 1000.0, percentile (late, 0.9) * 1000.0);
+    // Measured: 66 of 68, 5 extra (neighbours of a slurred note), 61 and 129 ms
+    EXPECT_GE (right, 64);
+    EXPECT_LE (extra, 8);
+    EXPECT_LT (percentile (late, 0.5), 0.080);
 }
 
 namespace

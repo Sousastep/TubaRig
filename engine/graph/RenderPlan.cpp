@@ -93,7 +93,7 @@ void applyEnvelope (const SwapEnvelope& env, ChannelBuffer& b, float* gains, int
 }
 } // namespace
 
-void RenderPlan::process (DeviceIO& device, int n, const AnalysisContext& analysis, const TempoContext& tempo, TempoCommandSink* tempoSink) noexcept
+void RenderPlan::process (DeviceIO& device, int n, const AnalysisContext& analysis, const TempoContext& tempo, TempoCommandSink* tempoSink, const MidiInBatch* midi) noexcept
 {
     ControlPorts control;
     control.analysis = &analysis;
@@ -181,6 +181,8 @@ void RenderPlan::process (DeviceIO& device, int n, const AnalysisContext& analys
 
         const auto t0 = std::chrono::steady_clock::now();
         control.tempoSink = step.ghost == nullptr ? tempoSink : nullptr;  // an outgoing block never moves the clock
+        control.midi = midi;
+        control.outgoing = step.ghost != nullptr;
         step.node->processNode (ports, control, n);
         step.node->addCost (static_cast<double> (std::chrono::duration_cast<std::chrono::nanoseconds> (std::chrono::steady_clock::now() - t0).count()), n);
 

@@ -110,12 +110,13 @@ void addUtility (std::vector<Block>& b)
                      { "trim_in", "Turns \"audio\" (in1) down or up before its level is measured, in dB. Not \"mod\" (in2)." },
                      { "trim_out", "Does nothing: a VFX Send has no outlet." } } });
     b.push_back ({ "Plugin", "",
-                   "Runs an effect plugin installed on this Mac: Audio Unit (AUv2) or VST3. Search the list below for one and "
-                   "double-click it, then open its window. To bind its controls, press Configure and move them there: each becomes a "
-                   "parameter here. Its settings are saved with the rig. On the "
-                   "Raspberry Pi player it does nothing: the sound passes through.",
+                   "Runs an effect or instrument (Audio Unit or VST3) installed on this Mac. Search the list below and double-click one, "
+                   "then open its window. To bind its controls, press Configure and move them there. An instrument plays the notes of your "
+                   "tuba or a MIDI keyboard: leave \"in\" (in1) unwired and wire its outlet beside your sound. The Raspberry Pi player skips it.",
                    "Whoever made the plugin; hosted with YUP.",
-                   { { "bypass", "Turns the plugin off: you hear the sound as it came in. Echoes and reverb tails ring out." },
+                   { { "bypass", "Turns the plugin off: you hear the sound as it came in. Echoes and reverb tails ring out; an instrument lets go of its notes." },
+                     { "notes", "What an instrument plays (an effect gets no notes). Tuba: the note you play, one at a time; louder playing hits harder. "
+                                "MIDI: every input switched on in the MIDI... window, or only one channel of them." },
                      { "file:plugin", "The plugin that runs here. Click to open its window; choose another in the list below." } } });
 }
 

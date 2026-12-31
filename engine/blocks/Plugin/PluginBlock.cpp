@@ -12,7 +12,7 @@ BlockInfo PluginBlock::info() const
 {
     BlockInfo i;
     i.type = "Plugin";
-    i.inputs = { { "in" }, PortSpec::sidechainInput ("sidechain") };
+    i.inputs = { { "in" }, PortSpec::sidechainInput ("sidechain"), PortSpec::pitchInput() };
     i.outputs = { { "out", 2 } };
     i.files = { { fileSlot, "Plugin", "" } };
     static constexpr const char* help = "A control of the plugin, picked with Configure: moves its parameter, 0 to 100 % of its range.";
@@ -20,6 +20,9 @@ BlockInfo PluginBlock::info() const
                                                                   "Control 9", "Control 10", "Control 11", "Control 12", "Control 13", "Control 14", "Control 15", "Control 16" };
     for (int k = 0; k < plugincontrols::count; ++k)
         i.params.push_back ({ plugincontrols::paramId (k), names[k], 0.0f, 100.0f, 0.0f, Taper::linear, "%", SmoothMode::linear, 0.0f, "", nullptr, help });
+    i.params.push_back ({ "notes", "Notes", 0.0f, static_cast<float> (midiChannel1 + 15), 0.0f, Taper::integer, "", SmoothMode::linear, 0.0f });
+    i.params.back().choices = "Tuba|MIDI|MIDI ch 1|MIDI ch 2|MIDI ch 3|MIDI ch 4|MIDI ch 5|MIDI ch 6|MIDI ch 7|MIDI ch 8|MIDI ch 9|MIDI ch 10|MIDI ch 11|MIDI ch 12|"
+                              "MIDI ch 13|MIDI ch 14|MIDI ch 15|MIDI ch 16";
     i.tailPolicy = TailPolicy::ringOut;
     i.latencyMeasurable = false;
     return i;
@@ -29,6 +32,8 @@ void PluginBlock::prepare (double sampleRate, int maxBlockSize)
 {
     wet.allocate (2, maxBlockSize);
     mix.prepare (sampleRate, 30.0f);
+    tubaNotes.prepare (sampleRate);
+    notesFrom = -1;
 
     auto* host = PluginHost::current();
     const auto ref = filePath (fileSlot);
@@ -54,6 +59,48 @@ void PluginBlock::prepare (double sampleRate, int maxBlockSize)
     mix.reset (slot != nullptr && host->isOffline() && slot->getStatus() == PluginSlot::Status::ready ? 1.0f : 0.0f);
 }
 
+void PluginBlock::collectNotes (PluginNotes& notes, const ControlPorts& control, int n) noexcept
+{
+    // Deleted or bypassed, it rings out; and what one source held, another can't let go
+    const bool rests = control.outgoing || getParam (numBlockParams() + bypass) >= 0.5f;
+    const int from = rests ? -1 : static_cast<int> (std::lround (getParam (notesParam)));
+    if (from != notesFrom || from < 0)
+    {
+        tubaNotes.reset();
+        if (! notes.release())
+            return;
+        notesFrom = from;
+        if (from < 0)
+            return;
+    }
+
+    if (from == tuba)
+    {
+        const auto c = tubaNotes.process (*control.analysis, n);
+        if (c.off >= 0)
+            notes.add (0x80, c.off, 0);
+        if (c.on >= 0)
+            notes.add (0x90, c.on, c.velocity);
+        return;
+    }
+    for (int i = 0; control.midi != nullptr && i < control.midi->count; ++i)
+    {
+        const auto& e = control.midi->events[i].event;
+        if (e.size == 0)
+        {
+            notes.release();  // a device went away
+            continue;
+        }
+        const int type = e.status & 0xf0, channel = e.status & 0x0f;
+        // Not program changes: the plugin's settings are the rig's
+        if (type < 0x80 || type == 0xc0 || type == 0xf0 || (from >= midiChannel1 && channel != from - midiChannel1))
+            continue;
+        if (type == 0xb0 || type == 0xe0)
+            notes.bent |= 1u << channel;
+        notes.add (e.status, e.data1 & 0x7f, e.data2 & 0x7f);
+    }
+}
+
 void PluginBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcept
 {
     const auto& in = *audio.inputs[0];
@@ -74,7 +121,10 @@ void PluginBlock::process (AudioPorts& audio, ControlPorts& control, int n) noex
             values.value[k] = getParam (k) * 0.01f;
         const auto* side = audio.numInputs > 1 && audio.connected[1] ? audio.inputs[1] : nullptr;
         const float* key[] = { side != nullptr ? side->channel (0) : nullptr, side != nullptr ? side->channel (1) : nullptr };
-        plugin->process (wet.channels(), side != nullptr ? key : nullptr, n, *control.tempo, values);
+        slot->notes.count = 0;
+        if (plugin->isInstrument())
+            collectNotes (slot->notes, control, n);
+        plugin->process (wet.channels(), side != nullptr ? key : nullptr, n, *control.tempo, values, slot->notes);
         mix.setTarget (1.0f);
         for (int i = 0; i < n; ++i)
         {

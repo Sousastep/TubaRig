@@ -97,7 +97,7 @@ struct RenderPlan
 
     /** Audio thread. n <= maxBlock. Device outputs must already be cleared. */
     void process (DeviceIO& device, int n, const AnalysisContext& analysis, const TempoContext& tempo = noTempo,
-                  TempoCommandSink* tempoSink = nullptr) noexcept;
+                  TempoCommandSink* tempoSink = nullptr, const MidiInBatch* midi = nullptr) noexcept;
 };
 
 /** Adds src into dest, up/down-mixing mono <-> stereo at the wire (PLAN.md §3). */

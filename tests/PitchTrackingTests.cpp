@@ -351,7 +351,7 @@ TEST (PitchCord, EveryPitchFollowingVariantHasTheInletLast)
                 EXPECT_LE (inputs.size(), static_cast<std::size_t> (AudioPorts::maxPorts));
             }
     }
-    EXPECT_EQ (count, 26);  // Filter 4, Octaver 3, Fundamental 1, Pitch Shifter 4, Freq Shifter 2, Tremolo 2, Flanger 1, Phaser 2,
+    EXPECT_EQ (count, 27);  // Plugin 1, Filter 4, Octaver 3, Fundamental 1, Pitch Shifter 4, Freq Shifter 2, Tremolo 2, Flanger 1, Phaser 2,
                             // Tuba Synth 2, Formant 1, Comb 1, Distortion 1, Wavefolder 1, Bitcrusher 1
 }
 

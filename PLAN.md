@@ -9,7 +9,7 @@
 
 **How to use this plan.** This file is the core: what to build first and the rules for building it. `PLAN_APPENDIX.md` holds the full catalogs (44 binding blocks, 40 effect families), detailed mechanisms and later milestones. Read an appendix section only when a task needs it; each section below says which one.
 
-**Out of scope for now:** mobile, YDSP (§A10). (Third-party AUv2 / VST3 effects: the Plugin block, 2026-12-31. MIDI and OSC: milestone 10, `PLAN_MIDI_OSC.md`. AI control: milestone 11, `PLAN_AI_CONTROL.md`. Performance capture, replay and reference mixing: milestone 12, `PLAN_CAPTURE.md`. Headless on a Raspberry Pi 5: milestone 13, planned, `PLAN_PI.md`. Visuals for an LED bell: milestone 14, planned, `PLAN_VFX.md`.)
+**Out of scope for now:** mobile, YDSP (§A10). (Third-party AUv2 / VST3 effects and instruments: the Plugin block, 2026-12-31. MIDI and OSC: milestone 10, `PLAN_MIDI_OSC.md`. AI control: milestone 11, `PLAN_AI_CONTROL.md`. Performance capture, replay and reference mixing: milestone 12, `PLAN_CAPTURE.md`. Headless on a Raspberry Pi 5: milestone 13, planned, `PLAN_PI.md`. Visuals for an LED bell: milestone 14, planned, `PLAN_VFX.md`.)
 
 ---
 
