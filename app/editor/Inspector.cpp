@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Inspector.h"
 #include "app/ui/HelpText.h"
+#include "app/ui/PanelMenu.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
@@ -228,7 +229,7 @@ void Inspector::chooseDeviceChannel (const ParamSpec& spec, yup::Rectangle<float
             names.push_back (input ? yup::String (ch + 1) : pairName (ch));
     const int current = static_cast<int> (std::lround (valueOf (spec)));
 
-    menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (area));
+    menu = yup::PopupMenu::create (panelMenuOptions (*this, area));
     for (std::size_t k = 0; k < names.size(); ++k)
         menu->addItem (names[k], static_cast<int> (k) + 1, true, current == static_cast<int> (k) * step);
     if (current % step != 0 || current / step >= static_cast<int> (names.size()))  // an odd or out-of-range channel from a file
@@ -356,7 +357,7 @@ void Inspector::chooseFile (int slot, yup::Rectangle<float> area)
     constexpr int fileItem = 1, folderItem = 2, firstBuiltin = 10;
     yup::StringArray builtins;
     builtins.addTokens (fileSlot.builtins, "|", {});
-    menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (area));
+    menu = yup::PopupMenu::create (panelMenuOptions (*this, area));
     for (int i = 0; i < builtins.size(); ++i)
         menu->addItem ("Built-in " + builtins[i], firstBuiltin + i, true, current == "builtin:" + builtins[i].toStdString());
     const bool custom = ! current.empty() && ! samples::isBuiltin (current);

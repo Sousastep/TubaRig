@@ -886,3 +886,14 @@ First of two steps to make big Bindings easier to read (the human's live ones ha
 - A build from before this ignores `also`: it would move only the first param of a merged Target.
 - Param names with a dot in them would break `also` (the param is what follows the last dot).
 - The whole live patch zoomed to fit draws below 60 fps in Debug (28 before, 36 now).
+
+## Side panels' menus show whole — 2026-12-30
+
+**Built.** The menus of the Bindings settings and the Inspector (a Target's node and param, device channels, sample files) were cut off at the panel's edge. They now belong to the window (`app/ui/PanelMenu.h`).
+
+**Checked.** `just build`; every `just test` test passes (parallel shards); canvas-fps passes. No engine code changed, so RTSan was not run. By hand in a scratch copy: a Target's node and param menus, also with the panel zoomed. The Inspector's menus use the same code but were not opened.
+
+**Try.** Select a Target and click its param: long names show whole.
+
+**Gotchas.**
+- Open a panel's menu with `panelMenuOptions (*this, area)`, never with the panel as its parent.

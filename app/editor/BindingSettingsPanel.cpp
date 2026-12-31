@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingSettingsPanel.h"
 #include "app/ui/HelpText.h"
+#include "app/ui/PanelMenu.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
@@ -750,7 +751,7 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
         return;
 
     const auto current = spec.kind == SettingSpec::Kind::row ? storedOr (spec.key, spec.defText) : valueOf (spec).toStdString();
-    menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (this).withTargetArea (area));
+    menu = yup::PopupMenu::create (panelMenuOptions (*this, area));
     for (std::size_t i = 0; i < items.size(); ++i)
         menu->addItem (yup::String (items[i].second), static_cast<int> (i) + 1, true, items[i].first == current || (! current.empty() && items[i].second == current));
     menu->show ([this, spec, items] (int chosen)
