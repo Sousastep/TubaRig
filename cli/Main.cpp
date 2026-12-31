@@ -24,9 +24,11 @@
 //   tubarig-render --bench (--take DIR [--rig R --bindings B] | --rig R [--bindings B] --in IN.wav |
 //                  --performance P.tubaperf.json --in IN.wav) [--block 64] [--seconds 60] [--realtime]
 //                  [--bpm BPM] [--swap ID,ID]  (callback times against the deadline, PLAN_PI 13a; Bench.h)
+//   tubarig-render --describe-blocks OUT.json   (every block's ports, settings and help, for the manual)
 
 #include "Analyse.h"
 #include "Bench.h"
+#include "DescribeBlocks.h"
 #include "DriftTest.h"
 #include "OfflinePlugins.h"
 #include "RenderRig.h"
@@ -72,6 +74,7 @@ int usage()
                           "       tubarig-render --swap-test [--block 64]\n"
                           "       tubarig-render --edit-test [--block 64]\n"
                           "       tubarig-render --drift-test\n"
+                          "       tubarig-render --describe-blocks OUT.json\n"
                           "       tubarig-render --take DIR [--rig R.tubarig.json] [--bindings B.tubabind.json] [--from s] [--to s] [--out OUT.wav] [--sends OUT.csv] [--visuals V.tubavfx.json] [--bell OUT.csv] [--blocks OUT.json] [--presets DIR]\n"
                           "       tubarig-render --export-player FOLDER --rig R.tubarig.json [--bindings B.tubabind.json] [--visuals V.tubavfx.json] [--name NAME] [--bpm BPM]\n"
                           "       tubarig-render --replay-test\n"
@@ -257,6 +260,9 @@ int run (int argc, char* argv[])
     if (const char* parent = argValue (argc, argv, "--export-player"))
         return exportPlayer (parent, argValue (argc, argv, "--rig"), argValue (argc, argv, "--bindings"), argValue (argc, argv, "--visuals"), argValue (argc, argv, "--name", "Rig"),
                              std::atof (argValue (argc, argv, "--bpm", "120")));
+
+    if (const char* path = argValue (argc, argv, "--describe-blocks"))
+        return runDescribeBlocks (path);
 
     if (hasFlag (argc, argv, "--bench"))
     {

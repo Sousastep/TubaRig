@@ -1,0 +1,5 @@
+/* Screenshots: a thin edge, so white windows show on a white page */
+.md-typeset img:not(.plain) { border: 1px solid var(--md-default-fg-color--lightest); border-radius: 4px; }
+/* The reference's tables: the setting's name and range stay on their lines */
+.md-typeset table:not([class]) td:first-child { white-space: nowrap; }
+.md-typeset table:not([class]) td:nth-child(2) { min-width: 9rem; }

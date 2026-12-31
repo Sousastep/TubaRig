@@ -5,8 +5,9 @@
 //                                   the app (a .tubarig.json / .tubabind.json / .tubavfx.json; default: the last ones)
 //   TubaRig --no-audio              open the UI without starting CoreAudio (never triggers macOS Mic prompt)
 //   TubaRig --view bindings         start in the Binding editor (or --view visuals, --view perform)
-//   TubaRig --theme light|dark|hc [--biome pd|drafting|underpass|cut-paper|night-garden|loom|mecha-hud|cyberdeck|callout|black-tide|jellybean|ion-kiln|mossgrove|sporeglow|clearwater] [--split] [--zoom FACTOR] [--biome-gallery] [--size WIDTHxHEIGHT] [--snapshot FILE.png]
-//                                   process-only appearance, optional 2x content capture and quit
+//   TubaRig --theme light|dark|hc [--biome pd|drafting|underpass|cut-paper|night-garden|loom|mecha-hud|cyberdeck|callout|black-tide|jellybean|ion-kiln|mossgrove|sporeglow|clearwater] [--split] [--zoom FACTOR] [--biome-gallery] [--size WIDTHxHEIGHT] [--snapshot FILE.png [--panels] [--select BLOCK]]
+//                                   process-only appearance, optional 2x content capture and quit (--panels: with the
+//                                   palette and the side panel; --select: this block selected)
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
 //   TubaRig --canvas-fps [secs] [--zoom-sweep]
 //                                   shown patch, or a 20-box Rig with meters (just canvas-fps); the sweep zooms every frame
@@ -484,6 +485,9 @@ public:
             canvas->centreOnBoxes();
         }
     }
+
+    /** Selects a block of the canvas on screen (--select). */
+    void selectBlock (const std::string& id) { getShownCanvas().setSelection ({ id }); }
 
     /** Live redraw on or off (off = idle phase of just gamepad-rate). On, the benchmarks
         (gamepad-rate's redraw phase, canvas-fps) repaint the whole window every frame;
@@ -2698,8 +2702,10 @@ public:
             std::optional<float> scale;
             if (args.contains ("--zoom"))
                 scale = argValue ("--zoom").getFloatValue();
-            window->getContent().configureCanvases (args.contains ("--split"), scale, snapshot || benchmark);
+            window->getContent().configureCanvases (args.contains ("--split"), scale, (snapshot && ! args.contains ("--panels")) || benchmark);
         }
+        if (const auto id = argValue ("--select"); snapshot && id.isNotEmpty())
+            window->getContent().selectBlock (id.toStdString());
 
         auto* gallery = showGallery ? &window->getContent().openBiomeGallery (size) : nullptr;
         if (snapshot)

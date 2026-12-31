@@ -1,0 +1,130 @@
+# The manual at https://tubarig.sousastep.quest (AGENTS.md, "The manual"). Preview: just docs
+site_name: TubaRig
+site_url: https://tubarig.sousastep.quest/
+site_description: >-
+  TubaRig is a free, open multieffects rig for electronic tuba and other low brass: plug in a mic
+  and a gamepad, build effect chains and controls by drawing them, and play.
+repo_url: https://github.com/Sousastep/TubaRig
+repo_name: Sousastep/TubaRig
+edit_uri: edit/main/manual/
+docs_dir: manual
+site_dir: build-docs/site
+copyright: TubaRig is free software under the GPL-2.0-or-later
+
+nav:
+  - Home: index.md
+  - Start here:
+      - Installing: install.md
+      - Your first rig: first-rig.md
+  - Guide:
+      - Building a rig: rig.md
+      - Bindings and gamepad: bindings.md
+      - Playing live: perform.md
+      - Recording and takes: takes.md
+      - Plugins and scripts: plugins.md
+      - AI control: ai.md
+      - Visuals for an LED bell: visuals.md
+      - Themes and biomes: looks.md
+  - Shortcuts: shortcuts.md
+  - Troubleshooting: troubleshooting.md
+  - Block reference:
+      - reference/index.md
+      - Effects:
+          - reference/effects/utility.md
+          - reference/effects/modulators.md
+          - reference/effects/dynamics.md
+          - reference/effects/eq-filters.md
+          - reference/effects/pitch-synth.md
+          - reference/effects/modulation.md
+          - reference/effects/drive.md
+          - reference/effects/time-space.md
+          - reference/effects/sound-design.md
+          - reference/effects/performance.md
+      - Bindings:
+          - reference/bindings/gamepad.md
+          - reference/bindings/midi.md
+          - reference/bindings/osc.md
+          - reference/bindings/shape.md
+          - reference/bindings/logic.md
+          - reference/bindings/rig.md
+          - reference/bindings/tempo.md
+          - reference/bindings/utility.md
+      - reference/visuals.md
+
+theme:
+  name: material
+  language: en
+  logo: img/logo.png
+  favicon: img/logo.png
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: black
+      accent: green
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: black
+      accent: green
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.footer
+    - navigation.top
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+
+extra:
+  version:
+    provider: mike
+  social:
+    - icon: fontawesome/brands/linktree
+      link: https://www.sousastep.quest/links/
+      name: Sousastep's links
+    - icon: fontawesome/brands/github
+      link: https://github.com/Sousastep/TubaRig
+      name: TubaRig on GitHub
+    - icon: fontawesome/brands/discord
+      link: https://discord.gg/JkSQzfZUdT
+      name: Discord
+
+extra_css:
+  - css/extra.css
+
+plugins:
+  - search
+  - mike
+
+hooks:
+  - scripts/docs/hooks.py
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.keys
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist
+  - toc:
+      permalink: true
+
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    anchors: warn
+    unrecognized_links: warn

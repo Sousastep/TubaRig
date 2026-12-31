@@ -6,6 +6,8 @@ mic and a gamepad, build effect chains and gamepad bindings visually, and play.
 **Status:** early development. See [PLAN.md](PLAN.md) for the design and [PROGRESS.md](PROGRESS.md)
 for what works so far.
 
+**Manual:** [manual/](manual/index.md), or `just docs` for the website version with the block reference.
+
 ## Build (macOS)
 
 Needs Xcode ≥ 15.2, CMake ≥ 3.31 and [just](https://github.com/casey/just).

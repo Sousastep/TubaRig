@@ -485,3 +485,21 @@ New for us because of the bump:
 - A new text starts afresh: an echo's old repeats ring out, the new one's line is empty.
 - The params are set by slot *and type* (`YdspHost`: YUP ignores a setter of the wrong type without a word).
 - Release signing with a hardened runtime will need `com.apple.security.cs.allow-jit`.
+
+## The manual: a docs website — 2026-12-31
+
+**Built.**
+- `manual/`: thirteen pages for players (installing, first rig, the views, takes, plugins and scripts, AI, shortcuts, troubleshooting) and a reference of every block, made from the app's own help texts at each build (`tubarig-render --describe-blocks`, `scripts/docs/reference.py`).
+- MkDocs Material, with versions by Mike on this repo's `gh-pages` branch. `just docs`, `just docs-check`, `just docs-deploy`, `just docs-screenshots`.
+- `--snapshot` takes `--panels` (keep the sidebars) and `--select BLOCK`.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test passes (parallel shards, the timing-sensitive tests alone); canvas-fps passes; `just docs-check`, and the pages looked at in a browser, wide and at phone width. The engine didn't change, so its RTSan renders and swap-test were not run. A trial publish in a scratch clone. Not tried: following the pages on another Mac, and with a real gamepad.
+
+**Try.** `just docs`, and read "Your first rig" beside the app.
+
+**Gotchas.**
+- Not published: `just docs-deploy` waits for the human's OK. Then: Pages on in the repo's settings (`gh-pages`, root), a DNS record for `tubarig.sousastep.quest` pointing at `sousastep.github.io`, and that domain entered under Pages.
+- `docs-deploy` publishes `dev`; a release is `just docs-deploy 1.0 latest`, and visitors land on it from then on.
+- The pictures of the Presets, Takes and Script windows and of Perform are taken by hand (a scratch copy playing a recording through BlackHole into VB-Cable).
+- The reference leaves out the developer notes in the blocks' source lines ("rated 5"), which the app still shows.
+- Material for MkDocs gets fixes until May 2027; its makers' successor, Zensical, reads the same `mkdocs.yml`.

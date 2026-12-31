@@ -28,6 +28,17 @@ session, so keep it small: when a milestone's entries stop being current, move t
 13. **Verify with `just` targets** (PLAN.md §7.1), not ad-hoc commands, and don't call a sub-step done until its gates pass.
 14. `sousa_fx_generator` is at `/Volumes/Dev/sousa_fx_generator`, on the external NVMe (PLAN_APPENDIX.md §A1). If the drive isn't mounted, ask the human; never copy it to the internal disk (space there is tight).
 
+## The manual
+
+- The website for players is `manual/` + `mkdocs.yml` (MkDocs Material, versions with Mike on the `gh-pages`
+  branch). `just docs` previews it, `just docs-check` builds it strictly (run it after changing the manual or a
+  block's texts). `just docs-deploy` publishes it: only when the human asks.
+- `manual/reference/` is generated from the app's own help texts (`tubarig-render --describe-blocks`, then
+  `scripts/docs/reference.py`) and isn't in git: edit the texts in `engine/`. A new category or binding group needs
+  its intro line there and its page in `mkdocs.yml`.
+- When a sub-step changes what a player sees or does, update its page too. Write for a 14-year-old tubist: short,
+  concrete, no developer words. `just docs-screenshots` retakes most pictures.
+
 ## Build notes
 
 - `just configure` applies `patches/yup/*.patch` idempotently, then generates the Xcode project in `build/`.

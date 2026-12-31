@@ -179,5 +179,38 @@ gamepad-rate seconds="5": build
 latency device="" buffer="64" rate="": build
     build/Debug/TubaRig.app/Contents/MacOS/TubaRig --latency --device "{{device}}" --buffer {{buffer}} --rate "{{rate}}"
 
+# The manual (manual/, MkDocs Material): build the block reference and open a live preview on http://127.0.0.1:8000
+docs: _docs-reference
+    NO_MKDOCS_2_WARNING=1 build-docs/venv/bin/mkdocs serve --open
+
+# Build the manual into build-docs/site, failing on any broken link. Run it after changing the manual or a block's texts
+docs-check: _docs-reference
+    NO_MKDOCS_2_WARNING=1 build-docs/venv/bin/mkdocs build --strict --quiet
+
+# Publish the manual to the gh-pages branch, live at once: `just docs-deploy` for "dev" (what is on
+# main now), `just docs-deploy 1.0 latest` for a release, which then becomes what visitors see first
+docs-deploy version="dev" alias="": docs-check
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git diff --quiet HEAD -- manual mkdocs.yml scripts/docs engine || { echo "Commit the manual's changes first"; exit 1; }
+    export PATH="$PWD/build-docs/venv/bin:$PATH"
+    git fetch origin gh-pages:gh-pages 2>/dev/null || echo "No gh-pages branch yet: making it"
+    mike deploy --update-aliases {{version}} {{alias}}
+    if [[ -n "{{alias}}" ]]; then mike set-default {{alias}}
+    elif ! git cat-file -e gh-pages:index.html 2>/dev/null; then mike set-default {{version}}; fi
+    git push origin gh-pages
+
+# Retake the manual's screenshots after the app's looks change
+docs-screenshots: build
+    scripts/docs/screenshots.sh
+
+# MkDocs in its own venv, and manual/reference/ from the app's own help texts
+_docs-reference: _configured
+    @test -x build-docs/venv/bin/mkdocs || python3 -m venv build-docs/venv
+    @build-docs/venv/bin/pip install --quiet --disable-pip-version-check -r scripts/docs/requirements.txt
+    cmake --build --preset default --target tubarig-render -- -quiet
+    ./build/Debug/tubarig-render --describe-blocks build-docs/blocks.json
+    python3 scripts/docs/reference.py build-docs/blocks.json manual/reference
+
 _configured:
     @test -f build/CMakeCache.txt || cmake --preset default
