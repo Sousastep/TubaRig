@@ -548,7 +548,7 @@ class ChangeWhenBlock final : public BindingBlock
 {
 public:
     TUBARIG_BINDING_INFO ("ChangeWhen", { { "on", P::gate }, { "off", P::gate }, { "when", P::gate } }, { { "on", P::gate } }, {},
-                          "goes on with on and off with off, but only while when is on; otherwise it holds", "Logic")
+                          "goes on with on and off with off (unwired: the opposite of on), but only while when is on; otherwise it holds", "Logic")
 
     std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
 

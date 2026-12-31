@@ -104,9 +104,11 @@ const std::vector<Block>& all()
             { "in:reset_when", "If wired, a reset waits until this is on. A new set cancels the wait." },
             { "out:on", "On or off." } } },
         { "ChangeWhen", "An on/off switch that may only change while when is on, and holds in between. E.g. let the tuba's gate "
-                        "hand a stick over to another effect, but only while the stick is at rest.",
-          { { "in:on", "Turns it on, while when is on." },
-            { "in:off", "Turns it off, while when is on. If both are on, off wins. Unwired: it turns off when on is off." },
+                        "hand a stick over to another effect, but only while the stick is at rest. With off unwired it simply "
+                        "follows on, both ways, whenever when is on: no Compare or Logic not is needed for off.",
+          { { "in:on", "Turns it on, while when is on. With off unwired it also turns it off, when this is off (0.5 or less)." },
+            { "in:off", "Turns it off, while when is on. If both are on, off wins. Unwired: the opposite of on. Wire it only if "
+                        "off needs a signal of its own; while neither is on, it holds." },
             { "in:when", "It may change only while this is on. What on and off did meanwhile is forgotten: only what they are "
                          "when this comes on counts. Unwired = always." },
             { "out:on", "On or off." } } },
