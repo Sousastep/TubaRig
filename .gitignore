@@ -6,3 +6,4 @@ xcuserdata/
 manual/reference/
 .cache/
 .codex/
+__pycache__/
