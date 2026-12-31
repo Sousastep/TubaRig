@@ -1,0 +1,36 @@
+// `Fuzz * 4` below runs the shaper at four times the sample rate, which keeps the harsh whistles
+// of digital distortion away. TubaRig lines up the 16 samples of latency this costs.
+
+declare name "Four Times Fuzz";
+declare description "A lopsided fuzz, run at four times the sample rate.";
+
+processor Fuzz {
+    input stream in;
+    output stream out;
+
+    input parameter float drive = 24.0 [[ name: "Drive", min: 0.0, max: 48.0, unit: "dB" ]];
+    input parameter float bias = 0.2 [[ name: "Bias", min: 0.0, max: 0.8 ]];
+    input parameter float level = -9.0 [[ name: "Level", min: -40.0, max: 6.0, unit: "dB" ]];
+
+    state float before, after;
+
+    process {
+        float x = tanh (in * pow (10.0, drive / 20.0) + bias) - tanh (bias);
+        after = x - before + after * (1.0 - 2.0 * pi * 15.0 * samplePeriod);    // takes out the DC of the bias
+        before = x;
+        out = after * pow (10.0, level / 20.0);
+    }
+}
+
+graph Main {
+    input stream x;
+    output stream y;
+    node fx = Fuzz * 4;
+    input fx.drive;
+    input fx.bias;
+    input fx.level;
+    connection {
+        x -> fx.in;
+        fx.out -> y;
+    }
+}

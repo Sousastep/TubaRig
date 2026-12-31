@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Inspector.h"
 #include "app/ui/PanelMenu.h"
+#include "app/ui/ScriptFiles.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
+#include "engine/core/ScriptHost.h"
 #include "engine/dsp/SampleFile.h"
 #include "engine/graph/RigEdits.h"
 
@@ -122,21 +124,28 @@ void Inspector::show (const std::string& blockId)
 
 void Inspector::refreshControls()
 {
-    auto now = isPlugin() ? edits::paramsOf (model(), id) : std::vector<ParamSpec>();
+    auto now = isPlugin() || isScript() ? edits::paramsOf (model(), id) : std::vector<ParamSpec>();
     const auto same = [] (const ParamSpec& a, const ParamSpec& b) { return a.id == b.id && a.name == b.name && a.def == b.def; };  // the names are kept for good
-    if (! std::equal (now.begin(), now.end(), pluginSpecs.begin(), pluginSpecs.end(), same))
+    if (! std::equal (now.begin(), now.end(), ownSpecs.begin(), ownSpecs.end(), same))
     {
         valueEditor.close();
         dragRow = -1;
         hoverRow = -1;
-        pluginSpecs = std::move (now);
+        ownSpecs = std::move (now);
         laidOut = nullptr;
         scroll = std::clamp (scroll, 0.0f, maxScroll());
         repaint();
     }
+    if (isScript())
+        if (const auto node = liveNode())
+            if (auto problem = node->scriptProblem(); problem != scriptProblem)
+            {
+                scriptProblem = std::move (problem);
+                repaint();
+            }
     std::vector<yup::String> texts;
     if (plugins != nullptr && preview == nullptr)
-        for (const auto& spec : pluginSpecs)
+        for (const auto& spec : ownSpecs)
             if (const int slot = plugincontrols::slotOf (spec.id); slot >= 0)
             {
                 const auto live = bound.find (spec.id);
@@ -160,9 +169,9 @@ void Inspector::refreshControls()
 yup::String Inspector::textOf (const ParamSpec& spec, float v) const
 {
     // The controls are the first rows
-    if (! pluginSpecs.empty() && plugincontrols::slotOf (spec.id) >= 0)
-        for (std::size_t i = 0; i < std::min (pluginSpecs.size(), controlTexts.size()); ++i)
-            if (pluginSpecs[i].id == spec.id && controlTexts[i].isNotEmpty())
+    if (! ownSpecs.empty() && plugincontrols::slotOf (spec.id) >= 0)
+        for (std::size_t i = 0; i < std::min (ownSpecs.size(), controlTexts.size()); ++i)
+            if (ownSpecs[i].id == spec.id && controlTexts[i].isNotEmpty())
                 return controlTexts[i];
     return format (spec, v);
 }
@@ -177,8 +186,8 @@ yup::Rectangle<float> Inspector::barOf (int row) const
 
 yup::Rectangle<float> Inspector::removeArea (int row) const
 {
-    if (plugins == nullptr || preview != nullptr || row < 0 || row >= static_cast<int> (pluginSpecs.size())
-        || plugincontrols::slotOf (pluginSpecs[static_cast<std::size_t> (row)].id) < 0 || ! plugins->isConfiguring (id))
+    if (plugins == nullptr || preview != nullptr || row < 0 || row >= static_cast<int> (ownSpecs.size())
+        || plugincontrols::slotOf (ownSpecs[static_cast<std::size_t> (row)].id) < 0 || ! plugins->isConfiguring (id))
         return {};
     const auto r = rowBounds (row);
     return { getWidth() - 10.0f - (rowHeight - 6.0f), r.getCenterY() - (rowHeight - 6.0f) * 0.5f, rowHeight - 6.0f, rowHeight - 6.0f };
@@ -215,6 +224,90 @@ bool Inspector::isPlugin() const
 {
     const auto node = model().findNode (yup::String (id));
     return node.isValid() && prop (node, ids::type) == "Plugin";
+}
+
+bool Inspector::isScript() const
+{
+    const auto node = model().findNode (yup::String (id));
+    return node.isValid() && prop (node, ids::type) == "Script";
+}
+
+void Inspector::chooseScript (yup::Rectangle<float> area)
+{
+    constexpr int editItem = 1, fileItem = 2, firstFile = 10;
+    const auto examples = scriptfiles::list (scriptfiles::exampleFolder()), own = scriptfiles::list (scriptfiles::ownFolder());
+    menu = yup::PopupMenu::create (panelMenuOptions (*this, area));
+    menu->addItem (edits::script (model(), id).empty() ? "Write one..." : "Edit...", editItem);
+    int item = firstFile;
+    for (const auto* files : { &examples, &own })
+    {
+        if (files->empty())
+            continue;
+        menu->addSeparator();
+        for (const auto& f : *files)
+            menu->addItem (f.getFileNameWithoutExtension(), item++);
+    }
+    menu->addSeparator();
+    menu->addItem ("File...", fileItem);
+    menu->show ([this, examples, own, block = id] (int chosen)
+    {
+        if (chosen == 0 || block != id)
+            return;
+        if (chosen == editItem && onEditScript)
+            onEditScript (id, std::nullopt);
+        if (const auto i = static_cast<std::size_t> (std::max (0, chosen - firstFile)); chosen >= firstFile && i < examples.size() + own.size())
+            useScript ((i < examples.size() ? examples[i] : own[i - examples.size()]).loadFileAsString().toStdString());
+        if (chosen != fileItem)
+            return;
+        chooser = yup::FileChooser::create ("Choose a script", scriptfiles::ownFolder().isDirectory() ? scriptfiles::ownFolder() : yup::File::getSpecialLocation (yup::File::userDocumentsDirectory), "*.ydsp");
+        chooser->browseForFileToOpen ([this, block, alive = SafePointer<yup::Component> (this)] (bool success, const yup::Array<yup::File>& results)
+        {
+            if (alive != nullptr && success && ! results.isEmpty() && block == id)
+                useScript (results[0].loadFileAsString().toStdString());
+        });
+    });
+}
+
+void Inspector::useScript (const std::string& source)
+{
+    auto* host = ScriptHost::current();
+    if (host == nullptr || preview != nullptr)
+        return;
+    if (! host->tryOut (source).empty())
+    {
+        if (onEditScript)
+            onEditScript (id, source);  // shows what is wrong; the old one plays on
+        return;
+    }
+    if (! edits::setScript (session.getModelForEdit(), id, source))
+        return;
+    session.commit();
+    refreshControls();
+    if (onCommitted)
+        onCommitted();
+    repaint();
+}
+
+void Inspector::paintScriptRow (yup::Graphics& g, const yup::Font& font) const
+{
+    const auto r = rowBounds (static_cast<int> (specs()->size()));
+    if (r.getBottom() < headerHeight || r.getY() > listBottom())
+        return;
+    g.setFillColor (ink);
+    g.fillFittedText ("Script", font, { 10.0f, r.getY(), labelWidth - 12.0f, r.getHeight() }, yup::Justification::centerLeft);
+    const auto bar = yup::Rectangle<float> (labelWidth, r.getCenterY() - (rowHeight - 6.0f) * 0.5f, getWidth() - labelWidth - 10.0f, rowHeight - 6.0f);
+    auto inner = bar.reduced (4.0f, 0.0f);
+    text::fillLine (g, "v", font, inner.removeFromRight (10.0f), yup::Justification::centerRight);
+    const auto source = edits::script (model(), id);
+    auto name = scripts::declared (source, "name");
+    if (name.empty())
+        name = source.empty() ? "choose one" : "without a name";
+    const auto live = preview == nullptr ? liveNode() : nullptr;
+    const bool problem = live != nullptr && live->getScript() == source && ! live->scriptProblem().empty();
+    g.setFillColor (problem ? theme::colors.red : (source.empty() ? dim : ink));
+    text::fillLine (g, yup::String::fromUTF8 (name.c_str()) + (problem ? " (!)" : ""), font, inner.withTrimmedRight (6.0f), yup::Justification::centerLeft);
+    g.setStrokeColor (border);
+    g.strokeRect (bar);
 }
 
 void Inspector::openPluginWindow()
@@ -436,8 +529,8 @@ const CatalogEntry* Inspector::entry() const
 const std::vector<ParamSpec>* Inspector::specs() const
 {
     const auto* e = entry();
-    if (e != nullptr && ! pluginSpecs.empty() && isPlugin())
-        return &pluginSpecs;
+    if (e != nullptr && ! ownSpecs.empty() && (isPlugin() || isScript()))
+        return &ownSpecs;
     return e != nullptr ? &e->params : nullptr;
 }
 
@@ -451,7 +544,7 @@ int Inspector::numRows() const
 {
     const auto* s = specs();
     const auto* f = fileSlots();
-    return (s != nullptr ? static_cast<int> (s->size()) : 0) + (f != nullptr ? static_cast<int> (f->size()) : 0);
+    return (s != nullptr ? static_cast<int> (s->size()) : 0) + (f != nullptr ? static_cast<int> (f->size()) : 0) + (isScript() ? 1 : 0);
 }
 
 EffectNodePtr Inspector::liveNode() const
@@ -564,6 +657,8 @@ const std::vector<float>& Inspector::rowTops() const
             if (const auto* f = fileSlots())
                 for (const auto& slot : *f)
                     add (slot.name);
+            if (isScript())
+                add ("Script");
         }
     }
     return tops;
@@ -726,6 +821,9 @@ void Inspector::paint (yup::Graphics& g)
             g.strokeRect (bar);
         }
 
+    if (isScript())
+        paintScriptRow (g, font);
+
     // Live values, after the rows
     float y = headerHeight + rowTops().back() - scroll;
     for (const auto& [name, value] : readout.lines)
@@ -865,6 +963,17 @@ HelpText Inspector::hoverHelp() const
         }
     }
 
+    else if (hoverRow == numParams && isScript())
+    {
+        const auto source = edits::script (model(), id);
+        help.title = "Script";
+        help.body = yup::String::fromUTF8 (scripts::declared (source, "description").c_str());
+        if (help.body.isEmpty())
+            help.body = "What this block runs. Click to edit it or to choose another.";
+        if (const auto node = liveNode())
+            help.detail = yup::String::fromUTF8 (node->scriptProblem().c_str());
+    }
+
     return help;
 }
 
@@ -932,6 +1041,11 @@ void Inspector::mouseDown (const yup::MouseEvent& e)
         const auto r = rowBounds (dragRow);
         const int slot = dragRow - static_cast<int> (s->size());
         dragRow = -1;
+        if (isScript())
+        {
+            chooseScript ({ labelWidth, r.getY(), getWidth() - labelWidth - 10.0f, r.getHeight() });
+            return;
+        }
         if (isPlugin())
         {
             if (picker == nullptr)

@@ -1,0 +1,68 @@
+// `hostTempo` is TubaRig's tempo, tapped or from Link.
+
+declare name "Worn Tape Echo";
+declare description "A tempo-synced stereo echo that loses highs and wobbles like an old tape.";
+
+processor Tape {
+    input stream inL, inR;
+    output stream outL, outR;
+
+    input parameter float note = 2.0 [[ name: "Note", min: 0.0, max: 4.0, values: { "1/16", "1/8", "1/8 dotted", "1/4", "1/2" } ]];
+    input parameter float feedback = 45.0 [[ name: "Feedback", min: 0.0, max: 100.0, unit: "%" ]];
+    input parameter float wear = 35.0 [[ name: "Wear", min: 0.0, max: 100.0, unit: "%" ]];
+    input parameter float mix = 30.0 [[ name: "Mix", min: 0.0, max: 100.0, unit: "%" ]];
+
+    state float tapeL[262144], tapeR[262144];
+    state int head;
+    state float length, phase, dullL, dullR;
+
+    func read (at: int, back: float, side: int): float {
+        int whole = int (back);
+        float part = back - float (whole);
+        int a = wrapIndex (at - whole, 262144);
+        int b = wrapIndex (at - whole - 1, 262144);
+        if (side == 0) { return lerp (tapeL[a], tapeL[b], part); }
+        return lerp (tapeR[a], tapeR[b], part);
+    }
+
+    process {
+        int n = int (note + 0.5);
+        float beats = 0.75;
+        if (n == 0) { beats = 0.25; }
+        if (n == 1) { beats = 0.5; }
+        if (n == 3) { beats = 1.0; }
+        if (n == 4) { beats = 2.0; }
+        float want = clamp (beats * 60.0 / max (float (hostTempo), 20.0) * sampleRate, 64.0, 261000.0);
+        if (length < 1.0) { length = want; }
+        length = length + (want - length) * (1.0 - exp (-samplePeriod / 0.15));    // the tape speeds up or slows down
+
+        phase = phase + 0.7 * samplePeriod;
+        phase = phase - floor (phase);
+        float wobble = (sin (2.0 * pi * phase) + 0.3 * sin (14.0 * pi * phase)) * wear * 0.01 * 0.0012 * sampleRate;
+        float back = clamp (length + wobble, 2.0, 262000.0);
+
+        float cut = 9000.0 * pow (0.12, wear * 0.01);
+        float amount = 1.0 - exp (-2.0 * pi * cut * samplePeriod);
+        dullL = dullL + amount * (read (head, back, 0) - dullL);
+        dullR = dullR + amount * (read (head, back, 1) - dullR);
+
+        tapeL[head] = tanh (inL + dullL * feedback * 0.01);
+        tapeR[head] = tanh (inR + dullR * feedback * 0.01);
+        head = wrapIndex (head + 1, 262144);
+
+        outL = lerp (inL, dullL, mix * 0.01);
+        outR = lerp (inR, dullR, mix * 0.01);
+    }
+}
+
+graph Main {
+    node fx = Tape;
+    input fx.inL;
+    input fx.inR;
+    output fx.outL;
+    output fx.outR;
+    input fx.note;
+    input fx.feedback;
+    input fx.wear;
+    input fx.mix;
+}

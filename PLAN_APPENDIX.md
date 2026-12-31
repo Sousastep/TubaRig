@@ -343,7 +343,7 @@ Each ends with gates green and a short demo note.
 
 ## A10. Deferred ideas
 
-- **YDSP** (YUP's JIT DSP language): fast A/B auditioning of generator variants, and a later "write your own effect" block. Needs a JIT entitlement (`com.apple.security.cs.allow-jit`) for notarized macOS builds; spike that first. A recompiled YDSP kernel would be a new `EffectNode` going through the normal SwapManager path. Limits: mono streams, no graph-level feedback, stepped params unless `smooth()`.
+- **YDSP** (YUP's JIT DSP language): on the Mac, done as the Script block (2026-12-31, PLAN_AI_CONTROL.md §5); still deferred on the Pi, whose player passes the sound through. The original note: fast A/B auditioning of generator variants, and a later "write your own effect" block. Needs a JIT entitlement (`com.apple.security.cs.allow-jit`) for notarized macOS builds; spike that first. A recompiled YDSP kernel would be a new `EffectNode` going through the normal SwapManager path. Limits: mono streams, no graph-level feedback, stepped params unless `smooth()`.
 - **Debug MCP endpoint** using `yup_ai`, so an agent can inspect and drive the running app (list nodes, read meters, load presets, inject gamepad input). Debug builds only.
 - **Plugin build** (AU/VST3/CLAP via `yup_audio_plugin(...)`), with a thin adapter wrapping a Rig as a `yup::AudioProcessor`.
 - **Raspberry Pi 5, headless:** planned as milestone 13 (`PLAN_PI.md`): the same rig files played without a screen. Compiling a rig to C++ (as RNBO does) was considered and set aside there: the graph's overhead is about 2 %.

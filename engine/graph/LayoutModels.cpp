@@ -2,6 +2,7 @@
 #include "LayoutModels.h"
 
 #include "engine/bindings/BindingEdits.h"
+#include "engine/core/ScriptHost.h"
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
@@ -65,6 +66,9 @@ std::string rigLabel (const yup::DataTree& node)
                 first = static_cast<int> (std::lround (static_cast<double> (p.getProperty (ids::value, 0.0))));
         return label + " " + std::to_string (first + 1) + "-" + std::to_string (first + 2);
     }
+    if (type == "Script")
+        if (const auto script = scripts::declared (text (node, ids::script), "name"); ! script.empty())
+            return label + " " + script;
     const auto* entry = findCatalogEntry (type, text (node, ids::variant));
     const auto variant = entry != nullptr ? entry->variant : text (node, ids::variant);
     return variant.empty() ? label : label + " " + variant;

@@ -185,7 +185,6 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-31
 - `measure_blocks`: the output meter is a block's first outlet (a dry/wet block's wet): read a
   Crossover's highs as the input of what they feed. RMS counts silence, so give `from_s` / `to_s`; the first reply is
   usually `pending` (`get_job`).
-- 11d (AI-written DSP blocks) waits until the human asks (PLAN_AI_CONTROL.md §5: YDSP, allow-jit).
 
 **UI**
 - `MeterSlot::take()` has one consumer, `MeterBank`; everything else shares its readings.
@@ -464,3 +463,25 @@ New for us because of the bump:
 - A bare enum word in a `.yui` file fails to compile, and the app then draws its native fallback without a word: run `just yui-verify`.
 - The Pi's YUP needs updating with the next `just push-pi` (`git submodule update` there), and the player now links libpng too.
 - In the other windows Tab does move the focus.
+
+## Script: effects written while the app runs — 2026-12-31
+
+**Built.**
+- One block, **Script** (Utility): runs an effect written as text in YDSP, YUP's language for sound. Its Script row in the Inspector offers six examples (`presets/scripts/`), your own files (Application Support/TubaRig/Scripts), any file, or the editor. In the editor, Cmd+Return (Run) compiles the text and tries it on a second of sound; if it is fit to play it takes over while you play, one undo step. If not, the old one plays on and the lines at fault are marked.
+- The text is saved with the rig. Its params are ordinary ones (Targets, takes, the AI). A script can also hear the sidechain, `mod`, the note you play, how loud you are, and the tempo.
+- Nothing leaves it louder than +6 dBFS; one that puts out NaN is silent for a moment and starts afresh.
+- For the AI: `get_script` (without an id: how to write one) and `write_script`. `tubarig-render` on the Mac runs scripts too, so candidates and measurements hear them.
+- The engine knows only `engine/core/ScriptHost.h`; the compiler is `scripting/YdspHost`. The Pi player passes the sound through and says so.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 28 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `Script.*` (each example at three rates and blocks of 1 to 2048), `ControlEdits.WriteScript`, `scripts.tubarig.json`. By hand in a scratch copy: example chosen, an error shown and mended, Run twice over a metronome playing into VB-Cable, undo, the block deleted and brought back, saved to a file, quit. Not tried: a tuba, by ear, the AI in the running app, `just run-release`, a take with scripts, the player on the Pi (not built there).
+
+**Try.** Drag in a Script, choose Note Ring, play a scale: the bells follow you. Then Edit..., change a number, Cmd+Return.
+
+**Gotchas.**
+- The Pi needs this build (`just push-pi`, `just build-linux`) before it gets a rig with a Script: an older player skips the block, which breaks the chain.
+- Compiling takes 15 to 50 ms a script, the first time a rig with it loads.
+- A param is found by its name in the text: rename it, and its value is lost and its Targets turn red (they never fall back to another Script's).
+- Only `std.*` imports: a rig carries all it needs. No MIDI notes.
+- A new text starts afresh: an echo's old repeats ring out, the new one's line is empty.
+- The params are set by slot *and type* (`YdspHost`: YUP ignores a setter of the wrong type without a word).
+- Release signing with a hardened runtime will need `com.apple.security.cs.allow-jit`.

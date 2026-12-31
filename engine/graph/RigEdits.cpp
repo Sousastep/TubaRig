@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "RigEdits.h"
 #include "engine/core/PluginHost.h"
+#include "engine/core/ScriptHost.h"
 #include "engine/graph/FocusKeys.h"
 #include "engine/graph/descriptions/Descriptions.h"
 
@@ -706,12 +707,6 @@ void dropUnusedControls (RigModel& model, yup::DataTree& node)
             }
 }
 
-/** `text`, kept for good: ParamSpec holds plain pointers. Main thread. */
-const char* kept (const std::string& text)
-{
-    static std::set<std::string> all;
-    return all.insert (text).first->c_str();
-}
 } // namespace
 
 std::vector<PluginControl> pluginControls (const RigModel& model, const std::string& id)
@@ -763,6 +758,40 @@ bool followPluginControl (RigModel& model, const std::string& id, int slot, floa
     return true;
 }
 
+std::string script (const RigModel& model, const std::string& id)
+{
+    const auto node = model.findNode (yup::String (id));
+    return node.isValid() ? str (node, ids::script) : std::string();
+}
+
+bool setScript (RigModel& model, const std::string& id, const std::string& source)
+{
+    auto node = model.findNode (yup::String (id));
+    if (! node.isValid() || str (node, ids::type) != "Script" || script (model, id) == source)
+        return false;
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Change script");
+    {
+        auto change = node.beginTransaction (&model.getUndoManager());
+        change.setProperty (ids::script, yup::String::fromUTF8 (source.c_str()));
+    }
+    // Where scripts don't run nobody knows its params: keep them all
+    const auto* host = ScriptHost::current();
+    if (host == nullptr)
+        return true;
+    const auto params = paramsOf (node);
+    std::vector<yup::DataTree> gone;
+    for (int i = 0; i < node.getNumChildren(); ++i)
+        if (const auto p = node.getChild (i); p.getType() == ids::Param)
+            if (std::none_of (params.begin(), params.end(), [name = str (p, ids::id)] (const ParamSpec& s) { return name == s.id; }))
+                gone.push_back (p);
+    for (const auto& p : gone)
+    {
+        auto change = node.beginTransaction (&model.getUndoManager());
+        change.removeChild (p);
+    }
+    return true;
+}
+
 std::vector<ParamSpec> paramsOf (const yup::DataTree& node)
 {
     const auto* entry = node.isValid() ? findCatalogEntry (str (node, ids::type), str (node, ids::variant)) : nullptr;
@@ -776,11 +805,16 @@ std::vector<ParamSpec> paramsOf (const yup::DataTree& node)
         {
             auto spec = all[static_cast<std::size_t> (c.slot)];
             if (! c.name.empty())
-                spec.name = kept (c.name);
+                spec.name = scripts::kept (c.name);
             spec.def = c.def * 100.0f;
             params.push_back (spec);
         }
     }
+    if (entry->type == "Script")
+        if (const auto source = str (node, ids::script); ! source.empty())
+            if (auto* host = ScriptHost::current())
+                if (const auto info = host->describe (source); info->ok)
+                    params = info->params;
     params.insert (params.end(), entry->params.begin(), entry->params.end());
     return params;
 }

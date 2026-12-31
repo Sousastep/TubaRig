@@ -24,6 +24,7 @@ const char* schemaJson = R"({
         "focus_key": { "type": "string", "default": "" },
         "plugin_state": { "type": "string", "default": "" },
         "plugin_controls": { "type": "string", "default": "" },
+        "script": { "type": "string", "default": "" },
         "x": { "type": "number", "default": 0 },
         "y": { "type": "number", "default": 0 }
       },
@@ -301,6 +302,7 @@ RigDescription RigDescription::fromModel (const RigModel& model)
             n.variant = c.getProperty (ids::variant).toString().toStdString();
             n.pluginState = c.getProperty (ids::plugin_state).toString().toStdString();
             n.pluginControls = c.getProperty (ids::plugin_controls).toString().toStdString();
+            n.script = c.getProperty (ids::script).toString().toStdString();
             for (int p = 0; p < c.getNumChildren(); ++p)
             {
                 const auto param = c.getChild (p);

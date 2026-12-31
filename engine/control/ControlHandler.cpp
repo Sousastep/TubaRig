@@ -4,6 +4,7 @@
 
 #include "engine/bindings/BindingDescriptions.h"
 #include "engine/bindings/BindingEdits.h"
+#include "engine/core/ScriptHost.h"
 #include "engine/graph/FocusKeys.h"
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/LayoutModels.h"
@@ -241,6 +242,43 @@ var ports (const CatalogEntry& e, bool inputs)
     return list;
 }
 
+var describeParam (const ParamSpec& s)
+{
+    auto p = object();
+    set (p, "id", s.id);
+    set (p, "name", s.name);
+    set (p, "min", number (s.min));
+    set (p, "max", number (s.max));
+    if (s.offAtMin)
+        set (p, "min_is", "-inf dB (off, silent): shown and accepted as \"-inf\"");
+    set (p, "default", paramValue (s, s.def));
+    if (*s.unit != 0)
+        set (p, "unit", s.unit);
+    set (p, "taper", taperName (s.taper));
+    if (s.choices != nullptr)
+        set (p, "choices", strings (splitChoices (s.choices)));
+    if (s.description != nullptr && *s.description != 0)
+        set (p, "help", s.description);
+    return p;
+}
+
+/** What the compiler says: { line, message, warning } each. */
+yup::Array<var> describeProblems (const ScriptInfo& info)
+{
+    yup::Array<var> list;
+    for (const auto& problem : info.problems)
+    {
+        auto p = object();
+        if (problem.line > 0)
+            set (p, "line", problem.line);
+        set (p, "message", yup::String::fromUTF8 (problem.message.c_str()));
+        if (! problem.error)
+            set (p, "warning", true);
+        list.add (p);
+    }
+    return list;
+}
+
 Reply describeEffectBlock (const var& args)
 {
     const auto type = argText (args, "type");
@@ -277,24 +315,7 @@ Reply describeEffectBlock (const var& args)
 
     yup::Array<var> params;
     for (const auto& s : e->params)
-    {
-        auto p = object();
-        set (p, "id", s.id);
-        set (p, "name", s.name);
-        set (p, "min", number (s.min));
-        set (p, "max", number (s.max));
-        if (s.offAtMin)
-            set (p, "min_is", "-inf dB (off, silent): shown and accepted as \"-inf\"");
-        set (p, "default", paramValue (s, s.def));
-        if (*s.unit != 0)
-            set (p, "unit", s.unit);
-        set (p, "taper", taperName (s.taper));
-        if (s.choices != nullptr)
-            set (p, "choices", strings (splitChoices (s.choices)));
-        if (s.description != nullptr && *s.description != 0)
-            set (p, "help", s.description);
-        params.add (p);
-    }
+        params.add (describeParam (s));
     set (r, "params", params);
     if (! e->bypassParam.empty())
         set (r, "bypass", yup::String ("No bypass: the " + e->bypassParam + " param switches it off."));
@@ -708,6 +729,35 @@ Reply noBlock (const std::string& id)
     return Reply::failure (yup::String ("No block \"" + id + "\" in the rig (get_rig lists the ids)."));
 }
 
+Reply getScript (const RigModel& model, const var& args)
+{
+    const auto id = argText (args, "id");
+    auto r = object();
+    if (id.empty())
+    {
+        set (r, "guide", scriptGuide());
+        return Reply::success (r);
+    }
+    const auto node = model.findNode (yup::String (id));
+    if (! node.isValid())
+        return noBlock (id);
+    if (str (node, ids::type) != "Script")
+        return Reply::failure (yup::String ("\"" + id + "\" is a " + str (node, ids::type) + " block: only Script blocks have a script."));
+    const auto source = edits::script (model, id);
+    set (r, "id", yup::String (id));
+    set (r, "source", yup::String::fromUTF8 (source.c_str()));
+    if (source.empty())
+        set (r, "note", "It has none yet: the sound passes through.");
+    else if (auto* host = ScriptHost::current())
+    {
+        const auto info = host->describe (source);
+        set (r, "runs", info->ok);
+        if (! info->problems.empty())
+            set (r, "problems", describeProblems (*info));
+    }
+    return Reply::success (r);
+}
+
 int intArg (const var& args, const char* key, int fallback)
 {
     const auto v = args.getProperty (yup::Identifier (key), var());
@@ -937,7 +987,7 @@ bool isLevel (const ParamSpec& spec)
 //==============================================================================
 bool takesTarget (const yup::String& tool)
 {
-    if (tool == "get_rig" || tool == "get_bindings")
+    if (tool == "get_rig" || tool == "get_bindings" || tool == "get_script")
         return true;
     const auto* t = findTool (tool);
     return t != nullptr && ! t->readOnly && ! Studio::handles (tool);
@@ -969,6 +1019,8 @@ Reply Controller::handle (const yup::String& tool, const yup::var& args, Context
         return describeEffectBlock (args);
     if (tool == "get_rig")
         return getRig (context.rig(), context.boundParams(), context.selection());
+    if (tool == "get_script")
+        return getScript (context.rig(), args);
     if (tool == "list_binding_blocks")
         return listBindingBlocks (args);
     if (tool == "describe_binding_block")
@@ -1213,6 +1265,50 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
             set (r, "cords", changedCords);
         if (! warnings.isEmpty())
             set (r, "warnings", warnings);
+        return done();
+    }
+
+    if (tool == "write_script")
+    {
+        const auto id = argText (args, "id"), source = argText (args, "source");
+        const auto node = model.findNode (yup::String (id));
+        if (! node.isValid())
+            return noBlock (id);
+        if (str (node, ids::type) != "Script")
+            return Reply::failure (yup::String ("\"" + id + "\" is a " + str (node, ids::type) + " block: add_block type Script, then give that one the text."));
+        auto* host = ScriptHost::current();
+        if (host == nullptr)
+            return Reply::failure ("Scripts don't run here.");
+        const auto info = host->describe (source);
+        if (! info->ok)
+        {
+            std::string text = "Nothing was changed: it doesn't compile.";
+            for (const auto& p : info->problems)
+                if (p.error)
+                    text += "\n" + p.toString();
+            return Reply::failure (yup::String::fromUTF8 (text.c_str()));
+        }
+        float load = 0.0f;
+        if (const auto why = host->tryOut (source, &load); ! why.empty())
+            return Reply::failure (yup::String::fromUTF8 (("Nothing was changed: " + why + ".").c_str()));
+        const bool changed = edits::setScript (model, id, source);
+        set (r, "id", yup::String (id));
+        set (r, "name", yup::String::fromUTF8 (info->name.c_str()));
+        yup::Array<var> params;
+        for (const auto& s : info->params)
+            params.add (describeParam (s));
+        set (r, "params", params);
+        set (r, "cpu_percent", number (load * 100.0f));
+        if (info->latency > 0)
+            set (r, "latency_samples", info->latency);
+        if (! info->problems.empty())
+            set (r, "warnings", describeProblems (*info));
+        if (! changed)
+        {
+            set (r, "unchanged", "It has this script already.");
+            return Reply::success (r);
+        }
+        report.blocks = { id };
         return done();
     }
 
@@ -2139,6 +2235,11 @@ var diffModels (const RigModel& fromRig, const BindingModel& fromBindings, const
             if (str (na, ids::plugin_controls) != str (nb, ids::plugin_controls))
             {
                 set (e, "plugin_controls", "changed");
+                any = true;
+            }
+            if (str (na, ids::script) != str (nb, ids::script))
+            {
+                set (e, "script", "changed (get_script shows it)");
                 any = true;
             }
             if (na.getProperty (ids::plugin_state).toString() != nb.getProperty (ids::plugin_state).toString())

@@ -35,6 +35,9 @@
 #include "SwapTest.h"
 #include "engine/graph/Engine.h"
 #include "engine/presets/PlayerExport.h"
+#if TUBARIG_RUNS_SCRIPTS
+ #include "scripting/YdspHost.h"
+#endif
 
 #include <yup_audio_formats/yup_audio_formats.h>
 
@@ -406,8 +409,15 @@ int run (int argc, char* argv[])
 
 int main (int argc, char* argv[])
 {
+#if TUBARIG_RUNS_SCRIPTS
+    tubarig::YdspHost scripts;  // before any Engine, and after them all
+    tubarig::ScriptHost::setCurrent (&scripts);
+#endif
     const OfflinePlugins plugins (! hasFlag (argc, argv, "--bench"));
     const int code = run (argc, argv);
+#if TUBARIG_RUNS_SCRIPTS
+    tubarig::ScriptHost::setCurrent (nullptr);
+#endif
     if (plugins.used())
     {
         // Everything is written. Some plugins crash while a program that hosted them exits

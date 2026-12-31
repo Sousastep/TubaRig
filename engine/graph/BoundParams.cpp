@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "engine/graph/BoundParams.h"
 
+#include "engine/core/ScriptHost.h"
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
@@ -38,7 +39,7 @@ Found resolve (const RigModel& rig, const std::string& nodeId, const std::string
     if (const auto node = rig.findNode (yup::String (nodeId)); node.isValid())
         if (const auto spec = findSpec (node, paramId, false))
             return { nodeId, spec };
-    if (type.empty() || plugincontrols::slotOf (paramId) >= 0)
+    if (type.empty() || plugincontrols::slotOf (paramId) >= 0 || ! scripts::sharedByType (type, paramId))
         return {};
 
     // The first block of that type in signal order: one no other candidate feeds

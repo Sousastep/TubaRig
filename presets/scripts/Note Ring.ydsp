@@ -1,0 +1,35 @@
+// `pitch` is the note you play, in Hz (or the one wired into the block's pitch inlet).
+
+declare name "Note Ring";
+declare description "A ring modulator that follows your note, so its bells stay in tune with you.";
+
+processor Ring {
+    input stream in;
+    input stream pitch;
+    output stream out;
+
+    input parameter float ratio = 2.5 [[ name: "Ratio", min: 0.25, max: 8.0, mid: 2.0 ]];
+    input parameter float glide = 30.0 [[ name: "Glide", min: 1.0, max: 500.0, unit: "ms", mid: 50.0 ]];
+    input parameter float mix = 50.0 [[ name: "Mix", min: 0.0, max: 100.0, unit: "%" ]];
+
+    state float hz = 58.27, phase;
+
+    process {
+        if (pitch > 20.0) {                                     // it keeps the last note while you rest
+            hz = hz + (pitch - hz) * (1.0 - exp (-samplePeriod / (glide * 0.001)));
+        }
+        phase = phase + min (hz * ratio, 0.45 * sampleRate) * samplePeriod;
+        phase = phase - floor (phase);
+        out = lerp (in, in * sin (2.0 * pi * phase) * 1.4, mix * 0.01);
+    }
+}
+
+graph Main {
+    node fx = Ring;
+    input fx.in;
+    input fx.pitch;
+    output fx.out;
+    input fx.ratio;
+    input fx.glide;
+    input fx.mix;
+}

@@ -118,6 +118,13 @@ void addUtility (std::vector<Block>& b)
                      { "notes", "What an instrument plays (an effect gets no notes). Tuba: the note you play, one at a time; louder playing hits harder. "
                                 "MIDI: every input switched on in the MIDI... window, or only one channel of them." },
                      { "file:plugin", "The plugin that runs here. Click to open its window; choose another in the list below." } } });
+    b.push_back ({ "Script", "",
+                   "Runs an effect written as text, in YDSP, YUP's language for sound. Click Script (below) to choose an example, open a "
+                   "file or write your own. It is compiled at once, without restarting: press Cmd+Return in the editor, and it takes over "
+                   "while you play. Its controls are the ones the text declares. The text is saved with the rig. The Raspberry Pi player "
+                   "skips it.",
+                   "Whoever wrote the script; compiled with YUP's YDSP.",
+                   { { "bypass", "Turns the script off: you hear the sound as it came in. Echoes and reverb tails ring out." } } });
 }
 
 void addModulators (std::vector<Block>& b)

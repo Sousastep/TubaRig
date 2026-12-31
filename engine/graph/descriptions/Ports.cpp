@@ -73,6 +73,13 @@ const std::vector<Block>& portEntries()
           { { "in:sidechain", "Sidechain (optional): the sound the plugin's own sidechain or external input hears. Often you must turn "
                               "that on in the plugin's window. A plugin without one ignores it; unwired, it hears silence." },
             { "in:pitch", "Pitch (optional): the note an instrument plays when Notes is Tuba, from a Pitch Tracker for example. Unwired, it follows the main Input." } } },
+        { "Script", "", "", "",
+          { { "in:sidechain", "Sidechain (optional): what a script hears as its input \"sidechain\". One without that input ignores it; "
+                              "unwired, it hears silence." },
+            { "in:mod", "Modulation (orange, 0 to 1): what a script hears as its input \"mod\". One without that input ignores it; "
+                        "unwired, it is 0." },
+            { "in:pitch", "Pitch (optional): the note a script hears as its input \"pitch\", in Hz, from a Pitch Tracker for example. "
+                          "Unwired, it follows the main Input." } } },
         { "Compressor", "", "", "", { sidechainIn, grOut } },
         { "Limiter", "", "", "", { sidechainIn, grOut } },
         { "Transient Shaper", "", "", "",

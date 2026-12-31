@@ -150,7 +150,13 @@ bool removePluginControl (RigModel& model, const std::string& id, int slot);
 /** A control's parameter was moved in the plugin's own window (0..1): not an undo step, as setPluginState. */
 bool followPluginControl (RigModel& model, const std::string& id, int slot, float value);
 
-/** A block's params as it stands: its catalog entry's, after a Plugin's controls under their own names. Main thread. */
+/** A Script block's source (YDSP), "" = none. Setting it is one undo step; values saved for params the new one
+    hasn't got go with it. Returns whether it changed. It isn't checked: ScriptHost::tryOut() first. */
+std::string script (const RigModel& model, const std::string& id);
+bool setScript (RigModel& model, const std::string& id, const std::string& source);
+
+/** A block's params as it stands: its catalog entry's, after a Plugin's controls under their own names or a
+    Script's own. Main thread. */
 std::vector<ParamSpec> paramsOf (const yup::DataTree& node);
 std::vector<ParamSpec> paramsOf (const RigModel& model, const std::string& id);
 /** A param as texts name it: its id, or the name of a Plugin's control. */

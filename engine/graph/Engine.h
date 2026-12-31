@@ -256,7 +256,8 @@ public:
         int latency = 0;
     };
     std::vector<NodeView> getNodes() const;
-    /** The Plugin blocks that don't run theirs (a render says so): "Plugin block <id> (<plugin>) passes...: <why>". */
+    /** The Plugin blocks that don't run theirs (a render says so): "Plugin block <id> (<plugin>) passes...: <why>",
+        and the Script blocks that don't run as they should: "Script block <id> (<name>): <why>". */
     std::vector<std::string> getPluginProblems() const;
     /** Compiles the same rig again, in the background: what it is built from changed (the visuals'
         sources, a plugin's latency). Not a change a take has to replay. */

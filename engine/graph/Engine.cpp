@@ -2,6 +2,7 @@
 #include "Engine.h"
 
 #include "engine/core/PluginHost.h"
+#include "engine/core/ScriptHost.h"
 
 #include <yup_audio_basics/yup_audio_basics.h>
 
@@ -662,6 +663,14 @@ std::vector<std::string> Engine::getPluginProblems() const
     std::vector<std::string> problems;
     for (const auto& n : getNodes())
     {
+        if (std::string_view (n.node->getInfo().type) == "Script")
+        {
+            const auto why = n.node->scriptProblem();
+            const auto name = scripts::declared (n.node->getScript(), "name");
+            if (! why.empty())
+                problems.push_back ("Script block " + n.id + (name.empty() ? std::string() : " (" + name + ")") + ": " + why);
+            continue;
+        }
         if (std::string_view (n.node->getInfo().type) != "Plugin" || ! n.node->isFileMissing (0))
             continue;
         const auto slot = n.node->getPlugin();

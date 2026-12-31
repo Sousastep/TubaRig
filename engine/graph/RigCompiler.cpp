@@ -110,7 +110,8 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
             previous = it->second;
             const auto& info = previous->getInfo();
             if (desc.type == info.type && (desc.variant.empty() || desc.variant == info.variant) && rebuild.count (desc.id) == 0
-                && EffectNode::normaliseFiles (info, desc.files) == previous->getFiles())  // a new file: a new instance
+                && EffectNode::normaliseFiles (info, desc.files) == previous->getFiles()  // a new file: a new instance
+                && (desc.type != "Script" || previous->getScript() == desc.script))       // so does a new script
                 node = previous;
         }
 
@@ -123,6 +124,8 @@ RigCompiler::Result RigCompiler::compileOnce (const RigDescription& rig, State& 
                 result.warnings += "unknown block type '" + desc.type + "' (" + desc.id + ") skipped\n";
                 continue;
             }
+            if (! desc.script.empty())
+                node->setScript (desc.script);  // before the params, which are its own
         }
 
         const auto& specs = node->getParamSpecs();

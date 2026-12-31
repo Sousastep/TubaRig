@@ -386,6 +386,9 @@ private:
             for (const auto& id : session.getUnresolvedVisuals())
                 problems << "visuals: " << yup::String (id) << " reads something this rig hasn't got\n";
         for (const auto& v : engine.getNodes())
+            if (const auto why = v.node->scriptProblem(); ! why.empty())
+                problems << "script skipped (they only run on the Mac): " << yup::String (edits::spokenName (session.getModel(), v.id)) << ": the sound passes through\n";
+        for (const auto& v : engine.getNodes())
             if (const auto* entry = findCatalogEntry (v.node->getInfo().type, v.node->getInfo().variant))
                 for (std::size_t i = 0; i < entry->files.size(); ++i)
                 {

@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -46,6 +47,10 @@ namespace tubarig
     shows the one it runs (red if it doesn't), and a click there opens the plugin's window. Its
     first rows are its controls, the plugin's parameters picked with Configure, shown in the plugin's
     own words; while Configure is on, the x at the end of one takes it out.
+
+    A Script block's own params come first too; under its rows is its script: a click opens a menu to
+    edit it (ScriptWindow) or to take another, one of the examples, of the user's or any file. Its name
+    is red when it doesn't run.
 
     A Pitch Tracker's live values follow its parameters: the note it hears (and cents), its
     frequency, how sure it is and the level, dimmed while nothing plays.
@@ -101,6 +106,9 @@ public:
     /** The device's input channels, as AudioEngine::getInputChannelNames() (empty: no device). */
     std::function<std::vector<yup::String>()> inputChannelNames;
 
+    /** Opens a Script block's text: the one it has, or this one, which didn't pass. */
+    std::function<void (const std::string& blockId, const std::optional<std::string>& text)> onEditScript;
+
     /** "3-4" for first_channel 2. */
     static yup::String pairName (int firstChannel);
 
@@ -145,6 +153,10 @@ private:
     bool isBound (const ParamSpec& spec) const { return bound.count (spec.id) != 0; }
     void openValueEditor (int row);
     bool isPlugin() const;  // a Plugin block is shown
+    bool isScript() const;  // a Script block is shown: it has a row for the script after the others
+    void chooseScript (yup::Rectangle<float> area);
+    void useScript (const std::string& source);
+    void paintScriptRow (yup::Graphics& g, const yup::Font& font) const;
     void setPath (const std::string& slot, const std::string& path);
     void openPluginWindow();
     void placePicker();
@@ -193,7 +205,8 @@ private:
     void clearMark();
     void paintMark (yup::Graphics& g, yup::Rectangle<float> row) const;
 
-    std::vector<ParamSpec> pluginSpecs;     // a Plugin's, its controls first
+    std::vector<ParamSpec> ownSpecs;        // a Plugin's, its controls first, or a Script's
+    std::string scriptProblem;       // a Script's, as last painted
     std::vector<yup::String> controlTexts;  // their values in the plugin's words
     mutable const std::vector<ParamSpec>* laidOut = nullptr;
     mutable std::vector<float> tops;

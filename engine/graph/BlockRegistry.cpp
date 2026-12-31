@@ -37,6 +37,7 @@
 #include "engine/blocks/Overdrive/OverdriveVariants.h"
 #include "engine/blocks/Pitch/FundamentalBlock.h"
 #include "engine/blocks/Plugin/PluginBlock.h"
+#include "engine/blocks/Script/ScriptBlock.h"
 #include "engine/blocks/Pitch/PitchBlocks.h"
 #include "engine/blocks/PitchTracker/PitchTrackerBlock.h"
 #include "engine/blocks/Reverb/ReverbBlock.h"
@@ -85,6 +86,7 @@ BlockRegistry::BlockRegistry()
         { "Crossfade", "A/B", &make<CrossfadeBlock>, io },
         { "VFX Send", "", &make<VfxSendBlock>, io },
         { "Plugin", "", &make<PluginBlock>, io },
+        { "Script", "", &make<ScriptBlock>, io },
         { "LFO", "Classic", &make<LfoBlock>, mods },
         { "LFO", "JB", &make<JbLfoBlock>, mods },
         { "Env Follower", "", &make<EnvelopeFollowerBlock>, mods },

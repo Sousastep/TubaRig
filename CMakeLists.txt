@@ -146,6 +146,18 @@ file (GLOB_RECURSE shared_sources CONFIGURE_DEPENDS
 file (GLOB_RECURSE hosting_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/hosting/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/hosting/*.h")
 
+# ==== Compiling YDSP (the Script block): the app, tubarig-render and the tests, RTSan's too. On the Mac
+# only for now: elsewhere a Script block passes its input through
+set (script_modules "")
+set (script_sources "")
+set (script_definitions "")
+if (APPLE)
+    file (GLOB_RECURSE script_sources CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_LIST_DIR}/scripting/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/scripting/*.h")
+    set (script_modules yup::yup_dsp_jit)
+    set (script_definitions TUBARIG_RUNS_SCRIPTS=1)
+endif()
+
 # ==== App
 if (TUBARIG_BUILD_APP)
     yup_standalone_app (
@@ -172,7 +184,10 @@ if (TUBARIG_BUILD_APP)
             yup::yup_audio_gui
             yup::yup_audio_processors
             yup::yup_audio_plugin_host  # the Plugin block (hosting, app/plugins)
+            ${script_modules}
+            yup::yup_gui_code       # the Script block's editor
         DEFINITIONS
+            ${script_definitions}
             YUP_AUDIO_PLUGIN_HOST_ENABLE_VST3=1
             YUP_AUDIO_PLUGIN_HOST_ENABLE_AU=1)
     file (GLOB_RECURSE app_sources CONFIGURE_DEPENDS
@@ -182,7 +197,7 @@ if (TUBARIG_BUILD_APP)
             "${CMAKE_CURRENT_LIST_DIR}/app/*.mm")
         list (APPEND app_sources ${app_objc_sources})
     endif()
-    tubarig_add_sources (TubaRig ${app_sources} ${shared_sources} ${hosting_sources})
+    tubarig_add_sources (TubaRig ${app_sources} ${shared_sources} ${hosting_sources} ${script_sources})
     if (APPLE AND app_objc_sources)
         set_source_files_properties (${app_objc_sources} TARGET_DIRECTORY TubaRig
             PROPERTIES COMPILE_OPTIONS "${strict_warnings};-fobjc-arc")
@@ -247,14 +262,16 @@ yup_standalone_app (
     MODULES
         ${engine_modules}
         ${render_modules}
+        ${script_modules}
     DEFINITIONS
-        ${render_definitions})
+        ${render_definitions}
+        ${script_definitions})
 file (GLOB_RECURSE cli_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/cli/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/cli/*.h")
 if (render_modules)
     list (APPEND cli_sources ${hosting_sources})
 endif()
-tubarig_add_sources (tubarig-render ${cli_sources})
+tubarig_add_sources (tubarig-render ${cli_sources} ${script_sources})
 if (TARGET validator)  # the VST3 SDK's own tool: not needed
     set_target_properties (validator PROPERTIES EXCLUDE_FROM_ALL ON)
 endif()
@@ -309,10 +326,13 @@ yup_standalone_app (
     TARGET_APP_NAMESPACE "quest.sousastep"
     TARGET_CONSOLE ON
     MODULES
-        ${engine_modules})
+        ${engine_modules}
+        ${script_modules}
+    DEFINITIONS
+        ${script_definitions})
 file (GLOB_RECURSE test_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/tests/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/tests/*.h")
-tubarig_add_sources (tubarig-tests ${test_sources})
+tubarig_add_sources (tubarig-tests ${test_sources} ${script_sources})
 target_link_libraries (tubarig-tests PRIVATE GTest::gtest_main)
 # Control.RenderCandidates* run tubarig-render as a child process
 add_dependencies (tubarig-tests tubarig-render)

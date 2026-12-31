@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "rig": {
+    "type": "Rig",
+    "properties": {
+      "name": "Scripts"
+    },
+    "children": [
+      {
+        "type": "Node",
+        "properties": {
+          "id": "in",
+          "type": "Input",
+          "x": 0,
+          "y": 0
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "ring",
+          "type": "Script",
+          "script": "// `pitch` is the note you play, in Hz (or the one wired into the block's pitch inlet).\n\ndeclare name \"Note Ring\";\ndeclare description \"A ring modulator that follows your note, so its bells stay in tune with you.\";\n\nprocessor Ring {\n    input stream in;\n    input stream pitch;\n    output stream out;\n\n    input parameter float ratio = 2.5 [[ name: \"Ratio\", min: 0.25, max: 8.0, mid: 2.0 ]];\n    input parameter float glide = 30.0 [[ name: \"Glide\", min: 1.0, max: 500.0, unit: \"ms\", mid: 50.0 ]];\n    input parameter float mix = 50.0 [[ name: \"Mix\", min: 0.0, max: 100.0, unit: \"%\" ]];\n\n    state float hz = 58.27, phase;\n\n    process {\n        if (pitch > 20.0) {                                     // it keeps the last note while you rest\n            hz = hz + (pitch - hz) * (1.0 - exp (-samplePeriod / (glide * 0.001)));\n        }\n        phase = phase + min (hz * ratio, 0.45 * sampleRate) * samplePeriod;\n        phase = phase - floor (phase);\n        out = lerp (in, in * sin (2.0 * pi * phase) * 1.4, mix * 0.01);\n    }\n}\n\ngraph Main {\n    node fx = Ring;\n    input fx.in;\n    input fx.pitch;\n    output fx.out;\n    input fx.ratio;\n    input fx.glide;\n    input fx.mix;\n}\n",
+          "x": 0,
+          "y": 80
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "fuzz",
+          "type": "Script",
+          "script": "// `Fuzz * 4` below runs the shaper at four times the sample rate, which keeps the harsh whistles\n// of digital distortion away. TubaRig lines up the 16 samples of latency this costs.\n\ndeclare name \"Four Times Fuzz\";\ndeclare description \"A lopsided fuzz, run at four times the sample rate.\";\n\nprocessor Fuzz {\n    input stream in;\n    output stream out;\n\n    input parameter float drive = 24.0 [[ name: \"Drive\", min: 0.0, max: 48.0, unit: \"dB\" ]];\n    input parameter float bias = 0.2 [[ name: \"Bias\", min: 0.0, max: 0.8 ]];\n    input parameter float level = -9.0 [[ name: \"Level\", min: -40.0, max: 6.0, unit: \"dB\" ]];\n\n    state float before, after;\n\n    process {\n        float x = tanh (in * pow (10.0, drive / 20.0) + bias) - tanh (bias);\n        after = x - before + after * (1.0 - 2.0 * pi * 15.0 * samplePeriod);    // takes out the DC of the bias\n        before = x;\n        out = after * pow (10.0, level / 20.0);\n    }\n}\n\ngraph Main {\n    input stream x;\n    output stream y;\n    node fx = Fuzz * 4;\n    input fx.drive;\n    input fx.bias;\n    input fx.level;\n    connection {\n        x -> fx.in;\n        fx.out -> y;\n    }\n}\n",
+          "x": 0,
+          "y": 160
+        },
+        "children": [
+          {
+            "type": "Param",
+            "properties": {
+              "id": "drive",
+              "value": 18.0
+            }
+          }
+        ]
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "wah",
+          "type": "Script",
+          "script": "// `env` is how loud the tuba is (0 to 1), `mod` what is wired into the block's orange inlet.\n\ndeclare name \"Auto Wah\";\ndeclare description \"A band-pass that opens with how loud you play, or with a modulator wired into mod.\";\n\nprocessor Wah {\n    input stream in;\n    input stream env;\n    input stream mod;\n    output stream out;\n\n    input parameter float base = 180.0 [[ name: \"Closed\", min: 60.0, max: 1000.0, unit: \"Hz\" ]];\n    input parameter float range = 3.0 [[ name: \"Range\", min: 0.0, max: 5.0, unit: \"oct\" ]];\n    input parameter float sense = 12.0 [[ name: \"Sensitivity\", min: -12.0, max: 36.0, unit: \"dB\" ]];\n    input parameter float peak = 4.0 [[ name: \"Resonance\", min: 0.7, max: 12.0 ]];\n    input parameter float mix = 80.0 [[ name: \"Mix\", min: 0.0, max: 100.0, unit: \"%\" ]];\n\n    state float s1, s2, open;\n\n    process {\n        float want = clamp (env * pow (10.0, sense / 20.0) + mod, 0.0, 1.0);\n        float speed = select (want > open, 0.008, 0.09);                   // opens fast, closes slowly\n        open = open + (want - open) * (1.0 - exp (-samplePeriod / speed));\n\n        // A state variable filter\n        float hz = min (base * pow (2.0, range * open), 0.4 * sampleRate);\n        float g = tan (pi * hz * samplePeriod);\n        float k = 1.0 / peak;\n        float a = 1.0 / (1.0 + g * (g + k));\n        float v3 = in - s2;\n        float band = a * (s1 + g * v3);\n        float low = s2 + g * band;\n        s1 = 2.0 * band - s1;\n        s2 = 2.0 * low - s2;\n\n        out = lerp (in, band * sqrt (k) * 2.5, mix * 0.01);\n    }\n}\n\ngraph Main {\n    node fx = Wah;\n    input fx.in;\n    input fx.env;\n    input fx.mod;\n    output fx.out;\n    input fx.base;\n    input fx.range;\n    input fx.sense;\n    input fx.peak;\n    input fx.mix;\n}\n",
+          "x": 0,
+          "y": 240
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "duck",
+          "type": "Script",
+          "script": "// `sideL` and `sideR` are what is wired into the block's sidechain inlet: the drums, say.\n\ndeclare name \"Ducker\";\ndeclare description \"Turns the sound down whenever what is wired into sidechain is loud.\";\n\nprocessor Duck {\n    input stream inL, inR, sideL, sideR;\n    output stream outL, outR;\n\n    input parameter float amount = 12.0 [[ name: \"Amount\", min: 0.0, max: 40.0, unit: \"dB\" ]];\n    input parameter float threshold = -30.0 [[ name: \"Threshold\", min: -60.0, max: 0.0, unit: \"dB\" ]];\n    input parameter float attack = 5.0 [[ name: \"Attack\", min: 0.5, max: 100.0, unit: \"ms\", mid: 10.0 ]];\n    input parameter float release = 180.0 [[ name: \"Release\", min: 20.0, max: 1500.0, unit: \"ms\", mid: 200.0 ]];\n\n    state float level, down;\n\n    process {\n        float key = max (abs (sideL), abs (sideR));\n        level = max (key, level * exp (-samplePeriod / 0.03));\n        float over = 20.0 * log10 (level + 0.000001) - threshold;\n        float want = clamp (over / 12.0, 0.0, 1.0) * amount;       // all of it from 12 dB over\n        float ms = select (want > down, attack, release);\n        down = down + (want - down) * (1.0 - exp (-samplePeriod / (ms * 0.001)));\n        float gain = pow (10.0, -down / 20.0);\n        outL = inL * gain;\n        outR = inR * gain;\n    }\n}\n\ngraph Main {\n    node fx = Duck;\n    input fx.inL;\n    input fx.inR;\n    input fx.sideL;\n    input fx.sideR;\n    output fx.outL;\n    output fx.outR;\n    input fx.amount;\n    input fx.threshold;\n    input fx.attack;\n    input fx.release;\n}\n",
+          "x": 0,
+          "y": 320
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "echo",
+          "type": "Script",
+          "script": "// `hostTempo` is TubaRig's tempo, tapped or from Link.\n\ndeclare name \"Worn Tape Echo\";\ndeclare description \"A tempo-synced stereo echo that loses highs and wobbles like an old tape.\";\n\nprocessor Tape {\n    input stream inL, inR;\n    output stream outL, outR;\n\n    input parameter float note = 2.0 [[ name: \"Note\", min: 0.0, max: 4.0, values: { \"1/16\", \"1/8\", \"1/8 dotted\", \"1/4\", \"1/2\" } ]];\n    input parameter float feedback = 45.0 [[ name: \"Feedback\", min: 0.0, max: 100.0, unit: \"%\" ]];\n    input parameter float wear = 35.0 [[ name: \"Wear\", min: 0.0, max: 100.0, unit: \"%\" ]];\n    input parameter float mix = 30.0 [[ name: \"Mix\", min: 0.0, max: 100.0, unit: \"%\" ]];\n\n    state float tapeL[262144], tapeR[262144];\n    state int head;\n    state float length, phase, dullL, dullR;\n\n    func read (at: int, back: float, side: int): float {\n        int whole = int (back);\n        float part = back - float (whole);\n        int a = wrapIndex (at - whole, 262144);\n        int b = wrapIndex (at - whole - 1, 262144);\n        if (side == 0) { return lerp (tapeL[a], tapeL[b], part); }\n        return lerp (tapeR[a], tapeR[b], part);\n    }\n\n    process {\n        int n = int (note + 0.5);\n        float beats = 0.75;\n        if (n == 0) { beats = 0.25; }\n        if (n == 1) { beats = 0.5; }\n        if (n == 3) { beats = 1.0; }\n        if (n == 4) { beats = 2.0; }\n        float want = clamp (beats * 60.0 / max (float (hostTempo), 20.0) * sampleRate, 64.0, 261000.0);\n        if (length < 1.0) { length = want; }\n        length = length + (want - length) * (1.0 - exp (-samplePeriod / 0.15));    // the tape speeds up or slows down\n\n        phase = phase + 0.7 * samplePeriod;\n        phase = phase - floor (phase);\n        float wobble = (sin (2.0 * pi * phase) + 0.3 * sin (14.0 * pi * phase)) * wear * 0.01 * 0.0012 * sampleRate;\n        float back = clamp (length + wobble, 2.0, 262000.0);\n\n        float cut = 9000.0 * pow (0.12, wear * 0.01);\n        float amount = 1.0 - exp (-2.0 * pi * cut * samplePeriod);\n        dullL = dullL + amount * (read (head, back, 0) - dullL);\n        dullR = dullR + amount * (read (head, back, 1) - dullR);\n\n        tapeL[head] = tanh (inL + dullL * feedback * 0.01);\n        tapeR[head] = tanh (inR + dullR * feedback * 0.01);\n        head = wrapIndex (head + 1, 262144);\n\n        outL = lerp (inL, dullL, mix * 0.01);\n        outR = lerp (inR, dullR, mix * 0.01);\n    }\n}\n\ngraph Main {\n    node fx = Tape;\n    input fx.inL;\n    input fx.inR;\n    output fx.outL;\n    output fx.outR;\n    input fx.note;\n    input fx.feedback;\n    input fx.wear;\n    input fx.mix;\n}\n",
+          "x": 0,
+          "y": 400
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "lfo",
+          "type": "LFO",
+          "x": 200,
+          "y": 160
+        },
+        "children": []
+      },
+      {
+        "type": "Node",
+        "properties": {
+          "id": "out",
+          "type": "Output",
+          "x": 0,
+          "y": 480
+        },
+        "children": []
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "ring",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "ring",
+          "fromPort": 0,
+          "to": "fuzz",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "fuzz",
+          "fromPort": 0,
+          "to": "wah",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "wah",
+          "fromPort": 0,
+          "to": "duck",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "duck",
+          "fromPort": 0,
+          "to": "echo",
+          "toPort": 0
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "lfo",
+          "fromPort": 0,
+          "to": "wah",
+          "toPort": 2
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "in",
+          "fromPort": 0,
+          "to": "duck",
+          "toPort": 1
+        }
+      },
+      {
+        "type": "Cord",
+        "properties": {
+          "from": "echo",
+          "fromPort": 0,
+          "to": "out",
+          "toPort": 0
+        }
+      }
+    ]
+  }
+}

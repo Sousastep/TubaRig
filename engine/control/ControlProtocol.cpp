@@ -39,6 +39,10 @@ const std::vector<Tool>& tools()
           "outlet, to block and inlet; ports count from 0). Audio flows from Input blocks to Output blocks. "
           "`selected` lists the blocks selected on the canvas (what the user may mean by \"this one\").",
           noArgs },
+        { "get_script", "Read a script",
+          "The text (YDSP) a Script block runs, with what the compiler says about it. Without an id: how to write one "
+          "for write_script, the inputs a script can have, and an example. Read that before you write your first.",
+          R"json({"type":"object","properties":{"id":{"type":"string","description":"A Script block; omit for the guide"}},"additionalProperties":false})json" },
         { "list_binding_blocks", "List binding block types",
           "Every binding block type, by palette group (Gamepad, MIDI, OSC, Shape, Logic, Rig, Tempo, "
           "Utility), with a one-line summary. Use describe_binding_block for its ports and settings.",
@@ -103,6 +107,13 @@ const std::vector<Tool>& tools()
         { "set_variant", "Change a block's variant",
           "Swaps a block to another variant of its type (hot-swapped while playing). Params shared by role carry over.",
           R"json({"type":"object","properties":{"id":{"type":"string"},"variant":{"type":"string"}},"required":["id","variant"],"additionalProperties":false})json",
+          false },
+        { "write_script", "Write an effect",
+          "Gives a Script block (add_block type Script, wired like any effect) the text of an effect in YDSP. It is compiled and "
+          "tried out first: if it has errors, is too slow or puts out no numbers, nothing changes and the reply says why, with "
+          "line numbers. Else it takes over at once and the reply lists its params, which set_param and Targets then use. "
+          "Values of params it still has are kept. Read the guide first (get_script without an id). One undo step.",
+          R"json({"type":"object","properties":{"id":{"type":"string","description":"The Script block"},"source":{"type":"string","description":"The whole text"}},"required":["id","source"],"additionalProperties":false})json",
           false },
         { "set_block_name", "Name a block",
           "Gives a block the user's own name for it (\"Drum\", \"Bass line\"), shown on its box, the Gain Strip and "
@@ -274,7 +285,7 @@ const std::vector<Tool>& tools()
                              || name == "analyse_take" || name == "measure_blocks" || name == "analyse_reference" || name == "compare" || name == "create_candidate"
                              || name == "list_candidates" || name == "diff_candidate" || name == "drop_candidate"
                              || name == "render_candidates" || name == "get_job" || name == "show_candidate" || name == "apply_candidate";
-            if (studio || (t.readOnly && name != "get_rig" && name != "get_bindings"))
+            if (studio || (t.readOnly && name != "get_rig" && name != "get_bindings" && name != "get_script"))
                 continue;
             std::string schema = t.inputSchema;
             const auto at = schema.find ("\"properties\":{");

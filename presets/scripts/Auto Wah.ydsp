@@ -1,0 +1,51 @@
+// `env` is how loud the tuba is (0 to 1), `mod` what is wired into the block's orange inlet.
+
+declare name "Auto Wah";
+declare description "A band-pass that opens with how loud you play, or with a modulator wired into mod.";
+
+processor Wah {
+    input stream in;
+    input stream env;
+    input stream mod;
+    output stream out;
+
+    input parameter float base = 180.0 [[ name: "Closed", min: 60.0, max: 1000.0, unit: "Hz" ]];
+    input parameter float range = 3.0 [[ name: "Range", min: 0.0, max: 5.0, unit: "oct" ]];
+    input parameter float sense = 12.0 [[ name: "Sensitivity", min: -12.0, max: 36.0, unit: "dB" ]];
+    input parameter float peak = 4.0 [[ name: "Resonance", min: 0.7, max: 12.0 ]];
+    input parameter float mix = 80.0 [[ name: "Mix", min: 0.0, max: 100.0, unit: "%" ]];
+
+    state float s1, s2, open;
+
+    process {
+        float want = clamp (env * pow (10.0, sense / 20.0) + mod, 0.0, 1.0);
+        float speed = select (want > open, 0.008, 0.09);                   // opens fast, closes slowly
+        open = open + (want - open) * (1.0 - exp (-samplePeriod / speed));
+
+        // A state variable filter
+        float hz = min (base * pow (2.0, range * open), 0.4 * sampleRate);
+        float g = tan (pi * hz * samplePeriod);
+        float k = 1.0 / peak;
+        float a = 1.0 / (1.0 + g * (g + k));
+        float v3 = in - s2;
+        float band = a * (s1 + g * v3);
+        float low = s2 + g * band;
+        s1 = 2.0 * band - s1;
+        s2 = 2.0 * low - s2;
+
+        out = lerp (in, band * sqrt (k) * 2.5, mix * 0.01);
+    }
+}
+
+graph Main {
+    node fx = Wah;
+    input fx.in;
+    input fx.env;
+    input fx.mod;
+    output fx.out;
+    input fx.base;
+    input fx.range;
+    input fx.sense;
+    input fx.peak;
+    input fx.mix;
+}

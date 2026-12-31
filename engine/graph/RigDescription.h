@@ -21,6 +21,7 @@ struct RigDescription
         std::vector<std::pair<std::string, std::string>> files {};  // File children: (id, path)
         std::string pluginState {};  // a Plugin block's: its plugin's settings (base64)
         std::string pluginControls {};  // and the parameters picked as its controls (PluginControls.h)
+        std::string script {};  // a Script block's source
     };
 
     struct Cord

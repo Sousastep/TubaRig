@@ -246,6 +246,13 @@ public:
         `plugin_controls` (PluginControls.h). */
     virtual void setPluginControls (const std::string& controls) { (void) controls; }
 
+    /** The Script block only: its source, right after it is made. Its params follow from it (they start
+        at their defaults), so this comes before any of them is set. */
+    virtual void setScript (const std::string& source) { (void) source; }
+    virtual std::string getScript() const { return {}; }
+    /** ... and why it doesn't run as it should ("" = it does). Any thread but the audio thread. */
+    virtual std::string scriptProblem() const { return {}; }
+
     /** False for a param that does nothing now (a Plugin's control without a parameter): no Target
         finds it. Any thread but audio. */
     virtual bool isParamUsed (int index) const { (void) index; return true; }

@@ -37,6 +37,9 @@ session, so keep it small: when a milestone's entries stop being current, move t
   use: gamepad, MIDI, OSC, AI control, `RigSession`. No `yup_gui` there either.
 - `hosting/` holds what the app and tubarig-render share to run AU and VST3 plugins (macOS only, not in the
   RTSan build). No `yup_gui` there either.
+- `scripting/` holds the YDSP compiler for the Script block (`YdspHost`): the app, tubarig-render and the tests,
+  RTSan build included, on the Mac only (`TUBARIG_RUNS_SCRIPTS`). The engine sees only `engine/core/ScriptHost.h`.
+  Example scripts are in `presets/scripts/`; a test compiles each one.
 - YUP's GUI is split: `yup_gui` (components, graphics glue), `yup_gui_widgets` (stock widgets: buttons, `InPlaceTextEditor`, popup menus), `yup_gui_dialogs` (`FileChooser`), `yup_gui_theme` (stock theme and fonts). App headers include `<yup_gui_widgets/yup_gui_widgets.h>`. The app embeds the theme's JetBrains Mono (`YUP_EMBED_DEFAULT_THEME_TEXT_MONOSPACE_FONT=1`), which the canvas depends on.
 - Our sources build with strict warnings (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion ...`); YUP and third-party headers are treated as system headers.
 - `just rtsan` uses the `rtsan` preset (Ninja + Homebrew llvm, `build-rtsan/`) and builds only the engine, CLI and tests. Audio-thread entry points carry `TUBARIG_NONBLOCKING` (`engine/core/Realtime.h`, `[[clang::nonblocking]]` in that build), so RTSan checks everything they call at runtime. `Engine::process` has it; give it to any new audio-thread entry point.

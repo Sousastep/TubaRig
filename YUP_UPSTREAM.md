@@ -344,3 +344,12 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 - What happens / what we need: `AUInstance` makes one audio input bus and gives only input element 0 a format and a render callback, so an effect with a second input element (Eventide UltraChannel, soothe2) never hears a sidechain. The VST3 host takes it from `AudioProcessContext::inputs`.
 - Our workaround: the patch adds an auxiliary bus for element 1 of an effect, gives it the element's own channel count and the same callback, and feeds it from `context.inputs[1]`.
 - Suggested message: The Audio Unit host only connects input element 0, so sidechains can't be used, while the VST3 host maps every bus. Could it add a bus for each input element and read them from `AudioProcessContext::inputs`?
+
+## YDSP: a compiled graph doesn't tell its streams' names or its metadata
+- Kind: missing feature
+- Status: open; worked around
+- Upstream? unsure
+- YUP commit: 9397caf2
+- What happens / what we need: `YdspAudioGraph` gives the number and type of its input streams but not their names, and `declare name` / `description` aren't on the graph either, though `docs/audio/ydsp/language.md` §1.1 says they are surfaced through the compiler result. A host that feeds a sidechain or a pitch by name needs the first, one that lists patches the second.
+- Our workaround: names from `YdspCompileOptions::onGraphAnalyzed` (`scripting/YdspHost.cpp`), the metadata by a small scan of the source (`scripts::declared`).
+- Suggested message: Could `YdspAudioGraph` offer `getInputStreamName (int)` / `getOutputStreamName (int)` and the `declare` metadata, as it does for parameters?

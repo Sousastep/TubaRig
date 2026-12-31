@@ -52,7 +52,7 @@ const char* McpSession::instructions()
            "to the running app (its toolbar's \"AI\" button must be ON). Start with status, then get_rig "
            "and get_bindings for what is loaded, list_effect_blocks / describe_effect_block and "
            "list_binding_blocks / describe_binding_block for what is possible, and get_meters for levels. "
-           "You can edit the Rig (add_block, connect, insert_on_cord, set_param, set_variant, move_blocks, "
+           "You can edit the Rig (add_block, connect, insert_on_cord, set_param, set_variant, write_script, move_blocks, "
            "delete_blocks, disconnect, undo): the user watches each step appear on the canvas and hears it "
            "at once, so build in a sensible order (blocks into the signal path, then parameters). Wrap a "
            "multi-step build in begin_batch / end_batch so one cmd+Z takes it back. Describe a block type "

@@ -524,12 +524,12 @@ Reply Studio::startTask (Task task)
     return jobResult (id);
 }
 
-/** What a render said about plugins it couldn't run (Engine::getPluginProblems). */
+/** What a render said about plugins and scripts it couldn't run (Engine::getPluginProblems). */
 static std::vector<std::string> pluginNotes (const std::string& output)
 {
     std::vector<std::string> notes;
     for (const auto& line : yup::StringArray::fromLines (yup::String::fromUTF8 (output.c_str())))
-        if (const auto text = line.fromFirstOccurrenceOf ("note: ", false, false); text.startsWith ("Plugin block "))
+        if (const auto text = line.fromFirstOccurrenceOf ("note: ", false, false); text.startsWith ("Plugin block ") || text.startsWith ("Script block "))
             notes.push_back (text.toStdString());
     return notes;
 }

@@ -66,6 +66,9 @@ yup::var diffModels (const RigModel& fromRig, const BindingModel& fromBindings, 
 
 /** Tools that take `target` ("live" or "candidate:<name>"): the reads of the rig and bindings
     and every edit. */
+/** How to write a script for the Script block (ScriptGuide.cpp). */
+const char* scriptGuide();
+
 bool takesTarget (const yup::String& tool);
 
 /** Runs the tools (PLAN_AI_CONTROL.md). Keeps the state that spans calls: an open batch.

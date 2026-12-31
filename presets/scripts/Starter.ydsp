@@ -1,0 +1,30 @@
+// A first script: a volume and a tone control. Change something, then press Cmd+Return.
+
+declare name "Starter";
+declare description "A volume and a tone control: the place to start from.";
+
+processor Starter {
+    input stream in;                    // the sound coming in
+    output stream out;                  // the sound going out
+
+    // Each of these becomes a row in the Inspector
+    input parameter float volume = 0.0 [[ name: "Volume", min: -40.0, max: 12.0, unit: "dB" ]];
+    input parameter float tone = 4000.0 [[ name: "Tone", min: 100.0, max: 12000.0, unit: "Hz" ]];
+
+    state float low;                    // kept from one sample to the next
+
+    process {                           // runs once for every sample
+        float amount = 1.0 - exp (-2.0 * pi * tone * samplePeriod);
+        low = low + amount * (in - low);
+        out = low * pow (10.0, volume / 20.0);
+    }
+}
+
+// What the block's cords connect to. One input and one output: it runs once for each channel.
+graph Main {
+    node fx = Starter;
+    input fx.in;
+    output fx.out;
+    input fx.volume;
+    input fx.tone;
+}

@@ -8,6 +8,7 @@
 #include "engine/graph/Arrange.h"
 #include "engine/graph/LayoutModels.h"
 #include "engine/graph/BlockRegistry.h"
+#include "engine/core/ScriptHost.h"
 #include "engine/graph/RigEdits.h"
 
 #include <cmath>
@@ -338,6 +339,8 @@ void RigEditor::rebuild()
                                             { return k.getType() == ids::Param && k.getProperty (ids::id).toString() == "first_channel"; });
                 b.variant = Inspector::pairName (p.isValid() ? static_cast<int> (static_cast<double> (p.getProperty (ids::value))) : 0);
             }
+            if (type == "Script")  // which script it runs
+                b.variant = yup::String::fromUTF8 (scripts::declared (prop (c, ids::script), "name").c_str());
             b.pos = { static_cast<float> (static_cast<double> (c.getProperty (ids::x))), static_cast<float> (static_cast<double> (c.getProperty (ids::y))) };
             b.numInputs = entry != nullptr ? entry->numInputs : 1;
             b.numOutputs = entry != nullptr ? entry->numOutputs : 1;

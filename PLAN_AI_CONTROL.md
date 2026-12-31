@@ -61,10 +61,21 @@ view) and flash there.
   when it was limited. Loop checks refuse feedback cords.
 - The user can edit at the same time (one thread, no races); the AI re-reads after every call.
 
-## 5. 11d: AI-written DSP blocks (deferred until the human asks)
+## 5. 11d: effects written while the app runs (YDSP; built 2026-12-31, on the Mac)
 
-**Status: deferred** (2026-12-15, the human's call). Investigated against YUP v3.0.0; nothing
-built. Re-check these YUP docs before starting, since both modules are moving:
+**Status: built** as the Script block, for the human (an editor in the app) and the AI (`get_script`,
+`write_script`). On the Pi it is deferred: the player passes the sound through, as for plugins.
+How it differs from the sketch below:
+- The engine knows only `engine/core/ScriptHost.h`; the compiler is `scripting/YdspHost`, in the
+  app, tubarig-render and the tests.
+- An edit is compiled *and* run for a second of sound before it enters the rig (it must keep up and
+  put out numbers), so a bad one never replaces a good one.
+- Params are ramped by the block itself (20 ms), so sources needn't ask for `smooth()`.
+- The limiter holds +6 dBFS; one that puts out NaN is muted for a moment and restarted.
+- A script's own help comes from `declare description`; the block's text covers the catalog.
+- The inputs `sidechain`, `mod`, `pitch` and `env` are found by name.
+
+The investigation it started from (YUP v3.0.0, 2026-12-15) follows; both modules are moving:
 `third_party/yup/docs/audio/cmajor.md` and `third_party/yup/docs/audio/ydsp/` (`language.md` §5–8,
 `generated-c.md`).
 

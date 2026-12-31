@@ -2,6 +2,7 @@
 #include "BindingProgram.h"
 
 #include "engine/core/PluginControls.h"
+#include "engine/core/ScriptHost.h"
 #include "engine/graph/RenderPlan.h"
 
 #include <algorithm>
@@ -103,7 +104,7 @@ std::pair<EffectNode*, int> resolveTarget (const std::vector<std::pair<std::stri
         if (id == nodeId)
             if (const int p = n->findParam (paramId.c_str()); p >= 0 && n->isParamUsed (p))
                 return { n, p };
-    if (! type.empty() && plugincontrols::slotOf (paramId) < 0)  // another plugin's control is something else
+    if (! type.empty() && plugincontrols::slotOf (paramId) < 0 && scripts::sharedByType (type, paramId))  // another plugin's control is something else
         for (const auto& [id, n] : nodes)
             if (type == n->info().type)
                 if (const int p = byRole (n); p >= 0)

@@ -36,6 +36,8 @@
 #include "shared/AutoGainPoll.h"
 #include "shared/ControlStatus.h"
 #include "app/ui/PresetsWindow.h"
+#include "app/ui/ScriptWindow.h"
+#include "scripting/YdspHost.h"
 #include "app/ui/TakesWindow.h"
 #include "app/ui/PaneZoom.h"
 #include "app/ui/TextDraw.h"
@@ -236,6 +238,7 @@ public:
         , transportBar (audioEngine.getEngine())
     {
         rigEditor.getInspector().setPlugins (plugins);
+        rigEditor.getInspector().onEditScript = [this] (const std::string& block, const std::optional<std::string>& text) { showScript (block, text); };
         addAndMakeVisible (transportBar);
         powerButton.onClick = [this] { togglePower(); };
         updatePowerButton();
@@ -1614,6 +1617,11 @@ private:
             presetsWindow->update();
             keepAbove (*presetsWindow, presetsShown);
         }
+        if (scriptWindow != nullptr)
+        {
+            scriptWindow->update();
+            keepAbove (*scriptWindow, scriptShown);
+        }
         if (settingsWindow != nullptr)
             keepAbove (*settingsWindow, settingsShown);
         if (midiWindow != nullptr)
@@ -1780,6 +1788,17 @@ private:
         keepAbove (*presetsWindow, presetsShown);
     }
 
+    /** A Script block's text (nullopt), or this text for it. */
+    void showScript (const std::string& block, const std::optional<std::string>& text)
+    {
+        if (scriptWindow == nullptr)
+            scriptWindow = std::make_unique<ScriptWindow> (rig);
+        scriptWindow->setVisible (true);
+        scriptWindow->toFront (true);
+        scriptWindow->open (block, text);
+        keepAbove (*scriptWindow, scriptShown);
+    }
+
     /** The plugins' settings and latency; their windows stay in front of this one, as Takes. */
     void updatePlugins()
     {
@@ -1797,7 +1816,7 @@ private:
         });
     }
 
-    /** The Takes, Presets, Audio and MIDI windows stay in front of this one; it gets the keyboard
+    /** The Takes, Presets, Script, Audio and MIDI windows stay in front of this one; it gets the keyboard
         back when one closes (macOS gives it to no window). `shown`: whether that one was open last time. */
     void keepAbove (yup::Component& window, bool& shown)
     {
@@ -1859,7 +1878,8 @@ private:
     std::unique_ptr<MidiWindow> midiWindow;
     std::unique_ptr<TakesWindow> takesWindow;
     std::unique_ptr<PresetsWindow> presetsWindow;
-    bool takesShown = false, presetsShown = false, settingsShown = false, midiShown = false;  // keepAbove
+    std::unique_ptr<ScriptWindow> scriptWindow;
+    bool takesShown = false, presetsShown = false, scriptShown = false, settingsShown = false, midiShown = false;  // keepAbove
     ControllerState replayPad;  // the pad a replaying take plays (the gamepad view shows it)
     bool redrawing = true, forceRedraw = false;
     int gainStripRevision = -1;
@@ -2597,6 +2617,7 @@ public:
         audio->setMidiQueues (&midi->getAudioQueues());
         osc = std::make_unique<tubarig::OscOutput> (audio->getEngine());
 
+        tubarig::ScriptHost::setCurrent (&scripts);  // before a rig with scripts loads
         rig = std::make_unique<tubarig::RigSession> (audio->getEngine());
         plugins = std::make_unique<tubarig::PluginManager>();
         plugins->attach (audio->getEngine(), *rig);
@@ -2739,6 +2760,7 @@ public:
         osc.reset();
         midi.reset();
         rig.reset();
+        tubarig::ScriptHost::setCurrent (nullptr);
         tubarig::PluginHost::setCurrent (nullptr);
         plugins.reset();  // after the engine, which used them
         gamepad.reset();
@@ -2788,6 +2810,7 @@ private:
     std::unique_ptr<tubarig::OscOutput> osc;
     std::unique_ptr<tubarig::RigSession> rig;
     std::unique_ptr<tubarig::PluginManager> plugins;
+    tubarig::YdspHost scripts;  // compiles the Script blocks; the engine uses it
     std::unique_ptr<tubarig::Visuals> visuals;
     std::unique_ptr<tubarig::MainWindow> window;
     std::unique_ptr<tubarig::GamepadRateRun> rateRun;

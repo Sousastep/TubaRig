@@ -1,0 +1,42 @@
+// `sideL` and `sideR` are what is wired into the block's sidechain inlet: the drums, say.
+
+declare name "Ducker";
+declare description "Turns the sound down whenever what is wired into sidechain is loud.";
+
+processor Duck {
+    input stream inL, inR, sideL, sideR;
+    output stream outL, outR;
+
+    input parameter float amount = 12.0 [[ name: "Amount", min: 0.0, max: 40.0, unit: "dB" ]];
+    input parameter float threshold = -30.0 [[ name: "Threshold", min: -60.0, max: 0.0, unit: "dB" ]];
+    input parameter float attack = 5.0 [[ name: "Attack", min: 0.5, max: 100.0, unit: "ms", mid: 10.0 ]];
+    input parameter float release = 180.0 [[ name: "Release", min: 20.0, max: 1500.0, unit: "ms", mid: 200.0 ]];
+
+    state float level, down;
+
+    process {
+        float key = max (abs (sideL), abs (sideR));
+        level = max (key, level * exp (-samplePeriod / 0.03));
+        float over = 20.0 * log10 (level + 0.000001) - threshold;
+        float want = clamp (over / 12.0, 0.0, 1.0) * amount;       // all of it from 12 dB over
+        float ms = select (want > down, attack, release);
+        down = down + (want - down) * (1.0 - exp (-samplePeriod / (ms * 0.001)));
+        float gain = pow (10.0, -down / 20.0);
+        outL = inL * gain;
+        outR = inR * gain;
+    }
+}
+
+graph Main {
+    node fx = Duck;
+    input fx.inL;
+    input fx.inR;
+    input fx.sideL;
+    input fx.sideR;
+    output fx.outL;
+    output fx.outR;
+    input fx.amount;
+    input fx.threshold;
+    input fx.attack;
+    input fx.release;
+}

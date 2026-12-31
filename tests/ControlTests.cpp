@@ -11,6 +11,10 @@
 #include "engine/graph/LayoutModels.h"
 #include "engine/graph/RigEdits.h"
 
+#if TUBARIG_RUNS_SCRIPTS
+ #include "scripting/YdspHost.h"
+#endif
+
 #include <gtest/gtest.h>
 
 #include <set>
@@ -791,6 +795,44 @@ TEST (ControlEdits, SetParamsIsAllOrNothing)
     ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
     EXPECT_EQ (ctx.rigModel.toJsonString(), before);
 }
+
+#if TUBARIG_RUNS_SCRIPTS
+TEST (ControlEdits, WriteScript)
+{
+    YdspHost host;
+    ScriptHost::setCurrent (&host);
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    const auto id = call (c, ctx, "add_block", args ({ { "type", "Script" } })).result.getProperty ("id", "").toString();
+    const auto before = ctx.rigModel.toJsonString();
+
+    // The guide's example runs
+    const auto guide = call (c, ctx, "get_script", object()).result.getProperty ("guide", "").toString();
+    const auto example = guide.fromFirstOccurrenceOf ("```ydsp\n", false, false).upToFirstOccurrenceOf ("```", false, false);
+    ASSERT_TRUE (example.isNotEmpty());
+    auto r = call (c, ctx, "write_script", args ({ { "id", id }, { "source", example } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_EQ (r.result["name"].toString(), "Note Filter");
+    ASSERT_EQ (r.result["params"].size(), 3);
+    EXPECT_FALSE (r.result.hasProperty ("warnings"));
+    EXPECT_EQ (call (c, ctx, "get_script", args ({ { "id", id } })).result["source"].toString(), example);
+    EXPECT_TRUE (call (c, ctx, "set_param", args ({ { "id", id }, { "param", "octaves" }, { "value", 3 } })).ok);
+
+    // A bad one changes nothing, and says where
+    const auto good = ctx.rigModel.toJsonString();
+    r = call (c, ctx, "write_script", args ({ { "id", id }, { "source", example.replace ("out = low;", "out = lowww;") } }));
+    EXPECT_FALSE (r.ok);
+    EXPECT_TRUE (r.error.contains ("line 2")) << r.error;
+    EXPECT_FALSE (call (c, ctx, "write_script", args ({ { "id", "gain" }, { "source", example } })).ok);
+    EXPECT_EQ (ctx.rigModel.toJsonString(), good);
+
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
+    ASSERT_TRUE (ctx.rigModel.getUndoManager().undo());
+    EXPECT_EQ (ctx.rigModel.toJsonString(), before);
+    ScriptHost::setCurrent (nullptr);
+}
+#endif
 
 TEST (ControlEdits, VariantMoveAndUndo)
 {
