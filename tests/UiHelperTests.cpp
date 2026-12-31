@@ -2,6 +2,7 @@
 // Headless checks of the UI's pure helpers: the saved window bounds, the inspector's typed
 // values and the canvas's reveal-on-Learn pan.
 #include "app/canvas/CopyText.h"
+#include "app/canvas/CordGlide.h"
 #include "app/ui/CaptureSettings.h"
 #include "app/ui/Flash.h"
 #include "app/ui/WindowBounds.h"
@@ -206,6 +207,76 @@ TEST (CanvasCordEnds, GoesToTheEndOutOfView)
     // Neither shows: the farther from the click
     EXPECT_EQ (end ({ 400.0f, 300.0f }, { 400.0f, -100.0f }, { 400.0f, 3000.0f }), CordEnd::to);
     EXPECT_EQ (end ({ 400.0f, 300.0f }, { 400.0f, -3000.0f }, { 400.0f, 700.0f }), CordEnd::from);
+}
+
+namespace
+{
+float distanceToRoute (const std::vector<CordPoint>& route, CordPoint p, float zoom)
+{
+    float best = 1.0e9f;
+    for (std::size_t i = 1; i < route.size(); ++i)
+    {
+        const CordPoint a { route[i - 1].x * zoom, route[i - 1].y * zoom }, b { route[i].x * zoom, route[i].y * zoom };
+        const float dx = b.x - a.x, dy = b.y - a.y;
+        const float t = std::clamp (((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy), 0.0f, 1.0f);
+        best = std::min (best, std::hypot (a.x + dx * t - p.x, a.y + dy * t - p.y));
+    }
+    return best;
+}
+} // namespace
+
+TEST (CanvasCordGlide, FollowsTheCordToItsEnd)
+{
+    // Down, far along, down: a street of Underpass. Both ways, at two zooms
+    const std::vector<CordPoint> route { { 100.0f, 100.0f }, { 100.0f, 900.0f }, { 2600.0f, 900.0f }, { 2600.0f, 1500.0f } };
+    const CordPoint view { 800.0f, 600.0f };
+    for (const float zoom : { 0.5f, 2.0f })
+        for (const bool towardOutlet : { false, true })
+        {
+            const auto end = towardOutlet ? route.front() : route.back();
+            // The click: 3 px beside the cord, 100 units from the end left behind
+            const CordPoint on = towardOutlet ? CordPoint { 2600.0f, 1400.0f } : CordPoint { 100.0f, 200.0f };
+            const CordPoint click { 650.0f, 450.0f }, lands { 500.0f, 540.0f };
+            const CordPoint offset { click.x - 3.0f - on.x * zoom, click.y - on.y * zoom };
+            CordGlide glide (route, click, towardOutlet, offset, zoom, view, lands);
+            EXPECT_NEAR (glide.length(), 3800.0f * zoom, 1.0f);
+
+            auto was = glide.step (0.0f);
+            EXPECT_NEAR (was.x, offset.x, 0.01f);  // starts where the view is
+            EXPECT_NEAR (was.y, offset.y, 0.01f);
+
+            CordPoint lastMove { 0.0f, 0.0f };
+            float hardest = 0.0f, fastest = 0.0f;
+            int frames = 0;
+            for (; ! glide.finished() && frames < 1000; ++frames)
+            {
+                const auto now = glide.step (1.0f / 60.0f);
+                const CordPoint move { now.x - was.x, now.y - was.y };
+                hardest = std::max (hardest, std::hypot (move.x - lastMove.x, move.y - lastMove.y));
+                fastest = std::max (fastest, std::hypot (move.x, move.y));
+                was = now;
+                lastMove = move;
+                // The cord stays in the view, at the place followed (a rounded corner is off it a little)
+                const auto shown = glide.shownAt();
+                EXPECT_TRUE (shown.x >= 0.0f && shown.x <= view.x && shown.y >= 0.0f && shown.y <= view.y);
+                EXPECT_LT (distanceToRoute (route, { shown.x - now.x, shown.y - now.y }, zoom), CordGlide::corner * 0.4f);
+            }
+            EXPECT_LT (frames, 60 * 6);
+            EXPECT_LT (hardest, fastest);  // it never turns or stops at once
+            EXPECT_NEAR (end.x * zoom + was.x, lands.x, 0.01f);
+            EXPECT_NEAR (end.y * zoom + was.y, lands.y, 0.01f);
+        }
+}
+
+TEST (CanvasCordGlide, DegenerateCords)
+{
+    for (const auto& route : { std::vector<CordPoint> {}, std::vector<CordPoint> { { 5.0f, 5.0f } }, std::vector<CordPoint> { { 5.0f, 5.0f }, { 5.0f, 5.0f } } })
+    {
+        CordGlide glide (route, { 5.0f, 5.0f }, false, { 0.0f, 0.0f }, 1.0f, { 800.0f, 600.0f }, { 400.0f, 300.0f });
+        const auto o = glide.step (1.0f / 60.0f);
+        EXPECT_TRUE (std::isfinite (o.x) && std::isfinite (o.y));
+        EXPECT_TRUE (glide.finished());
+    }
 }
 
 TEST (CanvasCopyText, NamesAsMarkdownCode)

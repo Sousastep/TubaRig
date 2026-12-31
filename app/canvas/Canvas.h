@@ -2,6 +2,7 @@
 #pragma once
 
 #include "app/canvas/CanvasBiome.h"
+#include "app/canvas/CordGlide.h"
 #include "app/ui/Flash.h"
 #include "engine/graph/Arrange.h"
 
@@ -252,7 +253,7 @@ private:
         the pointer. */
     yup::Point<float> autoScrollVelocity() const;
     void tickAutoScroll();
-    /** Cmd-click on a cord: glides (critically damped; at once with Reduce Motion) to its end that
+    /** Cmd-click on a cord: glides along it (CordGlide; at once with Reduce Motion) to its end that
         is out of view, or to the one farther from the click if both are. */
     void glideAlongCord (int cord, yup::Point<float> click);
     void tickGlide();
@@ -283,9 +284,8 @@ private:
     arrange::EdgeScroll edgeScroll;
     bool dragShift = false;  // shift at the drag's last move (a band adds to the selection)
     double autoScrollAt = 0.0;  // ms, the last auto-scroll step (0: not scrolling)
-    std::optional<yup::Point<float>> glideTo;  // the offset a glide ends at (none: not gliding)
-    yup::Point<float> glideVel {};             // screen px / s
-    double glideAt = 0.0;                      // ms, the last glide step
+    std::optional<CordGlide> glide;  // none: not gliding
+    double glideAt = 0.0;            // ms, the last glide step
     std::vector<std::pair<int, yup::Point<float>>> dragStart;  // box index, start pos
     PortHit wireFrom;
     std::vector<int> hoverCords;  // cords touched while dragging a box or a palette item

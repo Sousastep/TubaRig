@@ -916,3 +916,15 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 **Gotchas.**
 - Don't propose grouping Targets again to save boxes: seeing the fan-out matters more.
 - Bindings saved from now on are v4: builds from before this refuse them.
+
+## The glide follows the cable — 2026-12-30
+
+**Built.** Cmd-click's scroll runs along the cable as it is drawn, round its corners and bends, instead of straight to its end (`app/canvas/CordGlide.h`). How far along it is goes critically damped; the place followed moves from under the click to the middle of the view and stays there until the end lands. Corners are rounded (150 px each way). Longer cables take longer, far less than in proportion. In the biomes with straight cables it is a straight line, as before.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); canvas-fps passes. New: `CanvasCordGlide.*`. Seen in a scratch copy: Underpass's dense Bindings at zoom 2.5, a Target back to its SplitAxes round two corners. The curved biomes and the bundles were not tried by hand.
+
+**Try.** Underpass, zoomed in, Cmd-click a cable that turns out of view.
+
+**Gotchas.**
+- The speed is `omega` in `CordGlide` (8 for cables up to 800 px, down to 3 for very long ones).
+- The route is taken at the click: a box moved during the glide doesn't change it.

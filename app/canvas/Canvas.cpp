@@ -467,15 +467,31 @@ void Canvas::glideAlongCord (int cord, yup::Point<float> click)
         pauseCritterFollow();
         return;
     }
-    glideTo = target;
-    glideVel = {};
+
+    // Along the cord as it is drawn: the biome's route, else the straight line
+    ensureBiomeGeometry();
+    std::vector<CordPoint> route;
+    if (const auto* r = routing() != nullptr ? geometry.route (cord) : nullptr; r != nullptr && r->points.size() > 1)
+    {
+        for (const auto& p : r->points)
+            route.push_back (p.position);
+    }
+    else
+    {
+        for (const auto& p : { screenToCanvas (from), screenToCanvas (to) })
+            route.push_back ({ p.getX(), p.getY() });
+    }
+    const bool outlet = end == arrange::CordEnd::from;
+    const auto lands = (outlet ? from : to) + target - start;
+    glide.emplace (std::move (route), CordPoint { click.getX(), click.getY() }, outlet, CordPoint { offset.getX(), offset.getY() }, zoom,
+                   CordPoint { getWidth(), getHeight() }, CordPoint { lands.getX(), lands.getY() });
     glideAt = yup::Time::getMillisecondCounterHiRes();
     glideFrames.setActive (true);
 }
 
 void Canvas::tickGlide()
 {
-    if (! glideTo.has_value())
+    if (! glide.has_value())
     {
         glideFrames.setActive (false);
         return;
@@ -483,24 +499,17 @@ void Canvas::tickGlide()
     const double now = yup::Time::getMillisecondCounterHiRes();
     const auto seconds = static_cast<float> (std::clamp ((now - glideAt) * 0.001, 0.0, 0.05));  // a stall doesn't leap
     glideAt = now;
-
-    CordPoint vel { glideVel.getX(), glideVel.getY() };
-    const auto next = ecology::stepCriticallyDamped ({ offset.getX(), offset.getY() }, { glideTo->getX(), glideTo->getY() }, vel, 8.0f, seconds);
+    const auto next = glide->step (seconds);
     offset = { next.x, next.y };
-    glideVel = { vel.x, vel.y };
-    if (offset.distanceTo (*glideTo) < 0.25f && std::hypot (vel.x, vel.y) < 2.0f)
-    {
-        offset = *glideTo;
+    if (glide->finished())
         stopGlide();
-    }
     pauseCritterFollow();
     repaint();
 }
 
 void Canvas::stopGlide()
 {
-    glideTo.reset();
-    glideVel = {};
+    glide.reset();
     glideFrames.setActive (false);
 }
 
