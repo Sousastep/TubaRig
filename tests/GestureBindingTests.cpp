@@ -93,7 +93,7 @@ struct Taps : Harness
 
 TEST (GestureBinding, Registered)
 {
-    for (const auto& [type, group] : { std::pair { "Latch", "Logic" }, { "MultiTap", "Logic" }, { "Polar", "Gamepad" } })
+    for (const auto& [type, group] : { std::pair { "Latch", "Logic" }, { "ChangeWhen", "Logic" }, { "MultiTap", "Logic" }, { "Polar", "Gamepad" } })
     {
         const auto* info = bedits::infoForType (type);
         ASSERT_NE (info, nullptr) << type;
@@ -144,6 +144,83 @@ TEST (LatchBinding, StartsAtInitialAndTakesTriggers)
     h.hold (B::south, true);
     h.tick();
     EXPECT_FALSE (h.on ("latch"));
+}
+
+TEST (ChangeWhenBinding, ChangesOnlyWhileWhenIsOn)
+{
+    Harness h;
+    h.add ("a", "Button", { { "button", "a" } });
+    h.add ("b", "Button", { { "button", "b" } });
+    h.add ("lb", "Button", { { "button", "lb" } });
+    h.add ("both", "ChangeWhen");  // on, off, when
+    h.add ("follow", "ChangeWhen");  // on, when
+    h.add ("free", "ChangeWhen");  // on, off
+    h.wire ("a", 0, "both", 0);
+    h.wire ("b", 0, "both", 1);
+    h.wire ("lb", 0, "both", 2);
+    h.wire ("a", 0, "follow", 0);
+    h.wire ("lb", 0, "follow", 2);
+    h.wire ("a", 0, "free", 0);
+    h.wire ("b", 0, "free", 1);
+    h.compile();
+    const auto step = [&h] (bool a, bool b, bool when)
+    {
+        h.hold (B::south, a), h.hold (B::east, b), h.hold (B::leftShoulder, when);
+        h.tick();
+        return std::array { h.on ("both"), h.on ("follow"), h.on ("free") };
+    };
+    using R = std::array<bool, 3>;
+    EXPECT_EQ (step (false, false, true), (R { false, false, false }));
+    EXPECT_EQ (step (true, false, false), (R { false, false, true }));   // not allowed yet
+    EXPECT_EQ (step (true, false, true), (R { true, true, true }));      // on is still on: now
+    EXPECT_EQ (step (false, false, false), (R { true, true, true }));    // holds
+    EXPECT_EQ (step (false, false, true), (R { true, false, true }));    // without off: off as on ends
+    EXPECT_EQ (step (false, true, false), (R { true, false, false }));
+    EXPECT_EQ (step (false, false, true), (R { true, false, false }));   // an off that ended meanwhile is forgotten
+    EXPECT_EQ (step (true, true, true), (R { false, true, false }));     // together: off
+    EXPECT_EQ (step (true, false, true), (R { true, true, true }));
+
+    // It keeps its state over a recompile
+    step (true, false, false);
+    h.compile();
+    EXPECT_EQ (step (false, false, false), (R { true, true, true }));
+}
+
+/** What it replaces: and (gate, rest) -> set, and (not gate, rest) -> reset of a Latch. */
+TEST (ChangeWhenBinding, IsTheTwoAndsAndALatchOfBefore)
+{
+    Harness h;
+    h.add ("a", "Button", { { "button", "a" } });
+    h.add ("rest", "Button", { { "button", "lb" } });
+    h.add ("not", "Compare", { { "op", "==" }, { "value", "0" } });
+    h.add ("and1", "Logic");
+    h.add ("and2", "Logic");
+    h.add ("latch", "Latch");
+    h.add ("new", "ChangeWhen");
+    h.wire ("a", 0, "not", 0);
+    h.wire ("a", 0, "and1", 0);
+    h.wire ("rest", 0, "and1", 1);
+    h.wire ("not", 0, "and2", 0);
+    h.wire ("rest", 0, "and2", 1);
+    h.wire ("and1", 0, "latch", 0);
+    h.wire ("and2", 0, "latch", 1);
+    h.wire ("a", 0, "new", 0);
+    h.wire ("rest", 0, "new", 2);
+    h.compile();
+    unsigned random = 1;
+    int changes = 0;
+    bool was = false;
+    for (int i = 0; i < 5000; ++i)
+    {
+        random = random * 1664525u + 1013904223u;
+        h.hold (B::south, (random >> 20 & 3u) != 0 ? h.pad.button (B::south) : ! h.pad.button (B::south));
+        h.hold (B::leftShoulder, (random >> 24 & 3u) == 0);
+        h.tick();
+        ASSERT_EQ (h.on ("latch"), h.on ("new")) << i;
+        changes += h.on ("new") != was ? 1 : 0;
+        was = h.on ("new");
+    }
+    EXPECT_GT (changes, 100);
 }
 
 /** Allowed once LB is pressed, denied once LB is released and the stick is in its deadzone. */

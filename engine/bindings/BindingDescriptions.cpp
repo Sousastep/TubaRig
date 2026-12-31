@@ -103,6 +103,13 @@ const std::vector<Block>& all()
             { "in:reset", "Turning on turns the latch off. If both turn on together, reset wins." },
             { "in:reset_when", "If wired, a reset waits until this is on. A new set cancels the wait." },
             { "out:on", "On or off." } } },
+        { "ChangeWhen", "An on/off switch that may only change while when is on, and holds in between. E.g. let the tuba's gate "
+                        "hand a stick over to another effect, but only while the stick is at rest.",
+          { { "in:on", "Turns it on, while when is on." },
+            { "in:off", "Turns it off, while when is on. If both are on, off wins. Unwired: it turns off when on is off." },
+            { "in:when", "It may change only while this is on. What on and off did meanwhile is forgotten: only what they are "
+                         "when this comes on counts. Unwired = always." },
+            { "out:on", "On or off." } } },
         { "LongPress", "Tells a tap from a hold: one button, two actions.",
           { { "ms", "How long you must hold for a long press, in ms." },
             { "in:gate", "A button's held output." },

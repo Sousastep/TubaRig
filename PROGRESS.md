@@ -856,3 +856,16 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 **Gotchas.**
 - In a very short window, a long text for a low row can still be cut: the row stays in view.
 - Two Sampler tests wrote the same temporary WAV and could fail when run as parallel shards; they have their own now. Give each test's file its own name.
+
+## ChangeWhen — 2026-12-30
+
+First of two steps to make big Bindings easier to read (the human's live ones had 268 blocks).
+
+**Built.** **ChangeWhen** (`on`, `off`, `when`): an on/off memory that may change only while `when` is on, and holds in between. It replaces two Logics and a Latch, the "only change over while the stick is at rest" wiring. It reads levels, not rises: what `on` and `off` did meanwhile is forgotten. `off` wins; unwired, it is the opposite of `on`.
+
+**Checked.** With the next entry.
+
+**Try.** A Gate into `on`, a Deadzone's `in_deadzone` into `when`: the switch changes over only with the stick at rest.
+
+**Gotchas.**
+- GateState's `open` and `closed` are both off while the gate moves: wire both (`on`, `off`) to hold through that.

@@ -540,6 +540,34 @@ private:
     bool on = false, started = false, wasSet = false, wasReset = false, waiting = false;
 };
 
+/** On/off memory that may change only while `when` is on, e.g. while a stick is at rest: then it goes on
+    with `on` and off with `off` (together: off; `off` unwired: whenever `on` is off). Otherwise it
+    holds. Unlike Latch these are levels, not rises: what `on` and `off` did while `when` was off is
+    forgotten. `when` unwired = always. */
+class ChangeWhenBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("ChangeWhen", { { "on", P::gate }, { "off", P::gate }, { "when", P::gate } }, { { "on", P::gate } }, {},
+                          "goes on with on and off with off, but only while when is on; otherwise it holds", "Logic")
+
+    std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
+
+    void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext&) noexcept override
+    {
+        if ((c.connected & 4u) == 0 || in[2]->on())
+        {
+            if ((c.connected & 2u) != 0 ? in[1]->on() : ! in[0]->on())
+                on = false;
+            else if (in[0]->on())
+                on = true;
+        }
+        out[0].x = on ? 1.0f : 0.0f;
+    }
+
+private:
+    bool on = false;
+};
+
 /** Gate -> rise (a Trigger on the tick it turns on) and fall (on the tick it turns off).
     The first tick only looks (no edge), as the other blocks' triggers. */
 class EdgeBlock final : public BindingBlock
@@ -1197,7 +1225,7 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             v.push_back (std::move (e));
         for (auto& e : std::vector<Entry> {
             entry<ScaleBlock>(), entry<CurveBlock>(), entry<SmoothBlock>(),      // Shape
-            entry<ToggleBlock>(), entry<LatchBlock>(), entry<LongPressBlock>(), entry<MultiTapBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(),
+            entry<ToggleBlock>(), entry<LatchBlock>(), entry<ChangeWhenBlock>(), entry<LongPressBlock>(), entry<MultiTapBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(),
             entry<LogicBlock>(), entry<CompareBlock>(),
             entry<SelectBlock>(), entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
             entry<TargetBlock>(), entry<GraphActionBlock>(), entry<GateStateBlock>(), entry<DelayStateBlock>(), toVisualsEntry(), // Rig

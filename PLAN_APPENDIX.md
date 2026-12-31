@@ -116,7 +116,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 | Edge | Gate → `rise` / `fall` Triggers. Built 2026-12-15 (first tick only looks) |
 | QuickRelease | Value let go quickly (falls ≥ `drop` within `window_ms`, ends below `rearm`) → `snap` Trigger, `released` Gate (until the value rises above `rearm`). Built 2026-12-16 for Delay JB's Kill (SousaFX `R_magnitude` delta < −0.22) |
 | ★ Compare | Value vs threshold with hysteresis → Gate. Built 2026-12-21: `a` against `b` (unwired: `value`) by `op` >= > == != <= <, `hysteresis` (0), `tolerance` for == / != |
-| ★ Allow/Deny Latch | set/reset flip-flop with optional "reset only when X". The SousaFX idiom: "allowed after LB pressed, denied after LB released and stick in deadzone." Built 2026-12-21 as **Latch**: `set`, `reset` (both at their rise), `reset_when` (a reset waits for it) |
+| ★ Allow/Deny Latch | set/reset flip-flop with optional "reset only when X". The SousaFX idiom: "allowed after LB pressed, denied after LB released and stick in deadzone." Built 2026-12-21 as **Latch**: `set`, `reset` (both at their rise), `reset_when` (a reset waits for it). 2026-12-30: **ChangeWhen**, on / off memory that changes only while `when` is on (levels, not rises) |
 | ★ Gate | passes Value while open; when closed: hold, return to default, or ramp to default. Built 2026-12-10 as **ValueGate**, plus `ignore` (default: changes made while closed never land) |
 | ◆ Select (Mux) | Index chooses one of N inputs |
 | Route (Demux) | Index sends input to one of N outputs |
