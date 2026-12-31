@@ -398,6 +398,7 @@ void Canvas::centreOnBoxes()
     auto bounds = boxBounds (boxes.front());
     for (const auto& b : boxes)
         bounds = bounds.unionWith (boxBounds (b));
+    stopGlide();
     offset = getLocalBounds().getCenter() - bounds.getCenter() * zoom;
     pauseCritterFollow();
     repaint();
@@ -417,6 +418,7 @@ void Canvas::reveal (const std::set<std::string>& ids)
                                              { 0.0f, 0.0f, getWidth(), getHeight() }, 30.0f);
     if (shift.x != 0.0f || shift.y != 0.0f)
     {
+        stopGlide();
         offset = offset + yup::Point<float> (shift.x, shift.y);
         pauseCritterFollow();
         setTooltipPort (std::nullopt, {});
@@ -432,10 +434,74 @@ void Canvas::focusOn (const std::string& id)
     const auto r = boxScreenBounds (boxes[static_cast<std::size_t> (i)]);
     if (r.getX() >= 30.0f && r.getY() >= 30.0f && r.getRight() <= getWidth() - 30.0f && r.getBottom() <= getHeight() - 30.0f)
         return;
+    stopGlide();
     offset = offset + (getLocalBounds().getCenter() - r.getCenter());
     pauseCritterFollow();
     setTooltipPort (std::nullopt, {});
     repaint();
+}
+
+void Canvas::glideAlongCord (int cord, yup::Point<float> click)
+{
+    if (cord < 0 || static_cast<std::size_t> (cord) >= cords.size() || getWidth() <= 0.0f || getHeight() <= 0.0f)
+        return;
+    const auto& c = cords[static_cast<std::size_t> (cord)];
+    const int a = findBox (c.from), b = findBox (c.to);
+    if (a < 0 || b < 0)
+        return;
+    const auto from = canvasToScreen (outletPos (boxes[static_cast<std::size_t> (a)], c.fromPort));
+    const auto to = canvasToScreen (inletPos (boxes[static_cast<std::size_t> (b)], c.toPort));
+    const auto end = arrange::endToShow ({ click.getX(), click.getY() }, { from.getX(), from.getY() }, { to.getX(), to.getY() },
+                                         { 0.0f, 0.0f, getWidth(), getHeight() }, 20.0f);
+    if (end == arrange::CordEnd::none)
+        return;
+
+    // That socket in the middle, or as near to it as scrolling by hand could bring it
+    const auto start = offset;
+    offset = start + getLocalBounds().getCenter() - (end == arrange::CordEnd::from ? from : to);
+    clampOffset (start);
+    const auto target = std::exchange (offset, start);
+    if (theme::reduceMotion())
+    {
+        setOffset (target);
+        pauseCritterFollow();
+        return;
+    }
+    glideTo = target;
+    glideVel = {};
+    glideAt = yup::Time::getMillisecondCounterHiRes();
+    glideFrames.setActive (true);
+}
+
+void Canvas::tickGlide()
+{
+    if (! glideTo.has_value())
+    {
+        glideFrames.setActive (false);
+        return;
+    }
+    const double now = yup::Time::getMillisecondCounterHiRes();
+    const auto seconds = static_cast<float> (std::clamp ((now - glideAt) * 0.001, 0.0, 0.05));  // a stall doesn't leap
+    glideAt = now;
+
+    CordPoint vel { glideVel.getX(), glideVel.getY() };
+    const auto next = ecology::stepCriticallyDamped ({ offset.getX(), offset.getY() }, { glideTo->getX(), glideTo->getY() }, vel, 8.0f, seconds);
+    offset = { next.x, next.y };
+    glideVel = { vel.x, vel.y };
+    if (offset.distanceTo (*glideTo) < 0.25f && std::hypot (vel.x, vel.y) < 2.0f)
+    {
+        offset = *glideTo;
+        stopGlide();
+    }
+    pauseCritterFollow();
+    repaint();
+}
+
+void Canvas::stopGlide()
+{
+    glideTo.reset();
+    glideVel = {};
+    glideFrames.setActive (false);
 }
 
 void Canvas::flash (const std::set<std::string>& ids)
@@ -550,6 +616,7 @@ void Canvas::paintGlows (yup::Graphics& g) const
 
 void Canvas::zoomBy (float factor, yup::Point<float> about)
 {
+    stopGlide();
     const auto anchor = screenToCanvas (about);
     zoom = std::clamp (zoom * factor, 0.25f, 4.0f);
     offset = about - anchor * zoom;
@@ -937,6 +1004,7 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
 {
     hadSelectionOnDown = ! selection.empty() || selectedCord >= 0 || ! awaitingKey.empty();
     takeKeyboardFocus();
+    stopGlide();
     setTooltipPort (std::nullopt, {});
     if (onActivated)
         onActivated();
@@ -949,6 +1017,7 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
     // A routed biome: the strand under the click, and any it can't be told from there
     std::vector<int> tied;
     const auto strandAt = [&] { return routing() != nullptr ? routedCordAt (pos, &tied) : cordAt (pos); };
+    const bool glides = e.getModifiers().isCommandDown();  // on a cord: to its other end
 
     if (spaceDown || e.isMiddleButtonDown())
     {
@@ -967,6 +1036,14 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
             selection = { boxes[static_cast<std::size_t> (i)].id };
             selectedCord = -1;
             repaint();
+            return;
+        }
+        if (const int c = glides ? strandAt() : -1; c >= 0)
+        {
+            if (tied.size() > 1)
+                chooseStrand (tied, pos, StrandUse::glide);
+            else
+                glideAlongCord (c, pos);
             return;
         }
         if (! e.getModifiers().isShiftDown())
@@ -989,7 +1066,7 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
         {
             if (tied.size() > 1)
             {
-                chooseStrand (tied, pos, true);
+                chooseStrand (tied, pos, StrandUse::cordMenu);
                 return;
             }
             selectedCord = c;
@@ -1043,11 +1120,13 @@ void Canvas::mouseDown (const yup::MouseEvent& e)
     {
         if (tied.size() > 1)
         {
-            chooseStrand (tied, pos, false);
+            chooseStrand (tied, pos, glides ? StrandUse::glide : StrandUse::select);
             return;
         }
         selection.clear();
         selectedCord = c;
+        if (glides)
+            glideAlongCord (c, pos);
         repaint();
         return;
     }
@@ -1312,6 +1391,8 @@ bool Canvas::mouseWheel (const yup::MouseEvent& e, const yup::MouseWheelData& wh
         // only reports it), so fixed signs respect the setting. The axes differ because SDL
         // negates macOS's horizontal delta (positive x = right) but not the vertical one
         // (positive y = away from the user). Matches Max's patcher scrolling.
+        if (wheel.getDeltaX() != 0.0f || wheel.getDeltaY() != 0.0f)
+            stopGlide();
         const auto previous = offset;
         offset = offset + yup::Point<float> (-wheel.getDeltaX(), wheel.getDeltaY()) * 20.0f;
         clampOffset (previous);
@@ -1715,7 +1796,7 @@ yup::String Canvas::cordName (int cord) const
     return end (c.from, c.fromPort) + " -> " + end (c.to, c.toPort);
 }
 
-void Canvas::chooseStrand (const std::vector<int>& candidates, yup::Point<float> screen, bool forCordMenu)
+void Canvas::chooseStrand (const std::vector<int>& candidates, yup::Point<float> screen, StrandUse use)
 {
     // Kept by identity, not index: the content may change while the menu is open
     struct Ends { std::string from; int fromPort; std::string to; int toPort; };
@@ -1732,7 +1813,7 @@ void Canvas::chooseStrand (const std::vector<int>& candidates, yup::Point<float>
     selectedCord = -1;
     strandFrames.setActive (true);
     repaint();
-    strandMenu->show ([this, alive = SafePointer<Canvas> (this), ends, screen, forCordMenu] (int chosen)
+    strandMenu->show ([this, alive = SafePointer<Canvas> (this), ends, screen, use] (int chosen)
     {
         if (alive == nullptr)
             return;
@@ -1745,10 +1826,13 @@ void Canvas::chooseStrand (const std::vector<int>& candidates, yup::Point<float>
             for (std::size_t i = 0; i < cords.size(); ++i)
                 if (cords[i].from == e.from && cords[i].fromPort == e.fromPort && cords[i].to == e.to && cords[i].toPort == e.toPort)
                 {
-                    selectedCord = static_cast<int> (i);
+                    const int cord = static_cast<int> (i);
+                    selectedCord = readOnlyMode ? -1 : cord;
                     repaint();
-                    if (forCordMenu && onCordMenu)
-                        onCordMenu (selectedCord, screen);
+                    if (use == StrandUse::cordMenu && onCordMenu)
+                        onCordMenu (cord, screen);
+                    else if (use == StrandUse::glide)
+                        glideAlongCord (cord, screen);
                     return;
                 }
         }

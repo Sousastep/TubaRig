@@ -107,6 +107,26 @@ inline Pos revealShift (const Box& area, const Box& view, float margin)
     return { axis (area.x, area.w, view.x, view.w), axis (area.y, area.h, view.y, view.h) };
 }
 
+/** Cmd-click on a cable: which of its ends to scroll to. */
+enum class CordEnd { none, from, to };
+
+/** The end that isn't in view (a socket within `margin` of the view's edge counts as out: its box
+    is cut off); the one farther from the click if neither is, none if both are. */
+inline CordEnd endToShow (Pos click, Pos from, Pos to, const Box& view, float margin) noexcept
+{
+    const auto shows = [&] (Pos p)
+    {
+        return p.x >= view.x + margin && p.x <= view.x + view.w - margin && p.y >= view.y + margin && p.y <= view.y + view.h - margin;
+    };
+    const bool fromShows = shows (from), toShows = shows (to);
+    if (fromShows != toShows)
+        return fromShows ? CordEnd::to : CordEnd::from;
+    if (fromShows)
+        return CordEnd::none;
+    const auto distance = [&] (Pos p) { return std::hypot (p.x - click.x, p.y - click.y); };
+    return distance (from) > distance (to) ? CordEnd::from : CordEnd::to;
+}
+
 /** Scrolling a canvas while something is dragged to its edge (screen units). Each edge has a zone
     inside it where the page starts to move, faster the further the pointer goes, also past the
     edge. A drag that begins in a zone must first go nearer the edge than it began: picking up a

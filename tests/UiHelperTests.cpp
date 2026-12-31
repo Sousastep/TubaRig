@@ -191,6 +191,23 @@ TEST (CanvasReveal, PansJustEnough)
     EXPECT_EQ (shift ({ 100.0f, 100.0f, 2000.0f, 20.0f }), (arrange::Pos { -70.0f, 0.0f }));   // wider than the view: left edge at the margin
 }
 
+TEST (CanvasCordEnds, GoesToTheEndOutOfView)
+{
+    using arrange::CordEnd;
+    const arrange::Box view { 0.0f, 0.0f, 800.0f, 600.0f };
+    const auto end = [&] (arrange::Pos click, arrange::Pos from, arrange::Pos to) { return arrange::endToShow (click, from, to, view, 20.0f); };
+
+    EXPECT_EQ (end ({ 400.0f, 300.0f }, { 100.0f, 100.0f }, { 700.0f, 500.0f }), CordEnd::none);  // both show
+    // One shows: the other, wherever the click was
+    EXPECT_EQ (end ({ 110.0f, 110.0f }, { 100.0f, 100.0f }, { 2000.0f, 900.0f }), CordEnd::to);
+    EXPECT_EQ (end ({ 790.0f, 500.0f }, { 100.0f, 100.0f }, { 2000.0f, 900.0f }), CordEnd::to);
+    EXPECT_EQ (end ({ 400.0f, 5.0f }, { 400.0f, -900.0f }, { 400.0f, 300.0f }), CordEnd::from);
+    EXPECT_EQ (end ({ 400.0f, 300.0f }, { 400.0f, 100.0f }, { 400.0f, 595.0f }), CordEnd::to);    // a socket at the very edge: its box is cut off
+    // Neither shows: the farther from the click
+    EXPECT_EQ (end ({ 400.0f, 300.0f }, { 400.0f, -100.0f }, { 400.0f, 3000.0f }), CordEnd::to);
+    EXPECT_EQ (end ({ 400.0f, 300.0f }, { 400.0f, -3000.0f }, { 400.0f, 700.0f }), CordEnd::from);
+}
+
 TEST (CanvasCopyText, NamesAsMarkdownCode)
 {
     EXPECT_EQ (copytext::markdown ({}), yup::String());

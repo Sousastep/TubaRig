@@ -58,7 +58,8 @@ struct CanvasCord
     cords (thick audio, thin control), blue selection. Pan by dragging the background with
     space or the middle button, or two-finger scroll (the page follows the fingers); zoom
     with cmd + scroll. Scrolling stops a margin past the furthest boxes. Dragging boxes, a
-    cord or a selection band to an edge scrolls that way (arrange::EdgeScroll).
+    cord or a selection band to an edge scrolls that way (arrange::EdgeScroll). Cmd-click on a
+    cord scrolls to its end that is out of view.
 
     Interaction (zoom/pan maths, port and cord hit tests, the wire-drag state machine) is
     adapted from YUP's AudioGraphComponent (ISC), restyled and decoupled from
@@ -115,7 +116,7 @@ public:
 
     /** The scroll position (screen offset of the canvas origin), for saving and restoring. */
     yup::Point<float> getOffset() const noexcept { return offset; }
-    void setOffset (yup::Point<float> newOffset) { offset = newOffset; repaint(); }
+    void setOffset (yup::Point<float> newOffset) { stopGlide(); offset = newOffset; repaint(); }
 
     /** Scrolls so the boxes' bounding box is centred (at the current zoom). */
     void centreOnBoxes();
@@ -251,6 +252,11 @@ private:
         the pointer. */
     yup::Point<float> autoScrollVelocity() const;
     void tickAutoScroll();
+    /** Cmd-click on a cord: glides (critically damped; at once with Reduce Motion) to its end that
+        is out of view, or to the one farther from the click if both are. */
+    void glideAlongCord (int cord, yup::Point<float> click);
+    void tickGlide();
+    void stopGlide();
     yup::Rectangle<float> previewBounds() const;
     void clampOffset (yup::Point<float> previous);
     void paintBox (yup::Graphics& g, const CanvasBox& box, bool selected) const;
@@ -277,6 +283,9 @@ private:
     arrange::EdgeScroll edgeScroll;
     bool dragShift = false;  // shift at the drag's last move (a band adds to the selection)
     double autoScrollAt = 0.0;  // ms, the last auto-scroll step (0: not scrolling)
+    std::optional<yup::Point<float>> glideTo;  // the offset a glide ends at (none: not gliding)
+    yup::Point<float> glideVel {};             // screen px / s
+    double glideAt = 0.0;                      // ms, the last glide step
     std::vector<std::pair<int, yup::Point<float>>> dragStart;  // box index, start pos
     PortHit wireFrom;
     std::vector<int> hoverCords;  // cords touched while dragging a box or a palette item
@@ -350,7 +359,8 @@ private:
     std::vector<int> oneStrandPerRibbon (std::vector<int> touched) const;
     /** Several strands coincide under a click (a shared socket's escape): a menu names each, so a
         selection, disconnect or cord menu never takes the first of a bundle silently. */
-    void chooseStrand (const std::vector<int>& candidates, yup::Point<float> screen, bool forCordMenu);
+    enum class StrandUse { select, cordMenu, glide };
+    void chooseStrand (const std::vector<int>& candidates, yup::Point<float> screen, StrandUse use);
     yup::String cordName (int cord) const;  // "SplitAxes [3] -> Target Delay.feedback [1]"
     void pollStrandMenu();  // traces the strand whose item the menu's highlight is on
     yup::PopupMenu::Ptr strandMenu;
@@ -390,6 +400,7 @@ private:
     // Last: repaints the flash every frame while one runs, then lets the window idle
     yup::FrameAttachment flashFrames { *this, [this] (double) { tickFlashes(); }, false };
     yup::FrameAttachment autoScrollFrames { *this, [this] (double) { tickAutoScroll(); }, false };
+    yup::FrameAttachment glideFrames { *this, [this] (double) { tickGlide(); }, false };
     yup::FrameAttachment strandFrames { *this, [this] (double) { pollStrandMenu(); }, false };
     yup::FrameAttachment biomeAnimFrames { *this, [this] (double) { tickBiomeAnimation(); }, false };
 };

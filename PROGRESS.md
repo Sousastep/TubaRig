@@ -909,3 +909,17 @@ First of two steps to make big Bindings easier to read (the human's live ones ha
 **Gotchas.**
 - Files and the AI tools still count ports from 0; `describe_*` replies say so (`port_numbers`).
 - Select's inlets are now "value 0" to "value 3", after the index that picks them (they were "in0" to "in3", but are inlets 2 to 5). Files are unaffected: wires are saved by number.
+
+## Cmd-click a cable to go to its other end — 2026-12-30
+
+**Built.** Cmd-click on a cable selects it and scrolls, critically damped, to its end that is out of view, or to the one farther from the click if neither shows. It works in Rig, Bindings, Visuals and a read-only candidate (which selects nothing). With both ends in view it only selects. Where several cables lie under the click, the usual menu asks which. Any click, scroll or zoom stops the glide; with Reduce Motion the view jumps. `arrange::endToShow`, `Canvas::glideAlongCord`.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); canvas-fps passes. New: `CanvasCordEnds.GoesToTheEndOutOfView`. By hand in a scratch copy: there and back in PD, a scroll stopping it, and in Underpass's dense Bindings a routed cable and the menu. Not tried: Reduce Motion, a read-only candidate.
+
+**Try.** Cmd-click a cable that leaves the view; Cmd-click it again to come back.
+
+**Gotchas.**
+- A socket within 20 px of the view's edge counts as out of view.
+- The end lands in the middle, or as near to it as scrolling by hand could bring it.
+- Anything new that sets `Canvas::offset` must call `stopGlide()`, or the glide pulls it back.
+- Option was taken: holding it is Learn.
