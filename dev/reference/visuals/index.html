@@ -1,0 +1,2655 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="TubaRig is a free, open multieffects rig for electronic tuba and other low brass: plug in a mic and a gamepad, build effect chains and controls by drawing them, and play.">
+      
+      
+      
+        <link rel="canonical" href="https://tubarig.sousastep.quest/dev/reference/visuals/">
+      
+      
+        <link rel="prev" href="../bindings/utility/">
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../img/logo.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Visuals blocks - TubaRig</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../css/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="green">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#visuals-blocks" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="TubaRig" class="md-header__button md-logo" aria-label="TubaRig" data-md-component="logo">
+      
+  <img src="../../img/logo.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            TubaRig
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Visuals blocks
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="green"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="black" data-md-color-accent="green"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Sousastep/TubaRig" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Sousastep/TubaRig
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../install/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Start here
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../rig/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../shortcuts/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Shortcuts
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../troubleshooting/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Troubleshooting
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Block reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="TubaRig" class="md-nav__button md-logo" aria-label="TubaRig" data-md-component="logo">
+      
+  <img src="../../img/logo.png" alt="logo">
+
+    </a>
+    TubaRig
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Sousastep/TubaRig" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Sousastep/TubaRig
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Start here
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Start here
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../first-rig/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first rig
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../rig/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Building a rig
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings and gamepad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../perform/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Playing live
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../takes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recording and takes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../plugins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plugins and scripts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ai/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../visuals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visuals for an LED bell
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../looks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Themes and biomes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../shortcuts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shortcuts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Block reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Block reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_2" id="__nav_6_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Effects
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/utility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Utility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/modulators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modulators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/eq-filters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    EQ &amp; filters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/pitch-synth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pitch &amp; synth
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/modulation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modulation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/drive/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Drive
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/time-space/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Time &amp; space
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/sound-design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sound design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_3" id="__nav_6_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Bindings
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bindings/gamepad/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gamepad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bindings/midi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MIDI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bindings/osc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSC
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bindings/shape/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shape
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bindings/logic/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Logic
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bindings/rig/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rig
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bindings/tempo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tempo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bindings/utility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Utility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visuals blocks
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visuals blocks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#fromrig" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        FromRig
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#frombindings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        FromBindings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#look" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Look
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#scenes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scenes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#divisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Divisions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#palette" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Palette
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ledbell" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        LedBell
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#manuallook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ManualLook
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shared-with-bindings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shared with Bindings
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#fromrig" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        FromRig
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#frombindings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        FromBindings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#look" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Look
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#scenes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scenes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#divisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Divisions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#palette" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Palette
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ledbell" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        LedBell
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#manuallook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ManualLook
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shared-with-bindings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shared with Bindings
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/Sousastep/TubaRig/edit/main/engine/bindings/BindingDescriptions.cpp" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="visuals-blocks">Visuals blocks<a class="headerlink" href="#visuals-blocks" title="Permanent link">&para;</a></h1>
+<p>Blocks for the <a href="../../visuals/">LED bell</a>. They live on the Visuals canvas only.</p>
+<h2 id="fromrig">FromRig<a class="headerlink" href="#fromrig" title="Permanent link">&para;</a></h2>
+<p>What a VFX Send in the Rig sends, 0 to 1: how loud something is, or how open a filter is. Put a VFX Send in the Rig first, then choose it here.</p>
+<p><strong>Outlets</strong></p>
+<ol>
+<li><code>value</code> (value): The VFX Send's value, 0 to 1. It rests at 0 while the audio is off.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Choices, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>node</code></td>
+<td></td>
+<td>Which VFX Send. Right-click this block to find it in the Rig.</td>
+</tr>
+<tr>
+<td><code>node_type</code></td>
+<td></td>
+<td>Filled in by itself: if that VFX Send is gone, the first one in the rig is used.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="frombindings">FromBindings<a class="headerlink" href="#frombindings" title="Permanent link">&para;</a></h2>
+<p>What a ToVisuals block on the Bindings canvas passes on, e.g. a button or a stick. The buttons themselves are wired there.</p>
+<p><strong>Outlets</strong></p>
+<ol>
+<li><code>value</code> (value): Its value.</li>
+<li><code>gate</code> (gate): On while its gate is on (at least one frame, however short the press).</li>
+<li><code>trigger</code> (trigger): Fires once for each of its triggers.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Choices, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td></td>
+<td>Which ToVisuals block, by its name. Right-click this block to find it in the Bindings.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="look">Look<a class="headerlink" href="#look" title="Permanent link">&para;</a></h2>
+<p>One picture for the bell with room for chance: each line stays fixed, is drawn at random, or is moved by a signal. Wire "look" (out1) into a Scenes block, which says when it shows and gives it the signal.</p>
+<p><strong>Inlets</strong></p>
+<ol>
+<li><code>drive</code> (value): Moves the driven lines, 0 to 1. Leave it unwired in a Scenes: the slot that shows this look gives it its signal.</li>
+<li><code>mod_1</code> (value): Moves the lines set to mod_1, 0 to 1.</li>
+<li><code>mod_2</code> (value): Moves the lines set to mod_2, 0 to 1.</li>
+<li><code>divisions</code> (value): The number of arms, from a Divisions block.</li>
+<li><code>change</code> (trigger): Draws everything anew. Only needed without a Scenes, which does it by itself.</li>
+</ol>
+<p><strong>Outlets</strong></p>
+<ol>
+<li><code>look</code> (look): The picture. Wire it into Scenes, or straight into the LED Bell to see it alone.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Choices, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td></td>
+<td>What the Scenes table calls it, e.g. Radius.</td>
+</tr>
+<tr>
+<td><code>brightness</code></td>
+<td><em>fixed 1</em></td>
+<td>How bright, 0 to 1. The first box says where the value comes from. fixed takes one value; song and change take a range (0.5..1) or a list (0.5, 1); driven and mod take from &gt; to.</td>
+</tr>
+<tr>
+<td><code>radius</code></td>
+<td><em>driven 0 &gt; 1</em></td>
+<td>How far out from the middle it is lit: 0 only the middle, 1 all the way to the rim. driven 0 &gt; 1 grows with the signal.</td>
+</tr>
+<tr>
+<td><code>width</code></td>
+<td><em>fixed 0.5</em></td>
+<td>How much of each arm is lit: 0 nothing, 1 the arms touch.</td>
+</tr>
+<tr>
+<td><code>curve</code></td>
+<td><em>fixed 0</em></td>
+<td>Bends the arms: 0 straight, -1 and 1 the most, each to its own side. driven 0 &gt; -0.4, 0.4 bends one way, and the other way the next time.</td>
+</tr>
+<tr>
+<td><code>divisions</code></td>
+<td><em>fixed 3</em></td>
+<td>How many arms, in whole numbers. A Divisions block on "divisions" (in4) comes first.</td>
+</tr>
+<tr>
+<td><code>rotation_speed</code></td>
+<td><em>fixed 0.5</em></td>
+<td>How fast the arms turn, in arms per bar. Below 0: the other way.</td>
+</tr>
+<tr>
+<td><code>gradient_speed</code></td>
+<td><em>fixed 1</em></td>
+<td>How fast the colors move, in times through per bar. Below 0: the other way.</td>
+</tr>
+<tr>
+<td><code>fade_in</code></td>
+<td><em>fixed 1</em></td>
+<td>How bright each arm is at its first edge: 1 a hard edge, 0 (or below) it fades in from dark.</td>
+</tr>
+<tr>
+<td><code>fade_out</code></td>
+<td><em>fixed 1</em></td>
+<td>How bright each arm is at its other edge: 1 a hard edge, 0 it fades out to dark. opposite: minus what fade_in was drawn, so with change -0.75..0.75 there only one edge is ever bright.</td>
+</tr>
+<tr>
+<td><code>peak</code></td>
+<td><em>fixed 0.5</em></td>
+<td>Where an arm is brightest, from its first edge (0) to its last (1). You only see it with a fade.</td>
+</tr>
+<tr>
+<td><code>pattern</code></td>
+<td><em>fixed divisions</em></td>
+<td>Which way the colors run. song and change take a list of names; divisions*3 counts three times. Names: divisions, outward, inward, clockwise, counterclockwise, north, north_east ...</td>
+</tr>
+<tr>
+<td><code>direction</code></td>
+<td>as_set, with_divisions<br><em>as_set</em></td>
+<td>as_set: the arms turn as rotation_speed says. with_divisions: the other way whenever their number went down.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="scenes">Scenes<a class="headerlink" href="#scenes" title="Permanent link">&para;</a></h2>
+<p>Decides what the bell shows. Each slot (e.g. Drum, Bass, Solo) has one Look for the whole song, drawn from the ones ticked for it. The slot whose "show" inlet fired last is on; changes go through black.</p>
+<p><strong>Inlets</strong></p>
+<ol>
+<li><code>new_song</code> (trigger): Draws the looks for a new song, e.g. from a LooperState's "finished".</li>
+<li><code>idle</code> (gate): When it goes on, the idle look shows, until a slot's "show" inlet fires. With "idle_look" (in17) unwired, nothing happens.</li>
+<li><code>show_1</code> (trigger): Brings slot 1 up.</li>
+<li><code>drive_1</code> (value): Slot 1's signal, 0 to 1: moves the driven lines of its look.</li>
+<li><code>show_2</code> (trigger): Brings slot 2 up.</li>
+<li><code>drive_2</code> (value): Slot 2's signal, 0 to 1.</li>
+<li><code>show_3</code> (trigger): Brings slot 3 up.</li>
+<li><code>drive_3</code> (value): Slot 3's signal, 0 to 1.</li>
+<li><code>show_4</code> (trigger): Brings slot 4 up.</li>
+<li><code>drive_4</code> (value): Slot 4's signal, 0 to 1.</li>
+<li><code>look_1</code> (look): Look number 1 of the table.</li>
+<li><code>look_2</code> (look): Look number 2 of the table.</li>
+<li><code>look_3</code> (look): Look number 3 of the table.</li>
+<li><code>look_4</code> (look): Look number 4 of the table.</li>
+<li><code>look_5</code> (look): Look number 5 of the table.</li>
+<li><code>look_6</code> (look): Look number 6 of the table.</li>
+<li><code>idle_look</code> (look): What shows while idle.</li>
+</ol>
+<p><strong>Outlets</strong></p>
+<ol>
+<li><code>look</code> (look): What to show now. Wire it through a Palette into the LED Bell.</li>
+<li><code>changed</code> (trigger): Fires in the dark moment of every change.</li>
+<li><code>song</code> (trigger): Fires in the dark moment when a new song's looks take over (at once while idle). Wire it to a Palette's "draw".</li>
+<li><code>showing</code> (index): Which slot is on, 1 to 4; 0 is idle.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Choices, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>slot_1</code></td>
+<td></td>
+<td>A slot: click its name to change it. The boxes are the looks it may use: filled yes, empty no, blue the one drawn. lock keeps that one in the next songs too.</td>
+</tr>
+<tr>
+<td><code>slot_2</code></td>
+<td></td>
+<td>The second slot: its name, the looks it may use, and its lock.</td>
+</tr>
+<tr>
+<td><code>slot_3</code></td>
+<td></td>
+<td>The third slot: its name, the looks it may use, and its lock.</td>
+</tr>
+<tr>
+<td><code>slot_4</code></td>
+<td></td>
+<td>The fourth slot: its name, the looks it may use, and its lock. A slot with nothing wired to it takes no part.</td>
+</tr>
+<tr>
+<td><code>neighbors_differ</code></td>
+<td>yes, no<br><em>yes</em></td>
+<td>yes: a slot never gets the look of the slot before it, nor the first slot the last one's of the song before.</td>
+</tr>
+<tr>
+<td><code>draw_again</code></td>
+<td></td>
+<td>Draws new looks for all slots that aren't locked, as a new song does.</td>
+</tr>
+<tr>
+<td><code>fade_out_ms</code></td>
+<td><em>100</em></td>
+<td>How long a change takes to go dark.</td>
+</tr>
+<tr>
+<td><code>fade_in_ms</code></td>
+<td><em>100</em></td>
+<td>How long it takes to come back.</td>
+</tr>
+<tr>
+<td><code>idle_fade_ms</code></td>
+<td><em>100</em></td>
+<td>How long it takes to go dark before the idle look, and to come back with it.</td>
+</tr>
+<tr>
+<td><code>idle_dark_ms</code></td>
+<td><em>0</em></td>
+<td>How long it stays dark before the idle look. A slot whose "show" inlet fires ends it at once.</td>
+</tr>
+<tr>
+<td><code>glide_ms</code></td>
+<td><em>700</em></td>
+<td>How long the light takes to pass from the old slot's signal to the new one's.</td>
+</tr>
+<tr>
+<td><code>shape_glide_s</code></td>
+<td><em>3</em></td>
+<td>How long the arms' soft edges (fade_in, fade_out, peak) take to reach the new look's, in seconds.</td>
+</tr>
+<tr>
+<td><code>slot_1_pattern</code></td>
+<td><em>look</em></td>
+<td>Which way the colors run while slot 1 shows. look: as its look says. fixed, song and change take names, as a Look's pattern does, and come before it.</td>
+</tr>
+<tr>
+<td><code>slot_2_pattern</code></td>
+<td><em>look</em></td>
+<td>The same for slot 2.</td>
+</tr>
+<tr>
+<td><code>slot_3_pattern</code></td>
+<td><em>look</em></td>
+<td>The same for slot 3.</td>
+</tr>
+<tr>
+<td><code>slot_4_pattern</code></td>
+<td><em>look</em></td>
+<td>The same for slot 4.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="divisions">Divisions<a class="headerlink" href="#divisions" title="Permanent link">&para;</a></h2>
+<p>Picks how many arms: a whole number, at random, whenever a Look it is wired to comes up. Never 4 (bent, they look like a swastika). It can drift to the next number, in time with the bars.</p>
+<p><strong>Inlets</strong></p>
+<ol>
+<li><code>pick</code> (trigger): Picks another number now.</li>
+</ol>
+<p><strong>Outlets</strong></p>
+<ol>
+<li><code>divisions</code> (value): How many arms. Wire it into the "divisions" inlet of one or more Looks.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Choices, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>range</code></td>
+<td><em>auto</em></td>
+<td>What it picks from: 1..6, or a list like 2, 3, 5..7. auto: 1 to 252, or what suits straight strips.</td>
+</tr>
+<tr>
+<td><code>never</code></td>
+<td><em>4</em></td>
+<td>Numbers it never shows nor passes: a drift turns around before them. 4 always counts. With the index mask nothing is left out: there they are harmless.</td>
+</tr>
+<tr>
+<td><code>skip</code></td>
+<td><em>auto</em></td>
+<td>Numbers it doesn't pick or rest on, but may glide past. auto: the ones that make a donut on the spiral bell (8, 13, 21 ...).</td>
+</tr>
+<tr>
+<td><code>drift</code></td>
+<td>off, on, every_other<br><em>off</em></td>
+<td>on: it moves on to the next number, step by step. every_other: every second time it picks.</td>
+</tr>
+<tr>
+<td><code>bars_per_step</code></td>
+<td>1, 2, 4, 8, any<br><em>2</em></td>
+<td>How many bars each step of the drift takes. Steps begin on the bar line. any: 1, 2, 4 or 8, drawn each time it picks.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="palette">Palette<a class="headerlink" href="#palette" title="Permanent link">&para;</a></h2>
+<p>Gives what passes through its colors: each value fixed, or drawn at random. The bell blends to new colors in about a second.</p>
+<p><strong>Inlets</strong></p>
+<ol>
+<li><code>look</code> (look): The picture that gets the colors.</li>
+<li><code>draw</code> (trigger): Draws the random ones anew, e.g. from Scenes' "song".</li>
+</ol>
+<p><strong>Outlets</strong></p>
+<ol>
+<li><code>look</code> (look): The same picture in these colors. Wire it into the LED Bell.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Choices, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hue</code></td>
+<td><em>random 0..1</em></td>
+<td>The first color: 0 red, 0.25 yellow, 0.38 green, 0.63 blue, 0.75 purple. fixed takes a value; random a range (0..1) or a list.</td>
+</tr>
+<tr>
+<td><code>hue_span</code></td>
+<td><em>random 0.08..0.78</em></td>
+<td>How many colors: 0 one color, 1 the whole rainbow, starting at hue.</td>
+</tr>
+<tr>
+<td><code>volume</code></td>
+<td><em>fixed 0.78</em></td>
+<td>How bright the colors themselves are, 0 to 1.</td>
+</tr>
+<tr>
+<td><code>volume_swing</code></td>
+<td><em>random 0.04..0.39</em></td>
+<td>Makes some of the colors brighter and others darker, 0 to 1.</td>
+</tr>
+<tr>
+<td><code>saturation</code></td>
+<td><em>random 0.39..1</em></td>
+<td>0 white, 1 full color.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="ledbell">LedBell<a class="headerlink" href="#ledbell" title="Permanent link">&para;</a></h2>
+<p>The bell on the USB port. What comes into "look" (in1) is what it shows; with nothing wired it is dark. It finds the bell by itself, also after the cable was out.</p>
+<p><strong>Inlets</strong></p>
+<ol>
+<li><code>look</code> (look): What to show, from a Look, a Palette or a Scenes.</li>
+<li><code>index_mask</code> (gate): If wired, it decides instead of mask: on is index, off is angle. E.g. a Toggle that each new song flips.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Choices, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>on</code></td>
+<td>on, off<br><em>on</em></td>
+<td>off: the bell goes dark, and other programs (Max) can use its port.</td>
+</tr>
+<tr>
+<td><code>max_brightness</code></td>
+<td><em>66</em></td>
+<td>The brightest it may get, in %. Everything is scaled down to it.</td>
+</tr>
+<tr>
+<td><code>mask</code></td>
+<td>angle, index<br><em>angle</em></td>
+<td>How the arms are cut. angle: like a pie, with a seam unless divisions is whole. index: along the spiral, never a seam, in moire patterns.</td>
+</tr>
+<tr>
+<td><code>delay_ms</code></td>
+<td><em>0</em></td>
+<td>Shows everything this much later, up to 500 ms, to line it up with the sound.</td>
+</tr>
+<tr>
+<td><code>usb_serial</code></td>
+<td></td>
+<td>Only with two bells plugged in: the USB serial number of the one to use. Empty: the first found.</td>
+</tr>
+<tr>
+<td><code>layout</code></td>
+<td>spiral, spokes<br><em>spiral</em></td>
+<td>Where the LEDs are. For now only the preview here follows it: spiral is the sousaphone bell, spokes are straight strips from the middle to the rim.</td>
+</tr>
+<tr>
+<td><code>strips</code></td>
+<td><em>8</em></td>
+<td>spokes: how many strips.</td>
+</tr>
+<tr>
+<td><code>strip_leds</code></td>
+<td><em>26</em></td>
+<td>spokes: how many LEDs each strip has.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="manuallook">ManualLook<a class="headerlink" href="#manuallook" title="Permanent link">&para;</a></h2>
+<p>Every setting of the picture in one block. A setting stays as you type it until a wire goes into the inlet of the same name: then the wire moves it. Wire "look" (out1) into the LED Bell.</p>
+<p><strong>Inlets</strong></p>
+<ol>
+<li><code>brightness</code> (value): Moves the brightness, 0 to 1.</li>
+<li><code>radius</code> (value): Moves the radius, 0 to 1.</li>
+<li><code>width</code> (value): Moves the width, 0 to 1.</li>
+<li><code>curve</code> (value): Moves the curve, -1 to 1 (0 straight).</li>
+<li><code>divisions</code> (value): Sets the number of arms.</li>
+<li><code>rotation</code> (value): Turns the arms, on top of rotation_speed.</li>
+<li><code>gradient</code> (value): Moves the colors, on top of gradient_speed.</li>
+<li><code>hue</code> (value): Moves the first color, 0 to 1.</li>
+</ol>
+<p><strong>Outlets</strong></p>
+<ol>
+<li><code>look</code> (look): The whole picture. Wire it into the LED Bell.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Choices, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>brightness</code></td>
+<td><em>1</em></td>
+<td>How bright it is, 0 to 1. The LED Bell's max_brightness still limits it.</td>
+</tr>
+<tr>
+<td><code>radius</code></td>
+<td><em>1</em></td>
+<td>How far out from the middle it is lit: 0 is only the middle, 1 all the way to the rim.</td>
+</tr>
+<tr>
+<td><code>width</code></td>
+<td><em>0.5</em></td>
+<td>How much of each arm is lit: 0 nothing, 1 the arms touch.</td>
+</tr>
+<tr>
+<td><code>curve</code></td>
+<td><em>0</em></td>
+<td>Bends the arms into a swirl: 0 straight, -1 and 1 bent the most, each to its own side.</td>
+</tr>
+<tr>
+<td><code>divisions</code></td>
+<td><em>3</em></td>
+<td>How many arms. Whole numbers are clean; in between there is a seam. Around 4 it sends 3 or 5 instead, as four bent arms look like a swastika.</td>
+</tr>
+<tr>
+<td><code>rotation</code></td>
+<td><em>0</em></td>
+<td>Turns the arms, in arms: 1 moves each arm to where the next one was, so it looks like 0.</td>
+</tr>
+<tr>
+<td><code>gradient</code></td>
+<td><em>0</em></td>
+<td>Moves the colors along: 1 is once through all of them, so it looks like 0.</td>
+</tr>
+<tr>
+<td><code>hue</code></td>
+<td><em>0</em></td>
+<td>The first color: 0 red, 0.25 yellow, 0.38 green, 0.63 blue, 0.75 purple, 1 red again.</td>
+</tr>
+<tr>
+<td><code>rotation_speed</code></td>
+<td><em>0</em></td>
+<td>Turns the arms by itself, in arms per bar at the tempo. Below 0: the other way.</td>
+</tr>
+<tr>
+<td><code>gradient_speed</code></td>
+<td><em>0</em></td>
+<td>Moves the colors by itself, in times through per bar. Below 0: the other way.</td>
+</tr>
+<tr>
+<td><code>fade_in</code></td>
+<td><em>1</em></td>
+<td>How bright each arm is at its first edge: 1 a hard edge, 0 it fades in from dark.</td>
+</tr>
+<tr>
+<td><code>fade_out</code></td>
+<td><em>1</em></td>
+<td>How bright each arm is at its other edge: 1 a hard edge, 0 it fades out to dark.</td>
+</tr>
+<tr>
+<td><code>peak</code></td>
+<td><em>0.5</em></td>
+<td>Where an arm is brightest, from its first edge (0) to its last (1). You only see it with a fade.</td>
+</tr>
+<tr>
+<td><code>pattern</code></td>
+<td>divisions, outward, inward, clockwise, counterclockwise, north, north_east, east, south_east, south, south_west, west, north_west, rainbow, rainbow_glitter, confetti, sinelon, juggle, bpm<br><em>divisions</em></td>
+<td>Which way the colors run: along the arms, outward, around, or straight across. The preview only hints at the last six, from rainbow on.</td>
+</tr>
+<tr>
+<td><code>hue_span</code></td>
+<td><em>1</em></td>
+<td>How many colors: 0 one color, 1 the whole rainbow, starting at hue.</td>
+</tr>
+<tr>
+<td><code>volume</code></td>
+<td><em>0.9</em></td>
+<td>How bright the colors themselves are, 0 to 1.</td>
+</tr>
+<tr>
+<td><code>volume_swing</code></td>
+<td><em>0.2</em></td>
+<td>Makes some of the colors brighter and others darker, 0 to 1.</td>
+</tr>
+<tr>
+<td><code>saturation</code></td>
+<td><em>0.94</em></td>
+<td>0 white, 1 full color.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="shared-with-bindings">Shared with Bindings<a class="headerlink" href="#shared-with-bindings" title="Permanent link">&para;</a></h2>
+<p>These work the same on both canvases:</p>
+<ul>
+<li><a href="../bindings/shape/#scale">Scale</a></li>
+<li><a href="../bindings/shape/#curve">Curve</a></li>
+<li><a href="../bindings/shape/#smooth">Smooth</a></li>
+<li><a href="../bindings/logic/#toggle">Toggle</a></li>
+<li><a href="../bindings/logic/#latch">Latch</a></li>
+<li><a href="../bindings/logic/#changewhen">ChangeWhen</a></li>
+<li><a href="../bindings/logic/#longpress">LongPress</a></li>
+<li><a href="../bindings/logic/#multitap">MultiTap</a></li>
+<li><a href="../bindings/logic/#edge">Edge</a></li>
+<li><a href="../bindings/logic/#quickrelease">QuickRelease</a></li>
+<li><a href="../bindings/logic/#logic">Logic</a></li>
+<li><a href="../bindings/logic/#compare">Compare</a></li>
+<li><a href="../bindings/logic/#select">Select</a></li>
+<li><a href="../bindings/logic/#menu">Menu</a></li>
+<li><a href="../bindings/logic/#layer">Layer</a></li>
+<li><a href="../bindings/logic/#valuegate">ValueGate</a></li>
+<li><a href="../bindings/rig/#gatestate">GateState</a></li>
+<li><a href="../bindings/tempo/#engineinput">EngineInput</a></li>
+<li><a href="../bindings/tempo/#subdivision">Subdivision</a></li>
+<li><a href="../bindings/tempo/#clock">Clock</a></li>
+<li><a href="../bindings/tempo/#controllfo">ControlLFO</a></li>
+<li><a href="../bindings/tempo/#looperstate">LooperState</a></li>
+<li><a href="../bindings/utility/#interval">Interval</a></li>
+</ul>
+<!-- Generated by scripts/docs/reference.py: edit the texts in engine/, not here. -->
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../bindings/utility/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Utility">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Utility
+              </div>
+            </div>
+          </a>
+        
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      TubaRig is free software under the GPL-2.0-or-later
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+    <a href="https://www.sousastep.quest/links/" target="_blank" rel="noopener" title="Sousastep&#39;s links" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M32 173.4h125.8L68.4 88l49.5-51 85.2 87.8V0H277v124.8l85.2-87.6L411.6 88l-89.4 85.2h125.7v70.5H321.5l90 87.6-49.3 49.8-122.2-123-122.2 123-49.5-49.6 90-87.6H31.9v-70.5zm170.9 171.4h73.9V512h-73.9z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+    <a href="https://github.com/Sousastep/TubaRig" target="_blank" rel="noopener" title="TubaRig on GitHub" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+    
+    
+    
+    
+    <a href="https://discord.gg/JkSQzfZUdT" target="_blank" rel="noopener" title="Discord" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M492.5 69.8c-.2-.3-.4-.6-.8-.7-38.1-17.5-78.4-30-119.7-37.1-.4-.1-.8 0-1.1.1s-.6.4-.8.8c-5.5 9.9-10.5 20.2-14.9 30.6-44.6-6.8-89.9-6.8-134.4 0-4.5-10.5-9.5-20.7-15.1-30.6-.2-.3-.5-.6-.8-.8s-.7-.2-1.1-.2C162.5 39 122.2 51.5 84.1 69c-.3.1-.6.4-.8.7C7.1 183.5-13.8 294.6-3.6 404.2c0 .3.1.5.2.8s.3.4.5.6c44.4 32.9 94 58 146.8 74.2.4.1.8.1 1.1 0s.7-.4.9-.7c11.3-15.4 21.4-31.8 30-48.8.1-.2.2-.5.2-.8s0-.5-.1-.8-.2-.5-.4-.6-.4-.3-.7-.4c-15.8-6.1-31.2-13.4-45.9-21.9-.3-.2-.5-.4-.7-.6s-.3-.6-.3-.9 0-.6.2-.9.3-.5.6-.7c3.1-2.3 6.2-4.7 9.1-7.1.3-.2.6-.4.9-.4s.7 0 1 .1c96.2 43.9 200.4 43.9 295.5 0 .3-.1.7-.2 1-.2s.7.2.9.4c2.9 2.4 6 4.9 9.1 7.2.2.2.4.4.6.7s.2.6.2.9-.1.6-.3.9-.4.5-.6.6c-14.7 8.6-30 15.9-45.9 21.8-.2.1-.5.2-.7.4s-.3.4-.4.7-.1.5-.1.8.1.5.2.8c8.8 17 18.8 33.3 30 48.8.2.3.6.6.9.7s.8.1 1.1 0c52.9-16.2 102.6-41.3 147.1-74.2.2-.2.4-.4.5-.6s.2-.5.2-.8c12.3-126.8-20.5-236.9-86.9-334.5zm-302 267.7c-29 0-52.8-26.6-52.8-59.2s23.4-59.2 52.8-59.2c29.7 0 53.3 26.8 52.8 59.2 0 32.7-23.4 59.2-52.8 59.2m195.4 0c-29 0-52.8-26.6-52.8-59.2s23.4-59.2 52.8-59.2c29.7 0 53.3 26.8 52.8 59.2 0 32.7-23.2 59.2-52.8 59.2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.footer", "navigation.top", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

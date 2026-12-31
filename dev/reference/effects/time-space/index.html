@@ -1,0 +1,3392 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="TubaRig is a free, open multieffects rig for electronic tuba and other low brass: plug in a mic and a gamepad, build effect chains and controls by drawing them, and play.">
+      
+      
+      
+        <link rel="canonical" href="https://tubarig.sousastep.quest/dev/reference/effects/time-space/">
+      
+      
+        <link rel="prev" href="../drive/">
+      
+      
+        <link rel="next" href="../sound-design/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../img/logo.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Time & space - TubaRig</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../../css/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="green">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#time-space" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="TubaRig" class="md-header__button md-logo" aria-label="TubaRig" data-md-component="logo">
+      
+  <img src="../../../img/logo.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            TubaRig
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Time &amp; space
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="green"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="black" data-md-color-accent="green"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Sousastep/TubaRig" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Sousastep/TubaRig
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../install/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Start here
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../rig/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../shortcuts/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Shortcuts
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../troubleshooting/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Troubleshooting
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Block reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="TubaRig" class="md-nav__button md-logo" aria-label="TubaRig" data-md-component="logo">
+      
+  <img src="../../../img/logo.png" alt="logo">
+
+    </a>
+    TubaRig
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Sousastep/TubaRig" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Sousastep/TubaRig
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Start here
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Start here
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../first-rig/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first rig
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../rig/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Building a rig
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings and gamepad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../perform/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Playing live
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../takes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recording and takes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../plugins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plugins and scripts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../ai/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../visuals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visuals for an LED bell
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../looks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Themes and biomes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../shortcuts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shortcuts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Block reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Block reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6_2" id="__nav_6_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Effects
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../utility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Utility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../modulators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modulators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dynamics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eq-filters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    EQ &amp; filters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pitch-synth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pitch &amp; synth
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../modulation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modulation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../drive/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Drive
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Time &amp; space
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Time &amp; space
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#delay" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Delay
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Delay">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#delay-jb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        JB
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delay-digital" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Digital
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delay-bbd" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BBD
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delay-reverse" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reverse
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delay-freq-shift-spiral" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Freq-shift spiral
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delay-dub" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dub
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#granular" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Granular
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stutter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stutter
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reverb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reverb
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reverb">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reverb-plate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plate
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-freeverb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Freeverb
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-spring" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Spring
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-room" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Room
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-velvet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Velvet
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-cloud" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cloud
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-dark-hall" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dark hall
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-coupled-rooms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Coupled rooms
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-thick" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Thick
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-tiny" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tiny
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sound-design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sound design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_3" id="__nav_6_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Bindings
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../bindings/gamepad/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gamepad
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../bindings/midi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MIDI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../bindings/osc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSC
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../bindings/shape/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shape
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../bindings/logic/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Logic
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../bindings/rig/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rig
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../bindings/tempo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tempo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../bindings/utility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Utility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../visuals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visuals blocks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#delay" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Delay
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Delay">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#delay-jb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        JB
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delay-digital" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Digital
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delay-bbd" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BBD
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delay-reverse" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reverse
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delay-freq-shift-spiral" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Freq-shift spiral
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delay-dub" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dub
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#granular" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Granular
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stutter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stutter
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reverb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reverb
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reverb">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reverb-plate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plate
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-freeverb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Freeverb
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-spring" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Spring
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-room" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Room
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-velvet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Velvet
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-cloud" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cloud
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-dark-hall" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dark hall
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-coupled-rooms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Coupled rooms
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-thick" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Thick
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reverb-tiny" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tiny
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/Sousastep/TubaRig/tree/main/engine/graph/descriptions" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="time-space">Time &amp; space<a class="headerlink" href="#time-space" title="Permanent link">&para;</a></h1>
+<p>Echoes, stutters and rooms.</p>
+<h2 id="delay">Delay<a class="headerlink" href="#delay" title="Permanent link">&para;</a></h2>
+<p>Variants: <a href="#delay-jb">JB</a>, <a href="#delay-digital">Digital</a>, <a href="#delay-bbd">BBD</a>, <a href="#delay-reverse">Reverse</a>, <a href="#delay-freq-shift-spiral">Freq-shift spiral</a>, <a href="#delay-dub">Dub</a>. A new Delay starts as <strong>JB</strong>.</p>
+<p><strong>Inlets</strong></p>
+<ol>
+<li><code>in</code> (audio): The sound coming in, to be processed.</li>
+</ol>
+<p><strong>Outlets</strong></p>
+<ol>
+<li><code>dry</code> (audio): Dry (left): your sound, untouched (Delay send doesn't change it). Wire it AND "wet" (out2) onward.</li>
+<li><code>wet</code> (audio): Wet (right): only the echoes, at Out trim. Wire it AND "dry" (out1) onward.</li>
+</ol>
+<p><strong>Settings every variant has</strong></p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Bar boost</strong></td>
+<td>0 to 9 dB<br><em>4.5</em></td>
+<td>At 100 % Feedback, how many dB per bar the echoes swell. The same per bar at any echo length: short echoes get a little each, long ones more. 0 = they hold. Lower Feedback settings get the same boost, so they ring a little longer.</td>
+</tr>
+<tr>
+<td><strong>Delay send</strong></td>
+<td>-inf to 0 dB<br><em>0</em></td>
+<td>How much of your sound goes into the delay, in dB (-inf = none). Turn it down and the echoes already going keep ringing. Your dry sound isn't affected.</td>
+</tr>
+<tr>
+<td><strong>Sync</strong></td>
+<td>Free, Sync<br><em>Free</em></td>
+<td>Free: Time is in milliseconds. Sync: the echo time locks to the toolbar tempo, using Subdivision.</td>
+</tr>
+<tr>
+<td><strong>Subdivision</strong></td>
+<td>4 bar, 2 bar, 1 bar, 1/2, 1/4, 1/8, 1/16, 1/32, 1/2., 1/4., 1/8., 1/16., 1/2T, 1/4T, 1/8T, 1/16T, 1/4Q, 1/8Q, 1/16Q<br><em>1/4</em></td>
+<td>The echo time when Sync is on: 1/4 = one beat, 1/8. = a dotted eighth.</td>
+</tr>
+<tr>
+<td><strong>Smooth up</strong></td>
+<td>250 to 10000 ms<br><em>8000</em></td>
+<td>How long the echo time takes to glide shorter, in ms (Time, Subdivision, Sync or tempo changes). While it glides the echoes bend up in pitch, like tape.</td>
+</tr>
+<tr>
+<td><strong>Smooth down</strong></td>
+<td>250 to 10000 ms<br><em>3000</em></td>
+<td>How long the echo time takes to glide longer, in ms (Time, Subdivision, Sync or tempo changes). While it glides the echoes bend down in pitch, like tape.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="delay-jb">JB<a class="headerlink" href="#delay-jb" title="Permanent link">&para;</a></h3>
+<p>A dub filter delay. The repeats pass a high-pass and a limiter every time round; at full Feedback they swell by Bar boost each bar, whatever the length, into the limiter. Wire the D-pad's pressed gate to Press: a tap changes the length on release with no pitch bend, a long press bends to it. Two outlets: wire "dry" and "wet" onward.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Time</strong></td>
+<td>10 to 2000 ms<br><em>375</em></td>
+<td>How long the echoes take to come back, in milliseconds (when Sync is off).</td>
+</tr>
+<tr>
+<td><strong>Feedback</strong></td>
+<td>0 to 100 %<br><em>50</em></td>
+<td>How much of each echo comes back, in %: 0 = one echo, 100 = 0 dB plus Bar boost (the repeats swell into the loop's limiter).</td>
+</tr>
+<tr>
+<td><strong>Filter cutoff</strong></td>
+<td>60 to 2100 Hz<br><em>92</em></td>
+<td>Thins the repeats below this frequency, in Hz, every time round. Its resonance rises a little as it goes up.</td>
+</tr>
+<tr>
+<td><strong>Filter</strong></td>
+<td>on / off<br><em>on</em></td>
+<td>Off: only the fixed 40 Hz cut stays in the loop.</td>
+</tr>
+<tr>
+<td><strong>Feedback limit</strong></td>
+<td>-24 to 0 dB<br><em>-3</em></td>
+<td>The loudest the repeats may get, in dB: the limiter in the loop.</td>
+</tr>
+<tr>
+<td><strong>Freeze</strong></td>
+<td>on / off<br><em>off</em></td>
+<td>The echoes ring on forever at the level they had, whatever Feedback says. Feedback at 100 % still makes them swell by Bar boost each bar. New sound still comes in through Delay send. Off: they fade over a few seconds.</td>
+</tr>
+<tr>
+<td><strong>Kill</strong></td>
+<td>on / off<br><em>off</em></td>
+<td>Turn it on to cut the echoes off (30 ms): the loop empties. It comes back when you turn it off, or once the old echoes have gone round once. Made for a QuickRelease binding on the feedback stick.</td>
+</tr>
+<tr>
+<td><strong>Press</strong></td>
+<td>on / off<br><em>off</em></td>
+<td>Wire the D-pad's pressed gate here. A length change while it is on waits: released before Long press, the length crossfades (no pitch bend); held longer, it glides (bends) using Smooth up / Smooth down.</td>
+</tr>
+<tr>
+<td><strong>Long press</strong></td>
+<td>100 to 1000 ms<br><em>250</em></td>
+<td>How long a press must be held to glide instead of crossfade, in ms.</td>
+</tr>
+<tr>
+<td><strong>Quick fade</strong></td>
+<td>20 to 500 ms<br><em>120</em></td>
+<td>How long a tap's crossfade to the new length takes, in ms.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: Port of Sousastep's SousaFX gp.filterdelaywrap (RNBO); written for TubaRig.</small></p>
+<h3 id="delay-digital">Digital<a class="headerlink" href="#delay-digital" title="Permanent link">&para;</a></h3>
+<p>A clean echo. At full Feedback, Bar boost swells the echoes into a limiter that keeps them safe, and Freeze holds the echoes forever. Two outlets: wire "dry" and "wet" onward.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Time</strong></td>
+<td>1 to 2000 ms<br><em>375</em></td>
+<td>How long the echoes take to come back, in milliseconds (when Sync is off).</td>
+</tr>
+<tr>
+<td><strong>Feedback</strong></td>
+<td>0 to 100 %<br><em>34</em></td>
+<td>How much of each echo comes back, in %: 0 = one echo, 100 = 0 dB plus Bar boost (the repeats swell into the loop's limiter).</td>
+</tr>
+<tr>
+<td><strong>Feedback HP</strong></td>
+<td>20 to 1000 Hz<br><em>80</em></td>
+<td>Thins each repeat below this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Feedback LP</strong></td>
+<td>500 to 16000 Hz<br><em>5000</em></td>
+<td>Darkens each repeat above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Feedback limit</strong></td>
+<td>-24 to 0 dB<br><em>-3</em></td>
+<td>The loudest the repeating echoes may get, in dB, so high feedback can't blow up.</td>
+</tr>
+<tr>
+<td><strong>Freeze</strong></td>
+<td>on / off<br><em>off</em></td>
+<td>Holds the current echoes forever and stops taking in new sound.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="delay-bbd">BBD<a class="headerlink" href="#delay-bbd" title="Permanent link">&para;</a></h3>
+<p>An analog bucket-brigade echo: longer echoes get darker and grittier. Full Feedback with Bar boost runs away musically (Drive keeps it in check).</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Time</strong></td>
+<td>20 to 600 ms<br><em>300</em></td>
+<td>How long the echoes take to come back, in milliseconds (when Sync is off).</td>
+</tr>
+<tr>
+<td><strong>Feedback</strong></td>
+<td>0 to 100 %<br><em>57</em></td>
+<td>How much of each echo comes back, in %: 0 = one echo, 100 = 0 dB plus Bar boost (the repeats swell into the loop's limiter).</td>
+</tr>
+<tr>
+<td><strong>Drive</strong></td>
+<td>0 to 24 dB<br><em>6</em></td>
+<td>How hard the echoes hit the input, in dB: grit, and it keeps runaway feedback in check.</td>
+</tr>
+<tr>
+<td><strong>Clock mod rate</strong></td>
+<td>0.1 to 8 Hz<br><em>0.6</em></td>
+<td>How fast the clock wobbles, in Hz (chorus-like movement in the echoes).</td>
+</tr>
+<tr>
+<td><strong>Clock mod</strong></td>
+<td>0 to 100 %<br><em>20</em></td>
+<td>How much the clock wobbles, in %.</td>
+</tr>
+<tr>
+<td><strong>Hiss</strong></td>
+<td>-inf to -40 dB<br><em>-70</em></td>
+<td>The chip's background hiss, in dB. -inf = off.</td>
+</tr>
+<tr>
+<td><strong>Low cut</strong></td>
+<td>20 to 600 Hz<br><em>80</em></td>
+<td>Thins the echoes below this frequency, in Hz, so they don't muddy the low end.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: sousa_fx_generator dly_bbd_echo.</small></p>
+<h3 id="delay-reverse">Reverse<a class="headerlink" href="#delay-reverse" title="Permanent link">&para;</a></h3>
+<p>Every echo plays backwards, like a tape reversed: swells that rise into each note.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Slice</strong></td>
+<td>50 to 2000 ms<br><em>400</em></td>
+<td>How long each reversed piece is, in milliseconds.</td>
+</tr>
+<tr>
+<td><strong>Feedback</strong></td>
+<td>0 to 100 %<br><em>34</em></td>
+<td>How much of each echo comes back, in %: 0 = one echo, 100 = 0 dB plus Bar boost (the repeats swell into the loop's limiter).</td>
+</tr>
+<tr>
+<td><strong>Swell</strong></td>
+<td>0 to 100 %<br><em>50</em></td>
+<td>How much each reversed piece swells in, in %.</td>
+</tr>
+<tr>
+<td><strong>Spread</strong></td>
+<td>0 to 100 %<br><em>50</em></td>
+<td>How wide the reversed echoes are in stereo, in %.</td>
+</tr>
+<tr>
+<td><strong>Tone</strong></td>
+<td>500 to 16000 Hz<br><em>4000</em></td>
+<td>Darkens the echoes above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Low cut</strong></td>
+<td>20 to 600 Hz<br><em>100</em></td>
+<td>Thins the echoes below this frequency, in Hz, so they don't muddy the low end.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: sousa_fx_generator dly_reverse_echo.</small></p>
+<h3 id="delay-freq-shift-spiral">Freq-shift spiral<a class="headerlink" href="#delay-freq-shift-spiral" title="Permanent link">&para;</a></h3>
+<p>Each echo is shifted a few Hz further, so repeated notes spiral up or down out of tune.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Time</strong></td>
+<td>10 to 2000 ms<br><em>375</em></td>
+<td>How long the echoes take to come back, in milliseconds (when Sync is off).</td>
+</tr>
+<tr>
+<td><strong>Feedback</strong></td>
+<td>0 to 100 %<br><em>74</em></td>
+<td>How much of each echo comes back, in %: 0 = one echo, 100 = 0 dB plus Bar boost (the repeats swell into the loop's limiter).</td>
+</tr>
+<tr>
+<td><strong>Shift</strong></td>
+<td>-200 to 200 Hz<br><em>-12</em></td>
+<td>How far each repeat shifts, in Hz. - spirals down, + up.</td>
+</tr>
+<tr>
+<td><strong>Ping-pong</strong></td>
+<td>0 to 100 %<br><em>100</em></td>
+<td>How much the echoes bounce between left and right, in %.</td>
+</tr>
+<tr>
+<td><strong>Tone</strong></td>
+<td>500 to 16000 Hz<br><em>6000</em></td>
+<td>Darkens the echoes above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Low cut</strong></td>
+<td>20 to 600 Hz<br><em>80</em></td>
+<td>Thins the echoes below this frequency, in Hz, so they don't muddy the low end.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: sousa_fx_generator dly_freqshift_spiral.</small></p>
+<h3 id="delay-dub">Dub<a class="headerlink" href="#delay-dub" title="Permanent link">&para;</a></h3>
+<p>A dub tape echo: repeats get darker, thinner and smeared each time, and bounce side to side.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Time</strong></td>
+<td>20 to 2000 ms<br><em>500</em></td>
+<td>How long the echoes take to come back, in milliseconds (when Sync is off).</td>
+</tr>
+<tr>
+<td><strong>Feedback</strong></td>
+<td>0 to 100 %<br><em>63</em></td>
+<td>How much of each echo comes back, in %: 0 = one echo, 100 = 0 dB plus Bar boost (the repeats swell into the loop's limiter).</td>
+</tr>
+<tr>
+<td><strong>Tone</strong></td>
+<td>300 to 12000 Hz<br><em>2200</em></td>
+<td>Darkens the echoes above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Low cut</strong></td>
+<td>20 to 400 Hz<br><em>120</em></td>
+<td>Thins the echoes below this frequency, in Hz, so they don't muddy the low end.</td>
+</tr>
+<tr>
+<td><strong>Smear</strong></td>
+<td>0 to 100 %<br><em>25</em></td>
+<td>How much each repeat is smeared (diffused), in %.</td>
+</tr>
+<tr>
+<td><strong>Ping-pong</strong></td>
+<td>0 to 100 %<br><em>50</em></td>
+<td>How much the echoes bounce between left and right, in %.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: sousa_fx_generator dly_dub_echo.</small></p>
+<h2 id="granular">Granular<a class="headerlink" href="#granular" title="Permanent link">&para;</a></h2>
+<p>Variant: <strong>Grain cloud</strong></p>
+<p>Chops the last moments into tiny grains and scatters them: shimmering clouds, backwards bits, octaves. Two outlets: wire "dry" and "wet" onward.</p>
+<p><strong>Inlets</strong></p>
+<ol>
+<li><code>in</code> (audio): The sound coming in, to be processed.</li>
+</ol>
+<p><strong>Outlets</strong></p>
+<ol>
+<li><code>dry</code> (audio): Dry (left): your sound, untouched (Delay send doesn't change it). Wire it AND "wet" (out2) onward.</li>
+<li><code>wet</code> (audio): Wet (right): only the grain cloud, at Out trim. Wire it AND "dry" (out1) onward.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Time</strong></td>
+<td>10 to 2000 ms<br><em>400</em></td>
+<td>How far back the grains are taken from, in milliseconds.</td>
+</tr>
+<tr>
+<td><strong>Grain</strong></td>
+<td>10 to 500 ms<br><em>120</em></td>
+<td>How long each grain is, in milliseconds.</td>
+</tr>
+<tr>
+<td><strong>Density</strong></td>
+<td>1 to 60 Hz<br><em>20</em></td>
+<td>How many grains start per second.</td>
+</tr>
+<tr>
+<td><strong>Pitch</strong></td>
+<td>-24 to 12 st<br><em>0</em></td>
+<td>Shifts the grains, in semitones: +12 = an octave up (shimmer).</td>
+</tr>
+<tr>
+<td><strong>Detune</strong></td>
+<td>0 to 100 cents<br><em>15</em></td>
+<td>A random detune per grain, in cents.</td>
+</tr>
+<tr>
+<td><strong>Reverse</strong></td>
+<td>0 to 100 %<br><em>30</em></td>
+<td>The chance that a grain plays backwards, in %.</td>
+</tr>
+<tr>
+<td><strong>Feedback</strong></td>
+<td>0 to 95 %<br><em>50</em></td>
+<td>Feeds the cloud back into itself, in %.</td>
+</tr>
+<tr>
+<td><strong>Low cut</strong></td>
+<td>20 to 600 Hz<br><em>100</em></td>
+<td>Thins the grains below this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Delay send</strong></td>
+<td>-inf to 0 dB<br><em>0</em></td>
+<td>How much of your sound goes into the cloud, in dB (-inf = none). Turn it down and the cloud already going keeps sounding. Your dry sound isn't affected.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: sousa_fx_generator dly_grain_cloud.</small></p>
+<h2 id="stutter">Stutter<a class="headerlink" href="#stutter" title="Permanent link">&para;</a></h2>
+<p>Repeats a slice of what you just played in time with the beat, like a DJ stutter. Two outlets: wire both "dry" (left) and "stutter" (right) into the Output.</p>
+<p><strong>Inlets</strong></p>
+<ol>
+<li><code>in</code> (audio): The sound coming in, to be processed.</li>
+<li><code>mod</code> (modulation): Modulation to record with the sound (orange, 0 to 1), e.g. the wobble, so a light can follow it when it comes back. It doesn't change the sound. Unwired: nothing.</li>
+</ol>
+<p><strong>Outlets</strong></p>
+<ol>
+<li><code>dry</code> (audio): Dry (left): your sound, turned off while the repeats play (Dry mode Gated), or always on (Thru). Wire it AND "stutter" (out2) onward.</li>
+<li><code>stutter</code> (audio): Wet (second): only the repeats (silent while not stuttering). Wire it AND "dry" (out1) onward, or you lose them.</li>
+<li><code>mod dry</code> (modulation): What comes in at "mod" (in2, orange), off while the repeats play if Dry mode is Gated. Wire it AND "mod wet" (out4) onward.</li>
+<li><code>mod wet</code> (modulation): The modulation of the repeats (orange), fading with each one. Wire it AND "mod dry" (out3) onward, to a Looper's "mod fx" or a VFX Send.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Active</strong></td>
+<td>on / off<br><em>off</em></td>
+<td>On: the stutter starts at the next slice; off: it stops there. Best bound to a button.</td>
+</tr>
+<tr>
+<td><strong>Subdivision</strong></td>
+<td>4 bar, 2 bar, 1 bar, 1/2, 1/4, 1/8, 1/16, 1/32, 1/2., 1/4., 1/8., 1/16., 1/2T, 1/4T, 1/8T, 1/16T, 1/4Q, 1/8Q, 1/16Q<br><em>1/8</em></td>
+<td>How long each repeat is, at the toolbar tempo: 1/8, 1/16, ...</td>
+</tr>
+<tr>
+<td><strong>Reverse</strong></td>
+<td>on / off<br><em>off</em></td>
+<td>Plays each repeat backwards.</td>
+</tr>
+<tr>
+<td><strong>Accel</strong></td>
+<td>-100 to 100 %<br><em>0</em></td>
+<td>Speeds the repeats up (+, rising to a buzz) or slows them down (-, an octave lower). Back to 0 % locks onto the beat again.</td>
+</tr>
+<tr>
+<td><strong>Re-lock</strong></td>
+<td>0 to 100 %<br><em>40</em></td>
+<td>How the repeats land back on the beat after Accel. 0 to 50 % never overshoot: 0 % eases in gently, 50 % glides straight in fastest. Above 50 % they swing past the beat and back: 70 % a little, 90 % keep swinging, 100 % never settle (wild).</td>
+</tr>
+<tr>
+<td><strong>Autopan</strong></td>
+<td>0 to 100 %<br><em>0</em></td>
+<td>Moves the repeats between left and right, in %.</td>
+</tr>
+<tr>
+<td><strong>Dry mode</strong></td>
+<td>Gated, Thru<br><em>Gated</em></td>
+<td>Gated: "dry" (out1) goes quiet while stuttering. Thru: it keeps playing.</td>
+</tr>
+<tr>
+<td><strong>Wet level</strong></td>
+<td>-24 to 3 dB<br><em>-2</em></td>
+<td>How loud the repeats are, in dB.</td>
+</tr>
+<tr>
+<td><strong>Window</strong></td>
+<td>1 to 42 ms<br><em>16</em></td>
+<td>The fade at each end of a repeat, in milliseconds. Shorter is choppier.</td>
+</tr>
+<tr>
+<td><strong>Bandpass</strong></td>
+<td>on / off<br><em>on</em></td>
+<td>Thins out very low and very high frequencies in the repeats.</td>
+</tr>
+<tr>
+<td><strong>Scatter</strong></td>
+<td>on / off<br><em>off</em></td>
+<td>Re-slices what you're playing now instead of freezing the slice.</td>
+</tr>
+<tr>
+<td><strong>Offset</strong></td>
+<td>0 to 100 %<br><em>0</em></td>
+<td>Moves the slices a little earlier in the bar, in % (100 % = 5 % of a bar earlier).</td>
+</tr>
+<tr>
+<td><strong>Accel dip</strong></td>
+<td>0 to 100 %<br><em>50</em></td>
+<td>Turns the repeats down while they're short and fast, in %.</td>
+</tr>
+<tr>
+<td><strong>Stair latch</strong></td>
+<td>on / off<br><em>off</em></td>
+<td>Keeps stepping through the slice after Accel returns to 0 %.</td>
+</tr>
+<tr>
+<td><strong>Staircase</strong></td>
+<td>0 to 100 %<br><em>0</em></td>
+<td>With Accel up: each repeat starts a step further into the slice, in %.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: Port of Sousastep's SousaFX jb.stutter (RNBO); written for TubaRig from its spec.</small></p>
+<h2 id="reverb">Reverb<a class="headerlink" href="#reverb" title="Permanent link">&para;</a></h2>
+<p>Variants: <a href="#reverb-plate">Plate</a>, <a href="#reverb-freeverb">Freeverb</a>, <a href="#reverb-spring">Spring</a>, <a href="#reverb-room">Room</a>, <a href="#reverb-velvet">Velvet</a>, <a href="#reverb-cloud">Cloud</a>, <a href="#reverb-dark-hall">Dark hall</a>, <a href="#reverb-coupled-rooms">Coupled rooms</a>, <a href="#reverb-thick">Thick</a>, <a href="#reverb-tiny">Tiny</a>. A new Reverb starts as <strong>Plate</strong>.</p>
+<p><strong>Inlets</strong></p>
+<ol>
+<li><code>in</code> (audio): The sound coming in, to be processed.</li>
+</ol>
+<p><strong>Outlets</strong></p>
+<ol>
+<li><code>out</code> (audio): The processed sound: wire it to the next block, a Mixer or an Output.</li>
+</ol>
+<p><strong>Settings every variant has</strong></p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Mix</strong></td>
+<td>0 to 100 %<br><em>30</em></td>
+<td>How loud the reverb is against your sound.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="reverb-plate">Plate<a class="headerlink" href="#reverb-plate" title="Permanent link">&para;</a></h3>
+<p>A smooth, bright plate reverb, the classic studio sound.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Decay</strong></td>
+<td>0.8 to 20 s<br><em>2.5</em></td>
+<td>How long the reverb rings, in seconds.</td>
+</tr>
+<tr>
+<td><strong>Predelay</strong></td>
+<td>0 to 200 ms<br><em>20</em></td>
+<td>A short gap before the reverb starts, in milliseconds: keeps your notes clear.</td>
+</tr>
+<tr>
+<td><strong>Damping</strong></td>
+<td>500 to 16000 Hz<br><em>6000</em></td>
+<td>Darkens the reverb above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Width</strong></td>
+<td>0 to 100 %<br><em>100</em></td>
+<td>How wide the reverb is in stereo, in %.</td>
+</tr>
+<tr>
+<td><strong>Diffusion</strong></td>
+<td>0 to 1<br><em>0.65</em></td>
+<td>How dense and smooth the reverb is: lower is grainier.</td>
+</tr>
+<tr>
+<td><strong>Wobble</strong></td>
+<td>0 to 3 ms<br><em>0.8</em></td>
+<td>How much the reverb's delays wobble, in milliseconds: a slight chorus in the tail.</td>
+</tr>
+<tr>
+<td><strong>Wobble rate</strong></td>
+<td>0.05 to 2 Hz<br><em>0.35</em></td>
+<td>How fast they wobble, in Hz.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: Dattorro, Effect Design Part 1 (JAES 1997) plate; from sousa_fx_generator rev_plate_dattorro rev. 3.</small></p>
+<h3 id="reverb-freeverb">Freeverb<a class="headerlink" href="#reverb-freeverb" title="Permanent link">&para;</a></h3>
+<p>The classic free reverb: simple and roomy.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Decay</strong></td>
+<td>0.6 to 10 s<br><em>2.5</em></td>
+<td>How long the reverb rings, in seconds.</td>
+</tr>
+<tr>
+<td><strong>Predelay</strong></td>
+<td>0 to 200 ms<br><em>20</em></td>
+<td>A short gap before the reverb starts, in milliseconds: keeps your notes clear.</td>
+</tr>
+<tr>
+<td><strong>Damping</strong></td>
+<td>500 to 16000 Hz<br><em>6000</em></td>
+<td>Darkens the reverb above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Width</strong></td>
+<td>0 to 100 %<br><em>100</em></td>
+<td>How wide the reverb is in stereo, in %.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: Freeverb by Jezar at Dreampoint (public domain), via yup::Reverb.</small></p>
+<h3 id="reverb-spring">Spring<a class="headerlink" href="#reverb-spring" title="Permanent link">&para;</a></h3>
+<p>A guitar-amp spring reverb: drippy, boingy echoes. Move Spring while playing to shake it.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Decay</strong></td>
+<td>0.4 to 8 s<br><em>2.5</em></td>
+<td>How long the reverb rings, in seconds.</td>
+</tr>
+<tr>
+<td><strong>Predelay</strong></td>
+<td>0 to 200 ms<br><em>10</em></td>
+<td>A short gap before the reverb starts, in milliseconds: keeps your notes clear.</td>
+</tr>
+<tr>
+<td><strong>Damping</strong></td>
+<td>800 to 12000 Hz<br><em>3500</em></td>
+<td>Darkens the reverb above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Width</strong></td>
+<td>0 to 100 %<br><em>70</em></td>
+<td>How wide the reverb is in stereo, in %.</td>
+</tr>
+<tr>
+<td><strong>Spring</strong></td>
+<td>15 to 90 ms<br><em>45</em></td>
+<td>The time between the spring's echoes, in milliseconds. Moving it bends the echoes.</td>
+</tr>
+<tr>
+<td><strong>Dispersion</strong></td>
+<td>0 to 100 %<br><em>60</em></td>
+<td>How much each echo chirps downward like a drip, in %.</td>
+</tr>
+<tr>
+<td><strong>Elastic</strong></td>
+<td>0 to 100 %<br><em>60</em></td>
+<td>How springy the Spring knob is, in %: it overshoots and wobbles when you move it.</td>
+</tr>
+<tr>
+<td><strong>Whack</strong></td>
+<td>0 to 100 %<br><em>35</em></td>
+<td>How much moving the knob rattles the springs, in %.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: sousa_fx_generator rev_spring_dispersion_tank_v2.</small></p>
+<h3 id="reverb-room">Room<a class="headerlink" href="#reverb-room" title="Permanent link">&para;</a></h3>
+<p>A real room with walls: early reflections arrive at their true times. From a booth to a warehouse.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Decay</strong></td>
+<td>0.1 to 4 s<br><em>0.35</em></td>
+<td>How long the room rings, in seconds. Small rooms can't ring very long.</td>
+</tr>
+<tr>
+<td><strong>Predelay</strong></td>
+<td>0 to 200 ms<br><em>0</em></td>
+<td>A short gap before the reverb starts, in milliseconds: keeps your notes clear.</td>
+</tr>
+<tr>
+<td><strong>Damping</strong></td>
+<td>500 to 16000 Hz<br><em>5000</em></td>
+<td>Darkens the reverb above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Width</strong></td>
+<td>0 to 100 %<br><em>80</em></td>
+<td>How wide the reverb is in stereo, in %.</td>
+</tr>
+<tr>
+<td><strong>Room</strong></td>
+<td>2 to 30 m<br><em>6</em></td>
+<td>How big the room is, in metres: 3 m a booth, 20 m a warehouse.</td>
+</tr>
+<tr>
+<td><strong>Distance</strong></td>
+<td>10 to 90 %<br><em>50</em></td>
+<td>Where you stand in the room, in %.</td>
+</tr>
+<tr>
+<td><strong>Low cut</strong></td>
+<td>20 to 600 Hz<br><em>120</em></td>
+<td>Keeps the reverb out of the lows below this frequency, in Hz, so it doesn't muddy.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: sousa_fx_generator rev_sdn_room: a scattering delay network.</small></p>
+<h3 id="reverb-velvet">Velvet<a class="headerlink" href="#reverb-velvet" title="Permanent link">&para;</a></h3>
+<p>A reverb made of sparse random clicks: smooth at high Grain, lo-fi crackle at low Grain.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Decay</strong></td>
+<td>0.2 to 10 s<br><em>2</em></td>
+<td>How long the reverb rings, in seconds.</td>
+</tr>
+<tr>
+<td><strong>Predelay</strong></td>
+<td>0 to 200 ms<br><em>10</em></td>
+<td>A short gap before the reverb starts, in milliseconds: keeps your notes clear.</td>
+</tr>
+<tr>
+<td><strong>Damping</strong></td>
+<td>500 to 16000 Hz<br><em>5000</em></td>
+<td>Darkens the reverb above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Width</strong></td>
+<td>0 to 100 %<br><em>100</em></td>
+<td>How wide the reverb is in stereo, in %.</td>
+</tr>
+<tr>
+<td><strong>Grain</strong></td>
+<td>40 to 1200 /s<br><em>400</em></td>
+<td>How many clicks per second make up the reverb: 1000 smooth, 60 crackly.</td>
+</tr>
+<tr>
+<td><strong>Low cut</strong></td>
+<td>20 to 600 Hz<br><em>150</em></td>
+<td>Keeps the reverb out of the lows below this frequency, in Hz, so it doesn't muddy.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: sousa_fx_generator rev_velvet_grain.</small></p>
+<h3 id="reverb-cloud">Cloud<a class="headerlink" href="#reverb-cloud" title="Permanent link">&para;</a></h3>
+<p>A huge, slowly swirling ambient reverb. Freeze holds it as a pad you can play over.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Decay</strong></td>
+<td>1 to 60 s<br><em>12</em></td>
+<td>How long the reverb rings, in seconds.</td>
+</tr>
+<tr>
+<td><strong>Predelay</strong></td>
+<td>0 to 200 ms<br><em>40</em></td>
+<td>A short gap before the reverb starts, in milliseconds: keeps your notes clear.</td>
+</tr>
+<tr>
+<td><strong>Damping</strong></td>
+<td>500 to 16000 Hz<br><em>6000</em></td>
+<td>Darkens the reverb above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Width</strong></td>
+<td>0 to 100 %<br><em>100</em></td>
+<td>How wide the reverb is in stereo, in %.</td>
+</tr>
+<tr>
+<td><strong>Freeze</strong></td>
+<td>on / off<br><em>off</em></td>
+<td>Holds the reverb forever and stops taking in new sound.</td>
+</tr>
+<tr>
+<td><strong>Swirl rate</strong></td>
+<td>0.01 to 5 Hz<br><em>0.3</em></td>
+<td>How fast the reverb swirls, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Swirl</strong></td>
+<td>0 to 100 %<br><em>50</em></td>
+<td>How much it swirls, in %.</td>
+</tr>
+<tr>
+<td><strong>Low cut</strong></td>
+<td>20 to 600 Hz<br><em>120</em></td>
+<td>Keeps the reverb out of the lows below this frequency, in Hz, so it doesn't muddy.</td>
+</tr>
+<tr>
+<td><strong>Size</strong></td>
+<td>0.5 to 2 x<br><em>1</em></td>
+<td>How big the space is (x).</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: sousa_fx_generator rev_kron_cloud.</small></p>
+<h3 id="reverb-dark-hall">Dark hall<a class="headerlink" href="#reverb-dark-hall" title="Permanent link">&para;</a></h3>
+<p>A big, dark hall whose lows and highs die away fast, so the sub stays clean.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Decay</strong></td>
+<td>1 to 20 s<br><em>6</em></td>
+<td>How long the reverb rings, in seconds.</td>
+</tr>
+<tr>
+<td><strong>Predelay</strong></td>
+<td>0 to 200 ms<br><em>30</em></td>
+<td>A short gap before the reverb starts, in milliseconds: keeps your notes clear.</td>
+</tr>
+<tr>
+<td><strong>Damping</strong></td>
+<td>250 to 8000 Hz<br><em>1500</em></td>
+<td>Darkens the reverb above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Width</strong></td>
+<td>0 to 100 %<br><em>100</em></td>
+<td>How wide the reverb is in stereo, in %.</td>
+</tr>
+<tr>
+<td><strong>Size</strong></td>
+<td>15 to 120 ms<br><em>45</em></td>
+<td>How big the hall is, in milliseconds of delay.</td>
+</tr>
+<tr>
+<td><strong>Low cut</strong></td>
+<td>20 to 500 Hz<br><em>80</em></td>
+<td>Keeps the reverb out of the lows below this frequency, in Hz, so it doesn't muddy.</td>
+</tr>
+<tr>
+<td><strong>Motion</strong></td>
+<td>0 to 100 %<br><em>30</em></td>
+<td>How much the reverb slowly moves, in %.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: sousa_fx_generator rev_fdn4_dark_hall.</small></p>
+<h3 id="reverb-coupled-rooms">Coupled rooms<a class="headerlink" href="#reverb-coupled-rooms" title="Permanent link">&para;</a></h3>
+<p>A small room that opens into a big dark hall: a short reverb, then a long second tail.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Hall decay</strong></td>
+<td>1 to 20 s<br><em>6</em></td>
+<td>How long the big hall rings, in seconds.</td>
+</tr>
+<tr>
+<td><strong>Predelay</strong></td>
+<td>0 to 200 ms<br><em>5</em></td>
+<td>A short gap before the reverb starts, in milliseconds: keeps your notes clear.</td>
+</tr>
+<tr>
+<td><strong>Damping</strong></td>
+<td>300 to 12000 Hz<br><em>2000</em></td>
+<td>Darkens the reverb above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Width</strong></td>
+<td>0 to 100 %<br><em>100</em></td>
+<td>How wide the reverb is in stereo, in %.</td>
+</tr>
+<tr>
+<td><strong>Room decay</strong></td>
+<td>0.1 to 2 s<br><em>0.4</em></td>
+<td>How long the small room rings, in seconds.</td>
+</tr>
+<tr>
+<td><strong>Coupling</strong></td>
+<td>0 to 100 %<br><em>35</em></td>
+<td>How wide the door between them is, in %: 0 = the small room alone.</td>
+</tr>
+<tr>
+<td><strong>Diffusion</strong></td>
+<td>0 to 100 %<br><em>100</em></td>
+<td>How dense each room's reverb is, in %.</td>
+</tr>
+<tr>
+<td><strong>Low cut</strong></td>
+<td>20 to 600 Hz<br><em>100</em></td>
+<td>Keeps the reverb out of the lows below this frequency, in Hz, so it doesn't muddy.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: sousa_fx_generator rev_coupled_rooms.</small></p>
+<h3 id="reverb-thick">Thick<a class="headerlink" href="#reverb-thick" title="Permanent link">&para;</a></h3>
+<p>A dense club reverb with a little saturation on its output.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Decay</strong></td>
+<td>1 to 20 s<br><em>4.5</em></td>
+<td>How long the reverb rings, in seconds.</td>
+</tr>
+<tr>
+<td><strong>Predelay</strong></td>
+<td>0 to 200 ms<br><em>0</em></td>
+<td>A short gap before the reverb starts, in milliseconds: keeps your notes clear.</td>
+</tr>
+<tr>
+<td><strong>Damping</strong></td>
+<td>500 to 16000 Hz<br><em>12000</em></td>
+<td>Darkens the reverb above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Width</strong></td>
+<td>0 to 100 %<br><em>0</em></td>
+<td>0 % = the normal sound, 50 % = dual mono, 100 % = widest.</td>
+</tr>
+<tr>
+<td><strong>Derez</strong></td>
+<td>0 to 1<br><em>1</em></td>
+<td>Lowers the reverb's resolution: lower = darker and lo-fi.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: Airwindows VerbThic (MIT), ported from the C++.</small></p>
+<h3 id="reverb-tiny">Tiny<a class="headerlink" href="#reverb-tiny" title="Permanent link">&para;</a></h3>
+<p>A theatre-sized reverb, clean.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Range, <em>default</em></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Decay</strong></td>
+<td>1 to 20 s<br><em>4.5</em></td>
+<td>How long the reverb rings, in seconds.</td>
+</tr>
+<tr>
+<td><strong>Predelay</strong></td>
+<td>0 to 200 ms<br><em>0</em></td>
+<td>A short gap before the reverb starts, in milliseconds: keeps your notes clear.</td>
+</tr>
+<tr>
+<td><strong>Damping</strong></td>
+<td>500 to 16000 Hz<br><em>12000</em></td>
+<td>Darkens the reverb above this frequency, in Hz.</td>
+</tr>
+<tr>
+<td><strong>Width</strong></td>
+<td>0 to 100 %<br><em>0</em></td>
+<td>0 % = the normal sound, 50 % = dual mono, 100 % = widest.</td>
+</tr>
+<tr>
+<td><strong>Derez</strong></td>
+<td>0 to 1<br><em>1</em></td>
+<td>Lowers the reverb's resolution: lower = darker and lo-fi.</td>
+</tr>
+</tbody>
+</table>
+<p><small>Source: Airwindows VerbTiny (MIT), ported from the C++.</small></p>
+<!-- Generated by scripts/docs/reference.py: edit the texts in engine/, not here. -->
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../drive/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Drive">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Drive
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../sound-design/" class="md-footer__link md-footer__link--next" aria-label="Next: Sound design">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Sound design
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      TubaRig is free software under the GPL-2.0-or-later
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+    <a href="https://www.sousastep.quest/links/" target="_blank" rel="noopener" title="Sousastep&#39;s links" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M32 173.4h125.8L68.4 88l49.5-51 85.2 87.8V0H277v124.8l85.2-87.6L411.6 88l-89.4 85.2h125.7v70.5H321.5l90 87.6-49.3 49.8-122.2-123-122.2 123-49.5-49.6 90-87.6H31.9v-70.5zm170.9 171.4h73.9V512h-73.9z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+    <a href="https://github.com/Sousastep/TubaRig" target="_blank" rel="noopener" title="TubaRig on GitHub" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+    
+    
+    
+    
+    <a href="https://discord.gg/JkSQzfZUdT" target="_blank" rel="noopener" title="Discord" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M492.5 69.8c-.2-.3-.4-.6-.8-.7-38.1-17.5-78.4-30-119.7-37.1-.4-.1-.8 0-1.1.1s-.6.4-.8.8c-5.5 9.9-10.5 20.2-14.9 30.6-44.6-6.8-89.9-6.8-134.4 0-4.5-10.5-9.5-20.7-15.1-30.6-.2-.3-.5-.6-.8-.8s-.7-.2-1.1-.2C162.5 39 122.2 51.5 84.1 69c-.3.1-.6.4-.8.7C7.1 183.5-13.8 294.6-3.6 404.2c0 .3.1.5.2.8s.3.4.5.6c44.4 32.9 94 58 146.8 74.2.4.1.8.1 1.1 0s.7-.4.9-.7c11.3-15.4 21.4-31.8 30-48.8.1-.2.2-.5.2-.8s0-.5-.1-.8-.2-.5-.4-.6-.4-.3-.7-.4c-15.8-6.1-31.2-13.4-45.9-21.9-.3-.2-.5-.4-.7-.6s-.3-.6-.3-.9 0-.6.2-.9.3-.5.6-.7c3.1-2.3 6.2-4.7 9.1-7.1.3-.2.6-.4.9-.4s.7 0 1 .1c96.2 43.9 200.4 43.9 295.5 0 .3-.1.7-.2 1-.2s.7.2.9.4c2.9 2.4 6 4.9 9.1 7.2.2.2.4.4.6.7s.2.6.2.9-.1.6-.3.9-.4.5-.6.6c-14.7 8.6-30 15.9-45.9 21.8-.2.1-.5.2-.7.4s-.3.4-.4.7-.1.5-.1.8.1.5.2.8c8.8 17 18.8 33.3 30 48.8.2.3.6.6.9.7s.8.1 1.1 0c52.9-16.2 102.6-41.3 147.1-74.2.2-.2.4-.4.5-.6s.2-.5.2-.8c12.3-126.8-20.5-236.9-86.9-334.5zm-302 267.7c-29 0-52.8-26.6-52.8-59.2s23.4-59.2 52.8-59.2c29.7 0 53.3 26.8 52.8 59.2 0 32.7-23.4 59.2-52.8 59.2m195.4 0c-29 0-52.8-26.6-52.8-59.2s23.4-59.2 52.8-59.2c29.7 0 53.3 26.8 52.8 59.2 0 32.7-23.2 59.2-52.8 59.2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.footer", "navigation.top", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
