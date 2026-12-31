@@ -6,7 +6,7 @@ import "clearwater.yui";
 
 palette MossgroveLight {
     colors: "#ecf1cd #0049a0 #28200e";
-    mode: light;
+    mode: PaletteMode.light;
     background: #ecf1cd;
     surface: #fff3cb;
     surfaceRaised: #fff3cb;
@@ -34,7 +34,7 @@ palette MossgroveLight {
 
 palette MossgroveDark {
     colors: "#192411 #78dfff #fff8d7";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #192411;
     surface: #302011;
     surfaceRaised: #302011;
@@ -62,7 +62,7 @@ palette MossgroveDark {
 
 palette MossgroveHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -90,7 +90,7 @@ palette MossgroveHighContrast {
 
 palette SporeglowLight {
     colors: "#f3e5ff #4726b8 #2e103d";
-    mode: light;
+    mode: PaletteMode.light;
     background: #f3e5ff;
     surface: #fff5fd;
     surfaceRaised: #fff5fd;
@@ -118,7 +118,7 @@ palette SporeglowLight {
 
 palette SporeglowDark {
     colors: "#1e0d32 #61fff2 #fff4ff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #1e0d32;
     surface: #311245;
     surfaceRaised: #311245;
@@ -146,7 +146,7 @@ palette SporeglowDark {
 
 palette SporeglowHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -174,7 +174,7 @@ palette SporeglowHighContrast {
 
 palette ClearwaterLight {
     colors: "#ccf5f4 #003d99 #042744";
-    mode: light;
+    mode: PaletteMode.light;
     background: #ccf5f4;
     surface: #efffff;
     surfaceRaised: #efffff;
@@ -202,7 +202,7 @@ palette ClearwaterLight {
 
 palette ClearwaterDark {
     colors: "#00334e #fff092 #f5ffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #00334e;
     surface: #00283b;
     surfaceRaised: #00283b;
@@ -230,7 +230,7 @@ palette ClearwaterDark {
 
 palette ClearwaterHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -263,24 +263,24 @@ drawing LivingPanel {
     let w: bounds.width;
     rect { bounds: bounds; cornerRadius: 12; fill: palette.paper; }
     rect { bounds: rect (26, 24, 4, 41); cornerRadius: 2; fill: palette.audio; }
-    text { bounds: rect (42, 17, 250, 32); text: biomeName; font: defaultFont.withHeight (24); justification: centerLeft; fill: palette.ink; }
-    text { bounds: rect (42, 46, 320, 22); text: caption; font: defaultFont.withHeight (14); justification: centerLeft; fill: palette.detail; }
-    text { bounds: rect (w - 180, 22, 154, 24); text: themeName; font: defaultFont.withHeight (15); justification: centerRight; fill: palette.ink; }
+    text { bounds: rect (42, 17, 250, 32); text: biomeName; font: defaultFont.withHeight (24); justification: Justification.centerLeft; fill: palette.ink; }
+    text { bounds: rect (42, 46, 320, 22); text: caption; font: defaultFont.withHeight (14); justification: Justification.centerLeft; fill: palette.detail; }
+    text { bounds: rect (w - 180, 22, 154, 24); text: themeName; font: defaultFont.withHeight (15); justification: Justification.centerRight; fill: palette.ink; }
     rect { bounds: rect (26, 83, w - 52, 1); fill: palette.edge; }
-    text { bounds: rect (w - 126, 140, 100, 20); text: "Short"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
-    text { bounds: rect (w - 126, 256, 100, 20); text: "Long"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
-    text { bounds: rect (w - 126, 372, 100, 20); text: "Selected"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
-    text { bounds: rect (w - 126, 488, 100, 20); text: "Marked"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
-    text { bounds: rect (w - 126, 604, 100, 20); text: "Error"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
-    text { bounds: rect (w - 126, 720, 100, 20); text: "Awaiting key"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
-    text { bounds: rect (w - 126, 836, 100, 20); text: "Modulation"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
-    text { bounds: rect (w - 126, 952, 100, 20); text: "Crowded"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
-    text { bounds: rect (w - 126, 1068, 100, 20); text: "Visuals"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 140, 100, 20); text: "Short"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 256, 100, 20); text: "Long"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 372, 100, 20); text: "Selected"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 488, 100, 20); text: "Marked"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 604, 100, 20); text: "Error"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 720, 100, 20); text: "Awaiting key"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 836, 100, 20); text: "Modulation"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 952, 100, 20); text: "Crowded"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 1068, 100, 20); text: "Visuals"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
     rect { bounds: rect (26, 1140, w - 52, 1); fill: palette.edge; }
-    text { bounds: rect (w - 126, 1161, 100, 20); text: "0   Overview"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
-    text { bounds: rect (w - 126, 1236, 100, 20); text: "1   Working"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
-    text { bounds: rect (w - 126, 1335, 100, 20); text: "2   Close-up"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
-    text { bounds: rect (w - 126, 1537, 100, 20); text: "3   Macro"; font: defaultFont.withHeight (13); justification: centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 1161, 100, 20); text: "0   Overview"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 1236, 100, 20); text: "1   Working"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 1335, 100, 20); text: "2   Close-up"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
+    text { bounds: rect (w - 126, 1537, 100, 20); text: "3   Macro"; font: defaultFont.withHeight (13); justification: Justification.centerRight; fill: palette.detail; }
 }
 
 style {

@@ -10,46 +10,6 @@
 namespace tubarig::mix
 {
 
-KWeighting::KWeighting (double sampleRate)
-{
-    // The analog prototypes behind BS.1770's 48 kHz coefficients, as libebur128 designs them
-    // for any rate (bilinear, prewarped at the centre frequency)
-    {
-        const double f0 = 1681.974450955533, gainDb = 3.999843853973347, q = 0.7071752369554196;
-        const double k = std::tan (yup::MathConstants<double>::pi * f0 / sampleRate);
-        const double vh = std::pow (10.0, gainDb / 20.0);
-        const double vb = std::pow (vh, 0.4996667741545416);
-        const double a0 = 1.0 + k / q + k * k;
-        b[0][0] = (vh + vb * k / q + k * k) / a0;
-        b[0][1] = 2.0 * (k * k - vh) / a0;
-        b[0][2] = (vh - vb * k / q + k * k) / a0;
-        a[0][1] = 2.0 * (k * k - 1.0) / a0;
-        a[0][2] = (1.0 - k / q + k * k) / a0;
-    }
-    {
-        const double f0 = 38.13547087602444, q = 0.5003270373238773;
-        const double k = std::tan (yup::MathConstants<double>::pi * f0 / sampleRate);
-        const double a0 = 1.0 + k / q + k * k;
-        b[1][0] = 1.0;
-        b[1][1] = -2.0;
-        b[1][2] = 1.0;
-        a[1][1] = 2.0 * (k * k - 1.0) / a0;
-        a[1][2] = (1.0 - k / q + k * k) / a0;
-    }
-}
-
-double KWeighting::process (double x) noexcept
-{
-    for (int s = 0; s < 2; ++s)  // transposed direct form II
-    {
-        const double y = b[s][0] * x + z[s][0];
-        z[s][0] = b[s][1] * x - a[s][1] * y + z[s][1];
-        z[s][1] = b[s][2] * x - a[s][2] * y;
-        x = y;
-    }
-    return x;
-}
-
 namespace
 {
 double lufs (double power) { return power > 0.0 ? -0.691 + 10.0 * std::log10 (power) : -std::numeric_limits<double>::infinity(); }
@@ -78,11 +38,12 @@ Loudness measureLoudness (const std::vector<const float*>& channels, std::size_t
     double peak = 0.0;
     for (const auto* channel : channels)
     {
-        KWeighting k (sampleRate);
+        yup::LoudnessFilter k;
+        k.prepare (sampleRate, 1);
         for (std::size_t i = 0; i < length; ++i)
         {
             const double x = static_cast<double> (channel[i]);
-            const double y = k.process (x);
+            const double y = static_cast<double> (k.processSample (channel[i]));
             peak = std::max (peak, std::abs (x));
             const auto s = i / step;
             if (s < steps)

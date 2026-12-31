@@ -131,8 +131,7 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
   written by a script, not saved by the app. TubaRig ships no samples: they use built-in sounds.
 
 **MIDI and OSC**
-- Switch MIDI devices on in TubaRig's MIDI... window; YUP's stock Audio settings window has a
-  MIDI section of its own that TubaRig ignores. Input slots (16) are kept for the session.
+- Switch MIDI devices on in TubaRig's MIDI... window. Input slots (16) are kept for the session.
 - A MIDI message or OSC send happens on the next device block (bindings tick per block): nothing
   is sent or read with power off or `--no-audio`.
 - Note Out follows the tracked pitch note by note (no pitch bend out); power off releases its
@@ -149,8 +148,8 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
   so a batch longer than the undo history (100 steps) stays as separate steps.
 - Binding errors arrive after the background compile: an edit's reply can't include them (the
   AI calls `status`). Two Targets on one param aren't warned about.
-- YUP's `StreamingSocket::read (…, false)` leaves the socket non-blocking: big writes need
-  `control::writeLine`.
+- Send with `control::writeLine`: a plain `StreamingSocket::write` blocks for as long as the
+  other side doesn't read.
 - A running Claude session keeps the `tubarig-mcp` (and tool list) it started with: restart it
   after a rebuild.
 - `layout::boxWidth` / `portX` are the canvas's box geometry; `readoutWidth` (LayoutModels)
@@ -176,8 +175,9 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
   component; `setPanelExternal (false)` hands them back.
 - Cmd+Y aligns (Shift+Cmd+Z is Redo); moves go through `edits::moveBlocks` /
   `bedits::moveBlocks` (one undo step).
-- Window bounds (`window-bounds.json`) come from SDL's frame on macOS only (YUP mixes frame and
-  client area); the window is placed after it shows, so it may flash centred for a frame.
+- YUP's window bounds include the title bar: size a new window with `centreWithContentSize`
+  (`app/ui/ContentSize.h`). The main window is placed after it shows, so it may flash centred for
+  a frame.
   `view-state.txt` holds canvas offsets in screen units.
 - Bound params are locked in the Inspector (a binding Target drives them).
 - Use `text::fillLine` / `fillLines` (`app/ui/TextDraw.h`) where text must stay in its box;
@@ -211,7 +211,7 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
   pair: analyses take `output` ("1-2" default). `TUBARIG_GIT_HASH` is from the last configure.
 - Mix analysis: note ends come from the dry against its own 95th percentile (busy takes give
   few decays); modulation peaks below ~1 Hz are usually the phrase shape (compare `depth_at_db`);
-  tempo detection prefers 70–180 BPM near 120 (give `--tempo`); yup FFTProcessor caps at 65536.
+  tempo detection prefers 70–180 BPM near 120 (give `--tempo`).
 - Candidates: `boundParams` aren't computed (no warning that a binding drives a param); Studio
   tools ignore `target`, others refuse a non-live one. Kept render WAVs are capped at 2 GB
   (oldest first); `analyses/` is never pruned. The read-only view's rings are computed when
@@ -251,7 +251,6 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-26
   - 34-box Dense Visuals: `60.0 fps`, `3.99 ms mean`, `4.17 ms max`, `17.7 ms gap` (PASS)
 
 **Gotchas.**
-- TubaRig's app target omits YUP's optional `libpng` module (`YUP_IMAGE_FORMAT_PNG` is off), so `--snapshot` falls back to macOS ImageIO.
 - Dense 64-box Bindings is already `6.05 ms mean` in Debug PD: tight budget for per-box rendering cost.
 
 ## Biomes Step 1: visual study & YUI trial — 2026-12-26
@@ -943,7 +942,6 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 **Gotchas.**
 - They are macOS child windows of the main one: they move and minimise with it, and have no minimise button (it would minimise all of them).
 - Don't use `SDL_SetWindowParent` for this: SDL shows a focused child again as it hides it, and destroys children with their parent.
-- "Save to file..." doesn't suggest the folder or name (YUP_UPSTREAM: the save dialog ignores a file that doesn't exist yet).
 
 ## Left edges spaced evenly — 2026-12-30
 
@@ -1100,3 +1098,21 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 
 **Gotchas.**
 - Like the others, they have no minimise button and move with the main window.
+
+## YUP bumped to 9397caf2 — 2026-12-31
+
+**Built.** YUP from v3.0.0 (`cb65d96a`) to `9397caf2`, 23 commits. All three patches are still needed and still apply. Gone, because YUP fixed what they were for (`YUP_UPSTREAM.md`): the window frame read from SDL, the hover filter for covered windows, our PNG encoder and the ImageIO fallback, our K-weighting, the `nice` prefix, the FFT limit in the tests, the socket's retry loop and most symlink flags. The Audio window has lost its useless MIDI section, and "Save to file..." suggests a name.
+
+New for us because of the bump:
+- The `.yui` files name their enums in full (`StrokeCap.round`, `PaletteMode.light`): YUP no longer takes bare words.
+- Window sizes include the title bar, so our windows are sized by their contents (`app/ui/ContentSize.h`).
+- Tab does nothing in the main window, as before. YUP now moves the focus with it: from the canvas to the Power button, where Space would turn the sound off.
+
+**Checked.** `just build`, `just yui-verify`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. Against the old build: all 31 rig fixtures render bit for bit the same, and 94 captures (15 biomes, three themes, the Gallery, Perform) look the same but for the MIDI device list, which arrives late in some. Four VST3 plugins render. By hand in a scratch copy: the window keeps its size and place over a move and a restart, the Audio window has no MIDI section, the save dialog suggests the name, the main window doesn't react behind Presets, Pro-Q 3 (VST3) opens in a window of the right size. Not tried: an Audio Unit's window, a gamepad, a tuba, and the player on the Pi.
+
+**Try.** `just run-release` with your own rig. Drag a window behind another and move the pointer over both: the cursor stays calm.
+
+**Gotchas.**
+- A bare enum word in a `.yui` file fails to compile, and the app then draws its native fallback without a word: run `just yui-verify`.
+- The Pi's YUP needs updating with the next `just push-pi` (`git submodule update` there), and the player now links libpng too.
+- In the other windows Tab does move the focus.

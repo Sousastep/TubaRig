@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "TakesWindow.h"
 
+#include "app/ui/ContentSize.h"
 #include "app/audio/AudioEngine.h"
 #include "app/ui/CaptureSettings.h"
 #include "app/ui/TextDraw.h"
@@ -34,7 +35,7 @@ yup::String minutes (double seconds)
 std::uint64_t folderBytes (const yup::File& folder)
 {
     std::uint64_t bytes = 0;
-    for (const auto& f : folder.findChildFiles (yup::File::findFiles, true, "*", yup::File::FollowSymlinks::no))
+    for (const auto& f : folder.findChildFiles (yup::File::findFiles, true))
         bytes += static_cast<std::uint64_t> (f.getSize());
     return bytes;
 }
@@ -1178,7 +1179,7 @@ TakesWindow::TakesWindow (Engine& engine, RigSession& session, std::function<boo
 {
     setTitle ("Takes");
     addAndMakeVisible (*content);
-    centreWithSize ({ 760, 632 });
+    centreWithContentSize (*this, { 760, 632 });
 }
 
 TakesWindow::~TakesWindow() = default;

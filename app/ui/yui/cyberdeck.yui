@@ -64,13 +64,13 @@ drawing CyberdeckFace {
     let bridgeH: 4.5 * z;
     rect { id: bridgeNE; visible: numInputs >= 2;
            bounds: rect (w - cutNE - 1 * z, 0, cutNE + 1 * z, bridgeH);
-           fill: palette.face; stroke: edgeColor; strokeWidth: thinW; strokePosition: inside; }
+           fill: palette.face; stroke: edgeColor; strokeWidth: thinW; strokePosition: StrokePosition.inside; }
     rect { id: bridgeSW; visible: numOutputs >= 1;
            bounds: rect (0, h - bridgeH, cutSW + 5 * z, bridgeH);
-           fill: palette.face; stroke: edgeColor; strokeWidth: thinW; strokePosition: inside; }
+           fill: palette.face; stroke: edgeColor; strokeWidth: thinW; strokePosition: StrokePosition.inside; }
 
     // ==== Armor outer contour (drawn after face so unequal cuts stay crisp)
-    path { id: armorEdge; data: armor; fill: none; stroke: edgeColor; strokeWidth: borderW; strokePosition: inside; join: miter; }
+    path { id: armorEdge; data: armor; fill: none; stroke: edgeColor; strokeWidth: borderW; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
 
     // ==== Left spine: 6 u wide upper half, stepping in by 3 u at mid-height (3 u wide lower half).
     //      awaitingKey splits the spine across mid-height and opens a left-edge locator (within 2 u).
@@ -96,11 +96,11 @@ drawing CyberdeckFace {
            fill: spineColor; }
     line { id: awaitingSplitBar; visible: awaitingKey;
            from: point (borderW * 0.5, spMid); to: point (spW1, spMid);
-           stroke: cueColor; strokeWidth: max (1.25, 1.25 * z); cap: butt; }
+           stroke: cueColor; strokeWidth: max (1.25, 1.25 * z); cap: StrokeCap.butt; }
     path { id: awaitingLocator; visible: awaitingKey;
            data: path ().moveTo (-2 * z, spMid - 4 * z).lineTo (-2 * z, spMid - 1.5 * z)
                         .moveTo (-2 * z, spMid + 1.5 * z).lineTo (-2 * z, spMid + 4 * z);
-           fill: none; stroke: cueColor; strokeWidth: hc ? 1.5 : max (1.25, 1.25 * z); cap: butt; }
+           fill: none; stroke: cueColor; strokeWidth: hc ? 1.5 : max (1.25, 1.25 * z); cap: StrokeCap.butt; }
 
     // ==== Status slots: three transverse cuts beside the spine (x = 7.5..11.5 u, clear of 14 u text).
     //      lod == 0 merges into one block except when marked; visuals removes idle slots.
@@ -116,17 +116,17 @@ drawing CyberdeckFace {
 
     rect { id: statusSlotsMerged; visible: showMerged;
            bounds: rect (slX, slY0, slW, slY2 + slH - slY0);
-           fill: wellColor; stroke: slotStroke; strokeWidth: hc ? 1.25 : px; strokePosition: inside; }
+           fill: wellColor; stroke: slotStroke; strokeWidth: hc ? 1.25 : px; strokePosition: StrokePosition.inside; }
     rect { id: statusSlotTop; visible: showSlots;
            bounds: rect (slX, slY0, slW, slH);
-           fill: wellColor; stroke: slotStroke; strokeWidth: hc ? 1 : 0; strokePosition: inside; }
+           fill: wellColor; stroke: slotStroke; strokeWidth: hc ? 1 : 0; strokePosition: StrokePosition.inside; }
     rect { id: statusSlotMid; visible: showSlots || marked;
            bounds: rect (slX, slY1, slW, slH);
            fill: marked ? cueColor : wellColor; stroke: marked ? cueColor : slotStroke;
-           strokeWidth: (hc && ! marked) ? 1 : 0; strokePosition: inside; }
+           strokeWidth: (hc && ! marked) ? 1 : 0; strokePosition: StrokePosition.inside; }
     rect { id: statusSlotBot; visible: showSlots;
            bounds: rect (slX, slY2, slW, slH);
-           fill: wellColor; stroke: slotStroke; strokeWidth: hc ? 1 : 0; strokePosition: inside; }
+           fill: wellColor; stroke: slotStroke; strokeWidth: hc ? 1 : 0; strokePosition: StrokePosition.inside; }
 
     // ==== Lower rail: recessed horizontal trim along the lower armor interior
     let railX0: max (cutSW + 2 * z, 13 * z);
@@ -134,7 +134,7 @@ drawing CyberdeckFace {
     let hasRail: ! visuals && lod >= 1 && railX1 - railX0 >= 6 * z;
     line { id: lowerRail; visible: hasRail;
            from: point (railX0, h - 5.5 * z); to: point (railX1, h - 5.5 * z);
-           stroke: palette.detail; strokeWidth: hc ? 1.25 : max (px, 1.1 * z); cap: butt; }
+           stroke: palette.detail; strokeWidth: hc ? 1.25 : max (px, 1.1 * z); cap: StrokeCap.butt; }
 
     // ==== Top-right diagonal slash inside the 8 u chamfer (45 degrees parallel to cutNE)
     let slTopY: numInputs >= 2 ? max (bridgeH + 0.75 * z, 5.25 * z) : 2.25 * z;
@@ -144,7 +144,7 @@ drawing CyberdeckFace {
     let slEndY: cutNE;
     line { id: slashNE; visible: lod >= 1 && slEndX > slStartX && slEndY > slTopY;
            from: point (slStartX, slTopY); to: point (slEndX, slEndY);
-           stroke: palette.detail; strokeWidth: hc ? 1.25 : max (px, 1.2 * z); cap: butt; }
+           stroke: palette.detail; strokeWidth: hc ? 1.25 : max (px, 1.2 * z); cap: StrokeCap.butt; }
 
     // ==== Close-zoom detail (lod >= 2, suppressed in Visuals): two short diagonal grooves
     let showGrooves: lod >= 2 && ! visuals && w >= 44 * z;
@@ -153,7 +153,7 @@ drawing CyberdeckFace {
     path { id: closeGrooves; visible: showGrooves;
            data: path ().moveTo (gx, gy).lineTo (gx + 3 * z, gy - 3 * z)
                         .moveTo (gx + 3.5 * z, gy).lineTo (gx + 6.5 * z, gy - 3 * z);
-           fill: none; stroke: palette.detail; strokeWidth: hc ? 1.25 : max (px, 1); cap: butt; }
+           fill: none; stroke: palette.detail; strokeWidth: hc ? 1.25 : max (px, 1); cap: StrokeCap.butt; }
 
     // ==== Error: cuts an X into the right rail (clear of text at w - 14 u)
     let errR: 3 * z;
@@ -161,13 +161,13 @@ drawing CyberdeckFace {
     let errCy: spMid;
     rect { id: errorWell; visible: error;
            bounds: rect (errCx - errR - 0.75 * z, errCy - errR - 0.75 * z, 2 * errR + 1.5 * z, 2 * errR + 1.5 * z);
-           fill: wellColor; stroke: errColor; strokeWidth: hc ? 1.25 : max (px, 1); strokePosition: inside; }
+           fill: wellColor; stroke: errColor; strokeWidth: hc ? 1.25 : max (px, 1); strokePosition: StrokePosition.inside; }
     path { id: errorCutX; visible: error;
            data: path ().moveTo (errCx - errR + 0.75 * z, errCy - errR + 0.75 * z)
                         .lineTo (errCx + errR - 0.75 * z, errCy + errR - 0.75 * z)
                         .moveTo (errCx + errR - 0.75 * z, errCy - errR + 0.75 * z)
                         .lineTo (errCx - errR + 0.75 * z, errCy + errR - 0.75 * z);
-           fill: none; stroke: errColor; strokeWidth: hc ? 1.5 : max (1.25, 1.35 * z); cap: butt; }
+           fill: none; stroke: errColor; strokeWidth: hc ? 1.5 : max (1.25, 1.35 * z); cap: StrokeCap.butt; }
 
     // ==== Selection: outside chamfered contour + parallel NE cut line (within 8 u bleed)
     let selO: hc ? 2.5 : 2;
@@ -177,13 +177,13 @@ drawing CyberdeckFace {
                          .lineTo (cutSW - selK, h + selO).lineTo (-selO, h - cutSW + selK).close ();
     path { id: selectionOutline; visible: selected;
            data: selOuter; fill: none; stroke: hc ? palette.focus : palette.selection;
-           strokeWidth: 1.5; join: miter; }
+           strokeWidth: 1.5; join: StrokeJoin.miter; }
     let cutOff: selO + 2.5 * s;
     line { id: selectionParallelCut; visible: selected;
            from: point (w - cutNE + cutOff * 0.414, -cutOff);
            to: point (w + cutOff, cutNE - cutOff * 0.414);
            stroke: hc ? palette.detail : palette.selection;
-           strokeWidth: 1.5; cap: butt; }
+           strokeWidth: 1.5; cap: StrokeCap.butt; }
 
     // ==== Recessed 9 x 4 u rectangular jacks in dark wells, with hollow/solid square pins and
     //      diamond modulation pins. Anchored on the canvas's exact port centres.
@@ -205,16 +205,16 @@ drawing CyberdeckFace {
         let hollowW: hc ? max (1, px) : max (px, min (1, pinS * 0.35));
 
         rect { bounds: rect (x - jw * 0.5, 0, jw, jackH);
-               fill: wellColor; stroke: isMod ? modColor : edgeColor; strokeWidth: jackRimW; strokePosition: inside; }
+               fill: wellColor; stroke: isMod ? modColor : edgeColor; strokeWidth: jackRimW; strokePosition: StrokePosition.inside; }
         rect { visible: ! isMod && isOn;
                bounds: rect (x - pinS * 0.5, cy - pinS * 0.5, pinS, pinS);
                fill: pinColor; }
         rect { visible: ! isMod && ! isOn;
                bounds: rect (x - pinS * 0.5, cy - pinS * 0.5, pinS, pinS);
-               fill: wellColor; stroke: pinColor; strokeWidth: hollowW; strokePosition: inside; }
+               fill: wellColor; stroke: pinColor; strokeWidth: hollowW; strokePosition: StrokePosition.inside; }
         path { visible: isMod;
                data: path ().moveTo (x, cy - dh).lineTo (x + dh, cy).lineTo (x, cy + dh).lineTo (x - dh, cy).close ();
-               fill: isOn ? modColor : wellColor; stroke: modColor; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+               fill: isOn ? modColor : wellColor; stroke: modColor; strokeWidth: isOn ? 0 : hollowW; strokePosition: StrokePosition.inside; }
     }
     repeat i in 0 .. numOutputs {
         let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
@@ -228,19 +228,19 @@ drawing CyberdeckFace {
         let hollowW: hc ? max (1, px) : max (px, min (1, pinS * 0.35));
 
         rect { bounds: rect (x - jw * 0.5, h - jackH, jw, jackH);
-               fill: wellColor; stroke: isMod ? modColor : edgeColor; strokeWidth: jackRimW; strokePosition: inside; }
+               fill: wellColor; stroke: isMod ? modColor : edgeColor; strokeWidth: jackRimW; strokePosition: StrokePosition.inside; }
         rect { visible: ! isMod && isOn;
                bounds: rect (x - pinS * 0.5, cy - pinS * 0.5, pinS, pinS);
                fill: pinColor; }
         rect { visible: ! isMod && ! isOn;
                bounds: rect (x - pinS * 0.5, cy - pinS * 0.5, pinS, pinS);
-               fill: wellColor; stroke: pinColor; strokeWidth: hollowW; strokePosition: inside; }
+               fill: wellColor; stroke: pinColor; strokeWidth: hollowW; strokePosition: StrokePosition.inside; }
         path { visible: isMod;
                data: path ().moveTo (x, cy - dh).lineTo (x + dh, cy).lineTo (x, cy + dh).lineTo (x - dh, cy).close ();
-               fill: isOn ? modColor : wellColor; stroke: modColor; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+               fill: isOn ? modColor : wellColor; stroke: modColor; strokeWidth: isOn ? 0 : hollowW; strokePosition: StrokePosition.inside; }
     }
 
     // ==== Tool sheets only: the app draws Menlo Bold / PT Mono / embedded mono natively
-    text { visible: showLabel; bounds: bounds.reduced (14 * z, 0); text: label; justification: centerLeft;
+    text { visible: showLabel; bounds: bounds.reduced (14 * z, 0); text: label; justification: Justification.centerLeft;
            font: labelFont.withHeight (12 * z); fill: (error && ! highContrast) ? palette.error : palette.ink; }
 }

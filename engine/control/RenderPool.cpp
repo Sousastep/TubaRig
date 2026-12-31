@@ -12,9 +12,8 @@ int RenderPool::defaultCap()
     return std::max (1, yup::SystemStats::getNumCpus() / 2 - 1);
 }
 
-RenderPool::RenderPool (int cap, int niceness)
+RenderPool::RenderPool (int cap)
     : slots (std::max (1, cap))
-    , nice (niceness)
 {
     for (int i = 0; i < slots; ++i)
         workers.emplace_back ([this] { work(); });
@@ -160,14 +159,9 @@ void RenderPool::work()
             peak = std::max (peak, ++runningNow);
         }
 
-        // Low priority: nice execs the render in place (same pid, so kill() reaches it)
+        yup::ChildProcess::Options options;
+        options.priority = yup::ChildProcess::Priority::low;
         yup::StringArray args;
-        if (nice != 0)
-        {
-            args.add ("/usr/bin/nice");
-            args.add ("-n");
-            args.add (yup::String (nice));
-        }
         for (const auto& a : argv)
             args.add (yup::String (a));
 
@@ -178,7 +172,7 @@ void RenderPool::work()
         {
             // A cancel between popping and starting: don't start
             std::lock_guard<std::mutex> g (lock);
-            startedOk = jobs[id].status.state == State::running && process->start (args);
+            startedOk = jobs[id].status.state == State::running && process->start (args, options);
         }
         if (startedOk)
         {

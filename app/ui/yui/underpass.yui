@@ -65,11 +65,11 @@ drawing UnderpassFace {
     let bevel: soft && z >= 0.6;
     let hi: palette.highlight.withAlpha (palette.dark ? 0.22 : 0.65);
     line { id: bevelTop; visible: bevel; from: point (max (radius, edgeW), edgeW + 0.5); to: point (w - max (radius, edgeW), edgeW + 0.5);
-           stroke: hi; strokeWidth: 1; cap: butt; }
+           stroke: hi; strokeWidth: 1; cap: StrokeCap.butt; }
     line { id: bevelLeft; visible: bevel; from: point (edgeW + 0.5, max (radius, edgeW)); to: point (edgeW + 0.5, h - max (radius, edgeW));
-           stroke: hi; strokeWidth: 1; cap: butt; }
+           stroke: hi; strokeWidth: 1; cap: StrokeCap.butt; }
     line { id: bevelBottom; visible: bevel; from: point (max (radius, edgeW), h - edgeW - 0.5); to: point (w - max (radius, edgeW), h - edgeW - 0.5);
-           stroke: palette.shadow.withAlpha (0.20); strokeWidth: 1; cap: butt; }
+           stroke: palette.shadow.withAlpha (0.20); strokeWidth: 1; cap: StrokeCap.butt; }
 
     // ==== Inside outline
     rect { id: edge; bounds: bounds.reduced (edgeW * 0.5); cornerRadius: max (0, radius - edgeW * 0.5);
@@ -105,7 +105,7 @@ drawing UnderpassFace {
                .moveTo (r - b, -o).lineTo (r, -o).lineTo (r, -o + b)
                .moveTo (r, d - b).lineTo (r, d).lineTo (r - b, d)
                .moveTo (-o + b, d).lineTo (-o, d).lineTo (-o, d - b);
-           fill: none; stroke: palette.selection; strokeWidth: 1.5; cap: square; }
+           fill: none; stroke: palette.selection; strokeWidth: 1.5; cap: StrokeCap.square; }
 
     // ==== Socket collars, centred on the canvas's port anchors (the face's top and bottom edge):
     //      8z x 5z, narrowed to the port pitch less one physical pixel; 2.5z reaches into the face
@@ -130,15 +130,15 @@ drawing UnderpassFace {
         let collar: rect (x - cw * 0.5, -collarH * 0.5, cw, collarH);
         let jackIn: max (px, min (1.5 * s, cw * 0.25));
         rect { visible: ! isMod; bounds: collar; cornerRadius: min (1.5 * z, cw * 0.5);
-               fill: well; stroke: rimColor; strokeWidth: rimW; strokePosition: inside; }
+               fill: well; stroke: rimColor; strokeWidth: rimW; strokePosition: StrokePosition.inside; }
         rect { visible: ! isMod; bounds: collar.reduced (jackIn); cornerRadius: min (z, cw * 0.25);
                fill: isOn ? palette.socket : hole; }
         circle { visible: isMod; center: point (x, 0); radius: dm * 0.5;
-                 fill: well; stroke: palette.mod; strokeWidth: rimW; strokePosition: inside; }
+                 fill: well; stroke: palette.mod; strokeWidth: rimW; strokePosition: StrokePosition.inside; }
         circle { visible: isMod; center: point (x, 0); radius: max (px, dm * 0.5 - jackIn);
                  fill: isOn ? palette.mod : hole; }
         line { visible: isMod && notched; from: point (x, 0); to: point (x, -dm * 0.5);
-               stroke: isOn ? palette.paper : palette.mod; strokeWidth: max (px, 0.3 * dm); cap: butt; }
+               stroke: isOn ? palette.paper : palette.mod; strokeWidth: max (px, 0.3 * dm); cap: StrokeCap.butt; }
     }
     repeat i in 0 .. numOutputs {
         let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
@@ -150,18 +150,18 @@ drawing UnderpassFace {
         let collar: rect (x - cw * 0.5, h - collarH * 0.5, cw, collarH);
         let jackIn: max (px, min (1.5 * s, cw * 0.25));
         rect { visible: ! isMod; bounds: collar; cornerRadius: min (1.5 * z, cw * 0.5);
-               fill: well; stroke: rimColor; strokeWidth: rimW; strokePosition: inside; }
+               fill: well; stroke: rimColor; strokeWidth: rimW; strokePosition: StrokePosition.inside; }
         rect { visible: ! isMod; bounds: collar.reduced (jackIn); cornerRadius: min (z, cw * 0.25);
                fill: isOn ? palette.socket : hole; }
         circle { visible: isMod; center: point (x, h); radius: dm * 0.5;
-                 fill: well; stroke: palette.mod; strokeWidth: rimW; strokePosition: inside; }
+                 fill: well; stroke: palette.mod; strokeWidth: rimW; strokePosition: StrokePosition.inside; }
         circle { visible: isMod; center: point (x, h); radius: max (px, dm * 0.5 - jackIn);
                  fill: isOn ? palette.mod : hole; }
         line { visible: isMod && notched; from: point (x, h); to: point (x, h + dm * 0.5);
-               stroke: isOn ? palette.paper : palette.mod; strokeWidth: max (px, 0.3 * dm); cap: butt; }
+               stroke: isOn ? palette.paper : palette.mod; strokeWidth: max (px, 0.3 * dm); cap: StrokeCap.butt; }
     }
 
     // ==== Only for sheets rendered by yup_yui_tool: the app draws JetBrains Mono natively
-    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: centerLeft;
+    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: Justification.centerLeft;
            font: labelFont.withHeight (12 * z); fill: (error && ! highContrast) ? palette.error : palette.ink; }
 }

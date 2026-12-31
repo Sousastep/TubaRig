@@ -86,15 +86,15 @@ drawing CutPaperFace {
     path { id: faceClipped; visible: cutTop || cutBottom; data: clippedShape; fill: fillColor; }
     path { id: faceIo; visible: io; data: ioShape; fill: fillColor; }
     rect { id: edge; visible: ! io && ! cutTop && ! cutBottom; bounds: bounds.reduced (edgeW * 0.5); fill: none; stroke: edgeColor; strokeWidth: edgeW; }
-    path { id: edgeClipped; visible: cutTop || cutBottom; data: clippedShape; fill: none; stroke: edgeColor; strokeWidth: edgeW; strokePosition: inside; join: miter; }
-    path { id: edgeIo; visible: io; data: ioShape; fill: none; stroke: edgeColor; strokeWidth: edgeW; strokePosition: inside; join: miter; }
+    path { id: edgeClipped; visible: cutTop || cutBottom; data: clippedShape; fill: none; stroke: edgeColor; strokeWidth: edgeW; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
+    path { id: edgeIo; visible: io; data: ioShape; fill: none; stroke: edgeColor; strokeWidth: edgeW; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
 
     // ==== 4. The crisp lower edge strip (1.25s) along the bottom between the corners, and at
     //      close-up a fine inner cut line above the outlets' band, away from the ports
     let strip: 1.25 * s;
     rect { id: lowerStrip; visible: soft && lod >= 1; bounds: rect (db + edgeW, h - edgeW - strip, w - 2 * db - 2 * edgeW, strip); fill: palette.edge.withAlpha (0.55); }
     line { id: innerCut; visible: soft && lod >= 2; from: point (5 * z, h - 3.75 * z); to: point (w - 5 * z, h - 3.75 * z);
-           stroke: palette.edge.withAlpha (0.35); strokeWidth: 0.75; cap: butt; }
+           stroke: palette.edge.withAlpha (0.35); strokeWidth: 0.75; cap: StrokeCap.butt; }
 
     // ==== High Contrast: a hard white lower edge 1 px of paper below the face, broken where an
     //      outlet's cord leaves so it never merges with one
@@ -105,7 +105,7 @@ drawing CutPaperFace {
         let xPrev: i == 0 ? db : (numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * (i - 1) / (numOutputs - 1.0)) + gapHalf;
         let xNext: i == numOutputs ? w - db : (numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0)) - gapHalf;
         line { visible: highContrast && xNext - xPrev > 1; from: point (xPrev, hcY); to: point (xNext, hcY);
-               stroke: palette.ink; strokeWidth: 1.25; cap: butt; }
+               stroke: palette.ink; strokeWidth: 1.25; cap: StrokeCap.butt; }
     }
 
     // ==== Error: a second inside rim, and a badge in the gutter above the top-left corner
@@ -132,7 +132,7 @@ drawing CutPaperFace {
                .moveTo (r - b, -o).lineTo (r, -o).lineTo (r, -o + b)
                .moveTo (r, dd - b).lineTo (r, dd).lineTo (r - b, dd)
                .moveTo (-o + b, dd).lineTo (-o, dd).lineTo (-o, dd - b);
-           fill: none; stroke: palette.selection; strokeWidth: 1.5; cap: square; }
+           fill: none; stroke: palette.selection; strokeWidth: 1.5; cap: StrokeCap.square; }
 
     // ==== Slots, placed exactly as the canvas places its ports: 9z x 3z inside the edge, narrowed
     //      to the port pitch less one physical pixel. Empty: a hollow slot showing the paper under
@@ -156,7 +156,7 @@ drawing CutPaperFace {
         rect { visible: ! isMod && isOn && notched; bounds: rect (x - nw * 0.5, 0, nw, tabH * 0.5); fill: fillColor; }
         path { visible: isMod;
                data: path ().moveTo (x, 1.5 * z - half).lineTo (x + half, 1.5 * z).lineTo (x, 1.5 * z + half).lineTo (x - half, 1.5 * z).close ();
-               fill: isOn ? palette.mod : palette.paper; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+               fill: isOn ? palette.mod : palette.paper; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: StrokePosition.inside; }
     }
     repeat i in 0 .. numOutputs {
         let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
@@ -173,10 +173,10 @@ drawing CutPaperFace {
         rect { visible: ! isMod && isOn && notched; bounds: rect (x - nw * 0.5, h - tabH * 0.5, nw, tabH * 0.5); fill: fillColor; }
         path { visible: isMod;
                data: path ().moveTo (x, cy - half).lineTo (x + half, cy).lineTo (x, cy + half).lineTo (x - half, cy).close ();
-               fill: isOn ? palette.mod : palette.paper; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+               fill: isOn ? palette.mod : palette.paper; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: StrokePosition.inside; }
     }
 
     // ==== Only for sheets rendered by yup_yui_tool: the app draws JetBrains Mono natively
-    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: centerLeft;
+    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: Justification.centerLeft;
            font: labelFont.withHeight (12 * z); fill: (error && ! highContrast) ? palette.error : palette.ink; }
 }

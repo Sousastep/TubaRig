@@ -39,21 +39,18 @@ std::optional<yup::String> readLine (yup::StreamingSocket& socket, int timeoutMs
 
 bool writeLine (yup::StreamingSocket& socket, const yup::String& line)
 {
-    // readLine() leaves the socket non-blocking (YUP's read does), so a big line fills the
-    // send buffer: wait until it drains
+    // Small pieces, each only when there is room for it: a peer that stops reading can't hold
+    // this thread longer than the time limit
+    constexpr std::size_t piece = 2048;
     const std::string bytes = line.toStdString() + "\n";
-    std::size_t sent = 0;
-    const auto deadline = yup::Time::getMillisecondCounter() + 15000u;
-    while (sent < bytes.size())
+    for (std::size_t sent = 0; sent < bytes.size();)
     {
-        const int n = socket.write (bytes.data() + sent, static_cast<int> (bytes.size() - sent));
-        if (n > 0)
-        {
-            sent += static_cast<std::size_t> (n);
-            continue;
-        }
-        if (yup::Time::getMillisecondCounter() >= deadline || socket.waitUntilReady (false, 100) < 0)
+        if (socket.waitUntilReady (false, 15000) <= 0)
             return false;
+        const int n = socket.write (bytes.data() + sent, static_cast<int> (std::min (piece, bytes.size() - sent)));
+        if (n <= 0)
+            return false;
+        sent += static_cast<std::size_t> (n);
     }
     return true;
 }

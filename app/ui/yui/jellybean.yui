@@ -62,7 +62,7 @@ drawing JellybeanFace {
         rect { visible: highContrast; bounds: rect (0, 0, w, h); cornerRadius: rad;
                fill: palette.face; }
         rect { visible: highContrast && sheet; bounds: rect (0, 0, w, h); cornerRadius: rad;
-               fill: none; stroke: palette.ink; strokeWidth: max (1.25, z); strokePosition: inside; }
+               fill: none; stroke: palette.ink; strokeWidth: max (1.25, z); strokePosition: StrokePosition.inside; }
         rect { visible: highContrast && sheet && lit >= 1; bounds: rect (2.5 * s, 2.5 * s, w - 5 * s, h - 5 * s); cornerRadius: max (0, rad - 2.5 * s);
                fill: none; stroke: palette.detail; strokeWidth: 1.25; }
 
@@ -98,12 +98,12 @@ drawing JellybeanFace {
 
                 // 6. The gloss: one soft white stroke bent round the left dome
                 path { data: path ().moveTo (5.2 * z, 13 * z).quadTo (14 * z, 4.6 * z, 6.9 * z, 6.3 * z);
-                       fill: none; stroke: colors.white.withAlpha (palette.dark ? 0.7 : 0.95); strokeWidth: 2 * z; cap: round; feather: 0.6 * z; }
+                       fill: none; stroke: colors.white.withAlpha (palette.dark ? 0.7 : 0.95); strokeWidth: 2 * z; cap: StrokeCap.round; feather: 0.6 * z; }
             }
 
             // ==== Tool sheet only: the rim the app paints natively
             rect { visible: sheet; bounds: rect (0, 0, w, h); cornerRadius: rad;
-                   fill: none; stroke: palette.edge; strokeWidth: max (px, 1.5 * z); strokePosition: inside; }
+                   fill: none; stroke: palette.edge; strokeWidth: max (px, 1.5 * z); strokePosition: StrokePosition.inside; }
         }
 
         // States (sheet)
@@ -165,7 +165,7 @@ drawing JellybeanFace {
         }
 
         // Only for sheets rendered by yup_yui_tool: the app draws its resolved font natively
-        text { visible: showLabel; bounds: rect (18 * z, 0.5 * z, max (0, w - 20 * z), h); text: label; justification: centerLeft;
+        text { visible: showLabel; bounds: rect (18 * z, 0.5 * z, max (0, w - 20 * z), h); text: label; justification: Justification.centerLeft;
                font: labelFont.withHeight (15 * z); fill: palette.ink; }
     }
 }

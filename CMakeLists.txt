@@ -99,6 +99,8 @@ set (engine_modules
     yup::yup_audio_basics
     yup::yup_audio_formats
     yup::dr_libs
+    yup::yup_image_formats  # PNG (with libpng) for the mix analysis pictures
+    yup::libpng
     yup::yup_dsp
     yup::yup_data_model)
 

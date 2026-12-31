@@ -240,19 +240,6 @@ Analysis analyse (const Input& input);
 //==============================================================================
 // The measurements, also used alone by the tests
 
-/** ITU-R BS.1770-4 K-weighting, at any rate (the standard's analog prototypes as used by
-    libebur128: shelf 1681.97 Hz +4 dB, high-pass 38.14 Hz), in double precision. */
-class KWeighting
-{
-public:
-    explicit KWeighting (double sampleRate);
-    double process (double x) noexcept;
-
-private:
-    double b[2][3] {}, a[2][3] {};
-    double z[2][2] {};
-};
-
 Loudness measureLoudness (const std::vector<const float*>& channels, std::size_t length, double sampleRate);
 
 /** Max |x| of the 4x oversampled signal (yup::HalfbandOversampler, linear phase), dBTP. */

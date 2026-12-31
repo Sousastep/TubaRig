@@ -64,8 +64,8 @@ drawing IonKilnFace {
 
         // ==== High Contrast: opaque and flat
         path { visible: highContrast; data: slab; fill: palette.face; }
-        path { visible: highContrast && sheet; data: slab; fill: none; stroke: palette.ink; strokeWidth: max (1.25, min (2 * z, 2)); strokePosition: inside; join: miter; }
-        path { visible: highContrast && sheet && lit >= 1; data: inset; fill: none; stroke: palette.detail; strokeWidth: 1.25; join: miter; }
+        path { visible: highContrast && sheet; data: slab; fill: none; stroke: palette.ink; strokeWidth: max (1.25, min (2 * z, 2)); strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
+        path { visible: highContrast && sheet && lit >= 1; data: inset; fill: none; stroke: palette.detail; strokeWidth: 1.25; join: StrokeJoin.miter; }
 
         // ==== Ordinary modes: the glass bar
         group {
@@ -99,14 +99,14 @@ drawing IonKilnFace {
             path { visible: lit >= 1;
                    data: path ().moveTo (c, 3 * z).lineTo (w - c, 3 * z).moveTo (c, h - 3 * z).lineTo (w - c, h - 3 * z)
                                 .moveTo (3 * z, c).lineTo (3 * z, h - c).moveTo (w - 3 * z, c).lineTo (w - 3 * z, h - c);
-                   fill: none; stroke: palette.edge.withAlpha (0.5); strokeWidth: max (px, 0.5 * z); cap: butt; }
+                   fill: none; stroke: palette.edge.withAlpha (0.5); strokeWidth: max (px, 0.5 * z); cap: StrokeCap.butt; }
 
             // 7. The white 1 u upper-left specular, just inside the rim
             path { data: path ().moveTo (2.8 * z, c + 5 * z).lineTo (2.8 * z, c + z).lineTo (c + z, 2.8 * z).lineTo (c + 11 * z, 2.8 * z);
-                   fill: none; stroke: colors.white.withAlpha (palette.dark ? 0.7 : 0.9); strokeWidth: z; cap: butt; join: miter; }
+                   fill: none; stroke: colors.white.withAlpha (palette.dark ? 0.7 : 0.9); strokeWidth: z; cap: StrokeCap.butt; join: StrokeJoin.miter; }
 
             // ==== Tool sheet only: the rim the app paints natively
-            path { visible: sheet; data: slab; fill: none; stroke: palette.edge; strokeWidth: max (px, min (2 * z, 3.2)); strokePosition: inside; join: miter; }
+            path { visible: sheet; data: slab; fill: none; stroke: palette.edge; strokeWidth: max (px, min (2 * z, 3.2)); strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
         }
 
         // States (sheet)
@@ -116,7 +116,7 @@ drawing IonKilnFace {
         path { visible: sheet && selected;
                data: path ().moveTo (cg - g, -g).lineTo (w - cg + g, -g).lineTo (w + g, cg - g).lineTo (w + g, h - cg + g)
                             .lineTo (w - cg + g, h + g).lineTo (cg - g, h + g).lineTo (-g, h - cg + g).lineTo (-g, cg - g).close ();
-               fill: none; stroke: accent; strokeWidth: 1.5 * s; join: miter; }
+               fill: none; stroke: accent; strokeWidth: 1.5 * s; join: StrokeJoin.miter; }
         rect { visible: sheet && selected; bounds: rect (-3.25 * s, -4.75 * s, 4 * s, 1.5 * s); fill: accent; }
         rect { visible: sheet && selected; bounds: rect (w + 3.25 * s - 4 * s, h + 3.25 * s, 4 * s, 1.5 * s); fill: accent; }
         rect { visible: sheet && marked; bounds: rect (5 * z, 0.34 * h, max (1, z), 0.32 * h); fill: accent; }
@@ -169,7 +169,7 @@ drawing IonKilnFace {
         }
 
         // Only for sheets rendered by yup_yui_tool: the app draws its resolved font natively
-        text { visible: showLabel; bounds: rect (13 * z, 0, max (0, w - 15 * z), h); text: label; justification: centerLeft;
+        text { visible: showLabel; bounds: rect (13 * z, 0, max (0, w - 15 * z), h); text: label; justification: Justification.centerLeft;
                font: labelFont.withHeight (16 * z); fill: palette.ink; }
     }
 }

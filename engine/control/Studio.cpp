@@ -257,9 +257,9 @@ std::pair<std::string, std::string> Studio::defaultRenderer()
 #endif
 }
 
-Studio::Studio (Paths p, int poolCap, int niceness)
+Studio::Studio (Paths p, int poolCap)
     : paths (std::move (p))
-    , pool (poolCap, niceness)
+    , pool (poolCap)
 {
 }
 
@@ -494,8 +494,8 @@ void Studio::enforceWavCap()
     std::vector<yup::File> wavs;
     for (const auto& root : { paths.data.getChildFile ("candidates"), paths.data.getChildFile ("renders") })
         if (root.isDirectory())
-            for (const auto& f : root.findChildFiles (yup::File::findFiles, true, "render.wav", yup::File::FollowSymlinks::no))
-            wavs.push_back (f);
+            for (const auto& f : root.findChildFiles (yup::File::findFiles, true, "render.wav", yup::File::FollowSymlinks::no))  // deletes: only in here
+                wavs.push_back (f);
     std::sort (wavs.begin(), wavs.end(), [] (const yup::File& a, const yup::File& b) { return a.getLastModificationTime() < b.getLastModificationTime(); });
     std::int64_t total = 0;
     for (const auto& f : wavs)
@@ -739,7 +739,7 @@ Reply Studio::listTakes()
             set (e, "name", yup::String (info->name));
         set (e, "seconds", rounded (info->seconds, 0.1));
         std::int64_t bytes = 0;
-        for (const auto& file : f.findChildFiles (yup::File::findFiles, true, "*", yup::File::FollowSymlinks::no))
+        for (const auto& file : f.findChildFiles (yup::File::findFiles, true))
             bytes += file.getSize();
         set (e, "megabytes", rounded (static_cast<double> (bytes) / 1.0e6, 0.1));
         set (e, "tempo_bpm", info->bpm);

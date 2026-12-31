@@ -35,7 +35,6 @@
 #include "app/ui/MidiWindow.h"
 #include "shared/AutoGainPoll.h"
 #include "shared/ControlStatus.h"
-#include "app/ui/PointerWindow.h"
 #include "app/ui/PresetsWindow.h"
 #include "app/ui/TakesWindow.h"
 #include "app/ui/PaneZoom.h"
@@ -43,6 +42,7 @@
 #include "app/ui/Theme.h"
 #include "app/ui/Biome.h"
 #include "app/ui/BiomeGalleryWindow.h"
+#include "app/ui/ContentSize.h"
 #include "app/ui/FloatAbove.h"
 #include "app/ui/TransportBar.h"
 #include "app/ui/WindowBounds.h"
@@ -51,10 +51,6 @@
 #include <yup_gui_widgets/yup_gui_widgets.h>
 
 #include <SDL3/SDL.h>
-
-#if YUP_MAC && ! YUP_IMAGE_FORMAT_PNG
-#include <ImageIO/ImageIO.h>
-#endif
 
 #include <algorithm>
 #include <charconv>
@@ -652,13 +648,6 @@ public:
             return;
         withEditor (awaitingKey->first, [] (auto& e) { e.getCanvas().setAwaitingKey ({}); });
         awaitingKey.reset();
-    }
-
-    /** Another window covers the pointer: no block is pointed at any more. */
-    void endCanvasHover (const yup::MouseEvent& e)
-    {
-        for (auto* canvas : { &rigEditor.getCanvas(), &bindingEditor.getCanvas(), &visualsEditor.getCanvas() })
-            canvas->mouseExit (e);
     }
 
     /** A mouse-down anywhere (before the component under it sees it): in Split view the editor
@@ -1744,7 +1733,7 @@ private:
             audio.start();
 
         if (settingsWindow == nullptr)
-            settingsWindow = std::make_unique<yup::AudioDeviceManagerWindow> (audio.getDeviceManager());
+            settingsWindow = std::make_unique<yup::AudioDeviceManagerWindow> (audio.getDeviceManager(), yup::ComponentNative::Options {}, false);  // MIDI has a window of its own
 
         settingsWindow->setVisible (true);
         settingsWindow->toFront (true);
@@ -2059,8 +2048,7 @@ private:
 };
 
 //==============================================================================
-/** Sees input before the components do: a window behind another one gets no hover moves;
-    Cmd+= / Cmd+- / Cmd+0 zoom the pane under the pointer
+/** Sees input before the components do: Cmd+= / Cmd+- / Cmd+0 zoom the pane under the pointer
     (whatever has keyboard focus), and a mouse-down picks the active editor in Split view. */
 class PaneInputFilter final : public yup::DesktopInputFilter
 {
@@ -2086,14 +2074,6 @@ public:
 
     bool mouseEventFiltered (InputEventType type, yup::Component& root, const yup::MouseEvent& event) override
     {
-        // A window behind another doesn't hover (behind one of ours, its cursor fought the front one's)
-        if (type == InputEventType::mouseMove)
-            if (const auto* native = root.getNativeComponent(); native != nullptr && ! tubarig::pointer::isFrontmostAtPointer (native->getNativeHandle()))
-            {
-                if (content.getTopLevelComponent() == &root)
-                    content.endCanvasHover (event);
-                return true;
-            }
         if (type == InputEventType::mouseDown)
         {
             content.endFocusKey();
@@ -2139,7 +2119,10 @@ public:
     /** With nothing focused (at launch, after Esc in a text box) YUP sends keys to the window itself. */
     bool keyDown (const yup::KeyPress& key, const yup::Point<float>& position) override
     {
-        return content.keyDown (key, position) || yup::DocumentWindow::keyDown (key, position);
+        if (content.keyDown (key, position) || yup::DocumentWindow::keyDown (key, position))
+            return true;
+        // YUP would move the focus: from the canvas to the Power button, where Space then turns the sound off
+        return key.getKey() == yup::KeyPress::tabKey;
     }
 
     void userTriedToCloseWindow() override
@@ -2185,42 +2168,12 @@ public:
     }
 
 private:
-    /** The SDL window under this one (YUP doesn't expose it). */
-    SDL_Window* sdlWindow() const
-    {
-#if YUP_MAC
-        SDL_Window* found = nullptr;
-        int count = 0;
-        if (SDL_Window** windows = SDL_GetWindows (&count))
-        {
-            for (int i = 0; i < count && found == nullptr; ++i)
-                if (SDL_GetPointerProperty (SDL_GetWindowProperties (windows[i]), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr) == getNativeHandle())
-                    found = windows[i];
-            SDL_free (windows);
-        }
-        return found;
-#else
-        return nullptr;
-#endif
-    }
-
-    /** The outer frame, title bar included, as setBounds() takes it. Read from SDL: YUP's
-        getBounds() is the frame after setBounds() but the client area after the user moves or
-        resizes the window (YUP_UPSTREAM.md), so saving it would creep by the title bar. */
+    /** The outer frame, title bar included; nothing while full screen (the windowed size
+        and place are kept). */
     std::optional<windowbounds::Bounds> frameBounds() const
     {
         if (isFullScreen())
-            return std::nullopt;  // keep the windowed size and place
-        if (auto* w = sdlWindow())
-        {
-            if ((SDL_GetWindowFlags (w) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN)) != 0)
-                return std::nullopt;
-            int x = 0, y = 0, cw = 0, ch = 0, top = 0, left = 0, bottom = 0, right = 0;
-            SDL_GetWindowPosition (w, &x, &y);
-            SDL_GetWindowSize (w, &cw, &ch);
-            SDL_GetWindowBordersSize (w, &top, &left, &bottom, &right);
-            return windowbounds::Bounds { x - left, y - top, cw + left + right, ch + top + bottom };
-        }
+            return std::nullopt;
         const auto b = getBounds();
         return windowbounds::Bounds { yup::roundToInt (b.getX()), yup::roundToInt (b.getY()), yup::roundToInt (b.getWidth()), yup::roundToInt (b.getHeight()) };
     }
@@ -2707,7 +2660,7 @@ public:
 
         window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *midi, *osc, *rig, *plugins, transientLayout);
         const yup::Size<int> defaultSize (tubarig::windowbounds::defaultWidth, tubarig::windowbounds::defaultHeight);
-        window->centreWithSize (showGallery ? defaultSize : size.value_or (defaultSize));
+        tubarig::centreWithContentSize (*window, showGallery ? defaultSize : size.value_or (defaultSize));
         window->setVisible (true);
         // The benchmark modes keep the default size and never touch the user's saved bounds
         if (! snapshot && ! benchmark && ! args.contains ("--gamepad-rate"))
@@ -2806,56 +2759,18 @@ private:
         if (file.getParentDirectory().createDirectory().failed())
             return false;
         yup::TemporaryFile temp (file);
-#if YUP_IMAGE_FORMAT_PNG
         {
             auto stream = temp.getFile().createOutputStream();
             if (stream == nullptr)
                 return false;
             auto* out = stream.get();
             yup::PngImageFormatWriter writer (stream.release(), image.getPixelFormat());
-            if (! writer.writeImage (image))
+            if (! writer.writeImage (image.getPixelData()))
                 return false;
             out->flush();
             if (out->getStatus().failed())
                 return false;
         } // close the writer-owned stream before replacing the destination
-#elif YUP_MAC
-        // YUP omits its PNG writer when the app target doesn't include the optional libpng module.
-        if (image.getPixelFormat() != yup::PixelFormat::RGBA)
-            return false;
-        const auto pixels = image.getRawData();
-        const auto width = static_cast<std::size_t> (image.getWidth());
-        const auto height = static_cast<std::size_t> (image.getHeight());
-        auto provider = CGDataProviderCreateWithData (nullptr, pixels.data(), pixels.size(), nullptr);
-        auto space = CGColorSpaceCreateWithName (kCGColorSpaceSRGB);
-        auto bitmap = CGImageCreate (width, height, 8, 32, width * 4, space, kCGImageAlphaLast,
-                                     provider, nullptr, false, kCGRenderingIntentDefault);
-        CGColorSpaceRelease (space);
-        CGDataProviderRelease (provider);
-        if (bitmap == nullptr)
-            return false;
-        const auto name = temp.getFile().getFullPathName();
-        auto url = CFURLCreateFromFileSystemRepresentation (nullptr, reinterpret_cast<const UInt8*> (name.toRawUTF8()),
-                                                           static_cast<CFIndex> (name.getNumBytesAsUTF8()), false);
-        if (url == nullptr)
-        {
-            CGImageRelease (bitmap);
-            return false;
-        }
-        auto dest = CGImageDestinationCreateWithURL (url, CFSTR ("public.png"), 1, nullptr);
-        CFRelease (url);
-        if (dest != nullptr)
-            CGImageDestinationAddImage (dest, bitmap, nullptr);
-        CGImageRelease (bitmap);
-        if (dest == nullptr)
-            return false;
-        const bool encoded = CGImageDestinationFinalize (dest);
-        CFRelease (dest);
-        if (! encoded)
-            return false;
-#else
-        return false;
-#endif
         if (! temp.overwriteTargetFileWithTemporary())
             return false;
         std::printf ("snapshot: wrote %s (%dx%d) biome=%s theme=%s\n", file.getFullPathName().toRawUTF8(),

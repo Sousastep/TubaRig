@@ -50,7 +50,7 @@ public:
     /** 2 GB of kept render WAVs in all; the oldest go first (PLAN_CAPTURE §4, the human's answer). */
     static constexpr std::int64_t defaultWavCapBytes = std::int64_t (2) << 30;
 
-    explicit Studio (Paths paths, int poolCap = RenderPool::defaultCap(), int niceness = 10);
+    explicit Studio (Paths paths, int poolCap = RenderPool::defaultCap());
     ~Studio();
 
     /** The tools Studio answers (list_takes ... apply_candidate, get_job). */

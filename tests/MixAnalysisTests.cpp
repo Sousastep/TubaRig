@@ -8,6 +8,7 @@
 
 #include <yup_core/yup_core.h>
 #include <yup_dsp/yup_dsp.h>
+#include <yup_image_formats/yup_image_formats.h>
 
 #include <gtest/gtest.h>
 
@@ -41,31 +42,22 @@ double integrated (const Stereo& s, double sr)
     return mix::measureLoudness ({ s[0].data(), s[1].data() }, s[0].size(), sr).integratedLufs;
 }
 
-/** Gaussian noise with power density f^-alpha (alpha 1 = pink, 0 = white): shaped 65536-point
-    blocks (YUP's FFT maximum), overlap-added with sine windows so the power stays even. */
+/** Gaussian noise with power density f^-alpha (alpha 1 = pink, 0 = white). */
 std::vector<float> coloredNoise (std::size_t log2n, double alpha, unsigned seed, double rmsDb = -20.0)
 {
-    const std::size_t n = std::size_t (1) << log2n, block = 65536, hop = block / 2;
-    yup::FFTProcessor<float> fft (static_cast<int> (block));
+    const std::size_t n = std::size_t (1) << log2n;
+    yup::FFTProcessor<float> fft (static_cast<int> (n));
     fft.setScaling (yup::FFTProcessor<float>::FFTScaling::none);
     std::mt19937 rng (seed);
     std::normal_distribution<double> g;
-    std::vector<float> spectrum (2 * block), chunk (block), out (n + block, 0.0f);
-    for (std::size_t start = 0; start < n + hop; start += hop)
+    std::vector<float> spectrum (2 * n, 0.0f), out (n);
+    for (std::size_t k = 1; k < n / 2; ++k)
     {
-        std::fill (spectrum.begin(), spectrum.end(), 0.0f);
-        for (std::size_t k = 1; k < block / 2; ++k)
-        {
-            const double mag = std::pow (static_cast<double> (k), -alpha / 2.0);
-            spectrum[2 * k] = static_cast<float> (mag * g (rng));
-            spectrum[2 * k + 1] = static_cast<float> (mag * g (rng));
-        }
-        fft.performRealFFTInverse (spectrum.data(), chunk.data());
-        for (std::size_t i = 0; i < block && start + i < out.size(); ++i)
-            out[start + i] += static_cast<float> (std::sin (pi * (static_cast<double> (i) + 0.5) / static_cast<double> (block))) * chunk[i];
+        const double mag = std::pow (static_cast<double> (k), -alpha / 2.0);
+        spectrum[2 * k] = static_cast<float> (mag * g (rng));
+        spectrum[2 * k + 1] = static_cast<float> (mag * g (rng));
     }
-    out.erase (out.begin(), out.begin() + static_cast<long> (hop));  // skip the half-faded start
-    out.resize (n);
+    fft.performRealFFTInverse (spectrum.data(), out.data());
     double ms = 0.0;
     for (const float v : out)
         ms += static_cast<double> (v) * static_cast<double> (v);
@@ -436,25 +428,16 @@ TEST (MixFiles, JsonAndPicturesAreWritten)
     EXPECT_NEAR (other->levelDb[17], a.spectrum.levelDb[17], 0.06);
     EXPECT_TRUE (mix::writeAnalysis (a, dir.getChildFile ("again.json").getFullPathName().toStdString(), &*other, error)) << error;
 
-    // Each PNG: the signature, 1200 x 600 RGB, and rows that inflate to the right size
+    // Each PNG reads back as 1200 x 600, the sheet's background in its corner
     for (const char* name : { "pink.spectrogram.png", "pink.spectrum.png", "pink.envelopes.png", "again.spectrum.png" })
     {
-        yup::MemoryBlock data;
-        ASSERT_TRUE (dir.getChildFile (name).loadFileAsData (data)) << name;
-        const auto* p = static_cast<const std::uint8_t*> (data.getData());
-        ASSERT_GT (data.getSize(), 64u);
-        EXPECT_EQ (p[1], 'P');
-        EXPECT_EQ (std::string (reinterpret_cast<const char*> (p + 12), 4), "IHDR");
-        const auto be = [p] (std::size_t at) { return (std::uint32_t (p[at]) << 24) | (std::uint32_t (p[at + 1]) << 16) | (std::uint32_t (p[at + 2]) << 8) | p[at + 3]; };
-        EXPECT_EQ (be (16), static_cast<std::uint32_t> (mix::pictureWidth));
-        EXPECT_EQ (be (20), static_cast<std::uint32_t> (mix::pictureHeight));
-        const auto idatLength = be (33);
-        EXPECT_EQ (std::string (reinterpret_cast<const char*> (p + 37), 4), "IDAT");
-        yup::MemoryInputStream compressed (p + 41, idatLength, false);
-        yup::GZIPDecompressorInputStream inflate (compressed);
-        yup::MemoryBlock rows;
-        inflate.readIntoMemoryBlock (rows);
-        EXPECT_EQ (rows.getSize(), static_cast<std::size_t> (mix::pictureHeight * (1 + 3 * mix::pictureWidth))) << name;
+        auto stream = dir.getChildFile (name).createInputStream();
+        ASSERT_TRUE (stream != nullptr) << name;
+        const auto png = yup::PngImageFormatReader (stream.release()).readImage();
+        ASSERT_TRUE (png.pixels != nullptr) << name;
+        EXPECT_EQ (png.pixels->getWidth(), mix::pictureWidth);
+        EXPECT_EQ (png.pixels->getHeight(), mix::pictureHeight);
+        EXPECT_EQ (png.pixels->getPixel (0, 0), 0xff16181du) << name;
     }
     dir.deleteRecursively();
 }

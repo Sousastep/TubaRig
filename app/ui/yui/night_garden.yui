@@ -58,7 +58,7 @@ drawing NightGardenFace {
     // ==== Close-up: a short curved vein in the right margin, ending above the lower-right corner
     path { id: vein; visible: lod >= 2 && ! visuals;
            data: path ().moveTo (w - 2 * z, h - 11 * z).quadTo (w - 3.4 * z, h - 4.2 * z, w - 1.4 * z, h - 6.5 * z);
-           fill: none; stroke: highContrast ? palette.detail : palette.edge.withAlpha (0.6); strokeWidth: 0.75; cap: round; }
+           fill: none; stroke: highContrast ? palette.detail : palette.edge.withAlpha (0.6); strokeWidth: 0.75; cap: StrokeCap.round; }
 
     // ==== Error: a second inside rim, and a badge in the gutter above the top-left corner
     let inner: 2.5 * s;
@@ -85,7 +85,7 @@ drawing NightGardenFace {
                .moveTo (r - b, -o).lineTo (r, -o).lineTo (r, -o + b)
                .moveTo (r, d - b).lineTo (r, d).lineTo (r - b, d)
                .moveTo (-o + b, d).lineTo (-o, d).lineTo (-o, d - b);
-           fill: none; stroke: palette.selection; strokeWidth: 1.5; cap: round; join: round; }
+           fill: none; stroke: palette.selection; strokeWidth: 1.5; cap: StrokeCap.round; join: StrokeJoin.round; }
 
     // ==== Buds and seeds, centred on the canvas's port anchors (the face's top and bottom edge).
     //      Body 3z into the face, tip 1.5z out; width <= 6z and the pitch less a physical pixel.
@@ -109,10 +109,10 @@ drawing NightGardenFace {
                    .cubicTo (x + half, 2.3 * z, x + half * 0.55, depth, x, depth)
                    .cubicTo (x - half * 0.55, depth, x - half, 2.3 * z, x - half, 0.9 * z)
                    .quadTo (x, -tip, x - half, -0.3 * z).close ();
-               fill: isOn ? palette.socket : palette.face; stroke: palette.socket; strokeWidth: rimW; strokePosition: inside; }
+               fill: isOn ? palette.socket : palette.face; stroke: palette.socket; strokeWidth: rimW; strokePosition: StrokePosition.inside; }
         path { visible: isMod;
                data: path ().moveTo (x, -tip).lineTo (x + half * 0.85, 0.75 * z).lineTo (x, depth).lineTo (x - half * 0.85, 0.75 * z).close ();
-               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: rimW; strokePosition: inside; join: miter; }
+               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: rimW; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
     }
     repeat i in 0 .. numOutputs {
         let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
@@ -128,13 +128,13 @@ drawing NightGardenFace {
                    .cubicTo (x + half, h - 2.3 * z, x + half * 0.55, h - depth, x, h - depth)
                    .cubicTo (x - half * 0.55, h - depth, x - half, h - 2.3 * z, x - half, h - 0.9 * z)
                    .quadTo (x, h + tip, x - half, h + 0.3 * z).close ();
-               fill: isOn ? palette.socket : palette.face; stroke: palette.socket; strokeWidth: rimW; strokePosition: inside; }
+               fill: isOn ? palette.socket : palette.face; stroke: palette.socket; strokeWidth: rimW; strokePosition: StrokePosition.inside; }
         path { visible: isMod;
                data: path ().moveTo (x, h + tip).lineTo (x + half * 0.85, h - 0.75 * z).lineTo (x, h - depth).lineTo (x - half * 0.85, h - 0.75 * z).close ();
-               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: rimW; strokePosition: inside; join: miter; }
+               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: rimW; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
     }
 
     // ==== Only for sheets rendered by yup_yui_tool: the app draws JetBrains Mono natively
-    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: centerLeft;
+    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: Justification.centerLeft;
            font: labelFont.withHeight (12 * z); fill: (error && ! highContrast) ? palette.error : palette.ink; }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "PluginManager.h"
 
+#include "app/ui/ContentSize.h"
 #include "app/plugins/PluginParams.h"
 #include "app/plugins/ScanWorker.h"
 #include "app/ui/Theme.h"
@@ -67,7 +68,7 @@ public:
     /** Shows it. The plugin's view goes in only then: some draw nothing if put in a hidden window (Pro-Q 3). */
     void open()
     {
-        centreWithSize (size);
+        centreWithContentSize (*this, size);
         setVisible (true);
         toFront (true);
         if (editor != nullptr)

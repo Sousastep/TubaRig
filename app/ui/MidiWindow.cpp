@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "MidiWindow.h"
 
+#include "app/ui/ContentSize.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
@@ -98,7 +99,7 @@ MidiWindow::MidiWindow (MidiDevices& devices)
 {
     setTitle ("MIDI Devices");
     addAndMakeVisible (*list);
-    centreWithSize ({ 420, 460 });
+    centreWithContentSize (*this, { 420, 460 });
 }
 
 MidiWindow::~MidiWindow() = default;

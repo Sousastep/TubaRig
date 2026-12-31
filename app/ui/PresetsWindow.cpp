@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "PresetsWindow.h"
 
+#include "app/ui/ContentSize.h"
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
@@ -415,8 +416,11 @@ private:
     void saveToFile()
     {
         const auto k = kind;
+        yup::String name (presetfiles::cleanName (saveNameEditor.getText()));
+        if (name.isEmpty())
+            name = "Untitled";
         chooser = yup::FileChooser::create (yup::String ("Save the ") + presetfiles::word (k),
-                                            startFolder().getChildFile (presetfiles::cleanName (saveNameEditor.getText()) + presetfiles::extension (k)), "*.json");
+                                            startFolder().getChildFile (name + presetfiles::extension (k)), "*.json");
         chooser->browseForFileToSave ([this, alive = SafePointer<yup::Component> (this), k] (bool success, const yup::Array<yup::File>& results)
         {
             if (alive == nullptr || ! success || results.isEmpty())
@@ -490,7 +494,7 @@ PresetsWindow::PresetsWindow (RigSession& session, std::function<void (Kind)> lo
 {
     setTitle ("Presets");
     addAndMakeVisible (*content);
-    centreWithSize ({ 640, 520 });
+    centreWithContentSize (*this, { 640, 520 });
 }
 
 PresetsWindow::~PresetsWindow() = default;

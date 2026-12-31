@@ -330,7 +330,7 @@ TEST (ControlReferences, RefuseAMissingOrChangedFile)
     auto r = call (c, live, "add_reference", args ({ { "path", wav.getFullPathName() }, { "name", "song" }, { "from_s", 0.25 }, { "to_s", 0.75 } }));
     ASSERT_TRUE (r.ok) << r.error;
     EXPECT_EQ (r.result["sha256"].toString(), yup::SHA256 (wav).toHexString());
-    EXPECT_EQ (tmp.dir.getChildFile ("data").findChildFiles (yup::File::findFiles, true, "*.wav", yup::File::FollowSymlinks::no).size(), 0) << "never copied";
+    EXPECT_EQ (tmp.dir.getChildFile ("data").findChildFiles (yup::File::findFiles, true, "*.wav").size(), 0) << "never copied";
 
     auto list = call (c, live, "list_references");
     ASSERT_EQ (list.result["references"].getArray()->size(), 1);
@@ -511,7 +511,7 @@ TEST (ControlStudio, RenderCandidatesMatchTubarigRenderByHand)
                                 call (c, live, "render_candidates", args ({ { "candidates", yup::Array<yup::var> { "darker" } },
                                                                             { "takes", yup::Array<yup::var> { "low" } } })));
     int kept = 0;
-    for (const auto& f : tmp.dir.getChildFile ("data").findChildFiles (yup::File::findFiles, true, "render.wav", yup::File::FollowSymlinks::no))
+    for (const auto& f : tmp.dir.getChildFile ("data").findChildFiles (yup::File::findFiles, true, "render.wav"))
         kept += f.existsAsFile() ? 1 : 0;
     EXPECT_EQ (kept, 1);
     EXPECT_TRUE (yup::File (again["renders"][0]["wav"].toString()).existsAsFile()) << "the newest stays";

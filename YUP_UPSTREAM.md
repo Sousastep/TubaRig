@@ -68,7 +68,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## No platform accessibility layer (NSAccessibility / UIA) in yup_gui
 - Kind: feature request
-- Status: open (still none in YUP v3.0.0; `ComponentNative::getNativeHandle()` is now documented as the NSWindow on macOS, which the planned overlay needs)
+- Status: open (still none in YUP 9397caf2; `ComponentNative::getNativeHandle()` is now documented as the NSWindow on macOS, which the planned overlay needs)
 - Upstream? yes
 - YUP commit: 825dbebe31adee7edb45b6364842a30e1fef6ba6
 - What happens / what we need: `yup_gui` renders all components onto a single SDL3-backed native view and has no accessibility handler or platform bridge (`NSAccessibility` on macOS, UI Automation on Windows). VoiceOver and Accessibility Inspector see an opaque, empty window with no child elements, roles, labels, values, or actions — including stock widgets like `TextButton`, `PopupMenu`, and `AudioDeviceManagerWindow`.
@@ -104,16 +104,16 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## DocumentWindow bounds switch between frame and client area
 - Kind: bug
-- Status: open (still in YUP v3.0.0)
+- Status: fixed upstream (in YUP 9397caf2: `getBounds()` and `setBounds()` are both the outer frame, plus `ComponentNative::getFrameMargins()`)
 - Upstream? yes
 - YUP commit: d138723b
 - What happens / what we need: on a decorated top-level window, `setBounds()` takes the outer frame (`SDLComponentNative::setBounds` subtracts `SDL_GetWindowBordersSize` before sizing and placing the SDL window) and `getBounds()` returns that frame afterwards; but once the user moves or resizes the window, `handleMoved`/`handleResized` store SDL's client-area position and size. So `getBounds()` means two things, and an app that saves `getBounds()` and restores it with `setBounds()` creeps by the title bar each restart. There's also no API for the frame margins, or for the `SDL_Window` behind a component.
-- Our workaround: `MainWindow::frameBounds()` (`app/Main.cpp`) finds the `SDL_Window` whose Cocoa window pointer is `getNativeHandle()` and builds the frame from `SDL_GetWindowPosition`/`SDL_GetWindowSize` + `SDL_GetWindowBordersSize` (macOS only; elsewhere it falls back to `getBounds()`). Used to save `window-bounds.json`.
+- Our workaround: removed in the 9397caf2 bump (it read the frame from SDL). Window sizes now always include the title bar, so our windows are placed with `centreWithContentSize` (`app/ui/ContentSize.h`).
 - Suggested message: `DocumentWindow::getBounds()` is the outer frame after `setBounds()` but the client area after the user moves/resizes the window (handleMoved/handleResized store SDL's client rect), so save/restore of window bounds drifts by the title bar. Could both be the same space (ideally the frame, as `setBounds` takes), or could there be `getFrameBounds()`/`setFrameBounds()`?
 
 ## No OSC module
 - Kind: missing feature
-- Status: open (still in YUP v3.0.0)
+- Status: open (still in YUP 9397caf2)
 - Upstream? yes
 - YUP commit: d138723b
 - What happens / what we need: JUCE's `juce_osc` didn't come over, so there is no OSC encoder, decoder, sender or receiver.
@@ -122,11 +122,11 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## Stock Audio settings window has its own MIDI section
 - Kind: missing feature
-- Status: open (still in YUP v3.0.0)
+- Status: fixed upstream (in YUP 9397caf2: `AudioDeviceManagerWindow (manager, options, showMidiSection)`)
 - Upstream? yes
 - YUP commit: d138723b
 - What happens / what we need: `AudioDeviceManagerWindow` shows MIDI inputs (and an output) for the AudioDeviceManager's own MIDI callbacks. TubaRig opens MIDI devices itself (one callback per device, so bindings can tell devices on the same channel apart), so that section does nothing in TubaRig and may confuse users.
-- Our workaround: none; TubaRig's MIDI... window is where devices are switched on (PLAN_MIDI_OSC.md).
+- Our workaround: none needed; TubaRig passes `false`.
 - Suggested message: Could `AudioDeviceManagerPanel` take an option to hide its MIDI section, for apps that manage MIDI devices themselves?
 
 ## Frame callbacks (FrameAttachment) for drawing engine state
@@ -140,79 +140,79 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## StreamingSocket::read leaves the socket non-blocking
 - Kind: bug (surprising behaviour)
-- Status: open (checked at v3.0.0)
+- Status: fixed upstream (in YUP 9397caf2: a non-blocking read no longer changes the socket's mode)
 - Upstream? unsure (JUCE behaves the same way)
 - YUP commit: cb65d96a (v3.0.0)
 - What happens / what we need: `read (buf, n, false)` switches the socket to non-blocking mode and leaves it there (`SocketHelpers::readSocket`). A later `write()` is a plain `send()`, so a line bigger than the send buffer comes back short or -1 (EAGAIN) instead of blocking. A reply over ~200 kB to tubarig-mcp was cut off.
-- Our workaround: `control::writeLine` (`engine/control/ControlSocket.cpp`) retries after `waitUntilReady (false, 100)` until the line is sent (15 s limit).
+- Our workaround: removed in the 9397caf2 bump. `control::writeLine` still sends in small pieces, each after `waitUntilReady`, for another reason: `write()` now blocks, and a peer that stops reading must not hold the server thread for good.
 - Suggested message: StreamingSocket::read with blockUntilSpecifiedAmountHasArrived = false sets O_NONBLOCK and never restores it, so write() can then return -1 on a full send buffer. Could read() restore the previous blocking state, or write() handle EAGAIN (or document it)?
 
 ## FFTProcessor stops at 65536 points
 - Kind: missing feature
-- Status: open
+- Status: fixed upstream (in YUP 9397caf2: sizes up to 2^20)
 - Upstream? unsure (offline analysis wants longer transforms; real-time code rarely does)
 - YUP commit: cb65d96a (v3.0.0)
 - What happens / what we need: `FFTProcessor::setSize` asserts `newSize <= 65536`. The mix analysis tests (PLAN_CAPTURE 12d) wanted one 2^20-point inverse FFT to synthesise exactly pink noise.
-- Our workaround: the tests overlap-add sine-windowed 65536-point blocks (`tests/MixAnalysisTests.cpp`, `coloredNoise`). The analysis itself never needs more than 32768.
+- Our workaround: removed in the 9397caf2 bump (the tests overlap-added 65536-point blocks).
 - Suggested message: FFTProcessor asserts sizes above 65536. vDSP, PFFFT and Ooura handle larger powers of two; could the cap be lifted (or documented as a backend limit), for offline analysis and synthesis?
 
 ## No PNG writing without yup_graphics
 - Kind: missing feature
-- Status: open
+- Status: fixed upstream (in YUP 9397caf2: `yup_image_formats`, a module without a renderer; PNG needs `yup::libpng` linked too)
 - Upstream? unsure
 - YUP commit: cb65d96a (v3.0.0)
 - What happens / what we need: `PngImageFormatWriter` lives in `yup_graphics`, which depends on `yup_rhi`, `yup_shading`, Rive and HarfBuzz. TubaRig's engine and `tubarig-render` must stay free of the GUI stack, but the mix analysis (12d) writes PNG pictures (spectrogram, spectrum, envelopes) with axis text.
-- Our workaround: `engine/analysis/mix/Plot.cpp` has its own RGB canvas and PNG encoder (filter 0 rows through `yup_core`'s `GZIPCompressorOutputStream`, its own CRC32) and draws text from a JetBrains Mono coverage atlas generated by `scripts/make-plot-font.swift` (`PlotFont.inc`).
+- Our workaround: the PNG encoder in `engine/analysis/mix/Plot.cpp` is gone, and so is the app's ImageIO fallback for `--snapshot`. Plot keeps its own small rasteriser and text atlas (`PlotFont.inc`): drawing still needs yup_graphics.
 - Suggested message: Would a CPU-only image module (an `Image` pixel buffer plus PNG/JPEG encode and decode, no renderer) make sense, so command-line tools can write pictures without pulling in yup_graphics' GPU dependencies?
 
-## No AIFF reader outside CoreAudio, no AudioFormatManager
+## No AIFF reader outside CoreAudio
 - Kind: missing feature
-- Status: open
+- Status: open (still in YUP 9397caf2). Corrected: `AudioFormatManager` does exist (`yup_audio_formats`), and did when this was written
 - Upstream? unsure
 - YUP commit: cb65d96a (v3.0.0)
-- What happens / what we need: `yup_audio_formats` has WAV, FLAC, MP3, Ogg, Opus and the platform formats, but no `AiffAudioFormat`, and no `AudioFormatManager` to pick a reader for a file. Reference recordings (12d) are often AIFF.
+- What happens / what we need: `yup_audio_formats` has WAV, FLAC, MP3, Ogg, Opus and the platform formats, but no `AiffAudioFormat`. Reference recordings (12d) are often AIFF.
 - Our workaround: `engine/analysis/mix/MixFiles.cpp` picks by extension: `WaveAudioFormat` for .wav, else `AppleCoreAudioFormat` (AIFF, CAF, M4A, MP3) on macOS. AIFF on other platforms isn't read.
-- Suggested message: Is an AIFF reader (or an AudioFormatManager that tries the registered formats) planned? JUCE apps usually rely on both.
+- Suggested message: Is an AIFF reader planned?
 
 ## LoudnessFilter uses nominal K-weighting constants in float
 - Kind: bug (small)
-- Status: open
+- Status: fixed upstream (in YUP 9397caf2: libebur128's prototypes, state in double)
 - Upstream? unsure (a few hundredths of a dB)
 - YUP commit: cb65d96a (v3.0.0)
 - What happens / what we need: `yup::LoudnessFilter` designs BS.1770's K-weighting from rounded prototypes (shelf at 1681 Hz, high-pass 38 Hz at Q 0.5) and filters in float. EBU Tech 3341 conformance wants the standard's analog prototypes (1681.97 Hz, +3.9998 dB, Q 0.7072; 38.135 Hz, Q 0.5003, as libebur128 uses) and double-precision state for long programmes.
-- Our workaround: `mix::KWeighting` (`engine/analysis/mix/Loudness.cpp`), libebur128's design in double; the Tech 3341/3342 cases pass within 0.1 LU.
+- Our workaround: removed in the 9397caf2 bump (`mix::KWeighting`); the Tech 3341/3342 cases pass with `yup::LoudnessFilter`.
 - Suggested message: LoudnessFilter's coefficients come from rounded constants and it runs in float; would you take libebur128's exact prototype values and a double-state option, so meters built on it pass EBU Tech 3341?
 
 ## ChildProcess has no priority, working directory or non-blocking read
 - Kind: missing feature
-- Status: open
+- Status: fixed upstream (in YUP 9397caf2: `ChildProcess::Options` with priority, working directory and environment, and `readAvailableOutput`)
 - Upstream? unsure
 - YUP commit: cb65d96a (v3.0.0)
 - What happens / what we need: the agent's render pool (PLAN_CAPTURE 12e) runs `tubarig-render` children at low priority so live audio is never starved. `yup::ChildProcess::start` takes only arguments, an environment and stream flags: no niceness (or QoS class), no working directory, and `readProcessOutput` blocks until the child writes or exits, so each child needs a thread of its own.
-- Our workaround: `engine/control/RenderPool.cpp` prefixes the command with `/usr/bin/nice -n 10` (nice execs in place, so `kill()` still reaches the render), passes absolute paths, and runs one worker thread per slot that blocks on the output until EOF.
+- Our workaround: the `/usr/bin/nice` prefix is gone (`Priority::low`, also +10). The pool keeps a thread per slot that blocks on the output: simple, and nothing is gained by polling.
 - Suggested message: Could `ChildProcess::start` take options (a priority/niceness, a working directory), and could there be a non-blocking `readAvailableOutput` (or a callback), so a pool of children can be driven from one thread?
 
 ## File::findChildFiles asserts when recursive with its default FollowSymlinks
 - Kind: bug (API trap)
-- Status: open
+- Status: fixed upstream (in YUP 9397caf2: the default is `FollowSymlinks::noCycles`)
 - Upstream? unsure (JUCE behaves the same)
 - YUP commit: cb65d96a (v3.0.0)
 - What happens / what we need: `findChildFiles (type, true)` defaults `followSymlinks` to `FollowSymlinks::yes`, and `RangedDirectoryIterator`'s constructor then asserts ("Following symbolic links can lead to deadlocks"). So the shortest recursive call always asserts in Debug. (Seen in 12e's render WAV cap and take sizes.)
-- Our workaround: recursive calls pass `yup::File::FollowSymlinks::no` (engine/control/Studio.cpp, and TakesWindow's `folderBytes`, which had logged the assertion since 12c).
+- Our workaround: removed in the 9397caf2 bump. Studio's cap on render WAVs still passes `no` on purpose: it deletes what it finds.
 - Suggested message: A recursive `findChildFiles` with its default arguments asserts. Could the default be `noCycles` when recursive (or the assertion dropped for that case)?
 
 ## Every window hovers the global pointer, even behind another window
 - Kind: bug
-- Status: open
+- Status: fixed upstream (in YUP 9397caf2: the poll hovers only in the window that has SDL's mouse focus)
 - Upstream? yes
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: on desktop, `SDLComponentNative::timerCallback()` polls `SDL_GetGlobalMouseState`, converts it to its own window's coordinates and calls `handleMouseMoveOrDrag` whenever it changed, without checking that its window is the one under the pointer. With two app windows overlapping, the one behind also hovers whatever lies under the pointer in its own content and calls `Desktop::setMouseCursor` (global) on each move, so the cursor flips between the front window's (a button's hand) and the back window's (an arrow) many times a second.
-- Our workaround: `app/ui/PointerWindow_mac.mm` (`pointer::isFrontmostAtPointer`, by `[NSWindow windowNumberAtPoint:belowWindowWithWindowNumber:]`) and the app's `DesktopInputFilter` (`PaneInputFilter` in `app/Main.cpp`) drops `mouseMove` for a window that another one (ours or another app's) covers at the pointer.
+- Our workaround: removed in the 9397caf2 bump (`app/ui/PointerWindow` and the filter's `mouseMove` branch).
 - Suggested message: Each SDL window's timer polls the global mouse position and dispatches hover moves to its own components even when another app window is in front at that point, so two overlapping windows fight over the (global) cursor: it flickers between a button's hand in the front window and an arrow from the window behind. Could the poll skip windows that aren't frontmost at the pointer (e.g. `[NSWindow windowNumberAtPoint:belowWindowWithWindowNumber:]` on macOS, `WindowFromPoint` on Windows)?
 
 ## ALSA device: normal priority, hidden xruns, dead after an unplug
 - Kind: bug
-- Status: open
+- Status: open; still in YUP 9397caf2
 - Upstream? yes
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: in `native/yup_ALSA_linux.cpp` (read, not all of it reproduced; Raspberry Pi 5, class-compliant USB interface): (1) `ALSAThread::open` calls `startThread (Priority::high)`, which is `SCHED_OTHER` on Linux, so any busy process delays the callback; `startRealtimeThread` isn't used. (2) The stop threshold is the ring's boundary and silence is filled in, so an underrun never returns `-EPIPE` and `getXRunCount()` stays 0. (3) Always 4 periods, so the output is buffered three blocks deep, with no way to ask for 2. (4) When the interface is unplugged, `run()` breaks on "Read failure" without `audioDeviceError` / `audioDeviceStopped`, and nothing tells the device manager. (5) The period size granted isn't checked against the one asked for.
@@ -221,7 +221,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## No serial port class
 - Kind: missing feature
-- Status: open
+- Status: open; still in YUP 9397caf2
 - Upstream? unsure
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: TubaRig sends frames to a Teensy (an LED bell) over USB serial, about 260 a second, from a thread that must never block. YUP (like JUCE) has no serial port: no listing of ports with their USB vendor, product and serial numbers, no non-blocking write, no notice of an unplug.
@@ -230,7 +230,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## FileChooser::browseForDirectory can't make a new folder (macOS)
 - Kind: missing feature
-- Status: open
+- Status: open; still in YUP 9397caf2
 - Upstream? yes (one line)
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: `yup_FileChooser_mac.mm` sets `setCanCreateDirectories:YES` on the save panel only, so the panel for choosing a directory has no New Folder button. Choosing a folder for recordings is a usual moment to make one.
@@ -239,7 +239,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## KeyPress::getTextCharacter() holds SDL's scancode, not a character
 - Kind: bug
-- Status: open
+- Status: open; still in YUP 9397caf2
 - Upstream? yes
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: `toKeyPress` in `native/yup_WindowingUtilities_sdl.cpp` passes `static_cast<char32_t> (scancode)` as the KeyPress's text character, so `getTextCharacter()` for the T key is 23 (SDL_SCANCODE_T), not 't'. Our single-letter shortcuts (T, C) compared it with letters and never fired.
@@ -248,7 +248,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## yup_yui_tool verify doesn't compile a drawing no component uses
 - Kind: bug (or missing option)
-- Status: open (found in the Biomes Step 1 YUI spike, `build/biome-evidence/step1-opus-yui.md`)
+- Status: open (found in the Biomes Step 1 YUI spike, `build/biome-evidence/step1-opus-yui.md`); still in YUP 9397caf2
 - Upstream? yes
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: `verify` (and `lint --strict`, and `yup_add_yui_resources (... VERIFY)`) on a file that only declares `drawing PatchFace { ... }` passes with an unknown symbol (`numInptus`) or an unknown method (`palette.rim.noSuchMethod ()`) inside it: only syntax errors are reported. The same file imported by a document whose components use the drawing reports both errors at the right line. Apps that paint a drawing from C++ (`DrawingStyle::create` on their own component) never have such a document, so VERIFY can't protect them.
@@ -257,7 +257,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## yup_yui_tool render --drawing exits 0 when the drawing fails to compile
 - Kind: bug
-- Status: open (Biomes Step 1 YUI spike)
+- Status: open (Biomes Step 1 YUI spike); still in YUP 9397caf2
 - Upstream? yes
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: `yup_yui_tool render broken.yui --drawing PatchFace --as Component --output x.png` prints `error: Component.drawing: ... Unknown symbol 'numInptus'` but writes an (empty) image and exits 0, so a script can't tell a preview failed.
@@ -266,7 +266,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## A misspelled custom palette colour is silently transparent
 - Kind: missing feature
-- Status: open (Biomes Step 1 YUI spike)
+- Status: open (Biomes Step 1 YUI spike); still in YUP 9397caf2
 - Upstream? unsure
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: `palette.sockit` (for `socket`) compiles and paints transparent; neither verify nor `lint --strict` warns, even when every palette the document declares has `socket` and none has `sockit`. With custom colours carrying app semantics (mod, error, focus), a typo makes a state invisible.
@@ -275,7 +275,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## Stamping one DrawingStyle on many rectangles thrashes its filter rasters
 - Kind: missing feature
-- Status: open (Biomes Step 1 YUI spike; measured)
+- Status: open (Biomes Step 1 YUI spike; measured); still in YUP 9397caf2
 - Upstream? yes
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: a canvas that paints many objects in one `paint()` (no child per object, as AudioGraphComponent and TubaRig's Canvas do) can reuse one proxy Component and its DrawingStyle per object. `DrawingStyle::paint` ends with `filterSources[i].trim (paintSerial)`, so each object's filtered layer replaces the previous one's raster: 14 858 rasters redrawn in 5 s for 50 boxes (one per box per frame), 15.1 ms mean paint against 6.2 ms with one proxy per box. One proxy + style per object keeps one raster each, but costs a Component and its property storage per object, and a continuous zoom still re-evaluates everything every frame.
@@ -284,7 +284,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## Path::quadTo takes the end point first, cubicTo the control points first
 - Kind: bug (API inconsistency, also in YUI `path ().quadTo`)
-- Status: open (Biomes Step 3B)
+- Status: open (Biomes Step 3B); still in YUP 9397caf2
 - Upstream? yes
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: `Path::quadTo (x, y, x1, y1)` ends at (x, y) with control (x1, y1) (yup_Path.cpp), while `cubicTo (x, y, x1, y1, x2, y2)` takes both controls first and ends at (x2, y2), as SVG and JUCE do for both. The YUI path builder inherits this, so `quadTo (control, end)` written as in SVG draws a different curve without any warning (night_garden.yui's buds were drawn that way at first).
@@ -293,7 +293,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## Additive blending adds no coverage on a transparent layer
 - Kind: missing feature
-- Status: open (Biomes Step 7, living biomes)
+- Status: open (Biomes Step 7, living biomes); still in YUP 9397caf2
 - Upstream? unsure
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: crossfading two translucent pictures exactly means adding them premultiplied, `(1 - F) A + F B`, in a transparent layer. `BlendMode::Additive` adds no coverage to a transparent target, so the sum can't be built that way and a two-LOD crossfade can't be exact.
@@ -302,16 +302,16 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## The macOS save dialog ignores a starting file that doesn't exist yet
 - Kind: bug
-- Status: open
+- Status: fixed upstream (in YUP 9397caf2)
 - Upstream? yes
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: `FileChooser::showPlatformDialog` (yup_gui_dialogs, macOS) sets the panel's folder and name only `if (startingFile.exists())`. For a save the starting file is usually new, so the dialog opens in the last used folder with "Untitled" as its name.
-- Our workaround: none for "Save to file..."; the Presets window's own Save doesn't use the dialog.
+- Our workaround: none needed; "Save to file..." suggests the name ("Untitled" if there is none).
 - Suggested message: On macOS, `FileChooser` in save mode drops the suggested folder and file name when the starting file doesn't exist yet, which is the normal case for a save. Could it use the parent folder and the file name whenever the parent exists?
 
 ## The VST3 scan leaves the vendor empty when only the factory names it
 - Kind: bug
-- Status: patched (`patches/yup/0001-vst3-scan-factory-vendor.patch`)
+- Status: patched (`patches/yup/0001-vst3-scan-factory-vendor.patch`); still needed at YUP 9397caf2
 - Upstream? yes
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: `scanVST3` without a moduleinfo.json (yup_AudioPluginInstance_VST3.cpp) takes the vendor from `PClassInfo2::vendor` only, which many plugins leave empty (all of Arturia's and FabFilter's here), as the SDK allows: the factory's vendor applies then. The moduleinfo.json path already falls back.
@@ -320,7 +320,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## A VST3 editor attached before its window is shown can stay blank
 - Kind: bug (or documentation)
-- Status: open
+- Status: open; still in YUP 9397caf2
 - Upstream? unsure
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: docs/audio/plugin-hosting.md and the audiograph example call `editor->attachedToNative()` in the window's constructor, before `setVisible (true)`. FabFilter Pro-Q 3 (VST3, macOS 15) then never draws: its window stays empty. Others (The Drop) don't mind.
@@ -329,7 +329,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## The Audio Unit host ignores parameter changes given to processBlock
 - Kind: bug
-- Status: patched (`patches/yup/0002-au-parameter-automation.patch`)
+- Status: patched (`patches/yup/0002-au-parameter-automation.patch`); still needed at YUP 9397caf2
 - Upstream? yes
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: `AUInstance::processBlock` (yup_AudioPluginInstance_AU.mm) never reads `context.params`; the VST3 host does. The other way to move a parameter, setting its value with notification, ends in `AUParameterSet`, which takes locks: not for the audio thread.
@@ -338,7 +338,7 @@ developer on Discord (PLAN.md §9.1). Agents add entries; the human decides what
 
 ## The Audio Unit host has no sidechain
 - Kind: missing feature
-- Status: patched (`patches/yup/0003-au-sidechain.patch`)
+- Status: patched (`patches/yup/0003-au-sidechain.patch`); still needed at YUP 9397caf2
 - Upstream? yes
 - YUP commit: cb65d96a00b05d6e32658f72929b97a23a543024
 - What happens / what we need: `AUInstance` makes one audio input bus and gives only input element 0 a format and a render callback, so an effect with a second input element (Eventide UltraChannel, soothe2) never hears a sidechain. The VST3 host takes it from `AudioProcessContext::inputs`.

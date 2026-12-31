@@ -48,16 +48,16 @@ drawing LoomFace {
     let shape: path ().moveTo (bv, 0).lineTo (w - bv, 0).lineTo (w, bv).lineTo (w, h - bv).lineTo (w - bv, h)
                       .lineTo (bv, h).lineTo (0, h - bv).lineTo (0, bv).close ();
     path { id: face; data: shape; fill: palette.face; }
-    path { id: edge; data: shape; fill: none; stroke: edgeColor; strokeWidth: edgeW; strokePosition: inside; join: miter; }
+    path { id: edge; data: shape; fill: none; stroke: edgeColor; strokeWidth: edgeW; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
 
     // ==== The end bars: one short horizontal bar at the middle of each side, inside the outline and
     //      clear of the text (which starts 5z in). Finer than the outline; not at overview
     let bars: lod >= 1 && ! visuals;
     let barW: highContrast ? 1 : max (0.75, min (1.25, 0.6 * z));
     line { id: barLeft; visible: bars; from: point (1.25 * z + edgeW * 0.5, h * 0.5); to: point (3.25 * z, h * 0.5);
-           stroke: palette.detail; strokeWidth: barW; cap: butt; }
+           stroke: palette.detail; strokeWidth: barW; cap: StrokeCap.butt; }
     line { id: barRight; visible: bars; from: point (w - 3.25 * z, h * 0.5); to: point (w - 1.25 * z - edgeW * 0.5, h * 0.5);
-           stroke: palette.detail; strokeWidth: barW; cap: butt; }
+           stroke: palette.detail; strokeWidth: barW; cap: StrokeCap.butt; }
 
     // ==== Error: a second inside rim, and a badge in the gutter above the top-left corner
     let inner: 2.5 * s;
@@ -77,7 +77,7 @@ drawing LoomFace {
     path { id: halo; visible: selected;
            data: path ().moveTo (k, -o).lineTo (w - k, -o).lineTo (w + o, k).lineTo (w + o, h - k).lineTo (w - k, h + o)
                         .lineTo (k, h + o).lineTo (-o, h - k).lineTo (-o, k).close ();
-           fill: none; stroke: palette.selection; strokeWidth: 1.5; join: miter; }
+           fill: none; stroke: palette.selection; strokeWidth: 1.5; join: StrokeJoin.miter; }
 
     // ==== Eyelets, placed exactly as the canvas places its ports: 9z x 3z inside the edge, narrowed
     //      to the port pitch less one physical pixel; flat along the edge, rounded ends. Filled
@@ -99,7 +99,7 @@ drawing LoomFace {
                fill: none; stroke: palette.socket; strokeWidth: hollowW; }
         path { visible: isMod;
                data: path ().moveTo (x, 1.5 * z - half).lineTo (x + half, 1.5 * z).lineTo (x, 1.5 * z + half).lineTo (x - half, 1.5 * z).close ();
-               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: StrokePosition.inside; }
     }
     repeat i in 0 .. numOutputs {
         let x: numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0);
@@ -115,10 +115,10 @@ drawing LoomFace {
                fill: none; stroke: palette.socket; strokeWidth: hollowW; }
         path { visible: isMod;
                data: path ().moveTo (x, cy - half).lineTo (x + half, cy).lineTo (x, cy + half).lineTo (x - half, cy).close ();
-               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: inside; }
+               fill: isOn ? palette.mod : palette.face; stroke: palette.mod; strokeWidth: isOn ? 0 : hollowW; strokePosition: StrokePosition.inside; }
     }
 
     // ==== Only for sheets rendered by yup_yui_tool: the app draws JetBrains Mono natively
-    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: centerLeft;
+    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: Justification.centerLeft;
            font: labelFont.withHeight (12 * z); fill: (error && ! highContrast) ? palette.error : palette.ink; }
 }

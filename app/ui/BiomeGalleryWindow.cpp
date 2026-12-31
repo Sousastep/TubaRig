@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BiomeGalleryWindow.h"
 
+#include "app/ui/ContentSize.h"
 #include "app/canvas/BlackTideBiome.h"
 #include "app/canvas/Canvas.h"
 #include "app/canvas/ClearwaterBiome.h"
@@ -960,7 +961,7 @@ void BiomeGalleryWindow::open (std::optional<yup::Size<int>> size)
             const auto [w, h] = gallery::windowSizeFor (availW, availH);
             size = yup::Size<int> (w, h);
         }
-        centreWithSize (*size);
+        centreWithContentSize (*this, *size);
     }
     content->refresh();
     setVisible (true);

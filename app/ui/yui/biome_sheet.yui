@@ -21,7 +21,7 @@ import "ion_kiln.yui";
 
 palette DraftingLight {
     colors: "#f4f6f5 #0058b8 #17272e";
-    mode: light;
+    mode: PaletteMode.light;
     background: #f4f6f5;
     surface: #ffffff;
     surfaceRaised: #ffffff;
@@ -46,7 +46,7 @@ palette DraftingLight {
 
 palette DraftingDark {
     colors: "#141b20 #73bfff #e7f0f3";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #141b20;
     surface: #1d272e;
     surfaceRaised: #1d272e;
@@ -71,7 +71,7 @@ palette DraftingDark {
 
 palette DraftingHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -96,7 +96,7 @@ palette DraftingHighContrast {
 
 palette UnderpassLight {
     colors: "#e2e5e7 #0057c0 #19232d";
-    mode: light;
+    mode: PaletteMode.light;
     background: #e2e5e7;
     surface: #f9fafb;
     surfaceRaised: #f9fafb;
@@ -123,7 +123,7 @@ palette UnderpassLight {
 
 palette UnderpassDark {
     colors: "#15171b #7bb9ff #f3f5f7";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #15171b;
     surface: #30343b;
     surfaceRaised: #30343b;
@@ -150,7 +150,7 @@ palette UnderpassDark {
 
 palette UnderpassHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -177,7 +177,7 @@ palette UnderpassHighContrast {
 
 palette CutPaperLight {
     colors: "#f5efe3 #004eaa #282422";
-    mode: light;
+    mode: PaletteMode.light;
     background: #f5efe3;
     surface: #fffbf1;
     surfaceRaised: #fffbf1;
@@ -206,7 +206,7 @@ palette CutPaperLight {
 
 palette CutPaperDark {
     colors: "#211f25 #82ccff #fff8e9";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #211f25;
     surface: #343038;
     surfaceRaised: #343038;
@@ -235,7 +235,7 @@ palette CutPaperDark {
 
 palette CutPaperHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -264,7 +264,7 @@ palette CutPaperHighContrast {
 
 palette NightGardenLight {
     colors: "#f2f3e6 #0053ab #152f26";
-    mode: light;
+    mode: PaletteMode.light;
     background: #f2f3e6;
     surface: #fcfdf3;
     surfaceRaised: #fcfdf3;
@@ -289,7 +289,7 @@ palette NightGardenLight {
 
 palette NightGardenDark {
     colors: "#0d1b1b #8ccfff #eafbf1";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #0d1b1b;
     surface: #172e2b;
     surfaceRaised: #172e2b;
@@ -314,7 +314,7 @@ palette NightGardenDark {
 
 palette NightGardenHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -339,7 +339,7 @@ palette NightGardenHighContrast {
 
 palette LoomLight {
     colors: "#f2f1f7 #004fb2 #242238";
-    mode: light;
+    mode: PaletteMode.light;
     background: #f2f1f7;
     surface: #fdfbff;
     surfaceRaised: #fdfbff;
@@ -364,7 +364,7 @@ palette LoomLight {
 
 palette LoomDark {
     colors: "#181725 #74cbff #f7f5ff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #181725;
     surface: #28273c;
     surfaceRaised: #28273c;
@@ -389,7 +389,7 @@ palette LoomDark {
 
 palette LoomHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -414,7 +414,7 @@ palette LoomHighContrast {
 
 palette MechaHudLight {
     colors: "#e8eee9 #005d58 #112e29";
-    mode: light;
+    mode: PaletteMode.light;
     background: #e8eee9;
     surface: #f9fcf7;
     surfaceRaised: #f9fcf7;
@@ -439,7 +439,7 @@ palette MechaHudLight {
 
 palette MechaHudDark {
     colors: "#0b181b #43f8cd #e1fff1";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #0b181b;
     surface: #12282a;
     surfaceRaised: #12282a;
@@ -464,7 +464,7 @@ palette MechaHudDark {
 
 palette MechaHudHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -489,7 +489,7 @@ palette MechaHudHighContrast {
 
 palette CyberdeckLight {
     colors: "#eeeaf1 #6522ab #24152f";
-    mode: light;
+    mode: PaletteMode.light;
     background: #eeeaf1;
     surface: #fffaff;
     surfaceRaised: #fffaff;
@@ -514,7 +514,7 @@ palette CyberdeckLight {
 
 palette CyberdeckDark {
     colors: "#130f1c #ffe047 #fff6eb";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #130f1c;
     surface: #251b32;
     surfaceRaised: #251b32;
@@ -539,7 +539,7 @@ palette CyberdeckDark {
 
 palette CyberdeckHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -564,7 +564,7 @@ palette CyberdeckHighContrast {
 
 palette CalloutLight {
     colors: "#e9f3fa #0050ad #0d2e50";
-    mode: light;
+    mode: PaletteMode.light;
     background: #e9f3fa;
     surface: #ffffff;
     surfaceRaised: #ffffff;
@@ -589,7 +589,7 @@ palette CalloutLight {
 
 palette CalloutDark {
     colors: "#071729 #6cefff #f0fbff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #071729;
     surface: #102b43;
     surfaceRaised: #102b43;
@@ -614,7 +614,7 @@ palette CalloutDark {
 
 palette CalloutHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -639,7 +639,7 @@ palette CalloutHighContrast {
 
 palette BlackTideLight {
     colors: "#e3eff2 #0053ac #092431";
-    mode: light;
+    mode: PaletteMode.light;
     background: #e3eff2;
     surface: #f4ffff;
     surfaceRaised: #f4ffff;
@@ -667,7 +667,7 @@ palette BlackTideLight {
 
 palette BlackTideDark {
     colors: "#050d19 #60dfff #f1ffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #050d19;
     surface: #0c2030;
     surfaceRaised: #0c2030;
@@ -695,7 +695,7 @@ palette BlackTideDark {
 
 palette BlackTideHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -723,7 +723,7 @@ palette BlackTideHighContrast {
 
 palette JellybeanLight {
     colors: "#ffe9dd #78209a #401030";
-    mode: light;
+    mode: PaletteMode.light;
     background: #ffe9dd;
     surface: #fff6ef;
     surfaceRaised: #fff6ef;
@@ -751,7 +751,7 @@ palette JellybeanLight {
 
 palette JellybeanDark {
     colors: "#220c26 #ffd44f #fff9ed";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #220c26;
     surface: #371331;
     surfaceRaised: #371331;
@@ -779,7 +779,7 @@ palette JellybeanDark {
 
 palette JellybeanHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -807,7 +807,7 @@ palette JellybeanHighContrast {
 
 palette IonKilnLight {
     colors: "#ecefe5 #894100 #1a291a";
-    mode: light;
+    mode: PaletteMode.light;
     background: #ecefe5;
     surface: #f9ffeb;
     surfaceRaised: #f9ffeb;
@@ -835,7 +835,7 @@ palette IonKilnLight {
 
 palette IonKilnDark {
     colors: "#101612 #ffc65e #fbffe7";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #101612;
     surface: #1b261b;
     surfaceRaised: #1b261b;
@@ -863,7 +863,7 @@ palette IonKilnDark {
 
 palette IonKilnHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -894,7 +894,7 @@ drawing Panel {
     rect { bounds: bounds; fill: palette.paper; stroke: palette.detail; strokeWidth: 1; }
     text { bounds: rect (12, 6, bounds.width - 24, 18);
            text: biomeName + (palette.dark ? (palette.edge == #ffffff ? " - High Contrast" : " - Dark") : " - Light");
-           justification: centerLeft; font: defaultFont.withHeight (13); fill: palette.detail; }
+           justification: Justification.centerLeft; font: defaultFont.withHeight (13); fill: palette.detail; }
 }
 
 style {

@@ -137,7 +137,7 @@ drawing CalloutFace {
     path { id: headerTabSplit; visible: showHeaderFill && splitTab; data: headerSplitDouble; fill: palette.paper; }
     line { id: headerRule; visible: ! visuals && lod >= 1;
            from: point (2.5 * z, headerH); to: point (w - 2.5 * z, headerH);
-           stroke: highContrast ? palette.detail : palette.edge; strokeWidth: thinW; cap: butt; }
+           stroke: highContrast ? palette.detail : palette.edge; strokeWidth: thinW; cap: StrokeCap.butt; }
 
     // ==== 3. Notch strip: calibration strip inside raised tab(s), or inset notch when no span fits
     let notchH: max (px, 1 * z);
@@ -157,7 +157,7 @@ drawing CalloutFace {
     rect { id: insetNotch; visible: ! hasTab;
            bounds: rect (w * 0.5 - insetNotchW * 0.5, 1.25 * z, insetNotchW, 2.5 * z);
            fill: highContrast ? palette.face : palette.recess;
-           stroke: highContrast ? palette.detail : palette.edge; strokeWidth: thinW; strokePosition: inside; }
+           stroke: highContrast ? palette.detail : palette.edge; strokeWidth: thinW; strokePosition: StrokePosition.inside; }
 
     // ==== 4. Second stepped inner line (inset 2.5 u; omitted at overview and in Visuals)
     let insetD: 2.5 * z;
@@ -167,15 +167,15 @@ drawing CalloutFace {
 
     // ==== 5. Outer stepped contour
     path { id: stepOuter; visible: ! hasTab; data: flatShape;
-           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: inside; join: miter; }
+           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
     path { id: stepOuterSingleDouble; visible: singleTab && ! visuals; data: singleDoubleShape;
-           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: inside; join: miter; }
+           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
     path { id: stepOuterSingleOne; visible: singleTab && visuals; data: singleOneStepShape;
-           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: inside; join: miter; }
+           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
     path { id: stepOuterSplitDouble; visible: splitTab && ! visuals; data: splitDoubleShape;
-           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: inside; join: miter; }
+           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
     path { id: stepOuterSplitOne; visible: splitTab && visuals; data: splitOneStepShape;
-           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: inside; join: miter; }
+           fill: none; stroke: outerColor; strokeWidth: outerW; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
 
     // ==== 6. Close-zoom registration rule (lod >= 2, not in Visuals): lower-right clear of ports & text
     let regLen: min (12 * z, max (0, w - 22 * z));
@@ -189,7 +189,7 @@ drawing CalloutFace {
                .moveTo (regX0, regY - 1.25 * z).lineTo (regX0, regY + 1.25 * z)
                .moveTo ((regX0 + regX1) * 0.5, regY - 0.85 * z).lineTo ((regX0 + regX1) * 0.5, regY + 0.85 * z)
                .moveTo (regX1, regY - 1.25 * z).lineTo (regX1, regY + 1.25 * z);
-           fill: none; stroke: palette.detail; strokeWidth: thinW; cap: butt; }
+           fill: none; stroke: palette.detail; strokeWidth: thinW; cap: StrokeCap.butt; }
 
     // ==== 7. Lock corners: open at rest (dropped in Visuals unless functional), closed when selected.
     //      Stays within 2 u outside the body so meters and the left key cap remain clear.
@@ -207,24 +207,24 @@ drawing CalloutFace {
                .moveTo (lx1 - arm, ly0).lineTo (lx1, ly0).lineTo (lx1, ly0 + arm)
                .moveTo (lx1, ly1 - arm).lineTo (lx1, ly1).lineTo (lx1 - arm, ly1)
                .moveTo (lx0 + arm, ly1).lineTo (lx0, ly1).lineTo (lx0, ly1 - arm);
-           fill: none; stroke: lockColor; strokeWidth: lockW; cap: square; join: miter; }
+           fill: none; stroke: lockColor; strokeWidth: lockW; cap: StrokeCap.square; join: StrokeJoin.miter; }
 
     // Selected: close the lock corners around the perimeter (stepping clear of raised tab(s))
     path { id: lockClosedFlat; visible: selected && ! hasTab;
            data: path ().moveTo (lx0, ly0).lineTo (lx1, ly0).lineTo (lx1, ly1).lineTo (lx0, ly1).close ();
-           fill: none; stroke: lockColor; strokeWidth: lockW; join: miter; }
+           fill: none; stroke: lockColor; strokeWidth: lockW; join: StrokeJoin.miter; }
     path { id: lockClosedSingle; visible: selected && singleTab;
            data: path ()
                .moveTo (lx0, ly0).lineTo (fL1 - o, ly0).lineTo (fL1 - o, -tabRise - o).lineTo (fR1 + o, -tabRise - o).lineTo (fR1 + o, ly0)
                .lineTo (lx1, ly0).lineTo (lx1, ly1).lineTo (lx0, ly1).close ();
-           fill: none; stroke: lockColor; strokeWidth: lockW; join: miter; }
+           fill: none; stroke: lockColor; strokeWidth: lockW; join: StrokeJoin.miter; }
     path { id: lockClosedSplit; visible: selected && splitTab;
            data: path ()
                .moveTo (lx0, ly0)
                .lineTo (fLA - o, ly0).lineTo (fLA - o, -tabRise - o).lineTo (fRA + o, -tabRise - o).lineTo (fRA + o, ly0)
                .lineTo (fLB - o, ly0).lineTo (fLB - o, -tabRise - o).lineTo (fRB + o, -tabRise - o).lineTo (fRB + o, ly0)
                .lineTo (lx1, ly0).lineTo (lx1, ly1).lineTo (lx0, ly1).close ();
-           fill: none; stroke: lockColor; strokeWidth: lockW; join: miter; }
+           fill: none; stroke: lockColor; strokeWidth: lockW; join: StrokeJoin.miter; }
     // HC selection corner pips so closed lock corners are unmistakably distinct in monochrome
     let pip: 2.5 * s;
     rect { id: hcSelNW; visible: selected && highContrast; bounds: rect (lx0 - pip * 0.5, ly0 - pip * 0.5, pip, pip); fill: palette.ink; }
@@ -263,7 +263,7 @@ drawing CalloutFace {
            data: path ()
                .moveTo (2 * z, 7.5 * z).lineTo (-o, 7.5 * z).lineTo (-o, 12.5 * z)
                .moveTo (-o, 19.5 * z).lineTo (-o, 24.5 * z).lineTo (2 * z, 24.5 * z);
-           fill: none; stroke: jawColor; strokeWidth: 1.5; cap: square; join: miter; }
+           fill: none; stroke: jawColor; strokeWidth: 1.5; cap: StrokeCap.square; join: StrokeJoin.miter; }
 
     // ==== 11. Target-ring ports (8 u open rings centered on top/bottom edges, solid connected hub,
     //          diamond modulation, and four separated lock arcs at close zoom)
@@ -285,14 +285,14 @@ drawing CalloutFace {
 
         // Audio / control: open 8 u target ring + solid connected hub
         circle { visible: ! isMod; center: point (x, 0); radius: rRing;
-                 fill: palette.face; stroke: portColor; strokeWidth: ringW; strokePosition: inside; }
+                 fill: palette.face; stroke: portColor; strokeWidth: ringW; strokePosition: StrokePosition.inside; }
         circle { visible: ! isMod && isOn; center: point (x, 0); radius: rHub;
                  fill: portColor; }
 
         // Modulation: diamond centered at port (hollow when empty, solid when connected)
         path { visible: isMod;
                data: path ().moveTo (x, -rRing).lineTo (x + rRing, 0).lineTo (x, rRing).lineTo (x - rRing, 0).close ();
-               fill: isOn ? modColor : palette.face; stroke: modColor; strokeWidth: isOn ? 0 : ringW; strokePosition: inside; }
+               fill: isOn ? modColor : palette.face; stroke: modColor; strokeWidth: isOn ? 0 : ringW; strokePosition: StrokePosition.inside; }
 
         // Four separated lock arcs at close zoom (quadTo takes endX, endY, ctrlX, ctrlY)
         path { visible: arcsFit;
@@ -301,7 +301,7 @@ drawing CalloutFace {
                    .moveTo (x + 0.940 * rArc, 0.342 * rArc).quadTo (x + 0.342 * rArc, 0.940 * rArc, x + 0.780 * rArc, 0.780 * rArc)
                    .moveTo (x - 0.342 * rArc, 0.940 * rArc).quadTo (x - 0.940 * rArc, 0.342 * rArc, x - 0.780 * rArc, 0.780 * rArc)
                    .moveTo (x - 0.940 * rArc, -0.342 * rArc).quadTo (x - 0.342 * rArc, -0.940 * rArc, x - 0.780 * rArc, -0.780 * rArc);
-               fill: none; stroke: isMod ? modColor : (isOn ? portColor : palette.detail); strokeWidth: arcW; cap: butt; }
+               fill: none; stroke: isMod ? modColor : (isOn ? portColor : palette.detail); strokeWidth: arcW; cap: StrokeCap.butt; }
     }
 
     repeat i in 0 .. numOutputs {
@@ -315,13 +315,13 @@ drawing CalloutFace {
         let isOn: int (connOutMask / pow (2, i)) % 2 == 1;
 
         circle { visible: ! isMod; center: point (x, h); radius: rRing;
-                 fill: palette.face; stroke: portColor; strokeWidth: ringW; strokePosition: inside; }
+                 fill: palette.face; stroke: portColor; strokeWidth: ringW; strokePosition: StrokePosition.inside; }
         circle { visible: ! isMod && isOn; center: point (x, h); radius: rHub;
                  fill: portColor; }
 
         path { visible: isMod;
                data: path ().moveTo (x, h - rRing).lineTo (x + rRing, h).lineTo (x, h + rRing).lineTo (x - rRing, h).close ();
-               fill: isOn ? modColor : palette.face; stroke: modColor; strokeWidth: isOn ? 0 : ringW; strokePosition: inside; }
+               fill: isOn ? modColor : palette.face; stroke: modColor; strokeWidth: isOn ? 0 : ringW; strokePosition: StrokePosition.inside; }
 
         path { visible: arcsFit;
                data: path ()
@@ -329,10 +329,10 @@ drawing CalloutFace {
                    .moveTo (x + 0.940 * rArc, h + 0.342 * rArc).quadTo (x + 0.342 * rArc, h + 0.940 * rArc, x + 0.780 * rArc, h + 0.780 * rArc)
                    .moveTo (x - 0.342 * rArc, h + 0.940 * rArc).quadTo (x - 0.940 * rArc, h + 0.342 * rArc, x - 0.780 * rArc, h + 0.780 * rArc)
                    .moveTo (x - 0.940 * rArc, h - 0.342 * rArc).quadTo (x - 0.342 * rArc, h - 0.940 * rArc, x - 0.780 * rArc, h - 0.780 * rArc);
-               fill: none; stroke: isMod ? modColor : (isOn ? portColor : palette.detail); strokeWidth: arcW; cap: butt; }
+               fill: none; stroke: isMod ? modColor : (isOn ? portColor : palette.detail); strokeWidth: arcW; cap: StrokeCap.butt; }
     }
 
     // ==== Only for sheets rendered by yup_yui_tool: the app draws its resolved HUD font natively
-    text { visible: showLabel; bounds: rect (12 * z, 4 * z, w - 24 * z, h - 4 * z); text: label; justification: centerLeft;
+    text { visible: showLabel; bounds: rect (12 * z, 4 * z, w - 24 * z, h - 4 * z); text: label; justification: Justification.centerLeft;
            font: labelFont.withHeight (14 * z); fill: palette.ink; }
 }

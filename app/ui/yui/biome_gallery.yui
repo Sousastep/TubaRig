@@ -15,7 +15,7 @@
 
 palette GalleryLight {
     colors: "#ffffff #0000ff #000000";
-    mode: light;
+    mode: PaletteMode.light;
     background: #ffffff;
     surface: #f7f7f7;
     surfaceRaised: #ffffff;
@@ -36,7 +36,7 @@ palette GalleryLight {
 
 palette GalleryDark {
     colors: "#1c1c1e #5c9dff #e6e6e6";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #1c1c1e;
     surface: #222225;
     surfaceRaised: #26262a;
@@ -57,7 +57,7 @@ palette GalleryDark {
 
 palette GalleryHighContrast {
     colors: "#070c12 #1fa4ff #ffffff";
-    mode: dark;
+    mode: PaletteMode.dark;
     background: #070c12;
     surface: #0b131d;
     surfaceRaised: #0b131d;
@@ -103,16 +103,16 @@ drawing GalleryPanel {
     line { from: point (0, footerTop + 0.5); to: point (bounds.width, footerTop + 0.5);
            stroke: palette.edge; strokeWidth: 1; }
 
-    text { id: title; bounds: rect (pad, 14, right - pad - pillW - 12, 26); text: heading; justification: centerLeft;
+    text { id: title; bounds: rect (pad, 14, right - pad - pillW - 12, 26); text: heading; justification: Justification.centerLeft;
            font: titleFont; fill: palette.ink; }
-    text { id: subtitle; bounds: rect (pad, 42, right - pad - pillW - 12, 18); text: subtitle; justification: centerLeft;
+    text { id: subtitle; bounds: rect (pad, 42, right - pad - pillW - 12, 18); text: subtitle; justification: Justification.centerLeft;
            font: smallFont; fill: palette.detail; }
 
     // The effective theme: an outlined pill (never colour alone: it carries its name)
     let pill: rect (right - pillW, 26, pillW, 24);
     rect { id: pill; bounds: pill.reduced (0.5); cornerRadius: 12; fill: palette.paper;
            stroke: highContrast ? palette.ink : palette.edge; strokeWidth: highContrast ? 1.5 : 1; }
-    text { id: pillLabel; bounds: pill; text: themeName; justification: center; font: pillFont; fill: palette.ink; }
+    text { id: pillLabel; bounds: pill; text: themeName; justification: Justification.center; font: pillFont; fill: palette.ink; }
 }
 
 // ==== One biome's card. The card is bounds.reduced (4); the miniature fills its preview well.
@@ -142,9 +142,9 @@ drawing GalleryCard {
     line { from: point (6, bodyTop + 0.5); to: point (right - 2, bodyTop + 0.5);
            stroke: palette.edge; strokeWidth: 1; }
 
-    text { id: title; bounds: rect (16, bodyTop + 8, cw - 48, 20); text: heading; justification: centerLeft;
+    text { id: title; bounds: rect (16, bodyTop + 8, cw - 48, 20); text: heading; justification: Justification.centerLeft;
            font: titleFont; fill: palette.ink; }
-    text { id: caption; bounds: rect (16, bodyTop + 30, cw - 24, 18); text: caption; justification: centerLeft;
+    text { id: caption; bounds: rect (16, bodyTop + 30, cw - 24, 18); text: caption; justification: Justification.centerLeft;
            font: captionFont; fill: palette.detail; }
 
     // Resting frame, or the 2 px selection outline on the active card (inside the card's edge)
@@ -158,7 +158,7 @@ drawing GalleryCard {
     circle { id: checkDisc; visible: active; center: mark; radius: 9; fill: palette.selection; }
     path { id: tick; visible: active;
            data: path ().moveTo (mark.x - 4.5, mark.y + 0.5).lineTo (mark.x - 1.2, mark.y + 3.8).lineTo (mark.x + 4.8, mark.y - 3.2);
-           fill: none; stroke: palette.onSelection; strokeWidth: 2; cap: round; join: round; }
+           fill: none; stroke: palette.onSelection; strokeWidth: 2; cap: StrokeCap.round; join: StrokeJoin.round; }
 
     // Keyboard focus: its own 2 px outline, 2 px outside the card (the component's margin)
     rect { id: focusOutline; visible: keyFocus; bounds: bounds.reduced (1); cornerRadius: 9; fill: none;
@@ -179,12 +179,12 @@ drawing GalleryButton {
     rect { id: face; bounds: box.reduced (0.5); cornerRadius: 5;
            fill: down ? palette.hover : (lit && ! highContrast ? palette.hover : palette.paper);
            stroke: icon && ! lit && ! keyFocus ? palette.surface : palette.edge; strokeWidth: highContrast ? 1.5 : 1; }
-    text { id: label; visible: ! icon; bounds: box; text: label; justification: center;
+    text { id: label; visible: ! icon; bounds: box; text: label; justification: Justification.center;
            font: defaultFont.withHeight (13); fill: palette.ink; }
     let c: bounds.center;
     path { id: cross; visible: icon;
            data: path ().moveTo (c.x - 5, c.y - 5).lineTo (c.x + 5, c.y + 5).moveTo (c.x + 5, c.y - 5).lineTo (c.x - 5, c.y + 5);
-           fill: none; stroke: palette.ink; strokeWidth: 1.5; cap: round; }
+           fill: none; stroke: palette.ink; strokeWidth: 1.5; cap: StrokeCap.round; }
     rect { id: focusOutline; visible: keyFocus; bounds: bounds.reduced (1); cornerRadius: 8; fill: none;
            stroke: palette.focus; strokeWidth: 2; }
 }

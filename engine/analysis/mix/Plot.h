@@ -9,7 +9,7 @@
 
 /** The analysis pictures (PLAN_CAPTURE §4), drawn into a plain RGB buffer and written as PNG.
     The engine can't use yup_graphics (it pulls in the GPU renderer, Rive and HarfBuzz), so this
-    has its own small rasteriser, a PNG encoder on yup_core's zlib, and text from PlotFont.inc
+    has its own small rasteriser and text from PlotFont.inc
     (JetBrains Mono). Each picture is 1200 x 600. */
 namespace tubarig::mix
 {
@@ -35,7 +35,6 @@ public:
     int text (int x, int y, const std::string& s, Rgb c) noexcept;
     static int textWidth (const std::string& s) noexcept;
 
-    std::vector<std::uint8_t> encodePng() const;
     bool writePng (const std::string& path) const;
 
 private:

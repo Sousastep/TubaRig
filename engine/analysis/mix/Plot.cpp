@@ -2,6 +2,7 @@
 #include "engine/analysis/mix/Plot.h"
 
 #include <yup_core/yup_core.h>
+#include <yup_image_formats/yup_image_formats.h>
 
 #include <algorithm>
 #include <array>
@@ -98,25 +99,6 @@ std::string title (const Analysis& a, const char* what)
     return s;
 }
 
-std::uint32_t crc32 (const std::uint8_t* data, std::size_t n, std::uint32_t crc = 0)
-{
-    static const auto table = []
-    {
-        std::array<std::uint32_t, 256> t {};
-        for (std::uint32_t i = 0; i < 256; ++i)
-        {
-            std::uint32_t c = i;
-            for (int k = 0; k < 8; ++k)
-                c = (c & 1u) != 0 ? 0xedb88320u ^ (c >> 1) : c >> 1;
-            t[i] = c;
-        }
-        return t;
-    }();
-    crc = ~crc;
-    for (std::size_t i = 0; i < n; ++i)
-        crc = table[(crc ^ data[i]) & 0xffu] ^ (crc >> 8);
-    return ~crc;
-}
 } // namespace
 
 //==============================================================================
@@ -187,61 +169,18 @@ int Canvas::text (int x, int y, const std::string& s, Rgb c) noexcept
     return cx - x;
 }
 
-std::vector<std::uint8_t> Canvas::encodePng() const
-{
-    // Rows with filter 0, deflated (zlib format) by yup_core
-    yup::MemoryOutputStream compressed;
-    {
-        yup::GZIPCompressorOutputStream zip (compressed, 6);
-        std::vector<std::uint8_t> row (static_cast<std::size_t> (1 + 3 * w));
-        for (int y = 0; y < h; ++y)
-        {
-            row[0] = 0;
-            for (int x = 0; x < w; ++x)
-            {
-                const auto& p = pixels[static_cast<std::size_t> (y * w + x)];
-                row[static_cast<std::size_t> (1 + 3 * x)] = p.r;
-                row[static_cast<std::size_t> (2 + 3 * x)] = p.g;
-                row[static_cast<std::size_t> (3 + 3 * x)] = p.b;
-            }
-            zip.write (row.data(), row.size());
-        }
-        zip.flush();
-    }
-
-    std::vector<std::uint8_t> png { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
-    auto chunk = [&png] (const char* type, const std::uint8_t* data, std::size_t n)
-    {
-        const auto len = static_cast<std::uint32_t> (n);
-        for (int s = 24; s >= 0; s -= 8)
-            png.push_back (static_cast<std::uint8_t> (len >> s));
-        const auto at = png.size();
-        png.insert (png.end(), type, type + 4);
-        png.insert (png.end(), data, data + n);
-        const auto crc = crc32 (png.data() + at, n + 4);
-        for (int s = 24; s >= 0; s -= 8)
-            png.push_back (static_cast<std::uint8_t> (crc >> s));
-    };
-    std::uint8_t header[13] {};
-    for (int i = 0; i < 4; ++i)
-    {
-        header[i] = static_cast<std::uint8_t> (static_cast<std::uint32_t> (w) >> (24 - 8 * i));
-        header[4 + i] = static_cast<std::uint8_t> (static_cast<std::uint32_t> (h) >> (24 - 8 * i));
-    }
-    header[8] = 8;  // bit depth
-    header[9] = 2;  // RGB
-    chunk ("IHDR", header, sizeof (header));
-    chunk ("IDAT", static_cast<const std::uint8_t*> (compressed.getData()), compressed.getDataSize());
-    chunk ("IEND", nullptr, 0);
-    return png;
-}
-
 bool Canvas::writePng (const std::string& path) const
 {
-    const auto bytes = encodePng();
-    const yup::File file { yup::String (path) };
-    file.deleteFile();
-    return file.replaceWithData (bytes.data(), bytes.size());
+    static_assert (sizeof (Rgb) == 3);
+    constexpr auto format = yup::PixelFormat::RGB;
+    const yup::ImagePixelData image (w, h, format, { reinterpret_cast<const yup::uint8*> (pixels.data()), pixels.size() * sizeof (Rgb) });
+    yup::MemoryBlock png;
+    {
+        yup::PngImageFormatWriter writer (new yup::MemoryOutputStream (png, false), format);
+        if (! writer.writeImage (image))
+            return false;
+    }  // its stream ends with it
+    return yup::File { yup::String (path) }.replaceWithData (png.getData(), png.getSize());
 }
 
 //==============================================================================

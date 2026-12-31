@@ -17,7 +17,7 @@ namespace tubarig::control
 {
 
 /** Offline renders for the agent (PLAN_CAPTURE §4, 12e): child processes (tubarig-render) at
-    low priority (`nice`), at most cap() at once, so the live audio is never starved. A worker
+    low priority, at most cap() at once, so the live audio is never starved. A worker
     thread per slot starts a child (yup::ChildProcess), collects its output and exit code.
     cancelAll() kills what runs and drops what waits (the human started recording).
     Not the audio thread: any other thread. */
@@ -27,8 +27,8 @@ public:
     /** max(1, cores / 2 - 1) (PLAN_CAPTURE §4). */
     static int defaultCap();
 
-    /** cap: the most children at once. niceness: added to the children's (0 = as this process). */
-    explicit RenderPool (int cap = defaultCap(), int niceness = 10);
+    /** cap: the most children at once. */
+    explicit RenderPool (int cap = defaultCap());
     ~RenderPool();  // cancels everything and waits for the workers
 
     enum class State { queued, running, done, failed, cancelled };
@@ -70,7 +70,7 @@ private:
     };
     void work();
 
-    const int slots, nice;
+    const int slots;
     mutable std::mutex lock;
     mutable std::condition_variable changed;
     std::map<int, Job> jobs;

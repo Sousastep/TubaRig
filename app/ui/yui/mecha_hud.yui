@@ -74,7 +74,7 @@ drawing MechaHudFace {
         let xNext: i == numInputs ? w : (numInputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numInputs - 1.0)) - inGapHalf;
         line { visible: showRail && xNext - xPrev > px;
                from: point (xPrev, 0.5 * railW); to: point (xNext, 0.5 * railW);
-               stroke: palette.detail; strokeWidth: railW; cap: butt; }
+               stroke: palette.detail; strokeWidth: railW; cap: StrokeCap.butt; }
     }
     let outGapHalf: numOutputs <= 1 ? 5.5 * z : min (5.5 * z, span / (numOutputs - 1.0) * 0.5);
     repeat i in 0 .. numOutputs + 1 {
@@ -82,7 +82,7 @@ drawing MechaHudFace {
         let xNext: i == numOutputs ? w : (numOutputs <= 1 ? 4.5 * z : 4.5 * z + span * i / (numOutputs - 1.0)) - outGapHalf;
         line { visible: showRail && xNext - xPrev > px;
                from: point (xPrev, h - 0.5 * railW); to: point (xNext, h - 0.5 * railW);
-               stroke: palette.detail; strokeWidth: railW; cap: butt; }
+               stroke: palette.detail; strokeWidth: railW; cap: StrokeCap.butt; }
     }
 
     // ==== 4. Calibration vernier ticks (lod >= 2, !visuals): alternating 2/4 u ticks every 6 u
@@ -100,7 +100,7 @@ drawing MechaHudFace {
         let tickH: (k % 2 == 0) ? 4 * z : 2 * z;
         line { visible: free && tx <= w - 10 * z;
                from: point (tx, 0); to: point (tx, -tickH);
-               stroke: palette.detail; strokeWidth: tickW; cap: butt; }
+               stroke: palette.detail; strokeWidth: tickW; cap: StrokeCap.butt; }
     }
 
     // ==== 5. Four broken square sights floating 1 u outside the face (outer edge at 2 u)
@@ -115,16 +115,16 @@ drawing MechaHudFace {
 
     path { id: sightNW;
            data: path ().moveTo (-so, -so + armV).lineTo (-so, -so).lineTo (-so + nwH, -so);
-           fill: none; stroke: sightColor; strokeWidth: sightW; cap: square; join: miter; }
+           fill: none; stroke: sightColor; strokeWidth: sightW; cap: StrokeCap.square; join: StrokeJoin.miter; }
     path { id: sightNE;
            data: path ().moveTo (w + so - neH, -so).lineTo (w + so, -so).lineTo (w + so, -so + armV);
-           fill: none; stroke: sightColor; strokeWidth: sightW; cap: square; join: miter; }
+           fill: none; stroke: sightColor; strokeWidth: sightW; cap: StrokeCap.square; join: StrokeJoin.miter; }
     path { id: sightSW;
            data: path ().moveTo (-so, h + so - armV).lineTo (-so, h + so).lineTo (-so + swH, h + so);
-           fill: none; stroke: sightColor; strokeWidth: sightW; cap: square; join: miter; }
+           fill: none; stroke: sightColor; strokeWidth: sightW; cap: StrokeCap.square; join: StrokeJoin.miter; }
     path { id: sightSE;
            data: path ().moveTo (w + so - seH, h + so).lineTo (w + so, h + so).lineTo (w + so, h + so - armV);
-           fill: none; stroke: sightColor; strokeWidth: sightW; cap: square; join: miter; }
+           fill: none; stroke: sightColor; strokeWidth: sightW; cap: StrokeCap.square; join: StrokeJoin.miter; }
 
     // ==== 6. Selected: closes the four sights into a continuous second ring
     rect { id: selectedRing; visible: selected;
@@ -163,10 +163,10 @@ drawing MechaHudFace {
     let jawW: highContrast ? 1.5 : max (1.25, 1.5 * z);
     path { id: awaitingJawTop; visible: awaitingKey;
            data: path ().moveTo (-2 * z, jawY - jawSpan).lineTo (-so, jawY - jawGap).lineTo (2 * z, jawY - jawGap);
-           fill: none; stroke: stateColor; strokeWidth: jawW; cap: square; join: miter; }
+           fill: none; stroke: stateColor; strokeWidth: jawW; cap: StrokeCap.square; join: StrokeJoin.miter; }
     path { id: awaitingJawBottom; visible: awaitingKey;
            data: path ().moveTo (-2 * z, jawY + jawSpan).lineTo (-so, jawY + jawGap).lineTo (2 * z, jawY + jawGap);
-           fill: none; stroke: stateColor; strokeWidth: jawW; cap: square; join: miter; }
+           fill: none; stroke: stateColor; strokeWidth: jawW; cap: StrokeCap.square; join: StrokeJoin.miter; }
 
     // ==== 10. Clipped 9 x 4 u jack saddles with central bore, solid connected pin, and diamond
     //          modulation insert. Each saddle masks the innerFrame underneath so rails break cleanly.
@@ -195,7 +195,7 @@ drawing MechaHudFace {
         path { data: path ().moveTo (x - tw * 0.5, 0).lineTo (x + tw * 0.5, 0)
                             .lineTo (x + tw * 0.5, sh - clip).lineTo (x + tw * 0.5 - clip, sh)
                             .lineTo (x - tw * 0.5 + clip, sh).lineTo (x - tw * 0.5, sh - clip).close ();
-               fill: saddleFill; stroke: jCol; strokeWidth: jackStroke; strokePosition: inside; join: miter; }
+               fill: saddleFill; stroke: jCol; strokeWidth: jackStroke; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
         // Non-mod central bore / solid connected pin
         circle { visible: ! isMod && isOn; center: point (x, cy); radius: br; fill: jCol; }
         circle { visible: ! isMod && ! isOn; center: point (x, cy); radius: br;
@@ -203,7 +203,7 @@ drawing MechaHudFace {
         // Modulation diamond insert
         path { visible: isMod;
                data: path ().moveTo (x, cy - dh).lineTo (x + dh, cy).lineTo (x, cy + dh).lineTo (x - dh, cy).close ();
-               fill: isOn ? jCol : palette.face; stroke: jCol; strokeWidth: isOn ? 0 : boreStroke; strokePosition: inside; }
+               fill: isOn ? jCol : palette.face; stroke: jCol; strokeWidth: isOn ? 0 : boreStroke; strokePosition: StrokePosition.inside; }
     }
 
     repeat i in 0 .. numOutputs {
@@ -226,7 +226,7 @@ drawing MechaHudFace {
         path { data: path ().moveTo (x - tw * 0.5, h).lineTo (x + tw * 0.5, h)
                             .lineTo (x + tw * 0.5, h - sh + clip).lineTo (x + tw * 0.5 - clip, h - sh)
                             .lineTo (x - tw * 0.5 + clip, h - sh).lineTo (x - tw * 0.5, h - sh + clip).close ();
-               fill: saddleFill; stroke: jCol; strokeWidth: jackStroke; strokePosition: inside; join: miter; }
+               fill: saddleFill; stroke: jCol; strokeWidth: jackStroke; strokePosition: StrokePosition.inside; join: StrokeJoin.miter; }
         // Non-mod central bore / solid connected pin
         circle { visible: ! isMod && isOn; center: point (x, cy); radius: br; fill: jCol; }
         circle { visible: ! isMod && ! isOn; center: point (x, cy); radius: br;
@@ -234,10 +234,10 @@ drawing MechaHudFace {
         // Modulation diamond insert
         path { visible: isMod;
                data: path ().moveTo (x, cy - dh).lineTo (x + dh, cy).lineTo (x, cy + dh).lineTo (x - dh, cy).close ();
-               fill: isOn ? jCol : palette.face; stroke: jCol; strokeWidth: isOn ? 0 : boreStroke; strokePosition: inside; }
+               fill: isOn ? jCol : palette.face; stroke: jCol; strokeWidth: isOn ? 0 : boreStroke; strokePosition: StrokePosition.inside; }
     }
 
     // ==== Tool-only preview label: the app renders native DIN Condensed / fallback typography
-    text { visible: showLabel; bounds: bounds.reduced (12 * z, 0); text: label; justification: centerLeft;
+    text { visible: showLabel; bounds: bounds.reduced (12 * z, 0); text: label; justification: Justification.centerLeft;
            font: labelFont.withHeight (16 * z); fill: palette.ink; }
 }

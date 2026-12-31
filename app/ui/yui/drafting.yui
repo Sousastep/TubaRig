@@ -73,7 +73,7 @@ drawing DraftingFace {
                .moveTo (r - b, -o).lineTo (r, -o).lineTo (r, -o + b)
                .moveTo (r, d - b).lineTo (r, d).lineTo (r - b, d)
                .moveTo (-o + b, d).lineTo (-o, d).lineTo (-o, d - b);
-           fill: none; stroke: palette.selection; strokeWidth: 1.5; cap: square; }
+           fill: none; stroke: palette.selection; strokeWidth: 1.5; cap: StrokeCap.square; }
 
     // ==== Terminals, placed exactly as the canvas places its ports. A tab is 9z x 3z inside the
     //      edge, narrowed to the port pitch less one physical pixel so crowded ports never merge.
@@ -120,6 +120,6 @@ drawing DraftingFace {
     }
 
     // ==== Only for sheets rendered by yup_yui_tool: the app draws JetBrains Mono natively
-    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: centerLeft;
+    text { visible: showLabel; bounds: bounds.reduced (5 * z, 0); text: label; justification: Justification.centerLeft;
            font: labelFont.withHeight (12 * z); fill: (error && ! highContrast) ? palette.error : palette.ink; }
 }
