@@ -752,7 +752,7 @@ private:
 class SelectBlock final : public BindingBlock
 {
 public:
-    TUBARIG_BINDING_INFO ("Select", { { "index", P::index }, { "in0", P::value }, { "in1", P::value }, { "in2", P::value }, { "in3", P::value } },
+    TUBARIG_BINDING_INFO ("Select", { { "index", P::index }, { "value 0", P::value }, { "value 1", P::value }, { "value 2", P::value }, { "value 3", P::value } },
                           { { "out", P::value } }, { { "offset", SettingSpec::Kind::number, "", 0.0f } }, "the index picks one of four values", "Logic")
 
     std::string configure (const BindingSettings& s, BlockConfig& c) const override

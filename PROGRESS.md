@@ -908,4 +908,4 @@ First of two steps to make big Bindings easier to read (the human's live ones ha
 
 **Gotchas.**
 - Files and the AI tools still count ports from 0; `describe_*` replies say so (`port_numbers`).
-- Select's inlets are named "in0" to "in3" after the index that picks them, but are inlets 2 to 5: write them without a number.
+- Select's inlets are now "value 0" to "value 3", after the index that picks them (they were "in0" to "in3", but are inlets 2 to 5). Files are unaffected: wires are saved by number.
