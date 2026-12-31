@@ -524,6 +524,16 @@ Reply Studio::startTask (Task task)
     return jobResult (id);
 }
 
+/** What a render said about plugins it couldn't run (Engine::getPluginProblems). */
+static std::vector<std::string> pluginNotes (const std::string& output)
+{
+    std::vector<std::string> notes;
+    for (const auto& line : yup::StringArray::fromLines (yup::String::fromUTF8 (output.c_str())))
+        if (const auto text = line.fromFirstOccurrenceOf ("note: ", false, false); text.startsWith ("Plugin block "))
+            notes.push_back (text.toStdString());
+    return notes;
+}
+
 Reply Studio::jobResult (int id)
 {
     Task task;
@@ -614,6 +624,8 @@ Reply Studio::jobResult (int id)
         if (! o.wav.empty())
             set (x, "wav", yup::String (o.wav));
         set (x, "summary", summaryOf (doc));
+        if (const auto notes = pluginNotes (pool.status (o.poolId).output); ! notes.empty())
+            set (x, "notes", strings (notes));
         if (! reference.isVoid())
         {
             const auto c = mix::compare (doc, reference);

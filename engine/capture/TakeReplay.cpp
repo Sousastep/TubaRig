@@ -4,6 +4,7 @@
 #include "engine/bindings/BindingModel.h"
 #include "engine/capture/TakeFeed.h"
 #include "engine/capture/TakeRecorder.h"
+#include "engine/core/PluginHost.h"
 #include "engine/core/VisualSource.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/GraphActionEdit.h"
@@ -108,6 +109,20 @@ ReplayResult replayTake (const std::string& folder, const ReplayOptions& options
     }
     if (auto e = engine->getBindingError(); ! e.empty())
         warn.push_back ("the bindings don't compile: " + e);
+    const auto notePlugins = [&engine, &warn]
+    {
+        const auto note = [&warn] (const std::string& w)
+        {
+            if (std::find (warn.begin(), warn.end(), w) == warn.end())
+                warn.push_back (w);
+        };
+        for (const auto& p : engine->getPluginProblems())
+            note (p);
+        for (const auto& n : engine->getNodes())
+            if (const auto slot = n.node->getPlugin(); slot != nullptr && slot->getStatus() == PluginSlot::Status::ready)
+                note ("it runs plugins, which needn't sound exactly as they did live");
+    };
+    notePlugins();
     const auto& start = *take->control.callbacks.front().start;
     engine->setClockState (start.clock);
     TakeFeeder feeder (take);
@@ -182,6 +197,7 @@ ReplayResult replayTake (const std::string& folder, const ReplayOptions& options
                 ++result.graphMissing;
             }
             pending.erase (pending.begin(), pending.upper_bound (seq));
+            notePlugins();
         }
 
         // The callback, as recorded
@@ -256,6 +272,8 @@ ReplayResult replayTake (const std::string& folder, const ReplayOptions& options
             pending[seq] = RigDescription::fromModel (model);
         }
         ++result.callbacks;
+        if (auto* host = PluginHost::current())
+            host->idle();
     }
     result.samples = take->samples;
     result.blocks = blockMeter.take();

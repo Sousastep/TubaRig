@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // What the Plugin block needs from a plugin host. The engine knows nothing of AU or VST3: the Mac
-// app sets a host (app/plugins/PluginManager); without one (the Pi player, tubarig-render, tests)
-// a Plugin block passes its input through.
+// app sets a host (app/plugins/PluginManager) and so does tubarig-render there
+// (cli/OfflinePlugins); without one (the Pi, the RTSan build, tests) a Plugin block passes its
+// input through.
 #pragma once
 
 #include "engine/core/PluginControls.h"
@@ -108,7 +109,7 @@ private:
 using PluginSlotPtr = std::shared_ptr<PluginSlot>;
 
 /** Loads plugins. The calls below come from any thread but the audio thread and return at once;
-    the work is done on the main thread. */
+    the work is done on the main thread (but see isOffline). */
 class PluginHost
 {
 public:
@@ -121,6 +122,14 @@ public:
     virtual void controlsChanged (const PluginSlotPtr& slot) = 0;
     /** A slot is gone: destroy its plugin on the main thread. */
     virtual void dispose (std::unique_ptr<PluginInstance> plugin) = 0;
+
+    // ==== Offline renders
+    /** The calls above, made on the main thread, are done when they return: a plugin runs from the
+        first sample. */
+    virtual bool isOffline() const noexcept { return false; }
+    /** A render calls this between callbacks: plugins do work of their own on the main thread. True if
+        a plugin came late with a latency: compile the rig again. */
+    virtual bool idle() { return false; }
 
     /** nullptr: no plugins here. Set before any engine runs, cleared after the last is gone. */
     static PluginHost* current() noexcept;

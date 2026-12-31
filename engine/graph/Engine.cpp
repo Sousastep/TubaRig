@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Engine.h"
 
+#include "engine/core/PluginHost.h"
+
 #include <yup_audio_basics/yup_audio_basics.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <string_view>
 
 namespace tubarig
 {
@@ -652,6 +655,21 @@ std::vector<Engine::NodeView> Engine::getNodes() const
 {
     const std::lock_guard<std::mutex> guard (compileLock);
     return nodeViews;
+}
+
+std::vector<std::string> Engine::getPluginProblems() const
+{
+    std::vector<std::string> problems;
+    for (const auto& n : getNodes())
+    {
+        if (std::string_view (n.node->getInfo().type) != "Plugin" || ! n.node->isFileMissing (0))
+            continue;
+        const auto slot = n.node->getPlugin();
+        const auto ref = PluginRef::parse (slot != nullptr ? slot->ref : std::string());
+        const auto why = n.node->fileWarning (0);
+        problems.push_back ("Plugin block " + n.id + (ref ? " (" + ref->name + ")" : std::string()) + " passes its input through: " + (why.empty() ? "no plugins run here" : why));
+    }
+    return problems;
 }
 
 std::vector<RigCompiler::State::CompiledCord> Engine::getCords() const

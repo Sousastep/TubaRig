@@ -64,13 +64,18 @@ public:
 
     void load (const PluginSlotPtr& s) override
     {
-        const std::lock_guard<std::mutex> guard (lock);
-        slots.push_back (s);
-        ++loads;
+        {
+            const std::lock_guard<std::mutex> guard (lock);
+            slots.push_back (s);
+            ++loads;
+        }
+        if (offline)
+            ready (-1.0f, 100);
     }
     void restart (const PluginSlotPtr&) override { ++restarts; }
     void controlsChanged (const PluginSlotPtr&) override { ++controlChanges; }
     void dispose (std::unique_ptr<PluginInstance>) override { ++disposed; }
+    bool isOffline() const noexcept override { return offline; }
 
     PluginSlotPtr last()
     {
@@ -89,6 +94,7 @@ public:
         slot->publish (std::move (plugin));
     }
 
+    bool offline = false;  // loads at once, as tubarig-render does
     std::atomic<int> loads { 0 }, restarts { 0 }, controlChanges { 0 }, disposed { 0 };
 
 private:
@@ -210,6 +216,37 @@ TEST (Plugin, FadesInWhenLoaded)
     EXPECT_NEAR (peak (y, 1000), 0.2f, 0.004f);
     for (std::size_t i = 1; i < y.size(); ++i)
         ASSERT_LT (std::abs (y[i] - y[i - 1]), 0.006f) << i;  // no step
+}
+
+TEST (Plugin, OfflineItPlaysFromTheFirstSample)
+{
+    FakeHost host;
+    host.offline = true;
+    Engine e;
+    e.prepare (48000.0, block);
+    ASSERT_EQ (e.setRigNow (rig (doubler, true)), "");
+    ASSERT_EQ (e.restartFresh (false), "");
+    std::size_t t = 0;
+    EXPECT_LT (peak (play (e, 100, t), 100 * block), 1.0e-5f);  // no dry sound first, and the direct path waits
+    EXPECT_TRUE (e.getPluginProblems().empty());
+}
+
+TEST (Plugin, ProblemsAreNamed)
+{
+    Engine e;
+    e.prepare (48000.0, block);
+    ASSERT_EQ (e.setRigNow (rig (doubler)), "");
+    ASSERT_EQ (e.getPluginProblems().size(), 1u);
+    EXPECT_EQ (e.getPluginProblems()[0], "Plugin block p passes its input through: no plugins run here");
+    ASSERT_EQ (e.setRigNow (rig ("")), "");
+    EXPECT_TRUE (e.getPluginProblems().empty());  // none chosen
+    FakeHost host;
+    Engine f;
+    f.prepare (48000.0, block);
+    ASSERT_EQ (f.setRigNow (rig (doubler)), "");
+    host.last()->fail ("Gone");
+    ASSERT_EQ (f.getPluginProblems().size(), 1u);
+    EXPECT_EQ (f.getPluginProblems()[0], "Plugin block p (Doubler) passes its input through: Gone");
 }
 
 TEST (Plugin, BadSamplesStayOut)

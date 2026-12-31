@@ -2,6 +2,7 @@
 #include "RenderRig.h"
 
 #include "engine/bindings/BindingModel.h"
+#include "engine/core/PluginHost.h"
 #include "engine/graph/RigModel.h"
 
 #include <yup_audio_formats/yup_audio_formats.h>
@@ -84,6 +85,8 @@ RenderResult renderRig (const RenderSettings& settings)
         for (const auto& target : engine.getUnresolvedTargets())
             std::fprintf (stderr, "tubarig-render: unresolved binding target %s\n", target.c_str());
     }
+    for (const auto& problem : engine.getPluginProblems())
+        std::fprintf (stderr, "tubarig-render: %s\n", problem.c_str());
     engine.setBpm (settings.bpm);  // fixed tempo for the render; applied at the first block
 
     std::vector<const float*> inPtrs (static_cast<std::size_t> (inChannels));
@@ -111,6 +114,8 @@ RenderResult renderRig (const RenderSettings& settings)
             result.notes.push_back ({ pendingAt, engine.getAnalysis().pitchHz });
             pendingAt = -1.0;
         }
+        if (auto* host = tubarig::PluginHost::current())
+            host->idle();
     }
     return result;
 }

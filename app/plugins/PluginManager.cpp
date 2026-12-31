@@ -18,203 +18,8 @@ namespace tubarig
 
 namespace
 {
-/** What a plugin asks about the tempo and the transport. */
-class PlayHead final : public yup::AudioPlayHead
-{
-public:
-    void set (const TempoContext& tempo, double sampleRate, std::int64_t position) noexcept
-    {
-        info.setBpm (tempo.bpm);
-        info.setTimeSignature (TimeSignature { static_cast<int> (tempo.beatsPerBar), 4 });
-        info.setPpqPosition (tempo.beatAtBlockStart);
-        info.setPpqPositionOfLastBarStart (std::floor (tempo.beatAtBlockStart / tempo.beatsPerBar) * tempo.beatsPerBar);
-        info.setIsPlaying (tempo.playing);
-        info.setTimeInSamples (position);
-        info.setTimeInSeconds (static_cast<double> (position) / sampleRate);
-    }
-
-    std::optional<PositionInfo> getPosition() const override { return info; }
-
-private:
-    PositionInfo info;
-};
-
-std::string toBase64 (const yup::MemoryBlock& data)
-{
-    return data.isEmpty() ? std::string() : yup::Base64::toBase64 (data.getData(), data.getSize()).toStdString();
-}
-
-yup::MemoryBlock fromBase64 (const std::string& text)
-{
-    yup::MemoryOutputStream out;
-    yup::Base64::convertFromBase64 (out, yup::String (text));
-    return out.getMemoryBlock();
-}
-
-std::string formatOf (yup::AudioPluginFormatType type) { return type == yup::AudioPluginFormatType::audioUnit ? "au" : "vst3"; }
-
-PluginRef refOf (const yup::AudioPluginDescription& d)
-{
-    return { formatOf (d.formatType), d.identifier.toStdString(), d.vendor.toStdString(), d.name.toStdString(), d.fileOrBundlePath.toStdString() };
-}
+using Hosted = HostedPlugin;
 } // namespace
-
-//==============================================================================
-/** A plugin that runs. */
-class PluginManager::Hosted final : public PluginInstance
-{
-public:
-    Hosted (std::unique_ptr<yup::AudioPluginInstance> p, double rate, int maxBlock)
-        : plugin (std::move (p))
-        , sampleRate (rate)
-        , block (maxBlock)
-    {
-        // As many channels as it uses; those after the first two stay silent (a sidechain)
-        const auto& d = plugin->getDescription();
-        const auto& layout = plugin->getBusLayout();
-        channels = std::clamp (std::max ({ 2, d.numInputChannels, d.numOutputChannels, layout.getNumAudioInputChannels(), layout.getNumAudioOutputChannels() }), 2, maxChannels);
-        outputs = std::max (d.numOutputChannels, layout.getNumAudioOutputChannels());
-        spare.assign (static_cast<std::size_t> (std::max (0, channels - 2) * block), 0.0f);
-        midi.ensureSize (2048);
-        params.reserve (plugincontrols::count);
-        for (const auto& param : plugin->getParameters())
-            parameterList.push_back (param);
-        prepare();
-    }
-
-    void prepare() { plugin->prepareToPlay (yup::AudioSpec (static_cast<float> (sampleRate), block)); }
-
-    void process (float* const* stereo, int n, const TempoContext& tempo, const PluginControlValues& controls) noexcept override
-    {
-        float* all[maxChannels] = { stereo[0], stereo[1] };
-        for (int ch = 2; ch < channels; ++ch)
-        {
-            all[ch] = spare.data() + static_cast<std::ptrdiff_t> ((ch - 2) * block);
-            std::fill_n (all[ch], n, 0.0f);
-        }
-        yup::AudioBuffer<float> buffer (all, channels, n);
-        midi.clear();
-        params.clear();
-        for (int k = 0; k < plugincontrols::count; ++k)
-        {
-            // A control's value goes to the plugin when it changes, or when the plugin has lost it
-            auto& c = links[k];
-            const int index = c.index.load (std::memory_order_acquire);
-            if ((controls.used & (1u << k)) == 0 || index < 0)
-                continue;
-            const float v = controls.value[k];
-            c.wanted.store (v, std::memory_order_relaxed);
-            if (! c.lost.exchange (false, std::memory_order_acq_rel) && c.sent.load (std::memory_order_relaxed) == v)
-                continue;
-            c.sent.store (v, std::memory_order_relaxed);
-            parameterList[static_cast<std::size_t> (index)]->setNormalizedValue (v);
-            params.addChange (index, v, 0);
-        }
-        playHead.set (tempo, sampleRate, position);
-        position += n;
-        yup::AudioProcessContext<float> context { buffer, midi, params, &playHead, {}, {}, nullptr };
-        plugin->processBlock (context);
-        if (outputs == 1)
-            std::copy_n (stereo[0], n, stereo[1]);
-    }
-
-    int latency() { return plugin->getLatencySamples(); }
-
-    std::string readSettings() const
-    {
-        yup::MemoryBlock data;
-        return plugin->saveStateIntoMemory (data).wasOk() ? toBase64 (data) : std::string();
-    }
-
-    void loadSettings (const std::string& settings)
-    {
-        const auto data = fromBase64 (settings.empty() ? defaults : settings);
-        if (! data.isEmpty())
-            plugin->loadStateFromMemory (data);
-        for (auto& c : links)
-            c.lost.store (true, std::memory_order_release);  // the rig's values win
-    }
-
-    /** Main thread: finds the controls' parameters. Returns the slots that have one. A new one gets the
-        block's value; but one just picked by moving it (`picked`: its value then) isn't sent back there. */
-    unsigned link (const std::vector<PluginControl>& controls)
-    {
-        unsigned found = 0;
-        for (int k = 0; k < plugincontrols::count; ++k)
-        {
-            int index = -1;
-            for (const auto& c : controls)
-                for (std::size_t i = 0; c.slot == k && index < 0 && i < parameterList.size(); ++i)
-                    if (parameterList[i]->getID() == yup::String (c.id))
-                        index = static_cast<int> (i);
-            if (index != links[k].index.load (std::memory_order_relaxed))
-            {
-                auto& c = links[k];
-                const auto pick = index >= 0 ? picked.find (static_cast<std::size_t> (index)) : picked.end();
-                const bool handPicked = pick != picked.end();
-                if (handPicked)
-                {
-                    c.sent.store (pick->second, std::memory_order_relaxed);
-                    c.seen = pick->second;
-                    c.seenAt = yup::Time::getMillisecondCounterHiRes() + 150.0;  // the new plan lands first
-                    picked.erase (pick);
-                }
-                c.lost.store (! handPicked, std::memory_order_release);
-                c.index.store (index, std::memory_order_release);
-            }
-            if (index >= 0)
-                found |= 1u << k;
-        }
-        return found;
-    }
-
-    /** The control slot that moves parameter `index`, or -1. */
-    int slotOf (std::size_t index) const
-    {
-        for (int k = 0; k < plugincontrols::count; ++k)
-            if (links[k].index.load (std::memory_order_relaxed) == static_cast<int> (index))
-                return k;
-        return -1;
-    }
-
-    /** One control's parameter, as the audio thread and the main thread see it. */
-    struct Link
-    {
-        std::atomic<int> index { -1 };
-        std::atomic<float> sent { -1.0f }, wanted { -1.0f };  // the last value given to the plugin; the block's now
-        std::atomic<bool> lost { true };                      // give it again
-        // Main thread
-        float seen = -1.0f;
-        double seenAt = 0.0;
-    };
-    Link links[plugincontrols::count];
-    std::map<std::size_t, float> picked;  // by parameter
-
-    /** Changes when a parameter moves that isn't a control (those are saved with the block). */
-    std::vector<float> paramValues() const
-    {
-        std::vector<float> values;
-        for (std::size_t i = 0; i < parameterList.size(); ++i)
-            values.push_back (parameterList[i]->isReadOnly() || slotOf (i) >= 0 ? 0.0f : parameterList[i]->getNormalizedValue());
-        return values;
-    }
-
-    const std::vector<yup::AudioParameter::Ptr>& parameters() const noexcept { return parameterList; }
-
-    static constexpr int maxChannels = 16;
-    std::unique_ptr<yup::AudioPluginInstance> plugin;
-    std::string defaults;  // its settings as it came
-
-private:
-    std::vector<yup::AudioParameter::Ptr> parameterList;
-    double sampleRate;
-    int block, channels = 2, outputs = 2;
-    std::vector<float> spare;
-    yup::MidiBuffer midi;
-    yup::ParameterChangeBuffer params;
-    PlayHead playHead;
-    std::int64_t position = 0;
-};
 
 //==============================================================================
 /** A plugin's own window, or its parameters if it has none. Keeps the plugin alive. */
@@ -444,55 +249,15 @@ void PluginManager::runJobs()
     busy = false;
 }
 
-yup::ResultValue<yup::AudioPluginDescription> PluginManager::describe (const PluginRef& ref)
-{
-    auto& format = ref.format == "au" ? static_cast<yup::AudioPluginFormat&> (audioUnits) : static_cast<yup::AudioPluginFormat&> (vst3);
-    yup::StringArray paths { yup::String (ref.path) };
-    for (const auto& e : plugins)  // it moved
-        if (e.ref.format == ref.format && e.ref.identifier == ref.identifier)
-            paths.addIfNotAlreadyThere (yup::String (e.ref.path));
-    for (const auto& path : paths)
-    {
-        const yup::File file { yup::File::isAbsolutePath (path) ? path : yup::String() };
-        if (ref.format != "au" && ! file.exists())
-            continue;
-        auto found = format.scanFile (file);
-        if (found.failed())
-            continue;
-        for (const auto& d : found.getReference())
-            if (d.identifier == yup::String (ref.identifier))
-                return yup::makeResultValueOk (yup::AudioPluginDescription (d));
-    }
-    return yup::makeResultValueFail ("It isn't installed on this Mac");
-}
-
 void PluginManager::loadNow (const PluginSlotPtr& slot)
 {
-    const auto ref = PluginRef::parse (slot->ref);
-    if (! ref || (ref->format != "au" && ref->format != "vst3"))
-        return slot->fail ("Not an AU or VST3 plugin");
-    auto description = describe (*ref);
-    if (description.failed())
-        return slot->fail (description.getErrorMessage().toStdString());
-
-    yup::AudioPluginHostContext context;
-    context.sampleRate = static_cast<float> (slot->sampleRate);
-    context.maxBlockSize = slot->maxBlock;
-    context.hostName = "TubaRig";
-    context.hostVendor = "SousaStep";
-    context.hostVersion = TUBARIG_VERSION;
-    auto& format = ref->format == "au" ? static_cast<yup::AudioPluginFormat&> (audioUnits) : static_cast<yup::AudioPluginFormat&> (vst3);
-    auto loaded = format.loadPlugin (description.getReference(), context);
-    if (loaded.failed())
-        return slot->fail (("It didn't open: " + loaded.getErrorMessage()).toStdString());
-
-    auto hosted = std::make_unique<Hosted> (std::move (loaded).getValue(), slot->sampleRate, slot->maxBlock);
-    hosted->defaults = hosted->readSettings();
-    if (const auto settings = slot->getState(); ! settings.empty())
-        hosted->loadSettings (settings);
-    slot->setLatency (hosted->latency());
-    slot->enableControls (hosted->link (slot->getControls()));
-    slot->publish (std::move (hosted));
+    yup::StringArray paths;
+    if (const auto ref = PluginRef::parse (slot->ref))
+        for (const auto& e : plugins)  // it moved
+            if (e.ref.format == ref->format && e.ref.identifier == ref->identifier)
+                paths.add (yup::String (e.ref.path));
+    if (! formats.open (*slot, paths))
+        return;
     ++revision;
     if (slot->getLatency() != 0 && engine != nullptr)
         engine->recompile();  // the paths beside it wait for it
@@ -809,7 +574,7 @@ void PluginManager::scan (bool again)
             manager->plugins.clear();
             for (const auto& d : result.discovered)
                 if (d.isEffect && ! d.isInstrument && ! d.isV3)
-                    manager->plugins.push_back ({ refOf (d), d.category.toStdString() });
+                    manager->plugins.push_back ({ PluginFormats::refOf (d), d.category.toStdString() });
             pluginlist::sort (manager->plugins);
             manager->failed.clear();
             for (const auto* paths : { &result.failedPaths, &result.blacklistedPaths })

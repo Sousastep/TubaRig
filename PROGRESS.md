@@ -961,7 +961,7 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 **Built.**
 - One block, **Plugin** (Utility): stereo, runs an AUv2 or VST3 effect installed on this Mac. The Inspector has the list under its rows: type any words of a name, maker, kind or format ("arturia tape vst3"), All / AU / VST3, Return or a double-click to choose. "Open window" (or a click on the plugin's name) shows its own window, or plain sliders if it has none; it stays in front of the main window.
 - Its settings are saved with the rig (`plugin_state` on the node) as they change; choosing another plugin is one undo step, settings and all. Its latency is compensated, tempo and transport are passed on. A plugin that isn't there or fails lets the sound through and is shown in red.
-- The engine knows only `engine/core/PluginHost.h`; the host is `app/plugins/PluginManager`, in the app alone. Without one (the Pi player, tubarig-render) the block passes its input through. Exports for the player leave plugins out and don't call them missing.
+- The engine knows only `engine/core/PluginHost.h`; the host is `app/plugins/PluginManager`, in the app alone (since "Offline tools run plugins", tubarig-render on the Mac has one too). Without one (the Pi player) the block passes its input through. Exports for the player leave plugins out and don't call them missing.
 - Plugins are found by a second copy of the app (`app/plugins/ScanWorker`), so a crashing one can't take the rig down while scanning; the list is kept in `plugins.db`.
 
 **Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `tests/PluginTests.cpp` (a stand-in host). By hand in a scratch copy playing the metronome into VB-Cable: 159 effects found in a few seconds; AUDelay, Pro-Q 3, The Drop and Delay TAPE-201 (VST3) load and show their windows; Pro-Q's band survives a restart and an undo; power off and on, deleting a block with its window open and quitting with one open. Not tried: a tuba through it, a plugin with latency (only the stand-in), presets, Rec and replay, the slider window, `just run-release`. The player was not built on the Pi.
@@ -970,7 +970,7 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 
 **Gotchas.**
 - The Pi needs this build (`just push-pi`, `just build-linux`) before it gets a rig with a Plugin: an older player doesn't know the block and skips it, which breaks the chain.
-- tubarig-render hears no plugins: candidates, `measure_blocks` and offline replay of such a rig differ from the live sound. In-app replay runs them, but a plugin needn't repeat itself exactly.
+- In-app replay runs plugins, but a plugin needn't repeat itself exactly.
 - No instruments, sidechain, MIDI or AUv3.
 - A plugin that crashes while it runs takes TubaRig with it (YUP can run them in another process; not used).
 - Settings are read when a parameter has moved and settled, when the window closes, and before saves while it is open. A change that moves no parameter counts only at the last two.
@@ -997,3 +997,22 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 - `control*` params aren't in `blockCatalog()`: ask `edits::paramsOf` for a block's params as it stands.
 - A Target on a control that was taken out turns red, and never falls back to another Plugin's. Its slot isn't given to a new control while the Target is there.
 - A new `PluginHost` must answer `controlsChanged` with `enableControls`, or the controls rest.
+
+## Offline tools run plugins — 2026-12-31
+
+**Built.**
+- `tubarig-render` on the Mac runs the rig's AU and VST3 plugins, with their settings and controls: plain renders, `--take`, `--blocks`, `--analyse`, `--bench`, and so the AI's candidates and `measure_blocks`. `cli/OfflinePlugins` opens them on the spot, so they play from the first sample and their latency is compensated from the start. A rig without plugins sets nothing up.
+- What it shares with the app is in `hosting/HostedPlugin` (finding, opening and running a plugin), moved out of `PluginManager`.
+- A plugin that can't run is named: on stderr, in a take's notes, and as `notes` of a render or measurement for the AI (`Engine::getPluginProblems`).
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `ControlStudio.RendersHearPlugins` (Apple's AUDelay through measure_blocks), `Plugin.OfflineItPlaysFromTheFirstSample`, `Plugin.ProblemsAreNamed`. By hand: all 33 VST3 effects on this Mac opened, rendered and exited cleanly in 0.3 to 2 s; beside a dry path, Pro-MB's 960 samples of latency line up. The app still loads a rig's plugins after the move. Not tried: a take played with plugins, the AI in the running app, a third-party AU.
+
+**Try.** Record a take with a plugin in the rig, then ask the AI to measure its blocks, or for candidates with other settings of its Configure controls.
+
+**Gotchas.**
+- Plugins are told it is an offline render (but for `--bench`): some then use a better quality than live, and may report another latency.
+- A replay of a rig with plugins has a note and isn't expected to null.
+- No plugins in the RTSan build or on Linux: those renders pass the sound through and say so.
+- Plugins want the event loop: a new offline render loop must call `PluginHost::current()->idle()` between callbacks.
+- With plugins used, `tubarig-render` leaves by `_Exit` (some crash on the way out): write and close every file before `run()` returns.
+- A plugin whose latency changes during a render isn't compensated anew.

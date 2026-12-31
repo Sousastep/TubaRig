@@ -139,6 +139,11 @@ endfunction()
 file (GLOB_RECURSE shared_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/shared/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/shared/*.h")
 
+# ==== Running AU and VST3 plugins (the Plugin block): the app, and tubarig-render on the Mac. Not under
+# RTSan: plugins allocate as they please
+file (GLOB_RECURSE hosting_sources CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/hosting/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/hosting/*.h")
+
 # ==== App
 if (TUBARIG_BUILD_APP)
     yup_standalone_app (
@@ -163,13 +168,10 @@ if (TUBARIG_BUILD_APP)
             yup::yup_gui_markup     # YUI biome drawings (PLAN_BIOMES §5): the app only, never engine/shared/CLI/tests
             yup::yup_audio_gui
             yup::yup_audio_processors
-            yup::yup_audio_plugin_host  # the Plugin block (app/plugins): the app only
+            yup::yup_audio_plugin_host  # the Plugin block (hosting, app/plugins)
         DEFINITIONS
             YUP_AUDIO_PLUGIN_HOST_ENABLE_VST3=1
             YUP_AUDIO_PLUGIN_HOST_ENABLE_AU=1)
-    if (TARGET validator)  # the VST3 SDK's own tool: not needed
-        set_target_properties (validator PROPERTIES EXCLUDE_FROM_ALL ON)
-    endif()
     file (GLOB_RECURSE app_sources CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_LIST_DIR}/app/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/app/*.h")
     if (APPLE)
@@ -177,7 +179,7 @@ if (TUBARIG_BUILD_APP)
             "${CMAKE_CURRENT_LIST_DIR}/app/*.mm")
         list (APPEND app_sources ${app_objc_sources})
     endif()
-    tubarig_add_sources (TubaRig ${app_sources} ${shared_sources})
+    tubarig_add_sources (TubaRig ${app_sources} ${shared_sources} ${hosting_sources})
     if (APPLE AND app_objc_sources)
         set_source_files_properties (${app_objc_sources} TARGET_DIRECTORY TubaRig
             PROPERTIES COMPILE_OPTIONS "${strict_warnings};-fobjc-arc")
@@ -227,6 +229,12 @@ if (TUBARIG_BUILD_APP)
 endif()
 
 # ==== CLI: offline render, used by the swap test
+set (render_modules "")
+set (render_definitions "")
+if (APPLE AND NOT TUBARIG_RTSAN)
+    set (render_modules yup::yup_events yup::yup_audio_processors yup::yup_audio_plugin_host)
+    set (render_definitions TUBARIG_HOSTS_PLUGINS=1 YUP_AUDIO_PLUGIN_HOST_ENABLE_VST3=1 YUP_AUDIO_PLUGIN_HOST_ENABLE_AU=1)
+endif()
 yup_standalone_app (
     TARGET_NAME tubarig-render
     TARGET_VERSION ${tubarig_version}
@@ -234,10 +242,19 @@ yup_standalone_app (
     TARGET_APP_NAMESPACE "quest.sousastep"
     TARGET_CONSOLE ON
     MODULES
-        ${engine_modules})
+        ${engine_modules}
+        ${render_modules}
+    DEFINITIONS
+        ${render_definitions})
 file (GLOB_RECURSE cli_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/cli/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/cli/*.h")
+if (render_modules)
+    list (APPEND cli_sources ${hosting_sources})
+endif()
 tubarig_add_sources (tubarig-render ${cli_sources})
+if (TARGET validator)  # the VST3 SDK's own tool: not needed
+    set_target_properties (validator PROPERTIES EXCLUDE_FROM_ALL ON)
+endif()
 
 # ==== Headless player (PLAN_PI 13c): a rig on a Raspberry Pi, no screen
 if (TUBARIG_BUILD_PLAYER)
@@ -296,6 +313,9 @@ tubarig_add_sources (tubarig-tests ${test_sources})
 target_link_libraries (tubarig-tests PRIVATE GTest::gtest_main)
 # Control.RenderCandidates* run tubarig-render as a child process
 add_dependencies (tubarig-tests tubarig-render)
+if (render_modules)
+    target_compile_definitions (tubarig-tests PRIVATE TUBARIG_RENDER_HOSTS_PLUGINS=1)
+endif()
 target_compile_definitions (tubarig-tests PRIVATE
     TUBARIG_FIXTURES_DIR="${CMAKE_CURRENT_LIST_DIR}/tests/fixtures"
     TUBARIG_FACTORY_DIR="${CMAKE_CURRENT_LIST_DIR}/presets/factory")

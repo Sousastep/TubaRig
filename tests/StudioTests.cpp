@@ -671,3 +671,52 @@ TEST (ControlStudio, MeasureBlocksFollowsGainThroughTheRig)
     const auto beyond = waitJob (studio, live, c, call (c, live, "measure_blocks", args ({ { "take", "10-00-00" }, { "from_s", 60.0 } })));
     EXPECT_EQ (beyond["failed"].size(), 1) << toJsonLine (beyond);
 }
+
+// The renders' own process runs the rig's plugins (cli/OfflinePlugins), here one every Mac has; one it
+// can't run is named in the reply
+TEST (ControlStudio, RendersHearPlugins)
+{
+    TempDir tmp;
+    auto paths = pathsIn (tmp);
+    ASSERT_TRUE (yup::File (yup::String (paths.renderer)).existsAsFile()) << paths.renderer;
+    Studio studio (paths, 2);
+    LiveContext live (&studio);
+    Controller c;
+    const auto id = edits::addBlock (live.rig(), "Plugin", {}, 0, 20);
+    ASSERT_TRUE (edits::insertOnCord (live.rig(), id, 0));
+    edits::setFile (live.rig(), id, "plugin", "plugin:au|aufx/dely/appl|Apple|AUDelay|");
+    PluginControl mix;
+    mix.id = "0";
+    mix.name = "Dry/Wet Mix";
+    ASSERT_TRUE (edits::addPluginControl (live.rig(), id, mix, 1.0f));  // only the echoes, 1 s late
+    recordTake (live, paths.takes.getChildFile ("2026-12-31 10-00-00"), 2.0, 220.0);  // no plugins in this process: dry
+
+    const auto level = [&id] (const yup::var& r)
+    {
+        for (const auto& b : *r["blocks"].getArray())
+            if (b["id"].toString() == yup::String (id))
+                return b["out"]["peak_db"].isVoid() ? -200.0 : static_cast<double> (b["out"]["peak_db"]);  // nothing: silent
+        return 1000.0;
+    };
+    const auto before = waitJob (studio, live, c, call (c, live, "measure_blocks", args ({ { "take", "10-00-00" }, { "to_s", 0.9 } })));
+    const auto after = waitJob (studio, live, c, call (c, live, "measure_blocks", args ({ { "take", "10-00-00" }, { "from_s", 1.0 } })));
+    ASSERT_NE (before["blocks"].getArray(), nullptr) << toJsonLine (before);
+    ASSERT_NE (after["blocks"].getArray(), nullptr) << toJsonLine (after);
+    EXPECT_GT (level (after), -20.0);
+    ASSERT_EQ (before["notes"].size(), 1) << toJsonLine (before);
+#if TUBARIG_RENDER_HOSTS_PLUGINS
+    EXPECT_LT (level (before), -60.0) << "the echoes only, from the first sample";
+    EXPECT_TRUE (before["notes"][0].toString().startsWith ("it runs plugins"));
+#else
+    EXPECT_GT (level (before), -20.0) << toJsonLine (before);
+    EXPECT_TRUE (before["notes"][0].toString().endsWith ("no plugins run here")) << toJsonLine (before);
+#endif
+
+    // A plugin that isn't installed
+    edits::setFile (live.rig(), id, "plugin", "plugin:au|aufx/none/none|Nobody|Nothing|");
+    ASSERT_TRUE (call (c, live, "create_candidate", args ({ { "name", "gone" } })).ok);
+    const auto r = waitJob (studio, live, c, call (c, live, "render_candidates", args ({ { "candidates", yup::Array<yup::var> { "gone" } }, { "takes", yup::Array<yup::var> { "10-00-00" } } })));
+    ASSERT_EQ (r["renders"].size(), 1) << toJsonLine (r);
+    ASSERT_EQ (r["renders"][0]["notes"].size(), 1) << toJsonLine (r);
+    EXPECT_TRUE (r["renders"][0]["notes"][0].toString().startsWith ("Plugin block " + yup::String (id)));
+}

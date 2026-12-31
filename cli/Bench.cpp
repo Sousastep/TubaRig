@@ -2,6 +2,7 @@
 #include "Bench.h"
 
 #include "engine/bindings/BindingModel.h"
+#include "engine/core/PluginHost.h"
 #include "engine/capture/TakeFeed.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/GraphActionEdit.h"
@@ -177,6 +178,8 @@ int runBench (const BenchSettings& settings)
         return fail ("the bindings don't compile: " + e);
     if (const auto w = engine->getLastWarnings(); ! w.empty())
         std::fprintf (stderr, "tubarig-render --bench: %s", w.c_str());
+    for (const auto& problem : engine->getPluginProblems())
+        std::fprintf (stderr, "tubarig-render --bench: %s\n", problem.c_str());
 
     std::vector<std::vector<float>> outs (8, std::vector<float> (block));
     std::vector<float*> outPointers;
@@ -361,6 +364,8 @@ int runBench (const BenchSettings& settings)
                 repeatable = std::min (repeatable, k);
                 engine->setRig (tubarig::RigDescription::fromModel (*model));
             }
+            if (auto* host = tubarig::PluginHost::current(); host != nullptr && host->idle())
+                engine->recompile();
             if (changed || (graphActions > 0 && k % 256 == 0))
                 readNodes();
         }

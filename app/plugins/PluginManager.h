@@ -3,6 +3,7 @@
 
 #include "engine/core/PluginHost.h"
 #include "engine/core/PluginList.h"
+#include "hosting/HostedPlugin.h"
 #include "shared/RigSession.h"
 
 #include <yup_audio_plugin_host/yup_audio_plugin_host.h>
@@ -82,7 +83,6 @@ public:
     void dispose (std::unique_ptr<PluginInstance> plugin) override;
 
 private:
-    class Hosted;
     class Window;
     struct Job
     {
@@ -100,11 +100,9 @@ private:
     void followControls (const std::map<std::string, PluginSlotPtr>& slots, double now);
     void addMovedControls();
     void applySettings (const std::map<std::string, PluginSlotPtr>& slots);
-    yup::ResultValue<yup::AudioPluginDescription> describe (const PluginRef& ref);
 
     std::shared_ptr<PluginManager*> alive;  // for calls that arrive after this is gone
-    yup::VST3Format vst3;
-    yup::AUFormat audioUnits;
+    PluginFormats formats;
 
     std::mutex lock;  // jobs, disposed
     std::vector<Job> jobs;

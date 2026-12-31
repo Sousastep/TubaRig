@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // tubarig-render: renders a Rig (.tubarig.json) over a WAV, offline, through the same
-// Engine the app runs live. Prints each block's meters.
+// Engine the app runs live. Prints each block's meters. The rig's plugins play too, on the Mac
+// (OfflinePlugins.h).
 //
 //   tubarig-render --rig RIG.tubarig.json --in IN.wav --out OUT.wav [--block 64] [--tail 2] [--bpm 120]
 //                  [--bindings B.tubabind.json]   (ticked every block; no gamepad: an idle pad)
@@ -27,6 +28,7 @@
 #include "Analyse.h"
 #include "Bench.h"
 #include "DriftTest.h"
+#include "OfflinePlugins.h"
 #include "RenderRig.h"
 #include "ReplayTest.h"
 #include "engine/capture/TakeReplay.h"
@@ -240,9 +242,8 @@ int exportPlayer (const char* parent, const char* rigPath, const char* bindingsP
         std::printf ("  missing: %s\n", m.c_str());
     return report.missing.empty() ? 0 : 3;
 }
-} // namespace
 
-int main (int argc, char* argv[])
+int run (int argc, char* argv[])
 {
     if (hasFlag (argc, argv, "--version"))
     {
@@ -400,4 +401,18 @@ int main (int argc, char* argv[])
         return analyseAndWrite (std::move (input), analysePath, argValue (argc, argv, "--overlay", ""));
     }
     return 0;
+}
+} // namespace
+
+int main (int argc, char* argv[])
+{
+    const OfflinePlugins plugins (! hasFlag (argc, argv, "--bench"));
+    const int code = run (argc, argv);
+    if (plugins.used())
+    {
+        // Everything is written. Some plugins crash while a program that hosted them exits
+        std::fflush (nullptr);
+        std::_Exit (code);
+    }
+    return code;
 }

@@ -29,7 +29,6 @@ void PluginBlock::prepare (double sampleRate, int maxBlockSize)
 {
     wet.allocate (2, maxBlockSize);
     mix.prepare (sampleRate, 30.0f);
-    mix.reset (0.0f);
 
     auto* host = PluginHost::current();
     const auto ref = filePath (fileSlot);
@@ -51,6 +50,8 @@ void PluginBlock::prepare (double sampleRate, int maxBlockSize)
         slot->setControls (controls);
         host->load (slot);
     }
+    // Live, the plugin comes later and fades in
+    mix.reset (slot != nullptr && host->isOffline() && slot->getStatus() == PluginSlot::Status::ready ? 1.0f : 0.0f);
 }
 
 void PluginBlock::process (AudioPorts& audio, ControlPorts& control, int n) noexcept
