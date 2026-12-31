@@ -869,3 +869,20 @@ First of two steps to make big Bindings easier to read (the human's live ones ha
 
 **Gotchas.**
 - GateState's `open` and `closed` are both off while the gate moves: wire both (`on`, `off`) to hold through that.
+
+## Targets that move several params — 2026-12-30
+
+**Built.**
+- A Target can move several params with one signal, mode and combine. Its box names every one (`Target hp_hz: bassline looper, solo, bassline, drum Delay`). Select Targets fed by the same signal and right-click one: Merge; right-click the merged box: Split, or show any of its params on the Rig. One undo step each. If a Rig block is missing the others keep working, and the box says which is gone.
+- They are kept in one more setting, `also` (`engine/bindings/TargetParams.h`); the compiler makes an internal Target of each, so the audio thread's work is unchanged. Older files load as they are. The AI control can set it too.
+- The user's live bindings use both: 268 blocks to 224, 343 wires to 287. The ones from before are `backups/before-changewhen-merge.tubabind.json`.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `ChangeWhenBinding.*`, `MultiTarget.*`. Old and new live bindings ran side by side on the controller moves of the three takes and on 96 s of random ones (chords included): all 75 bound params and the audio identical, sample for sample. Never moved in any run: both Loopers' `looper_length` and the Octaver's `sub1_db`. Merge, Split, undo and the jump tried by hand in a scratch copy. Not tried with the real gamepad.
+
+**Try.** Right-click `Target hp_hz: ...` and pick the solo Delay: the Rig shows it.
+
+**Gotchas.**
+- Merging needs the same source, mode, combine, priority and rate; the menu says what differs.
+- A build from before this ignores `also`: it would move only the first param of a merged Target.
+- Param names with a dot in them would break `also` (the param is what follows the last dot).
+- The whole live patch zoomed to fit draws below 60 fps in Debug (28 before, 36 now).

@@ -217,6 +217,8 @@ const std::vector<Block>& all()
             { "priority", "With several Targets on one parameter, a higher priority always wins." },
             { "rate", "relative: how fast a full input moves it, in ranges per second." },
             { "node_type", "If the block is deleted, the first block of this type with the same parameter is used instead." },
+            { "also", "More parameters it moves with the same signal, mode and combine, as \"delay2.hp_hz (Delay); delay3.hp_hz (Delay)\". "
+                      "Select Targets fed by the same signal and right-click one for Merge; right-click the merged box for Split." },
             { "in:in", "The value to write." } } },
         { "GraphAction", "On a trigger, changes the rig itself: bypass a block, switch its variant, or load a preset.",
           { { "action", "bypass: on/off. variant: switch the block's variant. preset: load a saved rig." },

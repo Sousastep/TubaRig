@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "BindingProgram.h"
 
+#include "engine/bindings/TargetParams.h"
 #include "engine/graph/RenderPlan.h"
 
 #include <algorithm>
@@ -50,6 +51,8 @@ std::map<std::string, std::vector<Signal>> BindingProgram::getValues() const
     std::map<std::string, std::vector<Signal>> values;
     for (std::size_t i = 0; i < steps.size(); ++i)
     {
+        if (baseBlockId (ids[i]) != ids[i])
+            continue;  // a Target's further parameters: the same value
         auto& v = values[ids[i]];
         for (int k = 0; k < monitorCount[i]; ++k)
         {
@@ -65,6 +68,8 @@ std::map<std::string, std::vector<std::uint32_t>> BindingProgram::getEdges() con
     std::map<std::string, std::vector<std::uint32_t>> edges;
     for (std::size_t i = 0; i < steps.size(); ++i)
     {
+        if (baseBlockId (ids[i]) != ids[i])
+            continue;
         auto& e = edges[ids[i]];
         for (int k = 0; k < monitorCount[i]; ++k)
             e.push_back (monitorEdges[static_cast<std::size_t> (monitorFirst[i] + k)].load (std::memory_order_relaxed));
@@ -282,6 +287,41 @@ const Source* findSource (const std::vector<std::pair<std::string, EffectNode*>>
 }
 } // namespace
 
+namespace
+{
+/** A Target with several parameters as one Target per parameter, each fed by the same wire. */
+BindingDescription withOneParamPerTarget (const BindingDescription& d)
+{
+    BindingDescription result;
+    std::map<std::string, std::size_t> parts;
+    for (const auto& b : d.blocks)
+    {
+        result.blocks.push_back (b);
+        if (b.type != "Target" || b.settings.str ("also", "").empty())
+            continue;
+        const auto params = targetParams (b.settings);
+        parts[b.id] = params.size();
+        for (std::size_t i = 1; i < params.size(); ++i)
+        {
+            auto part = b;
+            part.id = partBlockId (b.id, i);
+            part.settings.values["node"] = params[i].node;
+            part.settings.values["param"] = params[i].param;
+            part.settings.values["node_type"] = params[i].type;
+            result.blocks.push_back (std::move (part));
+        }
+    }
+    for (const auto& w : d.wires)
+    {
+        result.wires.push_back (w);
+        if (const auto it = parts.find (w.to); it != parts.end())
+            for (std::size_t i = 1; i < it->second; ++i)
+                result.wires.push_back ({ w.from, partBlockId (w.to, i), w.fromPort, w.toPort });
+    }
+    return result;
+}
+} // namespace
+
 BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, State& state, const RenderPlan& plan, const IoDirectory* io)
 {
     // Live Rig nodes by id (not ghosts)
@@ -323,8 +363,10 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
             const int param = resolved.second;
             if (param < 0)
             {
-                result.unresolved.push_back (b.id);
-                result.warnings += "bindings: target " + b.id + " (" + nodeId + "." + paramId + ") not found; it does nothing\n";
+                const auto id = baseBlockId (b.id);
+                if (std::find (result.unresolved.begin(), result.unresolved.end(), id) == result.unresolved.end())
+                    result.unresolved.push_back (id);
+                result.warnings += "bindings: target " + id + " (" + nodeId + "." + paramId + ") not found; it does nothing\n";
             }
             else
             {
@@ -372,7 +414,7 @@ BindingCompiler::Result BindingCompiler::compile (const BindingDescription& d, S
             }
         }
     };
-    return compileWith (d, state, hooks);
+    return compileWith (withOneParamPerTarget (d), state, hooks);
 }
 
 } // namespace tubarig

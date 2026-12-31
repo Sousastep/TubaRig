@@ -4,6 +4,8 @@
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
+#include "engine/bindings/BindingEdits.h"
+#include "engine/graph/BoundParams.h"
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
@@ -58,10 +60,16 @@ void ActiveBindings::update()
     std::vector<std::string> nowMissing;
     for (const auto& id : engine.getUnresolvedTargets())
     {
+        const auto block = session.getBindings().findBlock (yup::String (id));
+        if (const auto settings = bedits::settingsOf (block); targetParams (settings).size() > 1)
+        {
+            for (const auto& p : missingParams (session.getModel(), settings))
+                nowMissing.push_back (id + ": " + p.node + "." + p.param);
+            continue;
+        }
         // Power off: from the last compile, so skip one that has been fixed since
         if (std::any_of (rows.begin(), rows.end(), [&id] (const Row& r) { return std::find (r.param.targets.begin(), r.param.targets.end(), id) != r.param.targets.end(); }))
             continue;
-        const auto block = session.getBindings().findBlock (yup::String (id));
         nowMissing.push_back (id + ": " + block.getProperty ("node").toString().toStdString() + "." + block.getProperty ("param").toString().toStdString());
     }
     changed = changed || nowMissing != missing || session.getRevision() != shownRevision || session.getBindingRevision() != shownBindingRevision;

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "engine/bindings/BindingModel.h"
+#include "engine/bindings/TargetParams.h"
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigModel.h"
 
@@ -13,5 +14,8 @@ namespace tubarig
     else by `node_type`, as the binding compiler does) with its saved value, in the order the
     Target blocks were made. Main thread. */
 std::vector<Engine::BoundParam> boundParamsOf (const RigModel& rig, const BindingModel& bindings);
+
+/** Of the parameters a Target writes, those the rig doesn't have. */
+std::vector<TargetParam> missingParams (const RigModel& rig, const BindingSettings& target);
 
 } // namespace tubarig

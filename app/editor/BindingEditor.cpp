@@ -167,6 +167,14 @@ BindingEditor::BindingEditor (RigSession& s, BlockDocument& d)
         const auto block = shown().findBlock (yup::String (id));
         if (! block.isValid())
             return;
+        // A Target with several parameters, or one of several selected: Show, Merge, Split
+        const auto& sel = canvas.getSelection();
+        if (prop (block, bids::type) == "Target" && ! document.isVisuals()
+            && (targetParams (bedits::settingsOf (block)).size() > 1 || (sel.size() > 1 && sel.count (id) != 0)))
+        {
+            showTargetMenu (id, screen);
+            return;
+        }
         const auto read = bedits::rigBlockRead (block, shownRig());
         const auto node = ! read.empty() ? read : block.getProperty ("node").toString().toStdString();
         if ((prop (block, bids::type) == "Target" || ! read.empty() || document.isVisuals()) && onShowRigBlock && ! node.empty())
@@ -282,6 +290,58 @@ void BindingEditor::showBoxMenu (const std::string& id, yup::Point<float> screen
             onAskFocusKey (id);
         else if (chosen == 2)
             setFocusKey (id, 0);
+    });
+}
+
+void BindingEditor::showTargetMenu (const std::string& id, yup::Point<float> screen)
+{
+    constexpr int mergeItem = 1, splitItem = 2, keyItem = 3, firstShow = 100;
+    const auto block = shown().findBlock (yup::String (id));
+    const auto params = targetParams (bedits::settingsOf (block));
+    const auto& sel = canvas.getSelection();
+    const std::vector<std::string> chosenIds = sel.count (id) != 0 ? std::vector<std::string> (sel.begin(), sel.end()) : std::vector<std::string> {};
+    menu = yup::PopupMenu::create (yup::PopupMenu::Options().withParentComponent (&canvas).withPosition (screen));
+    for (std::size_t i = 0; i < params.size(); ++i)
+        if (! params[i].node.empty())
+            menu->addItem ("Show " + yup::String (edits::spokenName (shownRig(), params[i].node) + "." + params[i].param), firstShow + static_cast<int> (i));
+    if (preview == nullptr)
+    {
+        menu->addSeparator();
+        if (chosenIds.size() > 1)
+        {
+            const auto problem = bedits::mergeProblem (document.get(), chosenIds);
+            menu->addItem (problem.empty() ? "Merge " + yup::String (static_cast<int> (chosenIds.size())) + " Targets" : "Can't merge: " + yup::String (problem),
+                           mergeItem, problem.empty());
+        }
+        if (params.size() > 1)
+            menu->addItem ("Split into " + yup::String (static_cast<int> (params.size())) + " Targets", splitItem);
+        menu->addItem ("Quick-focus key...", keyItem);
+    }
+    menu->show ([this, id, params, chosenIds] (int chosen)
+    {
+        if (chosen >= firstShow && onShowRigBlock)
+        {
+            const auto& p = params[static_cast<std::size_t> (chosen - firstShow)];
+            onShowRigBlock (p.node, p.param);
+        }
+        else if (chosen == mergeItem)
+        {
+            if (const auto kept = bedits::mergeTargets (document.getForEdit(), chosenIds); ! kept.empty())
+            {
+                commit();
+                canvas.setSelection ({ kept });
+            }
+        }
+        else if (chosen == splitItem)
+        {
+            if (const auto ids = bedits::splitTarget (document.getForEdit(), id); ! ids.empty())
+            {
+                commit();
+                canvas.setSelection ({ ids.begin(), ids.end() });
+            }
+        }
+        else if (chosen == keyItem && onAskFocusKey)
+            onAskFocusKey (id);
     });
 }
 
@@ -435,7 +495,8 @@ std::vector<yup::String> BindingEditor::targetNames() const
     const auto& tree = shown().getTree();
     for (int i = 0; i < tree.getNumChildren(); ++i)
         if (const auto node = prop (tree.getChild (i), yup::Identifier ("node")); ! node.empty())
-            names.push_back (yup::String (edits::spokenName (shownRig(), node)));
+            names.push_back (yup::String (prop (tree.getChild (i), yup::Identifier ("also")).empty() ? edits::spokenName (shownRig(), node)
+                                                                                                     : bedits::summary (tree.getChild (i), &shownRig())));
     return names;
 }
 

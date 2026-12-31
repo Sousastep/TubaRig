@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "engine/graph/BoundParams.h"
 
+#include "engine/bindings/TargetParams.h"
 #include "engine/graph/RigEdits.h"
 
 #include <algorithm>
@@ -70,6 +71,13 @@ float savedValue (const RigModel& rig, const Found& f)
 }
 } // namespace
 
+std::vector<TargetParam> missingParams (const RigModel& rig, const BindingSettings& target)
+{
+    auto all = targetParams (target);
+    all.erase (std::remove_if (all.begin(), all.end(), [&rig] (const TargetParam& p) { return resolve (rig, p.node, p.param, p.type).spec != nullptr; }), all.end());
+    return all;
+}
+
 std::vector<Engine::BoundParam> boundParamsOf (const RigModel& rig, const BindingModel& bindings)
 {
     std::vector<Engine::BoundParam> bound;
@@ -77,25 +85,28 @@ std::vector<Engine::BoundParam> boundParamsOf (const RigModel& rig, const Bindin
     {
         if (block.type != "Target")
             continue;
-        const auto found = resolve (rig, block.settings.str ("node", ""), block.settings.str ("param", ""), block.settings.str ("node_type", ""));
-        if (found.spec == nullptr)
-            continue;
-        const auto same = std::find_if (bound.begin(), bound.end(), [&] (const auto& b) { return b.node == found.node && b.param == found.spec->id; });
-        if (same != bound.end())
+        for (const auto& target : targetParams (block.settings))
         {
-            same->targets.push_back (block.id);
-            continue;
+            const auto found = resolve (rig, target.node, target.param, target.type);
+            if (found.spec == nullptr)
+                continue;
+            const auto same = std::find_if (bound.begin(), bound.end(), [&] (const auto& b) { return b.node == found.node && b.param == found.spec->id; });
+            if (same != bound.end())
+            {
+                same->targets.push_back (block.id);
+                continue;
+            }
+            Engine::BoundParam b;
+            b.node = found.node;
+            b.param = found.spec->id;
+            b.name = found.spec->name;
+            b.unit = found.spec->unit;
+            b.value = savedValue (rig, found);
+            b.normalized = toNormalized (*found.spec, b.value);
+            b.off = isOff (*found.spec, b.value);
+            b.targets.push_back (block.id);
+            bound.push_back (std::move (b));
         }
-        Engine::BoundParam b;
-        b.node = found.node;
-        b.param = found.spec->id;
-        b.name = found.spec->name;
-        b.unit = found.spec->unit;
-        b.value = savedValue (rig, found);
-        b.normalized = toNormalized (*found.spec, b.value);
-        b.off = isOff (*found.spec, b.value);
-        b.targets.push_back (block.id);
-        bound.push_back (std::move (b));
     }
     return bound;
 }

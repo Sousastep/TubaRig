@@ -3,12 +3,14 @@
 #include "engine/graph/FocusKeys.h"
 #include "engine/visuals/VisualBlocks.h"
 
+#include "engine/graph/BoundParams.h"
 #include "engine/graph/RigEdits.h"
 
 #include <cstdio>
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 
 namespace tubarig::bedits
@@ -341,11 +343,45 @@ static bool isWired (const yup::DataTree& block, int port)
     return false;
 }
 
+BindingSettings settingsOf (const yup::DataTree& block)
+{
+    BindingSettings s;
+    for (int i = 0; i < block.getNumProperties(); ++i)
+        if (const auto key = block.getPropertyName (i); key != bids::id && key != bids::type && key != bids::x && key != bids::y && key != focuskeys::property)
+            s.values[key.toString().toStdString()] = str (block, key);
+    return s;
+}
+
+/** Every parameter of a Target with several. */
+static std::string paramsText (const BindingSettings& settings, const RigModel* rig)
+{
+    const auto params = targetParams (settings);
+    const auto missing = rig != nullptr ? missingParams (*rig, settings) : std::vector<TargetParam> {};
+    const bool sameParam = std::all_of (params.begin(), params.end(), [&] (const TargetParam& p) { return p.param == params.front().param; });
+    std::vector<std::string> names;
+    for (const auto& p : params)
+        names.push_back ((rig != nullptr ? edits::spokenName (*rig, p.node) : p.node) + (sameParam ? "" : "." + p.param));
+
+    // "drum Delay, solo Delay" -> "drum, solo Delay"
+    const std::string ending = " " + params.front().type;
+    if (sameParam && ending.size() > 1
+        && std::all_of (names.begin(), names.end(), [&] (const std::string& n) { return n.size() > ending.size() && n.compare (n.size() - ending.size(), ending.size(), ending) == 0; }))
+        for (std::size_t i = 0; i + 1 < names.size(); ++i)
+            names[i].resize (names[i].size() - ending.size());
+
+    std::string s = sameParam ? params.front().param + ": " : "";
+    for (std::size_t i = 0; i < names.size(); ++i)
+        s += (i == 0 ? "" : ", ") + names[i] + (std::find (missing.begin(), missing.end(), params[i]) != missing.end() ? " (gone)" : "");
+    return s;
+}
+
 std::string summary (const yup::DataTree& block, const RigModel* rig)
 {
     const auto* info = infoForType (str (block, bids::type));
     if (info == nullptr)
         return {};
+    if (str (block, bids::type) == "Target" && ! parseAlso (str (block, "also")).empty())
+        return paramsText (settingsOf (block), rig);
     std::string s;
     for (const auto& spec : info->settings)
     {
@@ -369,6 +405,118 @@ std::string summary (const yup::DataTree& block, const RigModel* rig)
         s += (s.empty() || spec.kind == SettingSpec::Kind::param ? (s.empty() ? "" : ".") : " ") + v;
     }
     return s;
+}
+
+namespace
+{
+/** What feeds a block's first inlet. */
+std::optional<std::pair<std::string, int>> feedOf (const BindingModel& model, const std::string& id)
+{
+    for (const auto& w : wires (model))
+        if (str (w, bids::to) == id && num (w, bids::toPort) == 0)
+            return std::pair { str (w, bids::from), num (w, bids::fromPort) };
+    return std::nullopt;
+}
+
+/** One setting of a Target, or its default. */
+std::string targetSetting (const BindingSettings& s, const std::string& key)
+{
+    for (const auto& spec : infoForType ("Target")->settings)
+        if (key == spec.key)
+        {
+            if (spec.kind != SettingSpec::Kind::number)
+                return s.str (key, spec.defaultChoice());
+            return std::to_string (s.num (key, spec.def));
+        }
+    return {};
+}
+} // namespace
+
+std::string mergeProblem (const BindingModel& model, const std::vector<std::string>& ids)
+{
+    if (ids.size() < 2)
+        return "select two or more Targets";
+    const auto first = model.findBlock (yup::String (ids.front()));
+    for (const auto& id : ids)
+    {
+        const auto b = model.findBlock (yup::String (id));
+        if (! b.isValid() || str (b, bids::type) != "Target")
+            return "select only Targets";
+        if (feedOf (model, id) != feedOf (model, ids.front()))
+            return "their signals come from different outlets";
+        for (const char* key : { "mode", "combine", "priority", "rate" })
+            if (targetSetting (settingsOf (b), key) != targetSetting (settingsOf (first), key))
+                return std::string ("they differ in ") + key;
+    }
+    return {};
+}
+
+std::string mergeTargets (BindingModel& model, const std::vector<std::string>& ids)
+{
+    if (! mergeProblem (model, ids).empty())
+        return {};
+    auto ordered = ids;  // as they are read: top to bottom, then left to right
+    const auto at = [&model] (const std::string& id)
+    {
+        const auto b = model.findBlock (yup::String (id));
+        return std::pair { static_cast<double> (b.getProperty (bids::y)), static_cast<double> (b.getProperty (bids::x)) };
+    };
+    std::stable_sort (ordered.begin(), ordered.end(), [&at] (const auto& a, const auto& b) { return at (a) < at (b); });
+
+    std::vector<TargetParam> all;
+    for (const auto& id : ordered)
+        for (auto& p : targetParams (settingsOf (model.findBlock (yup::String (id)))))
+            if (std::find (all.begin(), all.end(), p) == all.end())
+                all.push_back (std::move (p));
+    const auto kept = ordered.front();
+    all.erase (all.begin());  // its own node / param
+
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Merge Targets");
+    for (std::size_t i = 1; i < ordered.size(); ++i)
+        model.removeBlock (yup::String (ordered[i]));
+    model.set (yup::String (kept), "also", yup::String (alsoText (all)));
+    return kept;
+}
+
+std::vector<std::string> splitTarget (BindingModel& model, const std::string& id)
+{
+    const auto block = model.findBlock (yup::String (id));
+    if (! block.isValid() || str (block, bids::type) != "Target")
+        return {};
+    const auto params = targetParams (settingsOf (block));
+    if (params.size() < 2)
+        return {};
+    const auto feed = feedOf (model, id);
+
+    std::vector<std::string> result { id };
+    yup::UndoManager::ScopedTransaction t (model.getUndoManager(), "Split Target");
+    for (std::size_t i = 1; i < params.size(); ++i)
+    {
+        const auto newId = uniqueId (model, "Target");
+        auto copy = block.clone();
+        {
+            auto tx = copy.beginTransaction();
+            tx.setProperty (bids::id, yup::String (newId));
+            tx.removeProperty (focuskeys::property);
+            tx.removeProperty ("also");
+            tx.setProperty ("node", yup::String (params[i].node));
+            tx.setProperty ("param", yup::String (params[i].param));
+            tx.setProperty ("node_type", yup::String (params[i].type));
+            tx.setProperty (bids::y, static_cast<double> (block.getProperty (bids::y)) + 45.0 * static_cast<double> (i));
+        }
+        auto tree = model.getTree();
+        {
+            auto tx = tree.beginTransaction (&model.getUndoManager());
+            tx.addChild (copy);
+        }
+        if (feed)
+            addWire (model, feed->first, feed->second, newId, 0);
+        result.push_back (newId);
+    }
+    auto own = block;
+    auto tx = own.beginTransaction (&model.getUndoManager());
+    tx.removeProperty ("also");
+    return result;
 }
 
 std::string rigBlockRead (const yup::DataTree& block, const RigModel& rig)

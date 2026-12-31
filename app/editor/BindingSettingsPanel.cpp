@@ -6,6 +6,7 @@
 
 #include "engine/bindings/BindingDescriptions.h"
 #include "engine/bindings/BindingEdits.h"
+#include "engine/graph/BoundParams.h"
 #include "engine/graph/RigEdits.h"
 #include "engine/visuals/DrawRow.h"
 
@@ -76,7 +77,7 @@ const char* modeText (const std::string& mode)
 
 /** Why a block with a `node` setting is red: "no delay.feedback in the rig" (a Target), or the
     block it reads isn't chosen or isn't there. */
-yup::String unresolvedText (const yup::DataTree& block)
+yup::String unresolvedText (const yup::DataTree& block, const RigModel& rig)
 {
     const auto node = prop (block, "node"), type = block.getProperty (bids::type).toString().toStdString();
     if (type == "FromBindings")
@@ -88,6 +89,14 @@ yup::String unresolvedText (const yup::DataTree& block)
     {
         const char* what = type == "GateState" ? "Noise Gate" : type == "FromRig" ? "VFX Send" : type == "DelayState" ? "Delay" : "Looper";
         return node.empty() ? yup::String ("choose a ") + what + " (node)" : yup::String ("no ") + what + " " + node + " in the rig";
+    }
+    const auto settings = bedits::settingsOf (block);
+    if (const auto missing = missingParams (rig, settings); type == "Target" && targetParams (settings).size() > 1 && ! missing.empty())
+    {
+        yup::String names;
+        for (const auto& m : missing)
+            names << (names.isEmpty() ? "" : ", ") << yup::String (m.node) << "." << yup::String (m.param);
+        return "not in the rig: " + names;
     }
     return yup::String ("no ") + node + "." + prop (block, "param") + " in the rig: does nothing";
 }
@@ -391,6 +400,18 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
         text::fillLines (g, t, font, { 10.0f, below, getWidth() - 20.0f, h }, yup::Justification::topLeft, lines);
         below += h + 10.0f;
     }
+    if (const auto params = targetParams (bedits::settingsOf (block)); std::string (info->type) == "Target" && params.size() > 1)
+    {
+        // The other parameters it moves, one a line
+        g.setFillColor (dim);
+        text::fillLine (g, "also moves", font, { 10.0f, below, getWidth() - 20.0f, 14.0f }, yup::Justification::centerLeft);
+        below += 14.0f;
+        g.setFillColor (ink);
+        for (std::size_t i = 1; i < params.size(); ++i, below += 14.0f)
+            text::fillLine (g, yup::String (edits::spokenName (session.getModel(), params[i].node) + "." + params[i].param), font,
+                            { 18.0f, below, getWidth() - 28.0f, 14.0f }, yup::Justification::centerLeft);
+        below += 8.0f;
+    }
     const float y = paintPorts (g, font, *info, below);
 
     const auto unresolved = document.getUnresolved();
@@ -400,7 +421,7 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
         const bool midi = std::any_of (info->settings.begin(), info->settings.end(), [] (const SettingSpec& sp)
                                        { return sp.kind == SettingSpec::Kind::midiIn || sp.kind == SettingSpec::Kind::midiOut; });
         text::fillLine (g, midi ? yup::String ("MIDI device ") + prop (block, "device") + " isn't on: does nothing"
-                                : unresolvedText (block), font,
+                                : unresolvedText (block, session.getModel()), font,
                           { 10.0f, y + 4.0f, getWidth() - 20.0f, 16.0f }, yup::Justification::centerLeft);
     }
 

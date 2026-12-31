@@ -172,7 +172,7 @@ Every row is needed to express at least one line of `bindings.md`. Anything else
 
 | Block | Notes |
 | --- | --- |
-| ◆ Parameter Target | by node+param or role tag; absolute, relative or normalized; combine mode; shows in Active Bindings while changing |
+| ◆ Parameter Target | by node+param or role tag; absolute, relative or normalized; combine mode; shows in Active Bindings while changing. 2026-12-30: one Target can move several params (setting `also`; Merge / Split) |
 | ◆ Graph Action | load preset, swap variant, bypass, mute a path, enable a send |
 | Transport / Looper | tap, start, stop, clear, set length |
 | Monitor | names a value for the Perform view |
