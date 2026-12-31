@@ -18,7 +18,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &paper = theme::colors.surface, &dim = theme::colors.dim, &red = theme::colors.red;
+const yup::Color &ink = theme::colors.ink, &border = theme::colors.line, &paper = theme::colors.surface, &dim = theme::colors.dim, &red = theme::colors.red;
 constexpr float rowHeight = 20.0f, descriptionTop = 40.0f;
 
 yup::Font panelFont() { return yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (11.0f); }
@@ -198,13 +198,13 @@ void BindingSettingsPanel::paintSlot (yup::Graphics& g, const yup::Font& font, i
             g.setFillColor (with);
             g.fillRect (r);
         }
-        g.setStrokeColor (faint ? dim : ink);
+        g.setStrokeColor (faint ? dim : border);
         g.strokeRect (r);
         g.setFillColor (filled ? colors.invertedInk : faint ? dim : ink);
         text::fillLine (g, label, font, r, yup::Justification::center);
     };
     const auto n = slotCell (row, nameCell);
-    g.setStrokeColor (showing ? colors.blue : ink);
+    g.setStrokeColor (showing ? colors.blue : border);
     g.strokeRect (n);
     g.setFillColor (showing ? colors.blue : name.empty() ? dim : ink);
     text::fillLine (g, name.empty() ? yup::String ("Slot ") + yup::String (row + 1) : yup::String (name), font, n.reduced (4.0f, 0.0f), yup::Justification::centerLeft);
@@ -308,7 +308,7 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
 {
     g.setFillColor (paper);
     g.fillAll();
-    g.setStrokeColor (ink);
+    g.setStrokeColor (border);
     g.setStrokeWidth (1.0f);
     g.strokeLine (0.5f, 0.0f, 0.5f, getHeight());
 
@@ -367,7 +367,7 @@ void BindingSettingsPanel::paint (yup::Graphics& g)
             v = yup::String (edits::spokenName (session.getModel(), v.toStdString()));
         else if (spec.kind == SettingSpec::Kind::param)
             v = yup::String::fromUTF8 (edits::spokenParam (session.getModel(), prop (document.get().findBlock (yup::String (id)), "node"), v.toStdString()).c_str());
-        g.setStrokeColor (ink);
+        g.setStrokeColor (border);
         if (spec.kind == SettingSpec::Kind::row)
         {
             const auto m = modeCell (r), t = textCell (r);

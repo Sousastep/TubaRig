@@ -20,7 +20,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &paper = theme::colors.paper, &surface = theme::colors.surface, &ink = theme::colors.ink, &blue = theme::colors.blue, &grey = theme::colors.grey, &red = theme::colors.red, &green = theme::colors.green, &modColor = theme::colors.mod, &dim = theme::colors.dim;
+const yup::Color &paper = theme::plain.paper, &surface = theme::plain.surface, &ink = theme::plain.ink, &blue = theme::plain.blue, &grey = theme::plain.grey, &red = theme::plain.red, &green = theme::plain.green, &modColor = theme::plain.mod, &dim = theme::plain.dim;
 
 /** Dotted, dashed or doubled straight line (Pd-style control cords). */
 void strokeStyled (yup::Graphics& g, yup::Point<float> a, yup::Point<float> b, CordStyle style, float zoom)
@@ -553,7 +553,7 @@ void Canvas::paintFlashes (yup::Graphics& g) const
         if (const int i = findBox (id); i >= 0)
         {
             const float gap = 3.0f * std::max (1.0f, zoom), width = 2.0f * std::max (1.0f, zoom);
-            g.setStrokeColor (theme::colors.focus);
+            g.setStrokeColor (theme::plain.focus);
             g.setStrokeWidth (width);
             g.strokeRoundedRect (boxScreenBounds (boxes[static_cast<std::size_t> (i)]).enlarged (gap + width * 0.5f), 3.0f + gap);
         }
@@ -569,13 +569,13 @@ void Canvas::paintFlashes (yup::Graphics& g) const
             continue;
         const auto r = boxScreenBounds (boxes[static_cast<std::size_t> (i)]);
         const float gap = 3.0f * scale, width = 5.0f * scale;
-        g.setStrokeColor (theme::colors.focus.withAlpha (level));
+        g.setStrokeColor (theme::plain.focus.withAlpha (level));
         g.setStrokeWidth (width);
         g.strokeRoundedRect (r.enlarged (gap + width * 0.5f), 3.0f + gap);
         if (const float d = flash::ringDistance (s, still); d >= 0.0f)
         {
             const float out = gap + width + 80.0f * d;  // screen px, whatever the zoom
-            g.setStrokeColor (theme::colors.focus.withAlpha (0.9f * (1.0f - d)));
+            g.setStrokeColor (theme::plain.focus.withAlpha (0.9f * (1.0f - d)));
             g.setStrokeWidth (4.0f);
             g.strokeRoundedRect (r.enlarged (out), 3.0f + out);
         }
@@ -590,7 +590,7 @@ void Canvas::paintSolidFlashes (yup::Graphics& g) const
         if (const int i = findBox (id); i >= 0)
         {
             const float gap = 3.0f * std::max (1.0f, zoom), width = 2.0f * std::max (1.0f, zoom);
-            g.setStrokeColor (theme::colors.focus);
+            g.setStrokeColor (theme::plain.focus);
             g.setStrokeWidth (width);
             g.strokeRoundedRect (boxScreenBounds (boxes[static_cast<std::size_t> (i)]).enlarged (gap + width * 0.5f), 3.0f + gap);
         }
@@ -603,7 +603,7 @@ void Canvas::paintSolidFlashes (yup::Graphics& g) const
             continue;
         const auto r = boxScreenBounds (boxes[static_cast<std::size_t> (i)]);
         const float gap = 7.0f * scale, width = 3.0f * scale;
-        g.setStrokeColor (theme::colors.focus);
+        g.setStrokeColor (theme::plain.focus);
         g.setStrokeWidth (width);
         g.setStrokeJoin (yup::StrokeJoin::Miter);
         g.strokeRect (r.enlarged (gap + width * 0.5f));
@@ -618,7 +618,7 @@ void Canvas::paintGlows (yup::Graphics& g) const
         if (const int i = findBox (id); i >= 0)
         {
             const float out = 18.0f * std::max (1.0f, zoom);
-            g.setFillColor (theme::colors.focus.withAlpha (0.4f * flash::level ((now - start) * 0.001, still)));
+            g.setFillColor (theme::plain.focus.withAlpha (0.4f * flash::level ((now - start) * 0.001, still)));
             g.fillRoundedRect (boxScreenBounds (boxes[static_cast<std::size_t> (i)]).enlarged (out), out);
         }
 }

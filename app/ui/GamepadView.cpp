@@ -9,7 +9,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &paper = theme::colors.surface, &grey = theme::colors.light, &red = theme::colors.red;
+const yup::Color &ink = theme::colors.ink, &border = theme::colors.line, &paper = theme::colors.surface, &grey = theme::colors.light, &red = theme::colors.red;
 } // namespace
 
 GamepadView::GamepadView (const ControllerState& s)
@@ -41,7 +41,7 @@ void GamepadView::paintStick (yup::Graphics& g, yup::Rectangle<float> area, floa
     g.setStrokeColor (grey);
     g.strokeLine (c.getX() - r, c.getY(), c.getX() + r, c.getY());
     g.strokeLine (c.getX(), c.getY() - r, c.getX(), c.getY() + r);
-    g.setStrokeColor (ink);
+    g.setStrokeColor (border);
     g.strokeEllipse (box);
 
     // Raw stick position (deadzones are binding blocks); up is positive; red while clicked
@@ -59,7 +59,7 @@ void GamepadView::paintTrigger (yup::Graphics& g, yup::Rectangle<float> area, fl
     g.setFillColor (ink);
     g.fillRect (bar.getX(), bar.getY(), bar.getWidth() * value, bar.getHeight());
     g.setStrokeWidth (1.0f);
-    g.setStrokeColor (ink);
+    g.setStrokeColor (border);
     g.strokeRect (bar);
     label (g, yup::String (text) + yup::String::formatted (" %.2f", static_cast<double> (value)),
            yup::Rectangle<float> (area.getX(), bar.getBottom() + 2.0f, area.getWidth(), 14.0f));
@@ -70,7 +70,7 @@ void GamepadView::paintButton (yup::Graphics& g, yup::Rectangle<float> area, boo
     g.setFillColor (down ? ink : paper);
     g.fillRect (area);
     g.setStrokeWidth (1.0f);
-    g.setStrokeColor (ink);
+    g.setStrokeColor (border);
     g.strokeRect (area);
 
     const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
@@ -84,7 +84,7 @@ void GamepadView::paintRoundButton (yup::Graphics& g, yup::Point<float> centre, 
     g.setFillColor (down ? ink : paper);
     g.fillEllipse (r);
     g.setStrokeWidth (1.0f);
-    g.setStrokeColor (ink);
+    g.setStrokeColor (border);
     g.strokeEllipse (r);
 
     const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
@@ -114,7 +114,7 @@ void GamepadView::paintDpad (yup::Graphics& g, yup::Rectangle<float> area, int d
     {
         g.setFillColor (lit ? ink : paper);
         g.fillRect (r);
-        g.setStrokeColor (ink);
+        g.setStrokeColor (border);
         g.strokeRect (r);
     }
 }

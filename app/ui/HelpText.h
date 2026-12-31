@@ -32,7 +32,7 @@ struct HelpText
     {
         g.setFillColor (background);  // over any row that reaches into it
         g.fillRect (panel.withTrimmedLeft (1.0f));
-        g.setStrokeColor (theme::colors.ink);
+        g.setStrokeColor (theme::colors.line);
         g.setStrokeWidth (1.0f);
         g.strokeLine (panel.getX(), panel.getY() + 0.5f, panel.getRight(), panel.getY() + 0.5f);
     }

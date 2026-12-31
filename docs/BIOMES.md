@@ -4,6 +4,10 @@ Biomes are switchable visual styles for TubaRig's **Rig**, **Bindings**, and **V
 canvases (including Split view). They change how boxes, ports, and signal cords read without
 touching audio DSP, patch files, or compilation.
 
+The sidebars, toolbar, Perform view and the Takes, Presets and MIDI windows take the biome's colours
+too, kept flat and plain: panels in the colour of its boxes, text in its ink, borders in its quieter
+outline (`biome::panelPalette`). PD and High Contrast keep the theme's own.
+
 ---
 
 ## Musician Guide

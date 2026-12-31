@@ -14,7 +14,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &paper = theme::colors.paper, &dim = theme::colors.grey, &faint = theme::colors.faint, &red = theme::colors.red;
+const yup::Color &ink = theme::colors.ink, &border = theme::colors.line, &paper = theme::colors.paper, &dim = theme::colors.grey, &faint = theme::colors.faint, &red = theme::colors.red;
 constexpr double holdMs = 1000.0;
 
 yup::String format (const Engine::BoundParam& p)
@@ -101,7 +101,7 @@ void ActiveBindings::paint (yup::Graphics& g)
 
     g.setFillColor (ink);
     g.fillFittedText ("active bindings", mono, area.removeFromTop (18.0f), yup::Justification::centerLeft);
-    g.setStrokeColor (ink);
+    g.setStrokeColor (border);
     g.setStrokeWidth (1.0f);
     g.strokeLine (area.getX(), area.getY() + 0.5f, area.getRight(), area.getY() + 0.5f);
     area.removeFromTop (6.0f);

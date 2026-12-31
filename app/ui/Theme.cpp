@@ -32,6 +32,7 @@ Colors fromHex (const PaletteHex& p) noexcept
         yup::Color (p.meterOrange),
         yup::Color (p.bell),
         yup::Color (p.bellUnlit),
+        yup::Color (p.line),
     };
 }
 
@@ -39,11 +40,13 @@ AccessibilitySettings settings;
 a11y::SystemPrefs systemPrefs;
 std::optional<Mode> transient;
 Mode activeMode = Mode::light;
+PaletteHex (*paletteOf) (Mode) = [] (Mode m) { return paletteFor (m); };
 
 void apply()
 {
     activeMode = transient.value_or (effectiveMode (settings, systemPrefs.increaseContrast));
-    colors = fromHex (paletteFor (activeMode));
+    plain = fromHex (paletteFor (activeMode));
+    colors = fromHex (paletteOf (activeMode));
 
     // YUP's own widgets (toolbar buttons, menus, the audio settings window) from the same colours
     const yup::Color sources[] = { colors.paper, colors.ink, colors.blue };
@@ -53,6 +56,19 @@ void apply()
     // from the palette's outline role (otherwise derived as a dim mix of text and background)
     if (activeMode == Mode::highContrast)
         palette.setColor (yup::ThemePalette::Role::outline, colors.ink);
+    else if (colors.surface != plain.surface)
+    {
+        // A biome's: every role by name, as YUP would shift them to its own lightness
+        using R = yup::ThemePalette::Role;
+        palette.setColor (R::background, colors.surface);
+        palette.setColor (R::surface, colors.paper);
+        palette.setColor (R::surfaceRaised, colors.faint);
+        palette.setColor (R::outline, colors.line);
+        palette.setColor (R::text, colors.ink);
+        palette.setColor (R::textMuted, colors.dim);
+        palette.setColor (R::accent, colors.blue);
+        palette.setColor (R::onAccent, colors.invertedInk);
+    }
     if (auto theme = yup::ApplicationTheme::getGlobalTheme())
         theme->setPalette (palette);
 }
@@ -65,6 +81,13 @@ void save()
 } // namespace
 
 Colors colors = fromHex (lightPalette);
+Colors plain = fromHex (lightPalette);
+
+void setPalette (PaletteHex (*source) (Mode))
+{
+    paletteOf = source;
+    apply();
+}
 
 Mode mode() noexcept { return activeMode; }
 Mode savedMode() noexcept { return settings.theme; }

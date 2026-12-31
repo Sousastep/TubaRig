@@ -348,7 +348,7 @@ void BindingEditor::paint (yup::Graphics& g)
     g.setFillColor (paper);
     g.fillAll();
     const auto status = getLocalBounds().removeFromBottom (statusHeight);
-    g.setStrokeColor (ink);
+    g.setStrokeColor (theme::colors.line);
     g.setStrokeWidth (1.0f);
     g.strokeLine (0.0f, status.getY() + 0.5f, getWidth(), status.getY() + 0.5f);
 
@@ -591,8 +591,8 @@ bool BindingEditor::handleKey (const yup::KeyPress& key)
     const auto mods = key.getModifiers();
     if (! mods.isCommandDown())
         return false;
-    if (preview != nullptr && key.getKey() != yup::KeyPress::textAKey && key.getKey() != yup::KeyPress::textCKey)
-        return true;  // read-only: nothing that edits
+    if (preview != nullptr && key.getKey() != yup::KeyPress::textAKey && key.getKey() != yup::KeyPress::textCKey && key.getKey() != yup::KeyPress::textIKey)
+        return true;  // read-only: nothing that edits (Cmd+I, the side panel, is the main window's)
     auto& model = document.getForEdit();
     const int k = key.getKey();
     if (mods.isShiftDown() && mods.isAltDown() && mods.isControlDown() && k == yup::KeyPress::textHKey)

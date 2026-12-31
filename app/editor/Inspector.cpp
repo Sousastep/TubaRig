@@ -16,7 +16,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &surface = theme::colors.surface, &invertedInk = theme::colors.invertedInk, &fill = theme::colors.fill, &dim = theme::colors.dim,
+const yup::Color &ink = theme::colors.ink, &border = theme::colors.line, &surface = theme::colors.surface, &invertedInk = theme::colors.invertedInk, &fill = theme::colors.fill, &dim = theme::colors.dim,
                  &blue = theme::colors.blue;
 constexpr float rowHeight = 20.0f, headerHeight = 44.0f, labelWidth = 92.0f;
 
@@ -593,7 +593,7 @@ void Inspector::paint (yup::Graphics& g)
 {
     g.setFillColor (surface);
     g.fillAll();
-    g.setStrokeColor (ink);
+    g.setStrokeColor (border);
     g.setStrokeWidth (1.0f);
     g.strokeLine (0.5f, 0.0f, 0.5f, getHeight());
 
@@ -646,7 +646,7 @@ void Inspector::paint (yup::Graphics& g)
             auto inner = bar.reduced (4.0f, 0.0f);
             text::fillLine (g, "v", font, inner.removeFromRight (10.0f), yup::Justification::centerRight);
             text::fillLine (g, deviceMenuText (kind, static_cast<int> (std::lround (v))), font, inner.withTrimmedRight (6.0f), yup::Justification::centerLeft);
-            g.setStrokeColor (isBound ? blue : ink);
+            g.setStrokeColor (isBound ? blue : border);
             g.strokeRect (bar);
             continue;
         }
@@ -687,7 +687,7 @@ void Inspector::paint (yup::Graphics& g)
         }
         else
         {
-            g.setStrokeColor (ink);
+            g.setStrokeColor (border);
             g.strokeRect (bar);
         }
     }
@@ -722,7 +722,7 @@ void Inspector::paint (yup::Graphics& g)
                 name << ": " << yup::String (playing) << (partly ? " (!)" : "");
             g.setFillColor (missing || partly ? theme::colors.red : (path == slot.def ? dim : ink));
             text::fillLine (g, name, font, inner.withTrimmedRight (6.0f), yup::Justification::centerLeft);
-            g.setStrokeColor (ink);
+            g.setStrokeColor (border);
             g.strokeRect (bar);
         }
 

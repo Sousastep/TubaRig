@@ -187,9 +187,16 @@ public:
         if (recording == shownRecording)
             return;
         shownRecording = recording;
+        updateColors();
+    }
+
+    /** Again after the theme or biome changed. */
+    void updateColors()
+    {
+        const bool recording = shownRecording;
         const auto& colors = tubarig::theme::colors;
         setColor (yup::TextButton::Style::backgroundColorId, recording ? std::optional<yup::Color> (colors.red) : std::nullopt);
-        setColor (yup::TextButton::Style::textColorId, recording ? std::optional<yup::Color> (yup::Color (0xffffffff)) : std::nullopt);
+        setColor (yup::TextButton::Style::textColorId, recording ? std::optional<yup::Color> (colors.invertedInk) : std::nullopt);
         repaint();
     }
 
@@ -417,10 +424,7 @@ public:
             // refreshAppearance() also reaches here via biome::themeChanged().
             if (biomeGallery)
                 biomeGallery->refresh();
-            // Split and read-only candidates use these same editor canvases.
-            rigEditor.getCanvas().repaint();
-            bindingEditor.getCanvas().repaint();
-            visualsEditor.getCanvas().repaint();
+            repaintAll();  // the panels and windows take the biome's colours too
         });
 
         tubarig::theme::startSystemObserver ([this, alive = SafePointer<yup::Component> (this)]
@@ -504,6 +508,7 @@ public:
         updateBellPreview();
         updateSidePanel();
         const float strip = 230.0f;
+        gainStrip.setWide (view == View::perform);
         rigEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
         bindingEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
         visualsEditor.setPaneZooms (zooms[palettePane], zooms[inspectorPane]);
@@ -680,6 +685,11 @@ public:
             showBiomeMenu();
             return true;
         }
+        if (mods.isCommandDown() && ! mods.isControlDown() && ! mods.isAltDown() && ! mods.isShiftDown() && c == U'I' && view != View::perform)
+        {
+            toggleSidebar (split ? splitColumnBar : panelBar);  // the side panel (Perform has none)
+            return true;
+        }
         if (mods.isCommandDown() || mods.isControlDown() || mods.isAltDown())
             return false;
         if (c == U'T')
@@ -731,7 +741,7 @@ public:
         }
 
         g.setStrokeWidth (1.0f);
-        g.setStrokeColor (colors.ink);
+        g.setStrokeColor (colors.line);
         g.strokeLine (0.0f, toolbarHeight, getWidth(), toolbarHeight);
         if (split && view != View::perform)
         {
@@ -1314,9 +1324,16 @@ private:
     {
         biome::themeChanged();
         updateThemeButton();
+        repaintAll();
+    }
+
+    void repaintAll()
+    {
+        recButton.updateColors();
         if (auto* top = getTopLevelComponent())
             top->repaint();
-        for (yup::Component* window : { static_cast<yup::Component*> (takesWindow.get()), static_cast<yup::Component*> (presetsWindow.get()) })
+        for (yup::Component* window : { static_cast<yup::Component*> (takesWindow.get()), static_cast<yup::Component*> (presetsWindow.get()),
+                                        static_cast<yup::Component*> (midiWindow.get()), static_cast<yup::Component*> (settingsWindow.get()) })
             if (window != nullptr)
                 window->repaint();
         repaint();

@@ -332,6 +332,52 @@ inline constexpr PaletteHex paletteFor (Id id, theme::Mode mode) noexcept
     return paletteFor (Id::pd, mode);
 }
 
+// ==== The panels around the canvas (sidebars, toolbar, Perform view, windows)
+
+/** `amount` (0..1) of `b` in `a`, opaque. */
+inline constexpr std::uint32_t mixed (std::uint32_t a, std::uint32_t b, double amount) noexcept
+{
+    std::uint32_t out = 0xff000000u;
+    for (int shift = 0; shift <= 16; shift += 8)
+    {
+        const double from = (a >> shift) & 0xffu, to = (b >> shift) & 0xffu;
+        out |= static_cast<std::uint32_t> (from + (to - from) * amount + 0.5) << shift;
+    }
+    return out;
+}
+
+/** The panels' colours for a biome: flat, on the colour of its boxes, so they stand apart from the
+    canvas; text in its ink, borders in its quieter outline, one accent. PD and High Contrast keep
+    the theme's own. */
+inline constexpr theme::PaletteHex panelPalette (Id id, theme::Mode mode) noexcept
+{
+    auto t = theme::paletteFor (mode);
+    if (mode == theme::Mode::highContrast || id == Id::pd)
+        return t;
+    const auto p = paletteFor (id, mode);
+    t.paper = p.paper;
+    t.surface = p.face;
+    t.ink = p.ink;
+    t.invertedInk = p.paper;
+    t.dim = p.detail;
+    t.grey = p.faded;
+    t.light = p.idle;
+    t.faint = mixed (p.face, p.ink, 0.10);
+    t.fill = mixed (p.face, p.outline, 0.30);
+    t.focus = p.selection;
+    t.blue = p.selection;
+    // Drafting and Underpass have the theme's red and green, too weak as text here: the other
+    // biomes' shared ones instead
+    const bool light = mode == theme::Mode::light, weak = id == Id::drafting || id == Id::underpass;
+    t.red = ! weak ? p.error : light ? 0xffa12331u : 0xffff969cu;
+    t.green = ! weak ? p.valid : light ? 0xff15673du : 0xff67d797u;
+    t.mod = p.mod;
+    t.meterYellow = p.meterYellow;
+    t.meterOrange = p.meterOrange;
+    t.line = p.outline;
+    return t;
+}
+
 // ==== Cut Paper's block categories (step3-codex-review-and-specs.md §3.1, §3.2): a presentation
 //      heuristic on what a canvas box shows (its type label and port counts), never its name,
 //      variant, id or current connections. No engine catalog.

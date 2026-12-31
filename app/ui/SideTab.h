@@ -60,14 +60,14 @@ public:
         {
             // Only the sidebar's edge
             const float edge = leftSidebar ? 0.5f : r.getWidth() - 0.5f;
-            g.setStrokeColor (c.ink);
+            g.setStrokeColor (c.line);
             g.setStrokeWidth (1.0f);
             g.strokeLine (edge, 0.0f, edge, r.getHeight());
             return;
         }
         g.setFillColor (hovered ? c.blue : c.surface);
         g.fillAll();
-        g.setStrokeColor (c.ink);
+        g.setStrokeColor (c.line);
         g.setStrokeWidth (1.0f);
         g.strokeLine (0.5f, 0.0f, 0.5f, r.getHeight());
         g.strokeLine (r.getWidth() - 0.5f, 0.0f, r.getWidth() - 0.5f, r.getHeight());

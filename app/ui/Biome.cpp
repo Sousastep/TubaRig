@@ -34,6 +34,7 @@ void clearChangeCallback() { onChange = {}; }
 
 void themeChanged()
 {
+    theme::setPalette ([] (theme::Mode mode) { return panelPalette (current, mode); });
     resolved = colorsFor (current, theme::mode());
     ++revision;
     if (onChange)

@@ -10,7 +10,7 @@ namespace tubarig
 
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &paper = theme::colors.surface;
+const yup::Color &ink = theme::colors.ink, &border = theme::colors.line, &paper = theme::colors.surface;
 constexpr float rowHeight = 20.0f, rowGap = 5.0f, top = 30.0f;
 } // namespace
 
@@ -83,7 +83,7 @@ void Palette::paint (yup::Graphics& g)
             continue;
         const auto& section = sections[static_cast<std::size_t> (row.section)];
         g.setFillColor (ink);
-        g.setStrokeColor (ink);
+        g.setStrokeColor (border);
         if (row.item < 0)
         {
             const yup::String header = yup::String (section.collapsed ? "+ " : "- ") + yup::String (section.name);
@@ -101,7 +101,7 @@ void Palette::paint (yup::Graphics& g)
     g.fillRect (0.0f, 0.0f, getWidth(), top - rowGap);
     g.setFillColor (ink);
     g.fillFittedText (title, font, { 8.0f, 4.0f, getWidth() - 16.0f, rowHeight }, yup::Justification::centerLeft);
-    g.setStrokeColor (ink);
+    g.setStrokeColor (border);
     g.strokeLine (getWidth() - 0.5f, 0.0f, getWidth() - 0.5f, getHeight());
 }
 

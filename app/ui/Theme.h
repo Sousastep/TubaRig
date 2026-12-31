@@ -11,7 +11,8 @@ namespace tubarig::theme
 {
 
 /** The app's colours: light (the Pd look: white page, black ink), dark, or high contrast
-    (matched to oeksound soothe3). Files bind references to these members
+    (matched to oeksound soothe3); with another biome than PD, light and dark take that biome's
+    colours (biome::panelPalette). Files bind references to these members
     (`const yup::Color& ink = theme::colors.ink;`), so a switch recolours everything on the
     next repaint. */
 struct Colors
@@ -25,9 +26,17 @@ struct Colors
     yup::Color mod;                              // modulation ports and cords (Rig view)
     yup::Color meterYellow, meterOrange;         // GainStrip RMS zones
     yup::Color bell, bellUnlit;                  // the LED bell preview
+    yup::Color line;                             // the panels' borders and dividers
 };
 
 extern Colors colors;
+
+/** The mode's own colours, whatever the biome: the PD canvas, which the Gallery also shows beside
+    the others. */
+extern Colors plain;
+
+/** Where `colors` come from for a mode (biome.cpp sets it), applied at once. */
+void setPalette (PaletteHex (*paletteOf) (Mode));
 
 /** The active effective theme mode (accounts for followSystemContrast + macOS Increase Contrast). */
 Mode mode() noexcept;

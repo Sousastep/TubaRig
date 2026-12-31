@@ -40,6 +40,7 @@ struct PaletteHex
     std::uint32_t meterOrange; // GainStrip -6..-1 dBFS zone
     std::uint32_t bell;        // the LED bell preview: dark in every mode, as the stage is
     std::uint32_t bellUnlit;   // ... its LEDs that are off
+    std::uint32_t line;        // the panels' borders and dividers
 };
 
 inline constexpr PaletteHex lightPalette {
@@ -61,6 +62,7 @@ inline constexpr PaletteHex lightPalette {
     0xffeb8a1eu, // meterOrange
     0xff0b0b0du, // bell
     0xff333338u, // bellUnlit
+    0xff000000u, // line
 };
 
 inline constexpr PaletteHex darkPalette {
@@ -82,6 +84,7 @@ inline constexpr PaletteHex darkPalette {
     0xffeb8a1eu, // meterOrange
     0xff0b0b0du, // bell
     0xff333338u, // bellUnlit
+    0xffe6e6e6u, // line
 };
 
 /** High-contrast palette matched to oeksound soothe3 (PLAN_ACCESSIBILITY.md §2.1):
@@ -106,6 +109,7 @@ inline constexpr PaletteHex highContrastPalette {
     0xffff9500u, // meterOrange
     0xff0b0b0du, // bell
     0xff333338u, // bellUnlit
+    0xffffffffu, // line
 };
 
 inline constexpr const PaletteHex& paletteFor (Mode mode) noexcept

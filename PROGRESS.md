@@ -1073,3 +1073,19 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 **Gotchas.**
 - A bundle built before this keeps YUP's own icon in `Contents/Resources/Assets.car`, which macOS prefers: delete that file and build again.
 - The art is 512 px, so the largest sizes are a little soft on Retina.
+
+## Quieter gain strip, Cmd+I, panels in the biome's colours — 2026-12-31
+
+**Built.**
+- The small Gain Strip's "main" is the Input and Output blocks only. "all" is every block, at a readable width (22 px or more), scrolled sideways with either wheel direction; a thin bar shows where you are. Perform's strip is as before (`GainStrip::setWide`).
+- **Cmd+I** hides or shows the Inspector (the block settings in Bindings and Visuals; in Split view the right column). Nothing in Perform, which has none.
+- The sidebars, toolbar, Perform view, menus and the Takes, Presets and MIDI windows follow the biome in Light and Dark: panels in the colour of its boxes, text in its ink, borders in its outline (`biome::panelPalette`, `theme::colors.line`). PD and High Contrast look as before.
+
+**Checked.** `just build`; every `just test` and `just rtsan` test and all 27 RTSan renders pass (parallel shards, the timing-sensitive tests alone); canvas-fps passes. New: `Biome.PanelsReadableInEveryBiome` (text at least 4.5:1 on every panel, the main ink 7:1). By hand in a scratch copy with the user's rig: both strips, scrolling to the end, Cmd+I in Rig and Split view, stepping biomes and themes, Perform. Perform seen in captures of all 15 biomes, Light and Dark; PD and High Contrast captures match the old build outside the MIDI monitor (its device list arrives late in some captures). Not tried: the Takes, Presets and MIDI windows in a biome, Rec while recording, Cmd+I on a read-only candidate.
+
+**Try.** `just run-release`, step through the biomes with the arrows, in Light and Dark. Click "main" on the small strip and scroll it.
+
+**Gotchas.**
+- `theme::colors` is now the panels' palette and changes with the biome. `theme::plain` is the mode's own: the PD canvas uses it, as the Gallery shows PD beside the others. Borders of panels use `line`, not `ink`.
+- In Split view Cmd+I hides the small Gain Strip too: they share the column.
+- `--snapshot` with `--no-audio` shows no meters in the strip: look at it in a scratch copy with sound (VB-Cable).

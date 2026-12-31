@@ -228,6 +228,37 @@ TEST (Biome, HighContrastOnPaperAndFace)
         }
     }
 }
+TEST (Biome, PanelsReadableInEveryBiome)
+{
+    for (const auto& d : descriptors())
+        for (auto mode : { theme::Mode::light, theme::Mode::dark })
+        {
+            if (d.id == Id::pd)
+                continue;
+            SCOPED_TRACE (std::string (d.key) + (mode == theme::Mode::light ? " light" : " dark"));
+            const auto c = panelPalette (d.id, mode);
+            EXPECT_NE (c.surface, c.paper);  // panels stand apart from the canvas
+            for (auto bg : { c.surface, c.paper })
+            {
+                EXPECT_GE (theme::contrastRatio (c.ink, bg), 7.0);
+                for (auto text : { c.dim, c.red, c.blue })
+                    EXPECT_GE (theme::contrastRatio (text, bg), 4.5);
+                for (auto mark : { c.line, c.grey, c.green, c.mod })
+                    EXPECT_GE (theme::contrastRatio (mark, bg), 3.0);
+            }
+            // Text on buttons, bars and the slider fill; and what is drawn on filled marks
+            EXPECT_GE (theme::contrastRatio (c.ink, c.faint), 7.0);
+            EXPECT_GE (theme::contrastRatio (c.ink, c.fill), 4.5);
+            EXPECT_GE (theme::contrastRatio (c.dim, c.fill), 3.0);
+            for (auto under : { c.ink, c.blue, c.red })
+                EXPECT_GE (theme::contrastRatio (c.invertedInk, under), 4.5);
+        }
+    // PD and High Contrast keep the theme's own colours
+    for (const auto& d : descriptors())
+        EXPECT_EQ (panelPalette (d.id, theme::Mode::highContrast).surface, theme::highContrastPalette.surface);
+    EXPECT_EQ (panelPalette (Id::pd, theme::Mode::dark).surface, theme::darkPalette.surface);
+    EXPECT_EQ (panelPalette (Id::pd, theme::Mode::light).line, theme::lightPalette.ink);
+}
 TEST (Biome, OrdinaryPalettesReadable)
 {
     // step3-codex-review-and-specs.md §2.1 & step5-codex-hud-specs.md: ink, detail and error

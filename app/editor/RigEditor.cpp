@@ -462,8 +462,8 @@ bool RigEditor::handleKey (const yup::KeyPress& key)
     if (! mods.isCommandDown())
         return false;
     const int k = key.getKey();
-    if (preview != nullptr && k != yup::KeyPress::textAKey && k != yup::KeyPress::textCKey)
-        return true;  // read-only: nothing that edits
+    if (preview != nullptr && k != yup::KeyPress::textAKey && k != yup::KeyPress::textCKey && k != yup::KeyPress::textIKey)
+        return true;  // read-only: nothing that edits (Cmd+I, the side panel, is the main window's)
     if (mods.isShiftDown() && mods.isAltDown() && mods.isControlDown() && k == yup::KeyPress::textHKey)
         arrange (3);
     else if (mods.isShiftDown() && mods.isAltDown() && (k == yup::KeyPress::textHKey || k == yup::KeyPress::textVKey))
