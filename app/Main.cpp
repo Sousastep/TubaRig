@@ -1625,6 +1625,10 @@ private:
             presetsWindow->update();
             keepAbove (*presetsWindow, presetsShown);
         }
+        if (settingsWindow != nullptr)
+            keepAbove (*settingsWindow, settingsShown);
+        if (midiWindow != nullptr)
+            keepAbove (*midiWindow, midiShown);
         updatePlugins();
         if (audio.getEngine().getReplayPad (replayPad))
         {
@@ -1744,6 +1748,7 @@ private:
 
         settingsWindow->setVisible (true);
         settingsWindow->toFront (true);
+        keepAbove (*settingsWindow, settingsShown);
     }
 
     void showTakes()
@@ -1803,8 +1808,8 @@ private:
         });
     }
 
-    /** The Takes and Presets windows stay in front of this one; it gets the keyboard back when one
-        closes (macOS gives it to no window). `shown`: whether that one was open last time. */
+    /** The Takes, Presets, Audio and MIDI windows stay in front of this one; it gets the keyboard
+        back when one closes (macOS gives it to no window). `shown`: whether that one was open last time. */
     void keepAbove (yup::Component& window, bool& shown)
     {
         auto* top = getTopLevelComponent();
@@ -1823,6 +1828,7 @@ private:
         midiWindow->refresh();
         midiWindow->setVisible (true);
         midiWindow->toFront (true);
+        keepAbove (*midiWindow, midiShown);
     }
 
     AudioEngine& audio;
@@ -1864,7 +1870,7 @@ private:
     std::unique_ptr<MidiWindow> midiWindow;
     std::unique_ptr<TakesWindow> takesWindow;
     std::unique_ptr<PresetsWindow> presetsWindow;
-    bool takesShown = false, presetsShown = false;  // keepAbove
+    bool takesShown = false, presetsShown = false, settingsShown = false, midiShown = false;  // keepAbove
     ControllerState replayPad;  // the pad a replaying take plays (the gamepad view shows it)
     bool redrawing = true, forceRedraw = false;
     int gainStripRevision = -1;

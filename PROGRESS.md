@@ -1089,3 +1089,14 @@ SousaFX's `timefxbypass.rnbopat`, built into the Looper rather than as a block o
 - `theme::colors` is now the panels' palette and changes with the biome. `theme::plain` is the mode's own: the PD canvas uses it, as the Gallery shows PD beside the others. Borders of panels use `line`, not `ink`.
 - In Split view Cmd+I hides the small Gain Strip too: they share the column.
 - `--snapshot` with `--no-audio` shows no meters in the strip: look at it in a scratch copy with sound (VB-Cable).
+
+## Audio and MIDI windows float too — 2026-12-31
+
+**Built.** The Audio Device Settings and MIDI Devices windows stay in front of the main window, as Takes and Presets do (`keepAbove` in `app/Main.cpp`), and the main window gets the keyboard back when one closes.
+
+**Checked.** `just build`; every `just test` test passes (parallel shards, the timing-sensitive tests alone); canvas-fps passes. No engine code changed, so RTSan was not run. By hand in a scratch copy: both stay in front after a click on the main window, also after reopening; the buffer size menu opens; quitting with both open. Not tried: a full-screen main window.
+
+**Try.** Audio... or MIDI..., then click the main window: it stays on top.
+
+**Gotchas.**
+- Like the others, they have no minimise button and move with the main window.
