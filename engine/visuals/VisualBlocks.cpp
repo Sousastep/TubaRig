@@ -249,7 +249,7 @@ public:
 #undef TUBARIG_BINDING_INFO
 
 /** On both canvases. */
-constexpr const char* shared[] = { "Scale", "Curve", "Smooth", "Toggle", "Latch", "ChangeWhen", "LongPress", "MultiTap", "Edge", "QuickRelease", "Logic", "Compare", "Select", "Menu", "Layer",
+constexpr const char* shared[] = { "Scale", "Curve", "Smooth", "Toggle", "Latch", "ChangeWhen", "AllNew", "LongPress", "MultiTap", "Edge", "QuickRelease", "Logic", "Compare", "Select", "Menu", "Layer",
                                    "ValueGate", "GateState", "EngineInput", "Subdivision", "Clock", "ControlLFO", "LooperState", "Interval" };
 } // namespace
 

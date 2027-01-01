@@ -568,6 +568,39 @@ private:
     bool on = false;
 };
 
+/** Fires once every wired inlet a..d is on and each has come on anew since the last time it fired.
+    An inlet that goes off and on again before that still counts once. `when` (unwired = always)
+    must be on at that moment, but needn't have come on anew. What is on at the first tick counts as
+    old, as in Edge. */
+class AllNewBlock final : public BindingBlock
+{
+public:
+    TUBARIG_BINDING_INFO ("AllNew", { { "a", P::gate }, { "b", P::gate }, { "c", P::gate }, { "d", P::gate }, { "when", P::gate } }, { { "out", P::trigger } }, {},
+                          "a trigger when all the wired inlets are on, each having come on anew since the last time; \"when\" must be on too", "Logic")
+
+    std::string configure (const BindingSettings&, BlockConfig&) const override { return {}; }
+
+    void tick (const BlockConfig& c, const Signal* const* in, Signal* out, const TickContext&) noexcept override
+    {
+        unsigned now = 0;
+        for (unsigned i = 0; i < 4; ++i)
+            now |= in[i]->on() ? 1u << i : 0u;
+        if (started)
+            fresh |= now & ~was;
+        was = now;
+        started = true;
+        const unsigned wired = c.connected & 15u;
+        const bool fire = wired != 0 && (now & fresh & wired) == wired && ((c.connected & 16u) == 0 || in[4]->on());
+        if (fire)
+            fresh = 0;
+        out[0].x = fire ? 1.0f : 0.0f;
+    }
+
+private:
+    unsigned was = 0, fresh = 0;  // a bit per inlet
+    bool started = false;
+};
+
 /** Gate -> rise (a Trigger on the tick it turns on) and fall (on the tick it turns off).
     The first tick only looks (no edge), as the other blocks' triggers. */
 class EdgeBlock final : public BindingBlock
@@ -1225,7 +1258,7 @@ const std::vector<BindingRegistry::Entry>& BindingRegistry::entries()
             v.push_back (std::move (e));
         for (auto& e : std::vector<Entry> {
             entry<ScaleBlock>(), entry<CurveBlock>(), entry<SmoothBlock>(),      // Shape
-            entry<ToggleBlock>(), entry<LatchBlock>(), entry<ChangeWhenBlock>(), entry<LongPressBlock>(), entry<MultiTapBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(),
+            entry<ToggleBlock>(), entry<LatchBlock>(), entry<ChangeWhenBlock>(), entry<AllNewBlock>(), entry<LongPressBlock>(), entry<MultiTapBlock>(), entry<EdgeBlock>(), entry<QuickReleaseBlock>(),
             entry<LogicBlock>(), entry<CompareBlock>(),
             entry<SelectBlock>(), entry<MenuBlock>(), entry<LayerBlock>(), entry<ValueGateBlock>(),   // Logic
             entry<TargetBlock>(), entry<GraphActionBlock>(), entry<GateStateBlock>(), entry<DelayStateBlock>(), toVisualsEntry(), // Rig

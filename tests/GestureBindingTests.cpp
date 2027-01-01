@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Latch, MultiTap and Polar binding blocks.
+// The Latch, ChangeWhen, AllNew, MultiTap and Polar binding blocks.
 
 #include "engine/bindings/BindingEdits.h"
 #include "engine/bindings/BindingProgram.h"
+#include "engine/core/Looper.h"
 #include "engine/graph/Engine.h"
 
 #include <gtest/gtest.h>
@@ -93,7 +94,7 @@ struct Taps : Harness
 
 TEST (GestureBinding, Registered)
 {
-    for (const auto& [type, group] : { std::pair { "Latch", "Logic" }, { "ChangeWhen", "Logic" }, { "MultiTap", "Logic" }, { "Polar", "Gamepad" } })
+    for (const auto& [type, group] : { std::pair { "Latch", "Logic" }, { "ChangeWhen", "Logic" }, { "AllNew", "Logic" }, { "MultiTap", "Logic" }, { "Polar", "Gamepad" } })
     {
         const auto* info = bedits::infoForType (type);
         ASSERT_NE (info, nullptr) << type;
@@ -221,6 +222,109 @@ TEST (ChangeWhenBinding, IsTheTwoAndsAndALatchOfBefore)
         was = h.on ("new");
     }
     EXPECT_GT (changes, 100);
+}
+
+TEST (AllNewBinding, FiresOnceAllHaveComeOnAgain)
+{
+    Harness h;
+    h.add ("a", "Button", { { "button", "a" } });
+    h.add ("b", "Button", { { "button", "b" } });
+    h.add ("lb", "Button", { { "button", "lb" } });
+    h.add ("all", "AllNew");
+    h.add ("free", "AllNew");   // no when
+    h.add ("empty", "AllNew");  // nothing wired
+    h.wire ("a", 0, "all", 0);
+    h.wire ("b", 0, "all", 1);
+    h.wire ("lb", 0, "all", 4);
+    h.wire ("a", 0, "free", 0);
+    h.wire ("b", 0, "free", 3);
+    h.hold (B::south, true);
+    h.compile();
+    const auto step = [&h] (bool a, bool b, bool when)
+    {
+        h.hold (B::south, a), h.hold (B::east, b), h.hold (B::leftShoulder, when);
+        h.tick();
+        EXPECT_FALSE (h.on ("empty"));
+        return std::array { h.on ("all"), h.on ("free") };
+    };
+    using R = std::array<bool, 2>;
+    EXPECT_EQ (step (true, false, true), (R { false, false }));
+    EXPECT_EQ (step (true, true, true), (R { false, false }));   // a was on from the start: old
+    EXPECT_EQ (step (false, true, true), (R { false, false }));
+    EXPECT_EQ (step (true, true, true), (R { true, true }));
+    EXPECT_EQ (step (true, true, true), (R { false, false }));   // once
+    EXPECT_EQ (step (true, false, true), (R { false, false }));
+    EXPECT_EQ (step (true, true, true), (R { false, false }));   // only b came again
+    EXPECT_EQ (step (false, true, false), (R { false, false }));
+    EXPECT_EQ (step (true, true, false), (R { false, true }));
+    h.compile();                                                 // what it waits for survives a recompile
+    EXPECT_EQ (step (true, true, true), (R { true, false }));    // when came last
+    EXPECT_EQ (step (false, false, true), (R { false, false }));
+    EXPECT_EQ (step (true, false, true), (R { false, false }));
+    EXPECT_EQ (step (false, false, true), (R { false, false }));
+    EXPECT_EQ (step (false, true, true), (R { false, false }));  // a came but is off again
+    EXPECT_EQ (step (true, true, true), (R { true, true }));
+}
+
+/** A new song once two loopers have ended, one of them by playing out: three blocks on the Visuals
+    canvas, against the rule in plain code, over random playing. */
+TEST (AllNewBinding, NewSongOnceBothLoopersHaveEnded)
+{
+    struct FakeLooper final : LooperSource
+    {
+        LooperStatus status;
+        LooperStatus getLooperStatus() const noexcept override { return status; }
+    };
+    std::array<FakeLooper, 2> loopers;
+    Harness h;
+    h.add ("drum", "LooperState");
+    h.add ("bass", "LooperState");
+    h.add ("one played out", "Logic", { { "op", "or" } });
+    h.add ("song", "AllNew");
+    h.wire ("drum", 5, "song", 0);
+    h.wire ("bass", 5, "song", 1);
+    h.wire ("drum", 6, "one played out", 0);
+    h.wire ("bass", 6, "one played out", 1);
+    h.wire ("one played out", 0, "song", 4);
+    h.compile();
+    for (std::size_t i = 0; i < h.program->steps.size(); ++i)
+        for (std::size_t n = 0; n < 2; ++n)
+            if (h.program->ids[i] == (n == 0 ? "drum" : "bass"))
+                h.program->steps[i].config.looper = &loopers[n];
+
+    std::array<bool, 2> ended {}, playedOut {};  // since the last song; how the last one ended
+    unsigned random = 1;
+    int songs = 0, cleared = 0;
+    for (int i = 0; i < 20000; ++i)
+    {
+        for (std::size_t n = 0; n < 2; ++n)
+        {
+            random = random * 1664525u + 1013904223u;
+            if ((random >> 20 & 3u) != 0)
+                continue;
+            auto& s = loopers[n].status;
+            const bool clear = s.state != LooperState::stopped && (random >> 24 & 3u) == 0;
+            if (clear || s.state == LooperState::stopping)
+            {
+                s.finishes += clear ? 0u : 1u;
+                s.state = LooperState::stopped;
+                ended[n] = true, playedOut[n] = ! clear;
+                cleared += clear ? 1 : 0;
+            }
+            else
+            {
+                s.state = s.state == LooperState::stopped ? LooperState::recording : s.state == LooperState::recording ? LooperState::playing : LooperState::stopping;
+                ended[n] = false;
+            }
+        }
+        h.tick();
+        const bool song = ended[0] && ended[1] && (playedOut[0] || playedOut[1]);
+        ASSERT_EQ (h.on ("song"), song) << i;
+        if (song)
+            ended = {}, ++songs;
+    }
+    EXPECT_GT (songs, 100);
+    EXPECT_GT (cleared, 100);
 }
 
 /** Allowed once LB is pressed, denied once LB is released and the stick is in its deadzone. */

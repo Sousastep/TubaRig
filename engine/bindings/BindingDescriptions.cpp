@@ -112,6 +112,14 @@ const std::vector<Block>& all()
             { "in:when", "It may change only while this is on. What \"on\" (in1) and \"off\" (in2) did meanwhile is forgotten: only "
                          "what they are when this comes on counts. Unwired = always." },
             { "out:on", "On or off." } } },
+        { "AllNew", "Waits until everything has happened again: fires once all its wired inlets are on, each having come on since it "
+                    "last fired. E.g. a new song once both loops have ended: last song's loops don't count.",
+          { { "in:a", "Must have come on since the last time, and still be on." },
+            { "in:b", "The same. Unwired inlets are ignored." },
+            { "in:c", "The same. Unwired inlets are ignored." },
+            { "in:d", "The same. Unwired inlets are ignored." },
+            { "in:when", "Must be on too, but may have been on all along. If it comes on last, it fires then. Unwired = always." },
+            { "out:out", "Fires once, then waits for all of them anew." } } },
         { "LongPress", "Tells a tap from a hold: one button, two actions.",
           { { "ms", "How long you must hold for a long press, in ms." },
             { "in:gate", "A Button's \"held\" output." },
@@ -303,7 +311,7 @@ const std::vector<Block>& all()
                         "signature's top number to \"value\" (in2))." },
             { "in:trigger", "Does the action each time this fires." },
             { "in:value", "beats_per_bar: the number of beats, 1 to 16 (a MultiTap's \"count\", say). Other actions ignore it." } } },
-        { "LooperState", "Reads a Looper: what it is doing, where it is in the loop, when each loop starts and when it has finished.",
+        { "LooperState", "Reads a Looper: what it is doing, where it is in the loop, when each loop starts, and when and how it ended.",
           { { "node", "Which Looper block in the rig. Right-click this block to find it in the Rig." },
             { "node_type", "If that block is gone, the first block of this type is used." },
             { "out:state", "0 stopped, 1 armed, 2 recording, 3 playing, 4 overdubbing, 5 stopping." },
@@ -311,7 +319,9 @@ const std::vector<Block>& all()
             { "out:recording", "On while recording or overdubbing." },
             { "out:loop_start", "Fires when recording starts and at the top of each loop." },
             { "out:finished", "Fires when a loop you told to stop has played to its end. Clearing it doesn't fire this. A "
-                              "Dual-head looper only: an Overdub looper stops at once." } } },
+                              "Dual-head looper only: an Overdub looper stops at once." },
+            { "out:ended", "On once the looper has stopped, finished or cleared, until you use it again. Off before its first use." },
+            { "out:played_out", "As \"ended\" (out6), but only if the loop played to its end. Stays off after a clear. A Dual-head looper only." } } },
 
         // Utility
         { "Interval", "Fires every few seconds, whatever the tempo. Into a Rumble, it keeps a wireless controller awake.",
@@ -478,7 +488,7 @@ const std::vector<Block>& all()
             { "slot_3_lock", "The look slot 3 is locked to." },
             { "slot_4_looks", "The looks ticked for slot 4." },
             { "slot_4_lock", "The look slot 4 is locked to." },
-            { "in:new_song", "Draws the looks for a new song, e.g. from a LooperState's \"finished\"." },
+            { "in:new_song", "Draws the looks for a new song, e.g. from a LooperState's \"finished\", or an AllNew over two of them." },
             { "in:idle", "When it goes on, the idle look shows, until a slot's \"show\" inlet fires. With \"idle_look\" (in17) unwired, nothing happens." },
             { "in:show_1", "Brings slot 1 up." },
             { "in:drive_1", "Slot 1's signal, 0 to 1: moves the driven lines of its look." },

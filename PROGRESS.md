@@ -532,3 +532,19 @@ New for us because of the bump:
 - Candidates have no visuals: these tools take no `target`, and always edit the live canvas.
 - The AI can't see the bell or press a block's button (Scenes: Draw again).
 - A new tool for the Visuals must be listed in `isVisualTool` (`ControlProtocol.cpp`), or it is offered a `target`.
+
+## LooperState `ended` / `played_out`, and AllNew — 2027-01-01
+
+**Built.** What "a new song once both loops have ended, one of them by playing out" took 18 blocks for now takes an `or` and one new block, on either canvas.
+- LooperState has two more outlets, both gates: `ended` (out6), on once the looper has stopped, finished or cleared, until it is used again; `played_out` (out7), the same but only if the loop finished.
+- **AllNew** (Logic): fires once all its wired inlets are on, each having come on since it last fired. `when` (in5) must be on too, but may have been on all along.
+
+**Checked.** `just build`, `just docs-check`; every `just test` and `just rtsan` test and all 28 RTSan renders pass (parallel shards, the timing-sensitive tests alone); swap-test and edit-test at 32/64/128, replay-test and canvas-fps pass. New: `AllNewBinding.*` (one plays the new-song wiring at random against the rule in plain code). Not tried: in the running app, with real loopers in a rig.
+
+**Try.** Each LooperState's `ended` into an AllNew, both `played_out` through a Logic `or` into its `when`, its outlet into Scenes' `new_song`.
+
+**Gotchas.**
+- It can't be a reset inlet on LooperState: feeding the new song back would be a loop, which the compiler refuses.
+- An Overdub looper never gives `played_out`, as it never gives `finished`.
+- Switching the power off makes a LooperState on the Visuals canvas forget what ended.
+- The Pi needs this build before it gets visuals or bindings with an AllNew. A Claude session started before it knows the new block once the app is restarted.

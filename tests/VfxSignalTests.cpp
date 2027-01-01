@@ -523,14 +523,14 @@ TEST (LooperStateFinished, FiresWhenAStopHasPlayedOut)
     LaneRun r ("Looper", "Dual-head", { { "looper_length", 2.0f } });
     const auto state = BindingRegistry::create ("LooperState");
     ASSERT_NE (state, nullptr);
-    ASSERT_EQ (state->info().outputs.size(), 5u);
+    ASSERT_EQ (state->info().outputs.size(), 7u);
     EXPECT_STREQ (state->info().outputs[4].name, "finished");
     EXPECT_EQ (state->info().outputs[4].type, PortType::trigger);
     BlockConfig config;
     config.looper = dynamic_cast<const LooperSource*> (r.node.get());
     ControllerState pad;
     const TickContext ctx { pad, 0.001f, nullptr, nullptr, noTempo, noAnalysis, nullptr, 0.0, 64, nullptr };
-    Signal out[5];
+    Signal out[7];
     int fired = 0;
     std::int64_t firedAt = -1;
     const auto watchTo = [&] (std::int64_t to)
@@ -560,6 +560,7 @@ TEST (LooperStateFinished, FiresWhenAStopHasPlayedOut)
     tap();
     watchTo (5 * exactBar);
     EXPECT_EQ (fired, 0);
+    EXPECT_FALSE (out[5].on());
     tap();  // stop
     watchTo (r.pos + 24000);
     ASSERT_EQ (r.status().state, LooperState::stopping);
@@ -567,6 +568,8 @@ TEST (LooperStateFinished, FiresWhenAStopHasPlayedOut)
     watchTo (r.pos + 3 * exactBar);
     EXPECT_EQ (fired, 1);
     EXPECT_GT (firedAt, 5 * exactBar + 24000);
+    EXPECT_TRUE (out[5].on());  // ended
+    EXPECT_TRUE (out[6].on());  // played_out
 
     for (const bool stopFirst : { false, true })
     {
@@ -574,6 +577,8 @@ TEST (LooperStateFinished, FiresWhenAStopHasPlayedOut)
         tap();
         watchTo (r.pos + 5 * exactBar);
         ASSERT_EQ (r.status().state, LooperState::playing);
+        EXPECT_FALSE (out[5].on());
+        EXPECT_FALSE (out[6].on());
         if (stopFirst)
         {
             tap();
@@ -585,5 +590,7 @@ TEST (LooperStateFinished, FiresWhenAStopHasPlayedOut)
         watchTo (r.pos + 48000);
         ASSERT_EQ (r.status().state, LooperState::stopped);
         EXPECT_EQ (fired, 1) << (stopFirst ? "cleared while stopping" : "cleared while playing");
+        EXPECT_TRUE (out[5].on());
+        EXPECT_FALSE (out[6].on());
     }
 }
