@@ -6,7 +6,7 @@ mic and a gamepad, build effect chains and gamepad bindings visually, and play.
 **Status:** early development. See [PLAN.md](PLAN.md) for the design and [PROGRESS.md](PROGRESS.md)
 for what works so far.
 
-**Manual:** [sousastep.github.io/TubaRig](https://sousastep.github.io/TubaRig/) (its pages are in [manual/](manual/index.md)).
+**Manual:** [tubarig.sousastep.quest](https://tubarig.sousastep.quest) (its pages are in [manual/](manual/index.md)).
 
 ## Build (macOS)
 
