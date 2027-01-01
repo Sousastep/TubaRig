@@ -518,3 +518,17 @@ New for us because of the bump:
 - Tone turned low shifts the voices' phase (most on the 12th), and so does a filter after the block on one outlet only.
 - The 12th lines up with the fundamental, not with the horn's own 3rd harmonic: the two can still partly cancel, but the same way each time.
 - A take with an Octaver Sub recorded before this replays differently.
+
+## AI control of the Visuals canvas — 2027-01-01
+
+**Built.** The AI reads and edits the Visuals as it does the Bindings, with ten tools of the same shape (`get_visuals`, `list_visual_blocks`, `add_visual_block`, `connect_visual`, `set_visual_settings` ...); `undo` and `arrange` take `which: visuals`, batches fold there too, and `status` names visuals that don't run or read something that isn't there. The app goes to the Visuals view and flashes each edit. A Look's rows ("song 0.2..0.8") are checked before anything changes. Bindings and Visuals share one code path (`Controller::editBlocks`, `EditCanvas`).
+
+**Checked.** `just build`, `just docs-check`; every `just test` and `just rtsan` test and all 28 RTSan renders pass (parallel shards, the timing-sensitive tests alone; `Layout.HundredBoxesAreQuick` failed once right after the load, passed three times alone); canvas-fps passes. New: `ControlVisuals.*`. By hand in a scratch copy, through `tubarig-mcp`: a VFX Send, a Look, Scenes, a Palette and an LED Bell built in one batch and tidied; Cmd+Z took back the tidy, then the build. The audio path didn't change: swap-test and replay-test were not run. Not tried: a real bell (it was off), a Claude session using the tools, the player on the Pi (not built there).
+
+**Try.** AI on, a new conversation: "Make the bell's arms grow when I play louder."
+
+**Gotchas.**
+- Restart a Claude session to get the new tools.
+- Candidates have no visuals: these tools take no `target`, and always edit the live canvas.
+- The AI can't see the bell or press a block's button (Scenes: Draw again).
+- A new tool for the Visuals must be listed in `isVisualTool` (`ControlProtocol.cpp`), or it is offered a `target`.

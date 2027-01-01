@@ -19,10 +19,10 @@ const std::vector<Tool>& tools()
     static std::vector<Tool> all {
         { "status", "TubaRig status",
           "Overview of the running TubaRig: power, audio device, tempo, the rig's and bindings' names "
-          "and sizes, and any compile error or unresolved binding Target. Call this first. TubaRig is a "
+          "and sizes, the visuals' too, and any compile error or unresolved binding Target or visual source. Call this first. TubaRig is a "
           "live effects rig for electronic tuba: a Rig (effect blocks joined by cords, shown on the Rig "
           "canvas) and Bindings (controller logic: gamepad, MIDI and tempo blocks joined by wires, that "
-          "drive Rig parameters through Target blocks).",
+          "drive Rig parameters through Target blocks), and Visuals (what an LED light in the tuba's bell shows).",
           noArgs },
         { "list_effect_blocks", "List effect block types",
           "Every effect block type the Rig can hold, by palette category, with its variants and a one-line "
@@ -54,6 +54,18 @@ const std::vector<Tool>& tools()
         { "get_bindings", "Read the bindings",
           "The current Bindings: every block (id, type, canvas position, settings, a short summary as shown "
           "on its box) and every wire (index, from block and outlet, to block and inlet, with port names).",
+          noArgs },
+        { "list_visual_blocks", "List visual block types",
+          "Every block type of the Visuals canvas, by palette group (Sources, Looks, Output, and the shapers, logic and "
+          "tempo blocks it shares with the Bindings), with a one-line summary. Use describe_visual_block for its ports and settings.",
+          R"json({"type":"object","properties":{"group":{"type":"string","description":"Only this palette group (e.g. \"Looks\")"}},"additionalProperties":false})json" },
+        { "describe_visual_block", "Describe a visual block",
+          "One block type of the Visuals canvas: what it does, its inlets and outlets (Value, Gate, Trigger, Index or "
+          "Look) and its settings (choices, defaults, how to write a Look's or Palette's rows, help).",
+          R"json({"type":"object","properties":{"type":{"type":"string","description":"Block type, as list_visual_blocks names it (e.g. \"Look\")"}},"required":["type"],"additionalProperties":false})json" },
+        { "get_visuals", "Read the visuals",
+          "The current Visuals, which draw the picture on the LED bell: every block (id, type, canvas position, settings that were "
+          "set, a short summary as shown on its box) and every wire (index, from block and outlet, to block and inlet, with port names).",
           noArgs },
         { "get_meters", "Read the meters",
           "Each Rig block's level right now, in signal order: output RMS and 1.5 s peak hold in dBFS, gain "
@@ -126,17 +138,17 @@ const std::vector<Tool>& tools()
           R"json({"type":"object","properties":{"moves":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"}},"required":["id","x","y"],"additionalProperties":false}}},"required":["moves"],"additionalProperties":false})json",
           false },
         { "arrange", "Tidy a canvas",
-          "Lays out the Rig or the Bindings canvas neatly (one undo step): rows top to bottom in signal order, "
+          "Lays out the Rig, the Bindings or the Visuals canvas neatly (one undo step): rows top to bottom in signal order, "
           "cords running straight down where they can, modulators beside the block they drive. scope all (default): "
           "every block; touched: only the blocks the last batch added, wired or changed, the rest stay put; ids: only "
           "those listed. Always its own undo step: call it after end_batch, never inside a batch, so the user can "
           "take the tidy back and keep the build. Use it instead of placing boxes with move_blocks.",
-          R"json({"type":"object","properties":{"which":{"type":"string","enum":["rig","bindings"],"default":"rig"},"scope":{"type":"string","enum":["all","touched","ids"],"default":"all"},"ids":{"type":"array","items":{"type":"string"},"minItems":1}},"additionalProperties":false})json",
+          R"json({"type":"object","properties":{"which":{"type":"string","enum":["rig","bindings","visuals"],"default":"rig"},"scope":{"type":"string","enum":["all","touched","ids"],"default":"all"},"ids":{"type":"array","items":{"type":"string"},"minItems":1}},"additionalProperties":false})json",
           false },
         { "undo", "Undo",
           "Undoes the last edits, yours or the user's (as cmd+Z in that editor), `steps` of them (default 1), in "
-          "the Rig or the Bindings (`which`, default rig). Not inside a batch.",
-          R"json({"type":"object","properties":{"steps":{"type":"integer","minimum":1,"maximum":50,"default":1},"which":{"type":"string","enum":["rig","bindings"],"default":"rig"}},"additionalProperties":false})json",
+          "the Rig, the Bindings or the Visuals (`which`, default rig). Not inside a batch.",
+          R"json({"type":"object","properties":{"steps":{"type":"integer","minimum":1,"maximum":50,"default":1},"which":{"type":"string","enum":["rig","bindings","visuals"],"default":"rig"}},"additionalProperties":false})json",
           false, true },
 
         // Binding edits (11c): each is one undo step, shown on the Bindings canvas as it happens
@@ -175,9 +187,46 @@ const std::vector<Tool>& tools()
           "Moves binding blocks on the Bindings canvas (one undo step).",
           R"json({"type":"object","properties":{"moves":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"}},"required":["id","x","y"],"additionalProperties":false}}},"required":["moves"],"additionalProperties":false})json",
           false },
+
+        // The Visuals canvas: the same edits, one undo step each, shown there as they happen
+        { "add_visual_block", "Add a visual block",
+          "Adds an unconnected block to the Visuals canvas (a source, a shaper or logic block, a Look, the LED Bell) and returns its id. "
+          "Optional settings (key: value, as describe_visual_block lists). Placement as add_block: normally leave out x / y. "
+          "FromRig reads a VFX Send block of the Rig (its settings' node); FromBindings reads a ToVisuals block of the Bindings by "
+          "name (buttons, sticks and MIDI are wired there). Only one LedBell.",
+          R"json({"type":"object","properties":{"type":{"type":"string","description":"Block type, as list_visual_blocks names it"},"settings":{"type":"object","description":"Setting key: value"},"x":{"type":"number"},"y":{"type":"number"},"near":{"type":"string"}},"required":["type"],"additionalProperties":false})json",
+          false },
+        { "delete_visual_blocks", "Delete visual blocks",
+          "Deletes blocks of the Visuals canvas and their wires (as the editor does).",
+          R"json({"type":"object","properties":{"ids":{"type":"array","items":{"type":"string"},"minItems":1}},"required":["ids"],"additionalProperties":false})json",
+          false, true },
+        { "connect_visual", "Wire two visual blocks",
+          "Adds a wire on the Visuals canvas from an outlet to an inlet; ports by number (from 0) or by name. An inlet takes one wire: "
+          "a new one replaces the old (the reply says so). Types must connect: a Look only feeds a Look inlet, and a Gate "
+          "becomes a Trigger through an Edge block. Refused if it would make a loop.",
+          R"json({"type":"object","properties":{"from":{"type":"string"},"from_port":{"type":["integer","string"]},"to":{"type":"string"},"to_port":{"type":["integer","string"]}},"required":["from","to"],"additionalProperties":false})json",
+          false },
+        { "disconnect_visual", "Remove a visual wire",
+          "Removes one wire of the Visuals canvas: by its index (get_visuals), or by its ends (ports by number or name, default 0).",
+          R"json({"type":"object","properties":{"index":{"type":"integer","minimum":0},"from":{"type":"string"},"from_port":{"type":["integer","string"]},"to":{"type":"string"},"to_port":{"type":["integer","string"]}},"additionalProperties":false})json",
+          false, true },
+        { "insert_on_visual_wire", "Insert a block into a visual wire",
+          "Puts an unconnected block (fresh from add_visual_block) into a wire of the Visuals canvas: source -> block inlet 0, "
+          "block outlet 0 -> target. E.g. a Smooth or Curve after a source, or a Palette between Scenes and the LED Bell.",
+          R"json({"type":"object","properties":{"id":{"type":"string"},"index":{"type":"integer","minimum":0},"from":{"type":"string"},"from_port":{"type":["integer","string"]},"to":{"type":"string"},"to_port":{"type":["integer","string"]}},"required":["id"],"additionalProperties":false})json",
+          false },
+        { "set_visual_settings", "Change visual settings",
+          "Sets one or more settings of a block on the Visuals canvas in one step: choices by name, numbers, and a Look's or Palette's rows as "
+          "text (\"fixed 0.5\", \"song 0.2..0.8\", \"driven 0 > 1\": describe_visual_block). All of them, or none if any is wrong.",
+          R"json({"type":"object","properties":{"id":{"type":"string"},"settings":{"type":"object","description":"Setting key: value"}},"required":["id","settings"],"additionalProperties":false})json",
+          false },
+        { "move_visual_blocks", "Move visual blocks",
+          "Moves blocks on the Visuals canvas (one undo step).",
+          R"json({"type":"object","properties":{"moves":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"}},"required":["id","x","y"],"additionalProperties":false}}},"required":["moves"],"additionalProperties":false})json",
+          false },
         { "begin_batch", "Begin a batch of edits",
           "Starts a group of edits (e.g. building a whole chain and its controls). Each edit still shows on its "
-          "canvas as it happens; end_batch folds them into one undo step per editor (Rig, Bindings), so one cmd+Z "
+          "canvas as it happens; end_batch folds them into one undo step per editor (Rig, Bindings, Visuals), so one cmd+Z "
           "in each takes the batch back.",
           R"json({"type":"object","properties":{"label":{"type":"string","description":"What the batch does, e.g. 'Add dub delay chain'"}},"additionalProperties":false})json",
           false },
@@ -285,7 +334,7 @@ const std::vector<Tool>& tools()
                              || name == "analyse_take" || name == "measure_blocks" || name == "analyse_reference" || name == "compare" || name == "create_candidate"
                              || name == "list_candidates" || name == "diff_candidate" || name == "drop_candidate"
                              || name == "render_candidates" || name == "get_job" || name == "show_candidate" || name == "apply_candidate";
-            if (studio || (t.readOnly && name != "get_rig" && name != "get_bindings" && name != "get_script"))
+            if (studio || isVisualTool (t.name) || (t.readOnly && name != "get_rig" && name != "get_bindings" && name != "get_script"))
                 continue;
             std::string schema = t.inputSchema;
             const auto at = schema.find ("\"properties\":{");
@@ -300,6 +349,13 @@ const std::vector<Tool>& tools()
     }();
     (void) targeted;
     return all;
+}
+
+bool isVisualTool (const yup::String& name)
+{
+    return name == "list_visual_blocks" || name == "describe_visual_block" || name == "get_visuals" || name == "add_visual_block"
+        || name == "delete_visual_blocks" || name == "connect_visual" || name == "disconnect_visual" || name == "insert_on_visual_wire"
+        || name == "set_visual_settings" || name == "move_visual_blocks";
 }
 
 const Tool* findTool (const yup::String& name)

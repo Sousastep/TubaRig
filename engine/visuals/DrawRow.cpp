@@ -86,6 +86,20 @@ const DrawRowSpec& paletteRow (int row) { return paletteRows[std::clamp (row, 0,
 
 const DrawRowSpec& patternRow (int slot) { return patternRows[std::clamp (slot, 0, numPatternRows - 1)]; }
 
+const DrawRowSpec* drawRow (const std::string& key)
+{
+    for (const auto& row : lookRows)
+        if (key == row.key)
+            return &row;
+    for (const auto& row : paletteRows)
+        if (key == row.key)
+            return &row;
+    for (const auto& row : patternRows)
+        if (key == row.key)
+            return &row;
+    return nullptr;
+}
+
 float DrawTerm::draw (DrawRandom& random, int& last) const noexcept
 {
     if (range)

@@ -75,6 +75,8 @@ const DrawRowSpec& paletteRow (int row);
 /** The Scenes block's slot_1_pattern ..., slot from 0. */
 inline constexpr int numPatternRows = 4;
 const DrawRowSpec& patternRow (int slot);
+/** The row of a `row` setting, by its key; nullptr if none has it. */
+const DrawRowSpec* drawRow (const std::string& key);
 
 namespace draw
 {

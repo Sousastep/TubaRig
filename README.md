@@ -22,7 +22,7 @@ just run
 
 ## AI control
 
-An AI client such as Claude can read and edit the running rig and its bindings: ask it to
+An AI client such as Claude can read and edit the running rig, its bindings and its visuals: ask it to
 build an effect chain or map a controller, and watch each block and cord appear on the canvas
 as you hear it. It works through `tubarig-mcp`, a small [MCP](https://modelcontextprotocol.io)
 server that `just build` puts at `build/Debug/tubarig-mcp`. See

@@ -42,11 +42,12 @@ You don't need it for anything: it does what you could do by hand.
 - "What's in my rig?"
 - "Add a slow, deep phaser before the output."
 - "Make the Y button toggle the stutter."
+- "Make the arms on the bell swirl more when I play louder."
 - "Write a script that adds an octave below my note."
 - "Listen to my last take. Why does it sound muddy?"
 - "Make it sound more like this WAV file." It tries changes on copies of your rig and shows you the best ones. You choose.
 
-It hears nothing itself. It measures and draws pictures of the sound, so your ears decide.
+It hears nothing itself. It measures and draws pictures of the sound, so your ears decide. It can build [visuals](visuals.md) too, but it doesn't see the bell: tell it how it looks.
 
 ## Is it safe?
 

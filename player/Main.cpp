@@ -427,6 +427,8 @@ private:
     // ==== AI control (tubarig-mcp, over ssh): the rig as it plays; edits last until the player stops
     RigModel& rig() override { return session.getModelForEdit(); }
     BindingModel& bindings() override { return session.getBindingsForEdit(); }
+    VisualModel* visualModel() override { return &session.getVisualsForEdit(); }
+    std::string visualsError() const override { return session.getVisualsError(); }
     yup::var status() const override
     {
         auto r = control::engineStatus (engine, audio.isRunning(), audio.isRunning() ? describeAudio() : yup::String ("none"));
@@ -440,7 +442,9 @@ private:
     std::vector<Engine::BoundParam> boundParams() const override { return session.getBoundParams(); }
     void committed (const control::EditReport& edit) override
     {
-        if (edit.bindings)
+        if (edit.canvas == control::EditCanvas::visuals)
+            session.commitVisuals (edit.recompile);
+        else if (edit.canvas == control::EditCanvas::bindings)
             session.commitBindings (edit.recompile);
         else
             session.commit (edit.recompile);

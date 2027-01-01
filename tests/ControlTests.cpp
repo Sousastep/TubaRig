@@ -10,6 +10,8 @@
 #include "engine/graph/BoundParams.h"
 #include "engine/graph/LayoutModels.h"
 #include "engine/graph/RigEdits.h"
+#include "engine/visuals/VisualBlocks.h"
+#include "engine/visuals/VisualProgram.h"
 
 #if TUBARIG_RUNS_SCRIPTS
  #include "scripting/YdspHost.h"
@@ -32,6 +34,8 @@ struct FakeContext final : Context
 
     RigModel& rig() override { return rigModel; }
     BindingModel& bindings() override { return bindingModel; }
+    VisualModel* visualModel() override { return hasVisuals ? &visuals : nullptr; }
+    std::string visualsError() const override { return error; }
     yup::var status() const override
     {
         auto r = object();
@@ -44,6 +48,11 @@ struct FakeContext final : Context
     {
         ++commits;
         lastReport = r;
+        if (r.canvas == EditCanvas::visuals && r.recompile)  // as RigSession does
+        {
+            BindingCompiler::State state;
+            error = visuals::compile (BindingDescription::fromModel (visuals), visuals.getSeed(), state).error;
+        }
     }
 
     std::vector<std::string> selection() const override { return selected; }
@@ -52,6 +61,9 @@ struct FakeContext final : Context
     std::vector<Engine::BoundParam> bound;
     int commits = 0;
     EditReport lastReport;
+    VisualModel visuals;
+    bool hasVisuals = true;
+    std::string error;
 };
 
 yup::var args (std::initializer_list<std::pair<const char*, yup::var>> list)
@@ -340,7 +352,7 @@ TEST (Control, StatusAndMeters)
     EXPECT_EQ (static_cast<int> (s.getProperty ("rig", yup::var()).getProperty ("blocks", 0)), 3);
     EXPECT_EQ (static_cast<int> (s.getProperty ("rig", yup::var()).getProperty ("cords", 0)), 2);
     EXPECT_EQ (static_cast<int> (s.getProperty ("bindings", yup::var()).getProperty ("blocks", -1)), 0);
-    EXPECT_EQ (s.getProperty ("can_edit", "").toString(), yup::String ("rig and bindings"));
+    EXPECT_EQ (s.getProperty ("can_edit", "").toString(), yup::String ("rig, bindings and visuals"));
 
     const auto m = run (c, "get_meters").getProperty ("blocks", yup::var());
     ASSERT_EQ (m.getArray()->size(), 4);
@@ -490,7 +502,7 @@ TEST (Control, LargeRepliesArriveWhole)
 
 namespace
 {
-Reply call (Controller& c, FakeContext& ctx, const char* tool, const yup::var& a)
+Reply call (Controller& c, FakeContext& ctx, const char* tool, const yup::var& a = object())
 {
     return c.handle (tool, a, ctx);
 }
@@ -962,7 +974,7 @@ TEST (ControlBindings, BuildAStickToParamBinding)
 
     // Stick -> SplitAxes -> Target gain.gain_db, by port names
     const auto stick = idOf (call (c, ctx, "add_binding_block", args ({ { "type", "Stick" } })));
-    EXPECT_TRUE (ctx.lastReport.bindings);
+    EXPECT_EQ (ctx.lastReport.canvas, EditCanvas::bindings);
     auto settings = object();
     set (settings, "side", "RIGHT");  // choices are matched without case
     auto r = call (c, ctx, "set_binding_settings", args ({ { "id", stick }, { "settings", settings } }));
@@ -1017,7 +1029,7 @@ TEST (ControlBindings, BuildAStickToParamBinding)
     ASSERT_TRUE (r.ok) << r.error;
     EXPECT_EQ (static_cast<int> (r.result.getProperty ("undone", 0)), 2);
     EXPECT_TRUE (hasWire (ctx.bindingModel, scale.toStdString(), 0, target.toStdString(), 0));
-    EXPECT_TRUE (ctx.lastReport.bindings);
+    EXPECT_EQ (ctx.lastReport.canvas, EditCanvas::bindings);
     EXPECT_FALSE (call (c, ctx, "undo", args ({ { "which", "both" } })).ok);
 }
 
@@ -1319,7 +1331,7 @@ TEST (ControlBindings, ArrangeTheBindings)
     const auto r = call (c, ctx, "arrange", args ({ { "which", "bindings" } }));
     ASSERT_TRUE (r.ok) << r.error;
     EXPECT_GT (static_cast<int> (r.result.getProperty ("moved", 0)), 0);
-    EXPECT_TRUE (ctx.lastReport.bindings);
+    EXPECT_EQ (ctx.lastReport.canvas, EditCanvas::bindings);
     const auto g = layout::bindingGraph (ctx.bindingModel);
     std::vector<layout::Point> at;
     for (const auto& n : g.nodes)
@@ -1429,4 +1441,191 @@ TEST (ControlEdits, BlockNamesAndSelection)
 
     const auto diff = diffModels (before, c.bindingModel, c.rigModel, c.bindingModel);
     EXPECT_EQ (diff["rig"]["changed"][0]["name"]["to"].toString(), yup::String ("Drum"));
+}
+
+//==============================================================================
+// The Visuals canvas: the Bindings' tools, on its own blocks
+
+TEST (ControlVisuals, ListsAndDescribesEveryBlock)
+{
+    FakeContext c;
+    std::set<std::string> listed;
+    const auto list = run (c, "list_visual_blocks");
+    for (const auto& g : *list.getProperty ("groups", yup::var()).getArray())
+        for (const auto& b : *g.getProperty ("blocks", yup::var()).getArray())
+            listed.insert (b.getProperty ("type", "").toString().toStdString());
+    EXPECT_EQ (listed.size(), VisualRegistry::entries().size());
+    for (const auto& e : VisualRegistry::entries())
+    {
+        EXPECT_TRUE (listed.count (e.type)) << e.type;
+        const auto* info = bedits::infoForType (e.type);
+        const auto d = run (c, "describe_visual_block", args ({ { "type", e.type } }));
+        EXPECT_EQ (d.getProperty ("inputs", yup::var()).size(), static_cast<int> (info->inputs.size())) << e.type;
+        ASSERT_EQ (d.getProperty ("settings", yup::var()).size(), static_cast<int> (info->settings.size())) << e.type;
+        // A row's default must be a row the tools take, in one of the modes given
+        for (const auto& s : *d.getProperty ("settings", yup::var()).getArray())
+            if (s.getProperty ("kind", "").toString() == "row")
+            {
+                EXPECT_TRUE (d.hasProperty ("row_format")) << e.type;
+                const auto mode = s.getProperty ("default", "").toString().upToFirstOccurrenceOf (" ", false, false);
+                bool known = false;
+                for (const auto& m : *s.getProperty ("modes", yup::var()).getArray())
+                    known = known || m.toString() == mode;
+                EXPECT_TRUE (known) << e.type << ": " << mode;
+            }
+    }
+    // Each canvas has its own types
+    EXPECT_FALSE (handle ("describe_visual_block", args ({ { "type", "Button" } }), c).ok);
+    EXPECT_FALSE (handle ("describe_binding_block", args ({ { "type", "Look" } }), c).ok);
+    EXPECT_FALSE (handle ("add_visual_block", args ({ { "type", "Target" } }), c).ok);
+    const auto typo = handle ("describe_visual_block", args ({ { "type", "look" } }), c);
+    EXPECT_TRUE (typo.error.contains ("\"Look\"")) << typo.error;
+}
+
+TEST (ControlVisuals, BuildALookInOneBatch)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    const auto send = edits::addBlock (ctx.rigModel, "VFX Send", {}, 300, 0);
+    const auto rigStart = ctx.rigModel.toJsonString(), bindingsStart = ctx.bindingModel.toJsonString(), start = ctx.visuals.toJsonString();
+
+    ASSERT_TRUE (call (c, ctx, "begin_batch", args ({ { "label", "A look" } })).ok);
+    auto r = call (c, ctx, "add_visual_block", args ({ { "type", "FromRig" }, { "settings", args ({ { "node", yup::String (send) } }) } }));
+    const auto source = idOf (r);
+    EXPECT_FALSE (r.result.hasProperty ("warnings")) << toJsonLine (r.result);
+    EXPECT_EQ (ctx.lastReport.canvas, EditCanvas::visuals);
+    EXPECT_EQ (ctx.visuals.findBlock (source).getProperty ("node_type").toString(), yup::String ("VFX Send"));
+    const auto look = idOf (call (c, ctx, "add_visual_block", args ({ { "type", "Look" }, { "settings", args ({ { "name", "Radius" }, { "width", "song 0.2..0.8" } }) } })));
+    const auto bell = idOf (call (c, ctx, "add_visual_block", args ({ { "type", "LedBell" } })));
+    ASSERT_TRUE (call (c, ctx, "connect_visual", args ({ { "from", source }, { "to", look }, { "to_port", "drive" } })).ok);
+    ASSERT_TRUE (call (c, ctx, "connect_visual", args ({ { "from", look }, { "from_port", "look" }, { "to", bell } })).ok);
+    const auto smooth = idOf (call (c, ctx, "add_visual_block", args ({ { "type", "Smooth" } })));
+    ASSERT_TRUE (call (c, ctx, "insert_on_visual_wire", args ({ { "id", smooth }, { "from", source }, { "to", look } })).ok);
+    EXPECT_TRUE (hasWire (ctx.visuals, source.toStdString(), 0, smooth.toStdString(), 0));
+    EXPECT_TRUE (hasWire (ctx.visuals, smooth.toStdString(), 0, look.toStdString(), 0));
+    EXPECT_EQ (ctx.error, "");
+    const auto built = ctx.visuals.toJsonString();
+
+    r = call (c, ctx, "end_batch", object());
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_EQ (r.result.getProperty ("visuals", yup::var()).getProperty ("folded", false), yup::var (true)) << toJsonLine (r.result);
+    EXPECT_EQ (static_cast<int> (r.result.getProperty ("bindings", yup::var()).getProperty ("steps", -1)), 0);
+    EXPECT_EQ (ctx.visuals.toJsonString(), built);
+    EXPECT_EQ (ctx.rigModel.toJsonString(), rigStart);
+    EXPECT_EQ (ctx.bindingModel.toJsonString(), bindingsStart);
+
+    // Placed from its wires, top to bottom; then a mess, tidied in one undo step
+    const auto y = [&ctx] (const yup::String& id) { return static_cast<double> (ctx.visuals.findBlock (id).getProperty (bids::y)); };
+    EXPECT_LT (y (source), y (smooth));
+    EXPECT_LT (y (smooth), y (look));
+    EXPECT_LT (y (look), y (bell));
+    yup::Array<yup::var> moves;
+    moves.add (args ({ { "id", bell }, { "x", -40 }, { "y", -300 } }));
+    ASSERT_TRUE (call (c, ctx, "move_visual_blocks", args ({ { "moves", moves } })).ok);
+    EXPECT_FALSE (ctx.lastReport.recompile);
+    const auto messy = ctx.visuals.toJsonString();
+    r = call (c, ctx, "arrange", args ({ { "which", "visuals" }, { "scope", "touched" } }));
+    ASSERT_TRUE (r.ok) << r.error;
+    EXPECT_LT (y (look), y (bell));
+    EXPECT_EQ (ctx.lastReport.canvas, EditCanvas::visuals);
+    ASSERT_TRUE (call (c, ctx, "undo", args ({ { "which", "visuals" } })).ok);
+    EXPECT_EQ (ctx.visuals.toJsonString(), messy);
+    ASSERT_TRUE (call (c, ctx, "undo", args ({ { "which", "visuals" } })).ok);
+
+    // What get_visuals and status show
+    const auto shown = run (ctx, "get_visuals");
+    EXPECT_EQ (shown.getProperty ("blocks", yup::var()).size(), 4);
+    EXPECT_EQ (shown.getProperty ("wires", yup::var()).size(), 3);
+    const auto* l = findById (shown.getProperty ("blocks", yup::var()), "id", look);
+    ASSERT_NE (l, nullptr);
+    EXPECT_EQ (l->getProperty ("settings", yup::var()).getProperty ("width", "").toString(), yup::String ("song 0.2..0.8"));
+    const auto s = run (ctx, "status");
+    EXPECT_EQ (static_cast<int> (s.getProperty ("visuals", yup::var()).getProperty ("blocks", 0)), 4);
+    EXPECT_FALSE (s.hasProperty ("unresolved_visuals"));
+    EXPECT_FALSE (s.hasProperty ("visuals_error"));
+
+    // A wire and a block taken out, then the batch itself: one step
+    ASSERT_TRUE (call (c, ctx, "disconnect_visual", args ({ { "from", look }, { "to", bell } })).ok);
+    ASSERT_TRUE (call (c, ctx, "delete_visual_blocks", args ({ { "ids", yup::Array<yup::var> { yup::var (smooth) } } })).ok);
+    EXPECT_FALSE (ctx.visuals.findBlock (smooth).isValid());
+    ASSERT_TRUE (call (c, ctx, "undo", args ({ { "which", "visuals" }, { "steps", 2 } })).ok);
+    EXPECT_EQ (ctx.visuals.toJsonString(), built);
+    ASSERT_TRUE (call (c, ctx, "undo", args ({ { "which", "visuals" } })).ok);
+    EXPECT_EQ (ctx.visuals.toJsonString(), start);
+}
+
+TEST (ControlVisuals, RefusalsAndWarnings)
+{
+    FakeContext ctx;
+    Controller c;
+    ASSERT_TRUE (RigModel::loadFromFile (fixture ("rigs/gain_chain.tubarig.json"), ctx.rigModel).wasOk());
+    const auto scenes = idOf (call (c, ctx, "add_visual_block", args ({ { "type", "Scenes" } })));
+    const auto look = idOf (call (c, ctx, "add_visual_block", args ({ { "type", "Look" } })));
+    const auto set1 = [&] (const yup::String& id, const char* key, const yup::var& value)
+    { return call (c, ctx, "set_visual_settings", args ({ { "id", id }, { "settings", args ({ { key, value } }) } })); };
+
+    // Rows, a slot's looks and lock: refused with what they take, and nothing changes
+    const auto before = ctx.visuals.toJsonString();
+    for (const char* bad : { "0.5", "fixed 0.2..0.8", "driven 0.5", "random 0..1", "fixed red" })
+        EXPECT_FALSE (set1 (look, "width", bad).ok) << bad;
+    EXPECT_TRUE (set1 (look, "width", "wobble 1").error.contains ("driven")) << "names the modes";
+    EXPECT_FALSE (set1 (look, "pattern", "fixed plaid").ok);
+    EXPECT_FALSE (set1 (scenes, "slot_1_looks", "kazoo").ok);
+    EXPECT_FALSE (set1 (scenes, "slot_1_looks", "1,7").ok);
+    EXPECT_FALSE (set1 (scenes, "slot_1_lock", 7).ok);
+    EXPECT_TRUE (set1 (scenes, "draw_again", true).error.contains ("button"));
+    EXPECT_EQ (ctx.visuals.toJsonString(), before);
+    for (const char* good : { "fixed 0.5", "change 0.1, 0.5*2", "driven 0 > 1", "mod_1 1 > 0" })
+        EXPECT_TRUE (set1 (look, "width", good).ok) << good;
+    EXPECT_TRUE (set1 (scenes, "slot_1", "Drum").ok);
+    EXPECT_TRUE (set1 (scenes, "slot_1_looks", "3, 1").ok);
+    EXPECT_EQ (ctx.visuals.findBlock (scenes).getProperty ("slot_1_looks").toString(), yup::String ("1,3"));
+    EXPECT_TRUE (set1 (scenes, "slot_1_lock", 3).ok);
+
+    // Sources that aren't there
+    auto r = call (c, ctx, "add_visual_block", args ({ { "type", "FromRig" }, { "settings", args ({ { "node", "gain" } }) } }));
+    const auto fromRig = idOf (r);
+    EXPECT_TRUE (r.result.getProperty ("warnings", yup::var())[0].toString().contains ("VFX Send")) << toJsonLine (r.result);
+    ctx.bindingModel.addBlock ("tv", "ToVisuals");
+    ctx.bindingModel.set ("tv", "name", "solo");
+    r = call (c, ctx, "add_visual_block", args ({ { "type", "FromBindings" }, { "settings", args ({ { "name", "bass" } }) } }));
+    const auto fromBindings = idOf (r);
+    EXPECT_TRUE (r.result.getProperty ("warnings", yup::var())[0].toString().contains ("\"solo\"")) << toJsonLine (r.result);
+    EXPECT_EQ (run (ctx, "status").getProperty ("unresolved_visuals", yup::var()).size(), 2);
+    r = set1 (fromBindings, "name", "solo");
+    EXPECT_FALSE (r.result.hasProperty ("warnings")) << toJsonLine (r.result);
+
+    // Types: a picture isn't a number; a gate needs an Edge to be a trigger
+    EXPECT_FALSE (call (c, ctx, "connect_visual", args ({ { "from", look }, { "to", scenes }, { "to_port", "drive_1" } })).ok);
+    r = call (c, ctx, "connect_visual", args ({ { "from", fromBindings }, { "from_port", "gate" }, { "to", scenes }, { "to_port", "show_1" } }));
+    EXPECT_TRUE (r.error.contains ("Edge")) << r.error;
+    EXPECT_TRUE (call (c, ctx, "connect_visual", args ({ { "from", "nobody" }, { "to", look } })).error.contains ("get_visuals"));
+
+    // What the compiler refuses is in the reply and in status
+    ASSERT_TRUE (call (c, ctx, "add_visual_block", args ({ { "type", "LedBell" } })).ok);
+    r = call (c, ctx, "add_visual_block", args ({ { "type", "LedBell" } }));
+    EXPECT_TRUE (r.result.getProperty ("visuals_error", "").toString().contains ("one LED Bell")) << toJsonLine (r.result);
+    EXPECT_TRUE (run (ctx, "status").hasProperty ("visuals_error"));
+    ASSERT_TRUE (call (c, ctx, "delete_visual_blocks", args ({ { "ids", yup::Array<yup::var> { yup::var (idOf (r)) } } })).ok);
+    EXPECT_FALSE (run (ctx, "status").hasProperty ("visuals_error"));
+
+    // Candidates have no visuals: no target in the schemas, none taken, and no crash without the canvas
+    for (const auto& t : tools())
+        if (isVisualTool (t.name))
+        {
+            EXPECT_FALSE (takesTarget (t.name)) << t.name;
+            EXPECT_FALSE (yup::String (t.inputSchema).contains ("\"target\"")) << t.name;
+        }
+    EXPECT_TRUE (isVisualTool ("get_visuals"));
+    EXPECT_FALSE (isVisualTool ("get_bindings"));
+    EXPECT_FALSE (call (c, ctx, "get_visuals", args ({ { "target", "candidate:x" } })).ok);
+    ctx.hasVisuals = false;
+    EXPECT_FALSE (call (c, ctx, "get_visuals").ok);
+    EXPECT_FALSE (call (c, ctx, "add_visual_block", args ({ { "type", "Look" } })).ok);
+    EXPECT_FALSE (call (c, ctx, "arrange", args ({ { "which", "visuals" } })).ok);
+    EXPECT_FALSE (call (c, ctx, "undo", args ({ { "which", "visuals" } })).ok);
+    ASSERT_TRUE (call (c, ctx, "begin_batch").ok);
+    EXPECT_FALSE (call (c, ctx, "end_batch").result.hasProperty ("visuals"));
+    (void) fromRig;
 }

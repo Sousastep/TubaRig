@@ -6,6 +6,7 @@
 #include "engine/graph/Engine.h"
 #include "engine/graph/RigModel.h"
 
+#include <array>
 #include <map>
 #include <set>
 #include <string>
@@ -28,12 +29,16 @@ struct MeterInfo
     float value = 0.0f;  // a modulator's current output
 };
 
+/** The canvases the tools edit. */
+enum class EditCanvas { rig, bindings, visuals };
+inline constexpr std::array editCanvases { EditCanvas::rig, EditCanvas::bindings, EditCanvas::visuals };
+
 /** What an edit changed, for the app to commit and show. */
 struct EditReport
 {
     std::set<std::string> blocks;  // to reveal and flash (blocks added, changed or wired)
     bool recompile = true;         // false: positions only
-    bool bindings = false;         // the Bindings changed (else the Rig)
+    EditCanvas canvas = EditCanvas::rig;  // the one that changed
 };
 
 /** What the tools read and edit. The app implements it over its RigSession, Engine and
@@ -44,6 +49,10 @@ public:
     virtual ~Context() = default;
     virtual RigModel& rig() = 0;
     virtual BindingModel& bindings() = 0;
+    /** The Visuals canvas; nullptr where there is none (a candidate has only a rig and bindings). */
+    virtual VisualModel* visualModel() { return nullptr; }
+    /** Why the visuals, as last committed, don't run ("" = they do). */
+    virtual std::string visualsError() const { return {}; }
     /** The app's part of `status` (power, audio, tempo, errors): an object. */
     virtual yup::var status() const = 0;
     /** In signal order. */
@@ -64,11 +73,11 @@ public:
     wires added and removed, binding blocks' settings. Positions are only counted. */
 yup::var diffModels (const RigModel& fromRig, const BindingModel& fromBindings, const RigModel& toRig, const BindingModel& toBindings);
 
-/** Tools that take `target` ("live" or "candidate:<name>"): the reads of the rig and bindings
-    and every edit. */
 /** How to write a script for the Script block (ScriptGuide.cpp). */
 const char* scriptGuide();
 
+/** Tools that take `target` ("live" or "candidate:<name>"): the reads of the rig and bindings
+    and every edit but the Visuals'. */
 bool takesTarget (const yup::String& tool);
 
 /** Runs the tools (PLAN_AI_CONTROL.md). Keeps the state that spans calls: an open batch.
@@ -82,8 +91,7 @@ public:
     void reset() noexcept
     {
         batch = {};
-        agentPlacedRig.clear();
-        agentPlacedBindings.clear();
+        agentPlaced = {};
     }
     bool inBatch() const noexcept { return batch.open; }
 
@@ -94,6 +102,14 @@ public:
     bool limitRises = true;
 
 private:
+    /** One of something per canvas. */
+    template <typename T>
+    struct PerCanvas
+    {
+        std::array<T, editCanvases.size()> items {};
+        T& operator[] (EditCanvas c) noexcept { return items[static_cast<std::size_t> (c)]; }
+        const T& operator[] (EditCanvas c) const noexcept { return items[static_cast<std::size_t> (c)]; }
+    };
     /** One model's part of a batch. */
     struct Side
     {
@@ -106,29 +122,30 @@ private:
         bool open = false;
         bool byHand = false;  // a model changed between the batch's edits
         std::string label;
-        Side rig, bindings;
+        PerCanvas<Side> sides;
     };
     Batch batch;
-    std::set<std::string> lastRigTouched, lastBindingsTouched;  // the last batch's, for arrange scope touched
+    PerCanvas<std::set<std::string>> lastTouched;  // the last batch's, for arrange scope touched
 
     /** Blocks an agent added without x / y (11e-3), with where they were last put: they are
         placed again from their cords when an edit wires them, until the user moves one. */
-    std::map<std::string, std::pair<float, float>> agentPlacedRig, agentPlacedBindings;
+    PerCanvas<std::map<std::string, std::pair<float, float>>> agentPlaced;
 
     Reply edit (const yup::String& tool, const yup::var& args, Context& context);
-    Reply editBindings (const yup::String& tool, const yup::var& args, Context& context);
+    /** The Bindings and the Visuals: the same blocks and wires. tool: by its Bindings name. */
+    Reply editBlocks (const yup::String& tool, EditCanvas canvas, const yup::var& args, Context& context);
     void noteEdit (Context& context, const EditReport& report);
     void noticeHandEdits (Context& context);
     Reply endBatch (Context& context);
     Reply arrange (const yup::var& args, Context& context);
 
     /** Where a block added with no x / y and no `near` goes for now: the top row, right of every box. */
-    std::pair<float, float> provisionalPlace (Context& context, bool bindings) const;
+    std::pair<float, float> provisionalPlace (Context& context, EditCanvas canvas) const;
     /** After an edit wired `ends`: places the agent-placed ones among them from their cords (the
         rest stay; what has no room below moves down a row), folded into the edit's undo step
         (outside a batch: the model is put back to `startJson` and the end state replayed as one
         step named `label`). Returns the ids it moved. */
-    std::vector<std::string> placeFromCords (Context& context, bool bindings, const std::set<std::string>& ends,
+    std::vector<std::string> placeFromCords (Context& context, EditCanvas canvas, const std::set<std::string>& ends,
                                              const yup::String& startJson, const char* label);
 };
 

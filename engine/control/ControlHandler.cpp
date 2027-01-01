@@ -9,7 +9,10 @@
 #include "engine/graph/BlockRegistry.h"
 #include "engine/graph/LayoutModels.h"
 #include "engine/graph/RigEdits.h"
+#include "engine/visuals/DrawRow.h"
+#include "engine/visuals/SceneBlocks.h"
 #include "engine/visuals/VisualBlocks.h"
+#include "engine/visuals/VisualProgram.h"
 
 #include <algorithm>
 #include <cctype>
@@ -456,20 +459,101 @@ Reply getRig (const RigModel& model, const std::vector<Engine::BoundParam>& boun
 }
 
 //==============================================================================
-std::vector<std::string> bindingTypes()
+/** What the tools of the Bindings and of the Visuals canvas call things. */
+struct Words
+{
+    const char *kind, *all, *get, *connect, *insert;
+};
+
+const Words& wordsFor (EditCanvas canvas)
+{
+    static const Words bindings { "binding", "bindings", "get_bindings", "connect_binding", "insert_on_wire" };
+    static const Words visuals { "visual", "visuals", "get_visuals", "connect_visual", "insert_on_visual_wire" };
+    return canvas == EditCanvas::visuals ? visuals : bindings;
+}
+
+/** A canvas's blocks and wires; nullptr for the Rig, and where there are no visuals. */
+BindingModel* blocksOf (Context& context, EditCanvas canvas)
+{
+    return canvas == EditCanvas::bindings ? &context.bindings() : canvas == EditCanvas::visuals ? context.visualModel() : nullptr;
+}
+
+/** A canvas as JSON ("" where it doesn't exist), to see whether it changed. */
+yup::String jsonOf (Context& context, EditCanvas canvas)
+{
+    if (canvas == EditCanvas::rig)
+        return context.rig().toJsonString();
+    const auto* blocks = blocksOf (context, canvas);
+    return blocks != nullptr ? blocks->toJsonString() : yup::String();
+}
+
+/** Only for canvases that exist. */
+yup::UndoManager& undoOf (Context& context, EditCanvas canvas)
+{
+    return canvas == EditCanvas::rig ? context.rig().getUndoManager() : blocksOf (context, canvas)->getUndoManager();
+}
+
+const yup::DataTree& treeOf (Context& context, EditCanvas canvas)
+{
+    return canvas == EditCanvas::rig ? context.rig().getTree() : blocksOf (context, canvas)->getTree();
+}
+
+layout::Graph graphOf (Context& context, EditCanvas canvas)
+{
+    return canvas == EditCanvas::rig ? layout::rigGraph (context.rig()) : layout::bindingGraph (*blocksOf (context, canvas), &context.rig());
+}
+
+void replaceAll (Context& context, EditCanvas canvas, const yup::DataTree& tree, const std::string& name)
+{
+    if (canvas == EditCanvas::rig)
+        edits::replaceAll (context.rig(), tree, name);
+    else
+        bedits::replaceAll (*blocksOf (context, canvas), tree, name);
+}
+
+/** `which` of arrange and undo ("" = the rig). */
+std::optional<EditCanvas> canvasNamed (const std::string& which)
+{
+    if (which.empty() || which == "rig")
+        return EditCanvas::rig;
+    if (which == "bindings")
+        return EditCanvas::bindings;
+    if (which == "visuals")
+        return EditCanvas::visuals;
+    return std::nullopt;
+}
+
+constexpr const char* whichProblem = "which: \"rig\", \"bindings\" or \"visuals\".";
+constexpr const char* noVisuals = "There are no visuals here (a candidate has only a rig and bindings): edit the live ones, without target.";
+
+const std::vector<BindingRegistry::Entry>& entriesOf (EditCanvas canvas)
+{
+    return canvas == EditCanvas::visuals ? VisualRegistry::entries() : BindingRegistry::entries();
+}
+
+/** A block type of this canvas; nullptr if it has none of that name. */
+const BindingBlockInfo* typeInfo (EditCanvas canvas, const std::string& type)
+{
+    for (const auto& e : entriesOf (canvas))
+        if (type == e.type)
+            return bedits::infoForType (type);
+    return nullptr;
+}
+
+std::vector<std::string> blockTypes (EditCanvas canvas)
 {
     std::vector<std::string> types;
-    for (const auto& e : BindingRegistry::entries())
+    for (const auto& e : entriesOf (canvas))
         types.push_back (e.type);
     return types;
 }
 
-Reply listBindingBlocks (const var& args)
+Reply listBlocks (EditCanvas canvas, const var& args)
 {
     const auto only = lower (argText (args, "group"));
     std::vector<std::string> groupNames;
     std::vector<yup::Array<var>> groupBlocks;
-    for (const auto& e : BindingRegistry::entries())
+    for (const auto& e : entriesOf (canvas))
     {
         const auto* info = bedits::infoForType (e.type);
         if (info == nullptr)
@@ -492,11 +576,11 @@ Reply listBindingBlocks (const var& args)
     if (groupNames.empty() && ! only.empty())
     {
         std::vector<std::string> all;
-        for (const auto& e : BindingRegistry::entries())
+        for (const auto& e : entriesOf (canvas))
             if (const auto* info = bedits::infoForType (e.type); info != nullptr
                 && std::find (all.begin(), all.end(), std::string (info->group)) == all.end())
                 all.push_back (info->group);
-        return unknownType ("binding block group", argText (args, "group"), all);
+        return unknownType (std::string (wordsFor (canvas).kind) + " block group", argText (args, "group"), all);
     }
     yup::Array<var> groups;
     for (std::size_t i = 0; i < groupNames.size(); ++i)
@@ -511,20 +595,28 @@ Reply listBindingBlocks (const var& args)
     return Reply::success (r);
 }
 
-const char* settingKind (SettingSpec::Kind k)
+bool endsWith (const std::string& text, const std::string& end)
 {
-    switch (k)
+    return text.size() >= end.size() && text.compare (text.size() - end.size(), end.size(), end) == 0;
+}
+
+const char* settingKind (const SettingSpec& spec)
+{
+    switch (spec.kind)
     {
         case SettingSpec::Kind::choice: return "choice";
         case SettingSpec::Kind::number: return "number";
         case SettingSpec::Kind::node: return "rig block id";
         case SettingSpec::Kind::param: return "rig param id";
         case SettingSpec::Kind::arg: return "argument";
-        case SettingSpec::Kind::toVisuals:
-        case SettingSpec::Kind::row:
-        case SettingSpec::Kind::slot:
-        case SettingSpec::Kind::button:
-        case SettingSpec::Kind::hidden:  // of the Visuals canvas, which these tools don't edit
+        case SettingSpec::Kind::toVisuals: return "name of a ToVisuals block in the bindings";
+        case SettingSpec::Kind::row: return "row";
+        case SettingSpec::Kind::slot: return "the slot's name (text)";
+        case SettingSpec::Kind::button: return "button (only the user presses it)";
+        case SettingSpec::Kind::hidden:
+            if (endsWith (spec.key, "_looks"))
+                return "look numbers: all, none, or a list like 1,3";
+            return endsWith (spec.key, "_lock") ? "a look number, 0 = not locked" : "text";
         case SettingSpec::Kind::text: return "text";
         case SettingSpec::Kind::midiIn: return "MIDI input device";
         case SettingSpec::Kind::midiOut: return "MIDI output device";
@@ -549,12 +641,12 @@ var bindingPorts (const BindingBlockInfo& info, bool inputs)
     return out;
 }
 
-Reply describeBindingBlock (const var& args)
+Reply describeBlock (EditCanvas canvas, const var& args)
 {
     const auto type = argText (args, "type");
-    const auto* info = canvasOf (type) == BlockCanvas::visuals ? nullptr : bedits::infoForType (type);
+    const auto* info = typeInfo (canvas, type);
     if (info == nullptr)
-        return unknownType ("binding", type, bindingTypes());
+        return unknownType (wordsFor (canvas).kind, type, blockTypes (canvas));
 
     auto r = object();
     set (r, "type", info->type);
@@ -565,11 +657,19 @@ Reply describeBindingBlock (const var& args)
     set (r, "inputs", bindingPorts (*info, true));
     set (r, "outputs", bindingPorts (*info, false));
     yup::Array<var> settings;
+    bool rows = false;
     for (const auto& s : info->settings)
     {
         auto o = object();
         set (o, "key", s.key);
-        set (o, "kind", settingKind (s.kind));
+        set (o, "kind", settingKind (s));
+        if (const auto* row = s.kind == SettingSpec::Kind::row ? drawRow (s.key) : nullptr)
+        {
+            rows = true;
+            set (o, "modes", strings (splitChoices (row->modes)));
+            if (*row->names != 0)
+                set (o, "values", strings (splitChoices (row->names)));
+        }
         if (s.kind == SettingSpec::Kind::choice)
         {
             set (o, "choices", strings (splitChoices (s.choices)));
@@ -584,12 +684,17 @@ Reply describeBindingBlock (const var& args)
         settings.add (o);
     }
     set (r, "settings", settings);
-    set (r, "port_types", "Value: a number (usually 0..1). Gate: on/off held. Trigger: one tick when it fires. "
-                          "Index: a whole number (a choice). Vec2: an x/y pair. A Trigger can't feed a Target directly.");
+    set (r, "port_types", yup::String ("Value: a number (usually 0..1). Gate: on/off held. Trigger: one tick when it fires. "
+                          "Index: a whole number (a choice). Vec2: an x/y pair. ")
+                          + (canvas == EditCanvas::visuals ? "Look: a whole picture, only into a Look inlet. A Gate becomes a Trigger through an Edge."
+                                                                       : "A Trigger can't feed a Target directly."));
+    if (rows)
+        set (r, "row_format", "A row is one text, \"<mode> <value>\". fixed takes one value (fixed 0.5). song, change and random draw from a range (song 0.2..0.8) "
+                              "or a list (change 3, 5, 7; 3*2 counts twice). driven, mod_1 and mod_2 take from > to (driven 0 > 1). opposite and look take no value.");
     return Reply::success (r);
 }
 
-Reply getBindings (const BindingModel& model, const RigModel& rig)
+Reply getBlocks (const BindingModel& model, const RigModel& rig)
 {
     const auto& tree = model.getTree();
     yup::Array<var> blocks;
@@ -698,7 +803,6 @@ Reply status (Context& context)
         return n;
     };
     const auto& rig = context.rig().getTree();
-    const auto& bindings = context.bindings().getTree();
     auto rigInfo = object();
     set (rigInfo, "name", rig.getProperty (ids::name, ""));
     set (rigInfo, "blocks", count (rig, ids::Node));
@@ -706,13 +810,26 @@ Reply status (Context& context)
     if (const auto selected = context.selection(); ! selected.empty())
         set (rigInfo, "selected", strings (selected));
     set (r, "rig", rigInfo);
-    auto bindingInfo = object();
-    set (bindingInfo, "name", bindings.getProperty (bids::name, ""));
-    set (bindingInfo, "blocks", count (bindings, bids::Block));
-    set (bindingInfo, "wires", count (bindings, bids::Wire));
-    set (r, "bindings", bindingInfo);
+    const auto describe = [&count] (const yup::DataTree& tree)
+    {
+        auto o = object();
+        set (o, "name", tree.getProperty (bids::name, ""));
+        set (o, "blocks", count (tree, bids::Block));
+        set (o, "wires", count (tree, bids::Wire));
+        return o;
+    };
+    set (r, "bindings", describe (context.bindings().getTree()));
+    const auto* visualModel = context.visualModel();
+    if (visualModel != nullptr)
+    {
+        set (r, "visuals", describe (visualModel->getTree()));
+        if (const auto e = context.visualsError(); ! e.empty())
+            set (r, "visuals_error", yup::String (e));
+        if (const auto missing = visuals::unresolved (*visualModel, context.rig(), context.bindings()); ! missing.empty())
+            set (r, "unresolved_visuals", strings (missing));
+    }
     set (r, "control_protocol", protocolVersion);
-    set (r, "can_edit", "rig and bindings");
+    set (r, "can_edit", visualModel != nullptr ? "rig, bindings and visuals" : "rig and bindings");
     return Reply::success (r);
 }
 
@@ -990,7 +1107,7 @@ bool takesTarget (const yup::String& tool)
     if (tool == "get_rig" || tool == "get_bindings" || tool == "get_script")
         return true;
     const auto* t = findTool (tool);
-    return t != nullptr && ! t->readOnly && ! Studio::handles (tool);
+    return t != nullptr && ! t->readOnly && ! Studio::handles (tool) && ! isVisualTool (tool);
 }
 
 Reply Controller::handle (const yup::String& tool, const yup::var& args, Context& context)
@@ -1022,16 +1139,28 @@ Reply Controller::handle (const yup::String& tool, const yup::var& args, Context
     if (tool == "get_script")
         return getScript (context.rig(), args);
     if (tool == "list_binding_blocks")
-        return listBindingBlocks (args);
+        return listBlocks (EditCanvas::bindings, args);
     if (tool == "describe_binding_block")
-        return describeBindingBlock (args);
+        return describeBlock (EditCanvas::bindings, args);
     if (tool == "get_bindings")
-        return getBindings (context.bindings(), context.rig());
+        return getBlocks (context.bindings(), context.rig());
+    if (tool == "list_visual_blocks")
+        return listBlocks (EditCanvas::visuals, args);
+    if (tool == "describe_visual_block")
+        return describeBlock (EditCanvas::visuals, args);
+    if (tool == "get_visuals")
+        return context.visualModel() != nullptr ? getBlocks (*context.visualModel(), context.rig()) : Reply::failure (noVisuals);
     if (tool == "get_meters")
         return getMeters (context);
-    if (tool == "add_binding_block" || tool == "delete_binding_blocks" || tool == "connect_binding" || tool == "disconnect_binding"
-        || tool == "insert_on_wire" || tool == "set_binding_settings" || tool == "move_binding_blocks")
-        return editBindings (tool, args, context);
+    // The edits of both canvases of blocks and wires, by their names on each
+    static constexpr std::pair<const char*, const char*> blockEdits[] = {
+        { "add_binding_block", "add_visual_block" }, { "delete_binding_blocks", "delete_visual_blocks" }, { "connect_binding", "connect_visual" },
+        { "disconnect_binding", "disconnect_visual" }, { "insert_on_wire", "insert_on_visual_wire" }, { "set_binding_settings", "set_visual_settings" },
+        { "move_binding_blocks", "move_visual_blocks" },
+    };
+    for (const auto& [onBindings, onVisuals] : blockEdits)
+        if (tool == onBindings || tool == onVisuals)
+            return editBlocks (onBindings, tool == onVisuals ? EditCanvas::visuals : EditCanvas::bindings, args, context);
     if (findTool (tool) != nullptr)
         return edit (tool, args, context);
     return Reply::failure ("Unknown tool: " + tool);
@@ -1056,14 +1185,14 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
             return describeEffectBlock (args);  // its errors name the right type or variants
         std::string problem;
         const bool given = args.hasProperty ("x") && args.hasProperty ("y");
-        const auto [x, y] = given || ! argText (args, "near").empty() ? placeFor (model, args, problem) : provisionalPlace (context, false);
+        const auto [x, y] = given || ! argText (args, "near").empty() ? placeFor (model, args, problem) : provisionalPlace (context, EditCanvas::rig);
         if (! problem.empty())
             return Reply::failure (yup::String (problem));
         const auto id = edits::addBlock (model, type, variant, x, y);
         if (id.empty())
             return Reply::failure ("The editor refused to add it.");
         if (! given)
-            agentPlacedRig[id] = { x, y };
+            agentPlaced[EditCanvas::rig][id] = { x, y };
         const auto* e = findCatalogEntry (type, variant);
         set (r, "id", yup::String (id));
         set (r, "type", yup::String (e->type));
@@ -1114,7 +1243,7 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
             return Reply::failure ("The editor refused that cord.");
         set (r, "cord", static_cast<int> (edits::cords (model).size()) - 1);
         report.blocks = { from, to };
-        for (const auto& id : placeFromCords (context, false, { from, to }, before, "Connect"))
+        for (const auto& id : placeFromCords (context, EditCanvas::rig, { from, to }, before, "Connect"))
             report.blocks.insert (id);
         return done();
     }
@@ -1149,7 +1278,7 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
         if (! edits::insertOnCord (model, id, index))
             return Reply::failure (yup::String ("\"" + id + "\" can't go into that cord: its inlet 0 and outlet 0 must be of the cord's kind (audio or modulation)."));
         report.blocks = { str (cord, ids::from), id, str (cord, ids::to) };
-        for (const auto& moved : placeFromCords (context, false, { id }, before, "Insert"))
+        for (const auto& moved : placeFromCords (context, EditCanvas::rig, { id }, before, "Insert"))
             report.blocks.insert (moved);
         set (r, "inserted", yup::String (id));
         set (r, "between", strings ({ str (cord, ids::from), str (cord, ids::to) }));
@@ -1392,11 +1521,13 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
         if (batch.open)
             return Reply::failure ("End the batch first (end_batch); then undo takes the whole batch back in one step.");
         const int steps = std::clamp (intArg (args, "steps", 1), 1, 50);
-        const auto which = argText (args, "which");
-        if (! which.empty() && which != "rig" && which != "bindings")
-            return Reply::failure ("which: \"rig\" or \"bindings\".");
-        report.bindings = which == "bindings";
-        auto& undoManager = report.bindings ? context.bindings().getUndoManager() : model.getUndoManager();
+        const auto which = canvasNamed (argText (args, "which"));
+        if (! which)
+            return Reply::failure (whichProblem);
+        if (*which == EditCanvas::visuals && context.visualModel() == nullptr)
+            return Reply::failure (noVisuals);
+        report.canvas = *which;
+        auto& undoManager = undoOf (context, *which);
         int undone = 0;
         while (undone < steps && undoManager.undo())
             ++undone;
@@ -1417,8 +1548,8 @@ Reply Controller::edit (const yup::String& tool, const yup::var& args, Context& 
         batch.label = argText (args, "label");
         if (batch.label.empty())
             batch.label = "AI edits";
-        batch.rig.startJson = batch.rig.lastJson = model.toJsonString();
-        batch.bindings.startJson = batch.bindings.lastJson = context.bindings().toJsonString();
+        for (const auto canvas : editCanvases)
+            batch.sides[canvas].startJson = batch.sides[canvas].lastJson = jsonOf (context, canvas);
         set (r, "batch", yup::String (batch.label));
         return Reply::success (r);
     }
@@ -1488,14 +1619,14 @@ bool bindingReaches (const BindingModel& model, const std::string& from, const s
 }
 
 /** A wire named by index or by its ends (ports by number or name); -1 and problem if none. */
-int findWire (const BindingModel& model, const var& args, std::string& problem)
+int findWire (const BindingModel& model, const Words& words, const var& args, std::string& problem)
 {
     const auto all = bedits::wires (model);
     if (args.hasProperty ("index"))
     {
         const int i = intArg (args, "index", -1);
         if (i < 0 || i >= static_cast<int> (all.size()))
-            problem = "No wire " + std::to_string (i) + ": the bindings have " + std::to_string (all.size()) + " (get_bindings lists them).";
+            problem = "No wire " + std::to_string (i) + ": the " + words.all + " have " + std::to_string (all.size()) + " (" + words.get + " lists them).";
         return problem.empty() ? i : -1;
     }
     const auto from = argText (args, "from"), to = argText (args, "to");
@@ -1508,7 +1639,7 @@ int findWire (const BindingModel& model, const var& args, std::string& problem)
     const auto* b = bedits::infoFor (model, to);
     if (a == nullptr || b == nullptr)
     {
-        problem = "No binding block \"" + (a == nullptr ? from : to) + "\".";
+        problem = std::string ("No ") + words.kind + " block \"" + (a == nullptr ? from : to) + "\".";
         return -1;
     }
     const int fromPort = bindingPort (*a, from, args.getProperty ("from_port", var()), false, problem);
@@ -1552,14 +1683,52 @@ std::optional<var> settingValue (const SettingSpec& spec, const var& value, std:
             problem = spec.key + std::string (" takes a number.");
             return std::nullopt;
         }
+        case SettingSpec::Kind::row:
+        {
+            const auto text = value.toString().trim();
+            if (const auto* row = drawRow (spec.key))
+            {
+                DrawRow parsed;
+                problem = draw::parseRow (text.toStdString(), *row, parsed);
+                if (! problem.empty())
+                {
+                    problem += ". A row is \"<mode> <value>\", e.g. \"" + std::string (row->standard) + "\"; modes:";
+                    for (const auto& mode : splitChoices (row->modes))
+                        problem += " " + mode;
+                    return std::nullopt;
+                }
+            }
+            return var (text);
+        }
+        case SettingSpec::Kind::button:
+            problem = spec.key + std::string (" is a button, not a setting: only the user presses it.");
+            return std::nullopt;
+        case SettingSpec::Kind::hidden:
+        {
+            const auto text = value.toString().trim().toStdString();
+            const std::string digits = "123456";
+            static_assert (scenes::numLooks == 6);
+            if (endsWith (spec.key, "_looks"))
+            {
+                if (text != "all" && text != "none" && (text.empty() || text.find_first_not_of (digits + ", ") != std::string::npos))
+                {
+                    problem = spec.key + std::string (": all, none, or look numbers (1 to 6) like 1,3.");
+                    return std::nullopt;
+                }
+                return var (yup::String (scenes::ticksText (scenes::ticksFrom (text))));
+            }
+            if (endsWith (spec.key, "_lock") && (text.size() != 1 || ("0" + digits).find (text) == std::string::npos))
+            {
+                problem = spec.key + std::string (": a look number (1 to 6), or 0 for not locked.");
+                return std::nullopt;
+            }
+            return var (yup::String (text));
+        }
         case SettingSpec::Kind::node:
         case SettingSpec::Kind::param:
         case SettingSpec::Kind::arg:
         case SettingSpec::Kind::toVisuals:
-        case SettingSpec::Kind::row:
         case SettingSpec::Kind::slot:
-        case SettingSpec::Kind::button:
-        case SettingSpec::Kind::hidden:
         case SettingSpec::Kind::text:
         case SettingSpec::Kind::midiIn:
         case SettingSpec::Kind::midiOut:
@@ -1570,13 +1739,13 @@ std::optional<var> settingValue (const SettingSpec& spec, const var& value, std:
 
 /** Applies `settings` (an object) to a block in one undo step; false and problem if any is bad
     (then nothing changes). Warnings for a Target that won't resolve go in `notes`. */
-bool applySettings (Context& context, const std::string& id, const var& settings, std::string& problem, std::vector<std::string>& notes)
+bool applySettings (Context& context, EditCanvas canvas, const std::string& id, const var& settings, std::string& problem, std::vector<std::string>& notes)
 {
-    auto& model = context.bindings();
+    auto& model = *blocksOf (context, canvas);
     const auto* info = bedits::infoFor (model, id);
     if (info == nullptr)
     {
-        problem = "No binding block \"" + id + "\".";
+        problem = std::string ("No ") + wordsFor (canvas).kind + " block \"" + id + "\".";
         return false;
     }
     const auto* obj = settings.getDynamicObject();
@@ -1629,7 +1798,7 @@ bool applySettings (Context& context, const std::string& id, const var& settings
     {
         const auto rigNode = context.rig().findNode (yup::String (node));
         values.push_back ({ "node_type", rigNode.isValid() ? rigNode.getProperty (ids::type) : var ("") });
-        if (! rigNode.isValid())
+        if (! rigNode.isValid() && canvas == EditCanvas::bindings)
             notes.push_back ("The rig has no block \"" + node + "\": this Target does nothing until it does.");
     }
     if (! node.empty() && ! param.empty())
@@ -1643,38 +1812,64 @@ bool applySettings (Context& context, const std::string& id, const var& settings
         }
     if (! values.empty())
         bedits::set (model, id, values);
+    if (canvas == EditCanvas::visuals)
+    {
+        const auto missing = visuals::unresolved (*context.visualModel(), context.rig(), context.bindings());
+        if (std::find (missing.begin(), missing.end(), id) != missing.end())
+        {
+            const std::string type = info->type;
+            if (type == "FromBindings")
+            {
+                std::string names;
+                for (const auto& n : visuals::toVisualsNames (context.bindings()))
+                    names += (names.empty() ? "" : ", ") + ("\"" + n + "\"");
+                notes.push_back ("The bindings have no ToVisuals block with that name" + (names.empty() ? std::string() : " (they have " + names + ")")
+                                 + ": this block gives nothing until they do (add_binding_block ToVisuals).");
+            }
+            else
+                notes.push_back (std::string ("node isn't a ") + (type == "FromRig" ? "VFX Send" : type == "LooperState" ? "Looper" : "Noise Gate")
+                                 + " in the rig: this block gives nothing until it is (get_rig lists the ids).");
+        }
+    }
     return true;
 }
 } // namespace
 
-Reply Controller::editBindings (const yup::String& tool, const yup::var& args, Context& context)
+Reply Controller::editBlocks (const yup::String& tool, EditCanvas canvas, const yup::var& args, Context& context)
 {
-    auto& model = context.bindings();
+    auto* blocks = blocksOf (context, canvas);
+    if (blocks == nullptr)
+        return Reply::failure (noVisuals);
+    auto& model = *blocks;
+    const auto& words = wordsFor (canvas);
     auto r = object();
     EditReport report;
-    report.bindings = true;
+    report.canvas = canvas;
     noticeHandEdits (context);
     const auto done = [&]
     {
         noteEdit (context, report);
-        set (r, "compiles", "In the background: status shows bindings_error or unresolved_targets if something is off.");
+        if (canvas == EditCanvas::bindings)
+            set (r, "compiles", "In the background: status shows bindings_error or unresolved_targets if something is off.");
+        else if (const auto e = context.visualsError(); ! e.empty())
+            set (r, "visuals_error", yup::String (e + " (until that is put right, the bell goes on with the visuals as they last ran)"));
         return Reply::success (r);
     };
-    const auto noBindingBlock = [] (const std::string& id)
+    const auto noSuchBlock = [&words] (const std::string& id)
     {
-        return Reply::failure (yup::String ("No binding block \"" + id + "\" (get_bindings lists the ids)."));
+        return Reply::failure (yup::String (std::string ("No ") + words.kind + " block \"" + id + "\" (" + words.get + " lists the ids)."));
     };
 
     if (tool == "add_binding_block")
     {
         const auto type = argText (args, "type");
-        const auto* info = canvasOf (type) == BlockCanvas::visuals ? nullptr : bedits::infoForType (type);
+        const auto* info = typeInfo (canvas, type);
         if (info == nullptr)
-            return describeBindingBlock (args);  // names the right type
+            return describeBlock (canvas, args);  // names the right type
         std::string problem;
         const bool given = args.hasProperty ("x") && args.hasProperty ("y");
         const auto [x, y] = given || ! argText (args, "near").empty() ? placeIn (model.getTree(), bids::Block, args, problem)
-                                                                       : provisionalPlace (context, true);
+                                                                       : provisionalPlace (context, canvas);
         if (! problem.empty())
             return Reply::failure (yup::String (problem));
         // Check the settings before adding anything
@@ -1700,9 +1895,9 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
         if (id.empty())
             return Reply::failure ("The editor refused to add it.");
         if (! given)
-            agentPlacedBindings[id] = { x, y };
+            agentPlaced[canvas][id] = { x, y };
         std::vector<std::string> notes;
-        if (settings.isObject() && ! applySettings (context, id, settings, problem, notes))
+        if (settings.isObject() && ! applySettings (context, canvas, id, settings, problem, notes))
             return Reply::failure (yup::String (problem));  // checked above: shouldn't happen
         set (r, "id", yup::String (id));
         set (r, "type", info->type);
@@ -1726,7 +1921,7 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
             return Reply::failure ("Give the ids to delete.");
         for (const auto& id : ids)
             if (! model.findBlock (yup::String (id)).isValid())
-                return noBindingBlock (id);
+                return noSuchBlock (id);
         for (const auto& w : bedits::wires (model))
         {
             const auto from = bstr (w, bids::from), to = bstr (w, bids::to);
@@ -1748,9 +1943,9 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
         const auto* a = bedits::infoFor (model, from);
         const auto* b = bedits::infoFor (model, to);
         if (a == nullptr)
-            return noBindingBlock (from);
+            return noSuchBlock (from);
         if (b == nullptr)
-            return noBindingBlock (to);
+            return noSuchBlock (to);
         if (from == to)
             return Reply::failure ("A block can't feed itself.");
         std::string problem;
@@ -1765,7 +1960,8 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
         if (! canConnect (outType, inType))
             return Reply::failure (yup::String (std::string ("Types don't connect: ") + from + " " + a->outputs[static_cast<std::size_t> (fromPort)].name + " ("
                                                 + toString (outType) + ") can't feed " + to + " " + b->inputs[static_cast<std::size_t> (toPort)].name + " ("
-                                                + toString (inType) + ")." + (outType == PortType::trigger ? " Put a Toggle, Logic or Gate block between." : "")));
+                                                + toString (inType) + ")." + (outType == PortType::trigger ? " Put a Toggle, Logic or Gate block between."
+                                                                                     : inType == PortType::trigger ? " Put an Edge block between (rise or fall)." : "")));
         if (bindingReaches (model, to, from))
             return Reply::failure (yup::String ("That would make a loop: \"" + to + "\" already feeds \"" + from + "\"."));
         std::string replaced;
@@ -1787,7 +1983,7 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
         if (! replaced.empty())
             set (r, "replaced", yup::String ("An inlet takes one wire: the one from " + replaced + " was removed."));
         report.blocks = { from, to };
-        for (const auto& moved : placeFromCords (context, true, { from, to }, before, "Connect"))
+        for (const auto& moved : placeFromCords (context, canvas, { from, to }, before, "Connect"))
             report.blocks.insert (moved);
         return done();
     }
@@ -1795,7 +1991,7 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
     if (tool == "disconnect_binding")
     {
         std::string problem;
-        const int index = findWire (model, args, problem);
+        const int index = findWire (model, words, args, problem);
         if (index < 0)
             return Reply::failure (yup::String (problem));
         const auto w = bedits::wires (model)[static_cast<std::size_t> (index)];
@@ -1810,20 +2006,20 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
     {
         const auto id = argText (args, "id");
         if (! model.findBlock (yup::String (id)).isValid())
-            return noBindingBlock (id);
+            return noSuchBlock (id);
         std::string problem;
-        const int index = findWire (model, args, problem);
+        const int index = findWire (model, words, args, problem);
         if (index < 0)
             return Reply::failure (yup::String (problem));
         for (const auto& w : bedits::wires (model))
             if (bstr (w, bids::from) == id || bstr (w, bids::to) == id)
-                return Reply::failure (yup::String ("\"" + id + "\" has wires already: insert_on_wire needs an unconnected block (use connect_binding)."));
+                return Reply::failure (yup::String ("\"" + id + "\" has wires already: " + words.insert + " needs an unconnected block (use " + words.connect + ")."));
         const auto w = bedits::wires (model)[static_cast<std::size_t> (index)];
         const auto before = model.toJsonString();
         if (! bedits::insertOnCord (model, id, index))
             return Reply::failure (yup::String ("\"" + id + "\" can't go into that wire: its inlet 0 must take the wire's type and its outlet 0 must feed the target's inlet."));
         report.blocks = { bstr (w, bids::from), id, bstr (w, bids::to) };
-        for (const auto& moved : placeFromCords (context, true, { id }, before, "Insert"))
+        for (const auto& moved : placeFromCords (context, canvas, { id }, before, "Insert"))
             report.blocks.insert (moved);
         set (r, "inserted", yup::String (id));
         set (r, "between", strings ({ bstr (w, bids::from), bstr (w, bids::to) }));
@@ -1834,10 +2030,10 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
     {
         const auto id = argText (args, "id");
         if (! model.findBlock (yup::String (id)).isValid())
-            return noBindingBlock (id);
+            return noSuchBlock (id);
         std::string problem;
         std::vector<std::string> notes;
-        if (! applySettings (context, id, args.getProperty ("settings", var()), problem, notes))
+        if (! applySettings (context, canvas, id, args.getProperty ("settings", var()), problem, notes))
             return Reply::failure (yup::String (problem));
         set (r, "id", yup::String (id));
         set (r, "summary", yup::String (bedits::summary (model.findBlock (yup::String (id)), &context.rig())));
@@ -1855,7 +2051,7 @@ Reply Controller::editBindings (const yup::String& tool, const yup::var& args, C
             {
                 const auto id = m.getProperty ("id", "").toString().toStdString();
                 if (! model.findBlock (yup::String (id)).isValid())
-                    return noBindingBlock (id);
+                    return noSuchBlock (id);
                 moves.push_back ({ id, { static_cast<float> (static_cast<double> (m.getProperty ("x", 0.0))),
                                          static_cast<float> (static_cast<double> (m.getProperty ("y", 0.0))) } });
                 report.blocks.insert (id);
@@ -1876,17 +2072,18 @@ void Controller::noticeHandEdits (Context& context)
 {
     // YUP's transaction count isn't reliable (its grouping timer adds empty ones), so a batch
     // tracks each model by snapshot: a change between the batch's own edits was made by hand
-    if (batch.open && (context.rig().toJsonString() != batch.rig.lastJson || context.bindings().toJsonString() != batch.bindings.lastJson))
-        batch.byHand = true;
+    for (const auto canvas : editCanvases)
+        if (batch.open && ! batch.byHand && jsonOf (context, canvas) != batch.sides[canvas].lastJson)
+            batch.byHand = true;
 }
 
 void Controller::noteEdit (Context& context, const EditReport& report)
 {
     if (batch.open)
     {
-        auto& side = report.bindings ? batch.bindings : batch.rig;
+        auto& side = batch.sides[report.canvas];
         side.touched.insert (report.blocks.begin(), report.blocks.end());
-        auto json = report.bindings ? context.bindings().toJsonString() : context.rig().toJsonString();
+        auto json = jsonOf (context, report.canvas);
         if (json != side.lastJson)
             ++side.aiSteps;
         side.lastJson = std::move (json);
@@ -1901,16 +2098,15 @@ Reply Controller::endBatch (Context& context)
     noticeHandEdits (context);
     const auto b = batch;
     batch = {};
-    lastRigTouched = b.rig.touched;
-    lastBindingsTouched = b.bindings.touched;
+    for (const auto canvas : editCanvases)
+        lastTouched[canvas] = b.sides[canvas].touched;
     auto r = object();
 
     // Per model: undo the batch's steps; if that lands exactly where it began, replay the end
     // state as one step. Else (edits by hand in between) put everything back as it was.
-    const auto fold = [&] (const Side& side, yup::UndoManager& undo, const std::function<yup::String()>& json,
-                           const std::function<yup::DataTree()>& tree, const std::function<void (const yup::DataTree&)>& replace,
-                           bool bindings, const char* name)
+    const auto fold = [&] (EditCanvas canvas, const char* name)
     {
+        const auto& side = b.sides[canvas];
         auto o = object();
         set (o, "steps", side.aiSteps);
         if (side.aiSteps == 0)
@@ -1920,13 +2116,14 @@ Reply Controller::endBatch (Context& context)
         {
             // Undo until the model is back where the batch began (an edit can be more than
             // one undo step, e.g. a block added with its settings); no hand edits came between
-            const auto end = tree().clone();
+            auto& undo = undoOf (context, canvas);
+            const auto end = treeOf (context, canvas).clone();
             int undone = 0;
-            while (undone < 4 * side.aiSteps + 8 && json() != side.startJson && undo.undo())
+            while (undone < 4 * side.aiSteps + 8 && jsonOf (context, canvas) != side.startJson && undo.undo())
                 ++undone;
-            if (json() == side.startJson)
+            if (jsonOf (context, canvas) == side.startJson)
             {
-                replace (end);
+                replaceAll (context, canvas, end, b.label);
                 folded = true;
             }
             else
@@ -1938,25 +2135,23 @@ Reply Controller::endBatch (Context& context)
             set (o, "note", yup::String ("The ") + name + " was also edited by hand during the batch, so its edits stay separate undo steps.");
         EditReport report;
         report.blocks = side.touched;
-        report.bindings = bindings;
+        report.canvas = canvas;
         context.committed (report);
         return o;
     };
 
-    auto& rig = context.rig();
-    auto& bindings = context.bindings();
-    set (r, "rig", fold (b.rig, rig.getUndoManager(), [&] { return rig.toJsonString(); }, [&] { return rig.getTree(); },
-                         [&] (const yup::DataTree& t) { edits::replaceAll (rig, t, b.label); }, false, "rig"));
-    set (r, "bindings", fold (b.bindings, bindings.getUndoManager(), [&] { return bindings.toJsonString(); }, [&] { return bindings.getTree(); },
-                              [&] (const yup::DataTree& t) { bedits::replaceAll (bindings, t, b.label); }, true, "bindings"));
+    set (r, "rig", fold (EditCanvas::rig, "rig"));
+    set (r, "bindings", fold (EditCanvas::bindings, "bindings"));
+    if (context.visualModel() != nullptr)
+        set (r, "visuals", fold (EditCanvas::visuals, "visuals"));
     set (r, "undo_step", yup::String (b.label));
-    set (r, "note", "cmd+Z in each editor (Rig, Bindings) takes its part back in one step.");
+    set (r, "note", "cmd+Z in each editor (Rig, Bindings, Visuals) takes its part back in one step.");
     return Reply::success (r);
 }
 
-std::pair<float, float> Controller::provisionalPlace (Context& context, bool bindings) const
+std::pair<float, float> Controller::provisionalPlace (Context& context, EditCanvas canvas) const
 {
-    const auto g = bindings ? layout::bindingGraph (context.bindings(), &context.rig()) : layout::rigGraph (context.rig());
+    const auto g = graphOf (context, canvas);
     if (g.nodes.empty())
         return { 0.0f, 0.0f };
     float right = std::numeric_limits<float>::lowest(), top = std::numeric_limits<float>::max();
@@ -1965,11 +2160,11 @@ std::pair<float, float> Controller::provisionalPlace (Context& context, bool bin
     return { std::round (right + layout::Options().componentGap), top };
 }
 
-std::vector<std::string> Controller::placeFromCords (Context& context, bool bindings, const std::set<std::string>& ends,
+std::vector<std::string> Controller::placeFromCords (Context& context, EditCanvas canvas, const std::set<std::string>& ends,
                                                      const yup::String& startJson, const char* label)
 {
-    auto& placed = bindings ? agentPlacedBindings : agentPlacedRig;
-    auto g = bindings ? layout::bindingGraph (context.bindings(), &context.rig()) : layout::rigGraph (context.rig());
+    auto& placed = agentPlaced[canvas];
+    auto g = graphOf (context, canvas);
     // Forget blocks that are gone or that the user has moved since
     for (auto it = placed.begin(); it != placed.end();)
     {
@@ -1992,10 +2187,10 @@ std::vector<std::string> Controller::placeFromCords (Context& context, bool bind
     const auto moves = layout::movesFor (g, layout::tidy (g, options));
     if (moves.empty())
         return {};
-    if (bindings)
-        bedits::moveBlocks (context.bindings(), moves);
-    else
+    if (canvas == EditCanvas::rig)
         edits::moveBlocks (context.rig(), moves);
+    else
+        bedits::moveBlocks (*blocksOf (context, canvas), moves);
     for (const auto& [id, pos] : moves)
         if (placed.count (id) > 0)
             placed[id] = pos;
@@ -2004,19 +2199,13 @@ std::vector<std::string> Controller::placeFromCords (Context& context, bool bind
     // end state (a batch folds its steps itself)
     if (! batch.open)
     {
-        auto& undo = bindings ? context.bindings().getUndoManager() : context.rig().getUndoManager();
-        const auto json = [&] { return bindings ? context.bindings().toJsonString() : context.rig().toJsonString(); };
-        const auto end = (bindings ? context.bindings().getTree() : context.rig().getTree()).clone();
+        auto& undo = undoOf (context, canvas);
+        const auto end = treeOf (context, canvas).clone();
         int undone = 0;
-        while (undone < 8 && json() != startJson && undo.undo())
+        while (undone < 8 && jsonOf (context, canvas) != startJson && undo.undo())
             ++undone;
-        if (json() == startJson)
-        {
-            if (bindings)
-                bedits::replaceAll (context.bindings(), end, label);
-            else
-                edits::replaceAll (context.rig(), end, label);
-        }
+        if (jsonOf (context, canvas) == startJson)
+            replaceAll (context, canvas, end, label);
         else
             for (int i = 0; i < undone; ++i)
                 undo.redo();
@@ -2029,10 +2218,12 @@ std::vector<std::string> Controller::placeFromCords (Context& context, bool bind
 
 Reply Controller::arrange (const yup::var& args, Context& context)
 {
-    const auto which = argText (args, "which").empty() ? std::string ("rig") : argText (args, "which");
+    const auto which = canvasNamed (argText (args, "which"));
     const auto scope = argText (args, "scope").empty() ? std::string ("all") : argText (args, "scope");
-    if (which != "rig" && which != "bindings")
-        return Reply::failure ("which: \"rig\" or \"bindings\".");
+    if (! which)
+        return Reply::failure (whichProblem);
+    if (*which == EditCanvas::visuals && context.visualModel() == nullptr)
+        return Reply::failure (noVisuals);
     if (scope != "all" && scope != "touched" && scope != "ids")
         return Reply::failure ("scope: \"all\", \"touched\" or \"ids\".");
     // A tidy is always its own undo step, so the human can take it back and keep the build
@@ -2040,19 +2231,20 @@ Reply Controller::arrange (const yup::var& args, Context& context)
         return Reply::failure ("Not inside a batch: end_batch first, then arrange (scope touched still means that batch's "
                                "blocks), so the tidy is its own undo step.");
     noticeHandEdits (context);
-    const bool bindings = which == "bindings";
+    const auto canvas = *which;
+    auto* blocks = blocksOf (context, canvas);  // nullptr: the Rig
+    const auto& words = wordsFor (canvas);
     const auto exists = [&] (const std::string& id)
-    { return bindings ? context.bindings().findBlock (yup::String (id)).isValid() : context.rig().findNode (yup::String (id)).isValid(); };
+    { return blocks != nullptr ? blocks->findBlock (yup::String (id)).isValid() : context.rig().findNode (yup::String (id)).isValid(); };
 
     std::set<std::string> only;
     if (scope == "touched")
     {
-        const auto& touched = bindings ? lastBindingsTouched : lastRigTouched;
-        for (const auto& id : touched)
+        for (const auto& id : lastTouched[canvas])
             if (exists (id))
                 only.insert (id);
         if (only.empty())
-            return Reply::failure (yup::String ("No ") + (bindings ? "binding blocks" : "Rig blocks")
+            return Reply::failure (yup::String ("No ") + (blocks != nullptr ? words.kind : "Rig") + " blocks"
                                    + " touched by a batch yet: use scope \"all\", or \"ids\" with a list.");
     }
     else if (scope == "ids")
@@ -2062,15 +2254,15 @@ Reply Controller::arrange (const yup::var& args, Context& context)
             {
                 const auto id = v.toString().toStdString();
                 if (! exists (id))
-                    return bindings ? Reply::failure (yup::String ("No binding block \"" + id + "\" (get_bindings lists the ids)."))
-                                    : noBlock (id);
+                    return blocks != nullptr ? Reply::failure (yup::String (std::string ("No ") + words.kind + " block \"" + id + "\" (" + words.get + " lists the ids)."))
+                                             : noBlock (id);
                 only.insert (id);
             }
         if (only.empty())
             return Reply::failure ("scope \"ids\": give ids, a list of block ids.");
     }
 
-    const auto moved = bindings ? layout::tidyBindings (context.bindings(), only, &context.rig()) : layout::tidyRig (context.rig(), only);
+    const auto moved = blocks != nullptr ? layout::tidyBindings (*blocks, only, &context.rig()) : layout::tidyRig (context.rig(), only);
     auto r = object();
     set (r, "moved", static_cast<int> (moved.size()));
     if (moved.empty())
@@ -2081,9 +2273,9 @@ Reply Controller::arrange (const yup::var& args, Context& context)
     EditReport report;
     report.blocks.insert (moved.begin(), moved.end());
     report.recompile = false;
-    report.bindings = bindings;
+    report.canvas = canvas;
     noteEdit (context, report);
-    set (r, "note", yup::String ("One undo step (cmd+Z in the ") + (bindings ? "Bindings" : "Rig") + " editor).");
+    set (r, "note", yup::String ("One undo step (cmd+Z in the ") + (canvas == EditCanvas::visuals ? "Visuals" : blocks != nullptr ? "Bindings" : "Rig") + " editor).");
     return Reply::success (r);
 }
 

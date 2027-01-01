@@ -1911,7 +1911,15 @@ private:
 
         void committed (const control::EditReport& report) override
         {
-            if (report.bindings)
+            if (report.canvas == control::EditCanvas::visuals)
+            {
+                owner.rig.commitVisuals (report.recompile);
+                if (! owner.visualsEditor.isShowing())
+                    owner.showView (View::visuals);  // not part of Split view
+                owner.visualsEditor.highlight (report.blocks);
+                return;
+            }
+            if (report.canvas == control::EditCanvas::bindings)
             {
                 owner.rig.commitBindings (report.recompile);
                 // Show the Bindings canvas (beside the rig in Split view), then the edit on it
@@ -1937,6 +1945,8 @@ private:
             owner.rigEditor.highlight (report.blocks);
         }
         BindingModel& bindings() override { return owner.rig.getBindingsForEdit(); }
+        VisualModel* visualModel() override { return &owner.rig.getVisualsForEdit(); }
+        std::string visualsError() const override { return owner.rig.getVisualsError(); }
 
         yup::var status() const override
         {

@@ -28,6 +28,8 @@ struct Tool
 
 const std::vector<Tool>& tools();
 const Tool* findTool (const yup::String& name);
+/** The tools of the Visuals canvas: always the live one (a candidate has no visuals). */
+bool isVisualTool (const yup::String& name);
 
 /** Where a running app listens: written to control.json in TubaRig's Application Support
     folder (mode 0600) while AI control is on, removed when it goes off. */

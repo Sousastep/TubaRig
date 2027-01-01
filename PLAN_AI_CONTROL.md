@@ -55,6 +55,12 @@ the user also edited by hand stays as separate steps. `get_rig` marks params a b
 and folds into one step in each. Binding edits show the Bindings canvas (Split view from the Rig
 view) and flash there.
 
+**The Visuals canvas (2027-01-01):** the same tools for its blocks: `list_visual_blocks`, `describe_visual_block`,
+`get_visuals`, `add_visual_block`, `delete_visual_blocks`, `connect_visual` / `disconnect_visual`,
+`insert_on_visual_wire`, `set_visual_settings`, `move_visual_blocks`; `undo` and `arrange` take `which: visuals`, and a
+batch folds into one step there too. One code path with the Bindings (`Controller::editBlocks`). The live canvas only:
+candidates have no visuals. An error is in the reply at once (`visuals_error`), as the visuals compile on the main thread.
+
 ## 4. Safety (11b)
 
 - Any decibel param (except thresholds) rises at most 6 dB per `set_param`; the reply says

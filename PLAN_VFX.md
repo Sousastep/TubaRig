@@ -340,7 +340,9 @@ Anyone with other lights can already use the OSC Send binding block.
 
 **14g. Other players' bells** (when one asks; §7).
 
-Later, if asked: AI control tools for the Visuals canvas; more patterns; the standalone unit
+AI control tools for the Visuals canvas: built 2027-01-01 (`PLAN_AI_CONTROL.md` §3).
+
+Later, if asked: more patterns; the standalone unit
 (`sousaVFX-teensy/standalone-hardware-plan.md`), which could reuse `engine/visuals/`.
 
 **Order with milestone 13:** 14a-14e need only the Mac, and 13a-13c don't need the visuals, so either can come

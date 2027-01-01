@@ -48,20 +48,6 @@ std::size_t numRows (const BindingBlockInfo& info)
     return static_cast<std::size_t> (std::count_if (info.settings.begin(), info.settings.end(), [] (const SettingSpec& s) { return s.kind != SettingSpec::Kind::hidden; }));
 }
 
-const DrawRowSpec* rowSpecOf (const SettingSpec& spec)
-{
-    for (int i = 0; i < numLookRows; ++i)
-        if (std::string (spec.key) == lookRow (i).key)
-            return &lookRow (i);
-    for (int i = 0; i < numPaletteRows; ++i)
-        if (std::string (spec.key) == paletteRow (i).key)
-            return &paletteRow (i);
-    for (int i = 0; i < numPatternRows; ++i)
-        if (std::string (spec.key) == patternRow (i).key)
-            return &patternRow (i);
-    return nullptr;
-}
-
 const char* modeText (const std::string& mode)
 {
     if (mode == "fixed") return "fixed: this value";
@@ -656,7 +642,7 @@ void BindingSettingsPanel::choose (const SettingSpec& spec, yup::Rectangle<float
             break;
         case SettingSpec::Kind::row:
             // The row with each mode, its value kept where it fits
-            if (const auto* row = rowSpecOf (spec))
+            if (const auto* row = drawRow (spec.key))
                 for (const auto& m : split (spec.choices))
                     items.push_back ({ draw::withMode (storedOr (spec.key, spec.defText), m, *row), modeText (m) });
             break;
