@@ -8,6 +8,7 @@
 #pragma once
 
 #include "engine/blocks/StereoFxBlock.h"
+#include "engine/dsp/PhaseLock.h"
 #include "engine/dsp/Svf.h"
 
 #include <array>
@@ -48,7 +49,15 @@ protected:
     −1 and −2 octaves (and the 12th above, f0 x 3, as SousaFX plays over a solo), all three
     from one phase so they stay locked, under a tone lowpass, at the level of the input's own
     envelope (5 / 60 ms), faded in and out with isPlaying (20 ms). Pitch glides (glide_ms,
-    one-pole on the log). */
+    one-pole on the log).
+
+    The phase is locked to the input's own fundamental (PhaseLock, as Fundamental does): where
+    that crosses zero upward, so do all three voices (before the tone lowpass, which lags a
+    little), so a note sounds the same against the dry each time. An octave down fits the
+    fundamental in two ways, two octaves in four; it takes the nearest. The oscillator has its
+    own glide and is pulled toward the lock: at once while the block is silent, else bending
+    the pitch by a semitone at most, and not while a glide is still more than a semitone off.
+    So the level never dips while it finds its place. */
 class SubOctaver final : public OctaverBlock
 {
 public:
@@ -65,7 +74,8 @@ protected:
 
 private:
     double phase = 0.0, logF = 0.0, env = 0.0, gate = 0.0, glide = 1.0, atk = 0.0, rel = 0.0, gateStep = 0.0;
-    double logTarget = 0.0;
+    double logTarget = 0.0, pull = 0.0, trust = 0.0, bend = 0.0, bendGlide = 0.0;
+    PhaseLock lock;  // on the fundamental itself
     SvfState tone;
     SvfCoeffs toneC;
 };

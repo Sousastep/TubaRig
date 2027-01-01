@@ -80,6 +80,9 @@ public:
     /** The oscillator, in phase with the partial, amplitude 1; less while it is still turning
         toward the partial (a new note), and 0 while it would cancel it. */
     double wave() const noexcept { return aligned * std::cos (phase); }
+    /** The oscillator's phase, 0 .. 2 pi: the partial is a cosine at it once locked. It never
+        jumps, and runs on at the frequency while `trust` is 0. */
+    double getPhase() const noexcept { return phase; }
     /** The partial's amplitude (peak). */
     double getAmplitude() const noexcept { return amplitude; }
 

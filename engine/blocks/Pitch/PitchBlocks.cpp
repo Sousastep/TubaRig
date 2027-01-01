@@ -16,6 +16,7 @@ constexpr auto mul = SmoothMode::multiplicative;
 
 double fromDb (double db) { return std::pow (10.0, 0.05 * db); }
 double levelGain (double db) { return db <= -59.95 ? 0.0 : fromDb (db); }
+constexpr double semitone = 0.05776226504666211;  // as a log frequency: ln 2 / 12
 double wrap01 (double x) { return x - std::floor (x); }
 } // namespace
 
@@ -79,13 +80,22 @@ void SubOctaver::resetCore() noexcept
     atk = 1.0 - std::exp (-1.0 / (0.005 * sr));
     rel = 1.0 - std::exp (-1.0 / (0.06 * sr));
     gateStep = 1.0 / (0.02 * sr);
+    pull = 1.0 - std::exp (-1.0 / (0.01 * sr));
+    bendGlide = 1.0 - std::exp (-1.0 / (0.003 * sr));
+    trust = bend = 0.0;
+    lock.prepare (sr);
     tone.reset();
 }
 
 void SubOctaver::beginBlock() noexcept
 {
     if (pitchHz > 0.0)
-        logTarget = std::log (std::clamp (pitchHz, 20.0, 1200.0));
+    {
+        const double hz = std::clamp (pitchHz, 20.0, 1200.0);
+        logTarget = std::log (hz);
+        lock.setFrequency (hz);
+    }
+    trust = pitchHz > 0.0 ? std::clamp (confidence, 0.0, 1.0) : 0.0;
     const double ms = static_cast<double> (getParam (glideMs));
     glide = ms <= 0.0 ? 1.0 : 1.0 - std::exp (-1.0 / (ms * 0.001 * sr));
 }
@@ -93,7 +103,27 @@ void SubOctaver::beginBlock() noexcept
 void SubOctaver::tick (double xl, double xr, double, double& yl, double& yr) noexcept
 {
     logF += (logTarget - logF) * glide;
-    phase = wrap01 (phase + std::exp (logF) * 0.25 / sr);  // one phase at f0 / 4 drives all three
+    const double step = std::exp (logF) / sr;
+    phase += 0.25 * step;  // one phase at f0 / 4 drives all three
+    lock.tick (0.5 * (xl + xr), trust);
+    if (pitchHz > 0.0)
+    {
+        // How far the fundamental is ahead, in its own cycles (the lock's phase is a cosine's)
+        double ahead = lock.getPhase() / twoPi + 0.25 - 4.0 * phase;
+        ahead -= std::floor (ahead + 0.5);
+        if (gate > 0.0)
+        {
+            const double near = std::max (0.0, 1.0 - std::abs (logTarget - logF) / semitone);
+            bend += (std::clamp (pull * near * ahead, -semitone * step, semitone * step) - bend) * bendGlide;
+            phase += 0.25 * bend;
+        }
+        else
+        {
+            phase += 0.25 * ahead;
+            bend = 0.0;
+        }
+    }
+    phase = wrap01 (phase);
     const double s = static_cast<double> (next (shape)) * 0.01;
     const auto wave = [s] (double p) {
         const double x = std::sin (twoPi * p);

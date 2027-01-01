@@ -503,3 +503,18 @@ New for us because of the bump:
 - The pictures of the Presets, Takes and Script windows and of Perform are taken by hand (a scratch copy playing a recording through BlackHole into VB-Cable).
 - The reference leaves out the developer notes in the blocks' source lines ("rated 5"), which the app still shows.
 - Material for MkDocs gets fixes until May 2027; its makers' successor, Zensical, reads the same `mkdocs.yml`.
+
+## Octaver Sub locks to the horn — 2027-01-01
+
+**Built.** The Sub's three voices ran at the right pitch but from a random phase, so the same note met your own sound differently each time. Now they cross zero with the fundamental of the block's input (`PhaseLock`, as Fundamental uses it; new: `getPhase()`). The oscillator keeps its own Glide and is pulled to the lock: at once while the block is silent, else bending the pitch by a semitone at most, and not while a glide is more than a semitone from its note. The level doesn't dip meanwhile (Fundamental's `aligned` fade isn't used). Settings, outlets and latency (none) are as before.
+
+**Checked.** `just test`, `just rtsan` (all renders), `just swap-test` and `just replay-test` pass; no help text changed, so `docs-check` was not run. New: `Octaver.SubLocksToTheNotesPhase`, `SubLocksAtEveryRateAndBlockSize`, `SubSlursSmoothlyAndLocksAgain` (Glide 0, 15 and 200 ms), `SubHoldsItsNoteWithoutAPitch`. On the two tuba recordings, -1 octave against the dry 50 ms into each note: the phase agrees from note to note by 0.99 (low chromatic, 5 notes) and 0.89 (F major scale, 25 notes), where 1 is always the same; before, 0.45 and 0.05. Not tried: by ear, a tuba live.
+
+**Try.** Octaver Sub with the 12th up, tongue the same low note several times: each should have the same colour. Then slur fast: listen for a small scoop at the start of a note.
+
+**Gotchas.**
+- On a slur the voices may bend by up to a semitone while they find their place (mostly within 50 to 100 ms on the recordings), most on the 12th. The limit is `semitone` in `SubOctaver::tick`.
+- An octave down fits the fundamental in two ways and two octaves in four; it takes the nearest, so the sub's first half cycle can go up or down.
+- Tone turned low shifts the voices' phase (most on the 12th), and so does a filter after the block on one outlet only.
+- The 12th lines up with the fundamental, not with the horn's own 3rd harmonic: the two can still partly cancel, but the same way each time.
+- A take with an Octaver Sub recorded before this replays differently.

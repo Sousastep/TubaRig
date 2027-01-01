@@ -109,6 +109,154 @@ TEST (Octaver, SubTracksAndFollows)
     EXPECT_LT (db (levelAt (quiet, 27.5)), -100.0);
 }
 
+namespace
+{
+/** A note whose fundamental starts at `phase`, with harmonics 2-5 at 1/h of it. */
+std::vector<float> horn (double hz, double phase, double seconds, double rate = sr)
+{
+    std::vector<float> v (static_cast<std::size_t> (seconds * rate));
+    for (std::size_t i = 0; i < v.size(); ++i)
+    {
+        const double t = 2.0 * pi * hz * static_cast<double> (i) / rate;
+        double x = std::sin (t + phase);
+        for (int h = 2; h <= 5; ++h)
+            x += std::sin (h * t + 1.3 * h) / h;
+        v[i] = static_cast<float> (0.15 * x);
+    }
+    return v;
+}
+
+/** Phase in degrees of the partial at hz, as a sine's, between two times (Hann window). */
+double phaseAt (const std::vector<float>& v, double hz, double from, double to, double rate = sr)
+{
+    const auto a = static_cast<std::size_t> (from * rate), n = static_cast<std::size_t> (to * rate) - a;
+    double re = 0.0, im = 0.0;
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const double w = 0.5 - 0.5 * std::cos (2.0 * pi * static_cast<double> (i) / static_cast<double> (n));
+        const double ph = 2.0 * pi * hz * static_cast<double> (i) / rate;
+        re += w * static_cast<double> (v.at (a + i)) * std::cos (ph);
+        im += w * static_cast<double> (v.at (a + i)) * std::sin (ph);
+    }
+    return std::atan2 (re, im) * 180.0 / pi;
+}
+
+double wrapDegrees (double d) { return d - 360.0 * std::floor (d / 360.0 + 0.5); }
+
+const Params allThree { { "tone_hz", 4000.0f }, { "sub2_db", 0.0f }, { "twelfth_db", 0.0f } };
+
+/** How far each voice is from the dry's fundamental, in degrees of whichever is the faster: -1 octave
+    (it fits two ways, so compared doubled), -2 octaves (four ways), the 12th. */
+void expectLocked (const std::vector<float>& dry, const std::vector<float>& wet, double hz, double from, double to, double rate, double within)
+{
+    const double f0 = phaseAt (dry, hz, from, to, rate);
+    EXPECT_NEAR (wrapDegrees (2.0 * phaseAt (wet, 0.5 * hz, from, to, rate) - f0), 0.0, within) << "-1 octave";
+    EXPECT_NEAR (wrapDegrees (4.0 * phaseAt (wet, 0.25 * hz, from, to, rate) - f0), 0.0, within) << "-2 octaves";
+    EXPECT_NEAR (wrapDegrees (phaseAt (wet, 3.0 * hz, from, to, rate) - 3.0 * f0), 0.0, within) << "12th";
+}
+} // namespace
+
+// Sub: wherever the note's phase starts, every voice crosses zero with the dry's fundamental
+TEST (Octaver, SubLocksToTheNotesPhase)
+{
+    for (const double hz : { 43.65, 58.27, 116.5 })
+        for (int k = 0; k < 8; ++k)
+        {
+            SCOPED_TRACE (testing::Message() << hz << " Hz, phase " << k * 45);
+            NodeRunner r ("Octaver", "Sub", allThree, sr, 64, 2);
+            r.analysis = tubaAt (hz);
+            const auto wet = r.runWet (horn (hz, k * pi / 4.0, 1.0));
+            expectLocked (r.dry, wet, hz, 0.5, 1.0, sr, 8.0);
+        }
+}
+
+TEST (Octaver, SubLocksAtEveryRateAndBlockSize)
+{
+    for (const double rate : { 44100.0, 48000.0, 96000.0 })
+        for (const int block : { 1, 64, 333, 2048 })
+        {
+            SCOPED_TRACE (testing::Message() << rate << " Hz, block " << block);
+            const auto in = horn (58.27, 2.0, 1.0, rate);
+            NodeRunner r ("Octaver", "Sub", allThree, rate, block, 2);
+            r.analysis = tubaAt (58.27);
+            const auto wet = r.runWet (in);
+            expectLocked (r.dry, wet, 58.27, 0.5, 1.0, rate, 8.0);
+            r.analysis.isPlaying = false;
+            const auto quiet = r.runWet (in);
+            for (std::size_t i = quiet.size() / 2; i < quiet.size(); ++i)
+                ASSERT_LT (std::abs (quiet[i]), 1.0e-6f) << i;
+        }
+}
+
+// A slur to a new note, at any Glide and wherever the new note's phase is: no click, no dip, no
+// swoop past either note, and locked again after
+TEST (Octaver, SubSlursSmoothlyAndLocksAgain)
+{
+    for (const float glide : { 0.0f, 15.0f, 200.0f })
+        for (const auto& [from, to] : { std::pair { 58.27, 87.31 }, std::pair { 87.31, 58.27 } })
+            for (int k = 0; k < 8; ++k)
+            {
+                SCOPED_TRACE (testing::Message() << "glide " << glide << ", " << from << " to " << to << " Hz, phase " << k * 45);
+                NodeRunner r ("Octaver", "Sub", { { "tone_hz", 4000.0f }, { "glide_ms", glide } }, sr, 64, 2);
+                r.analysis = tubaAt (from);
+                auto wet = r.runWet (horn (from, 0.0, 1.0));
+                r.analysis = tubaAt (to);
+                const auto after = r.runWet (horn (to, k * pi / 4.0, 2.0));
+                const auto dry = r.dry;
+                wet.insert (wet.end(), after.begin(), after.end());
+
+                double peak = 0.0, sharpest = 0.0, lastUp = 0.0, lowest = 1.0e9, highest = 0.0;
+                for (std::size_t i = 24000; i < wet.size(); ++i)
+                {
+                    ASSERT_TRUE (std::isfinite (wet[i])) << i;
+                    const double x0 = static_cast<double> (wet[i - 2]), x1 = static_cast<double> (wet[i - 1]), x2 = static_cast<double> (wet[i]);
+                    peak = std::max (peak, std::abs (x2));
+                    sharpest = std::max (sharpest, std::abs (x2 - 2.0 * x1 + x0));
+                    if (x1 < 0.0 && x2 >= 0.0)
+                    {
+                        const double t = static_cast<double> (i) - x2 / (x2 - x1);
+                        if (lastUp > 0.0)
+                        {
+                            lowest = std::min (lowest, sr / (t - lastUp));
+                            highest = std::max (highest, sr / (t - lastUp));
+                        }
+                        lastUp = t;
+                    }
+                }
+                const double top = 0.5 * std::max (from, to);
+                // The level follower's own corners and a Glide of 0 reach 5.5e-5; a jump in phase, 1e-3
+                EXPECT_LT (sharpest, 1.0e-4);
+                EXPECT_LT (peak, 0.5);
+                EXPECT_GT (lowest, 0.5 * std::min (from, to) * 0.93);
+                EXPECT_LT (highest, top * 1.07);
+                const double f0 = phaseAt (dry, to, 1.5, 2.0);
+                EXPECT_NEAR (wrapDegrees (2.0 * phaseAt (after, 0.5 * to, 1.5, 2.0) - f0), 0.0, 8.0);
+                if (glide < 100.0f)  // and soon, at an everyday Glide
+                    EXPECT_NEAR (wrapDegrees (2.0 * phaseAt (after, 0.5 * to, 0.25, 0.5) - phaseAt (dry, to, 0.25, 0.5)), 0.0, 12.0);
+            }
+}
+
+// The pitch lost in mid-note (playing on): the synth holds its note, without a jump
+TEST (Octaver, SubHoldsItsNoteWithoutAPitch)
+{
+    NodeRunner r ("Octaver", "Sub", { { "tone_hz", 4000.0f } }, sr, 64, 2);
+    const auto in = sine (55.0, 1.0);  // whole cycles: it carries on across runs
+    r.analysis = tubaAt (55.0);
+    auto wet = r.runWet (in);
+    r.analysis.pitchHz = 0.0f;
+    r.analysis.confidence = 0.0f;
+    const auto held = r.runWet (in);
+    r.analysis = tubaAt (55.0);
+    const auto back = r.runWet (in);
+    EXPECT_NEAR (zeroCrossingHz (held), 27.5, 0.05);
+    wet.insert (wet.end(), held.begin(), held.end());
+    wet.insert (wet.end(), back.begin(), back.end());
+    double sharpest = 0.0;
+    for (std::size_t i = 24000; i < wet.size(); ++i)
+        sharpest = std::max (sharpest, std::abs (static_cast<double> (wet[i] - 2.0f * wet[i - 1] + wet[i - 2])));
+    EXPECT_LT (sharpest, 2.0 * 0.25 * std::pow (2.0 * pi * 27.5 / sr, 2.0) + 1.0e-5);
+}
+
 // Sideband growl: at index 0 the wet is the (allpassed) horn; upper odd sidebands at f0 + n f0/2, no lower ones
 TEST (Octaver, SidebandGrowlSplitsSidebands)
 {
