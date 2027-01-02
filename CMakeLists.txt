@@ -49,6 +49,7 @@ set (YUP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set (YUP_BUILD_PLUGINS OFF CACHE BOOL "" FORCE)
 set (YUP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set (YUP_ENABLE_SDL_JOYSTICK ON CACHE BOOL "" FORCE)   # SDL gamepad API (app/io/GamepadInput)
+set (YUP_ENABLE_SDL_HIDAPI ON CACHE BOOL "" FORCE)     # HIDAPI drivers (e.g. Xbox Elite Series 2 independent paddles)
 if (TUBARIG_BUILD_PLAYER AND NOT TUBARIG_BUILD_APP)
     set (SDL_UNIX_CONSOLE_BUILD ON CACHE BOOL "" FORCE)  # SDL for the gamepad only: no X11 or Wayland
 endif()

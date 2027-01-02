@@ -60,11 +60,11 @@ inline constexpr std::array<ButtonMapping, numSystem> systemButtons { {
     { GamepadButton::misc1, "Share" },
 } };
 
-/** The enum interleaves right and left paddles: never work a label out from its order. */
+/** Matches BindingBlocks.cpp, BindingEditor.cpp and SDL3: P1/P2 top row (right/left), P3/P4 bottom row (right/left). */
 inline constexpr std::array<ButtonMapping, numPaddles> paddleButtons { {
     { GamepadButton::rightPaddle1, "P1" },
-    { GamepadButton::rightPaddle2, "P2" },
-    { GamepadButton::leftPaddle1, "P3" },
+    { GamepadButton::leftPaddle1, "P2" },
+    { GamepadButton::rightPaddle2, "P3" },
     { GamepadButton::leftPaddle2, "P4" },
 } };
 
@@ -75,8 +75,8 @@ inline constexpr float artSize = 128.0f;
 inline constexpr Rect squareArt { 16.0f, 16.0f, 96.0f, 96.0f };      // face, View, Xbox, Menu, caps, D-pad
 inline constexpr Rect triggerArt { 16.0f, 20.0f, 96.0f, 88.0f };     // LT, RT
 inline constexpr Rect wideArt { 16.0f, 32.0f, 96.0f, 64.0f };        // LB, RB, Share
-inline constexpr Rect upperPaddleArt { 16.0f, 44.0f, 96.0f, 40.0f }; // P1, P3
-inline constexpr Rect lowerPaddleArt { 16.0f, 28.0f, 96.0f, 72.0f }; // P2, P4
+inline constexpr Rect upperPaddleArt { 16.0f, 44.0f, 96.0f, 40.0f }; // P1, P2
+inline constexpr Rect lowerPaddleArt { 16.0f, 28.0f, 96.0f, 72.0f }; // P3, P4
 
 /** Where the visible part of an image lands: centred in the target, its proportions kept. */
 inline Rect visiblePlacement (Rect source, Rect target) noexcept
@@ -201,8 +201,8 @@ inline std::array<Rect, numFace> faceDiamond (Point c, float spacing, float diam
 inline PaddleLayout paddle (Rect slot, std::size_t index, float iconWidth, float fontHeight) noexcept
 {
     constexpr float gap = 4.0f, labelWidth = 20.0f;
-    const bool leftHand = index == paddleP3 || index == paddleP4;
-    const auto art = index == paddleP1 || index == paddleP3 ? upperPaddleArt : lowerPaddleArt;
+    const bool leftHand = index == paddleP2 || index == paddleP4;
+    const auto art = index == paddleP1 || index == paddleP2 ? upperPaddleArt : lowerPaddleArt;
     const float iconHeight = iconWidth * art.h / art.w, labelHeight = std::min (slot.h, fontHeight + 6.0f);
     const float x = slot.x + (slot.w - iconWidth - gap - labelWidth) * 0.5f, cy = slot.center().y;
     const float iconX = leftHand ? x + labelWidth + gap : x, labelX = leftHand ? x : x + iconWidth + gap;
@@ -215,7 +215,7 @@ inline void placePaddles (Layout& l, float y, float iconWidth, float upperHeight
     const float slotWidth = iconWidth + 24.0f;  // the label and its gap
     const Rect upperRight { 172.0f, y, slotWidth, upperHeight };
     const Rect lowerRight { 172.0f, y + upperHeight + rowGap, slotWidth, lowerHeight };
-    const std::array<Rect, numPaddles> slots { { upperRight, lowerRight, mirrored (upperRight), mirrored (lowerRight) } };  // P1, P2, P3, P4
+    const std::array<Rect, numPaddles> slots { { upperRight, mirrored (upperRight), lowerRight, mirrored (lowerRight) } };  // P1, P2, P3, P4
     for (std::size_t i = 0; i < numPaddles; ++i)
         l.paddles[i] = paddle (slots[i], i, iconWidth, l.paddleFontHeight);
 }

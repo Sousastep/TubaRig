@@ -234,8 +234,8 @@ TEST (GamepadLayout, PaddlesSitOnTheirOwnSide)
     forEverySize ([] (float w, float h)
     {
         const auto l = makeLayout (w, h);
-        for (const auto left : { paddleP3, paddleP4 })
-            for (const auto right : { paddleP1, paddleP2 })
+        for (const auto left : { paddleP2, paddleP4 })
+            for (const auto right : { paddleP1, paddleP3 })
                 EXPECT_LT (l.paddles[left].slot.center().x, l.paddles[right].slot.center().x);
     });
 }
@@ -318,7 +318,7 @@ TEST (GamepadLayout, CoordinatesSeparateFaceAndPaddles)
         {
             for (const auto& r : { l.leftStick.ring, l.rightStick.ring, l.dpad, l.face[faceA] })
                 EXPECT_LT (r.bottom(), coords.y);
-            for (const auto i : { paddleP1, paddleP3 })
+            for (const auto i : { paddleP1, paddleP2 })
                 EXPECT_LT (coords.bottom(), l.paddles[i].slot.y);
         }
     });
@@ -332,7 +332,7 @@ TEST (GamepadLayout, PaddlesFormMirroredPairs)
     {
         SCOPED_TRACE (std::to_string (w) + " x " + std::to_string (h));
         const auto l = makeLayout (w, h);
-        const std::pair<PaddleIndex, PaddleIndex> rows[] { { paddleP3, paddleP1 }, { paddleP4, paddleP2 } };
+        const std::pair<PaddleIndex, PaddleIndex> rows[] { { paddleP2, paddleP1 }, { paddleP4, paddleP3 } };
         for (const auto& [left, right] : rows)
         {
             const auto &a = l.paddles[left], &b = l.paddles[right];
@@ -341,8 +341,8 @@ TEST (GamepadLayout, PaddlesFormMirroredPairs)
             EXPECT_NEAR (a.icon.center().x + b.icon.center().x, w, epsilon);
             EXPECT_NEAR (a.icon.center().y, b.icon.center().y, epsilon);
         }
-        EXPECT_LT (l.paddles[paddleP3].slot.bottom(), l.paddles[paddleP4].slot.y);
-        EXPECT_LT (l.paddles[paddleP1].slot.bottom(), l.paddles[paddleP2].slot.y);
+        EXPECT_LT (l.paddles[paddleP2].slot.bottom(), l.paddles[paddleP4].slot.y);
+        EXPECT_LT (l.paddles[paddleP1].slot.bottom(), l.paddles[paddleP3].slot.y);
     });
 }
 
@@ -351,9 +351,9 @@ TEST (GamepadLayout, PaddleLabelsAreOutboard)
     forEverySize ([] (float w, float h)
     {
         const auto l = makeLayout (w, h);
-        for (const auto i : { paddleP3, paddleP4 })
+        for (const auto i : { paddleP2, paddleP4 })
             EXPECT_LT (l.paddles[i].label.right(), l.paddles[i].icon.x) << w << " x " << h;
-        for (const auto i : { paddleP1, paddleP2 })
+        for (const auto i : { paddleP1, paddleP3 })
             EXPECT_LT (l.paddles[i].icon.right(), l.paddles[i].label.x) << w << " x " << h;
     });
 }
@@ -363,9 +363,9 @@ TEST (GamepadLayout, PaddleStemsMeetAtCenter)
     forEverySize ([] (float w, float h)
     {
         const auto l = makeLayout (w, h);
-        for (const auto i : { paddleP3, paddleP4 })
+        for (const auto i : { paddleP2, paddleP4 })
             EXPECT_NEAR (l.paddles[i].icon.right(), w * 0.5f - 2.0f * l.scale, epsilon) << w << " x " << h;
-        for (const auto i : { paddleP1, paddleP2 })
+        for (const auto i : { paddleP1, paddleP3 })
             EXPECT_NEAR (l.paddles[i].icon.x, w * 0.5f + 2.0f * l.scale, epsilon) << w << " x " << h;
     });
 }
@@ -375,9 +375,9 @@ TEST (GamepadLayout, PaddleArtworkPreservesProportions)
     forEverySize ([] (float w, float h)
     {
         const auto l = makeLayout (w, h);
-        for (const auto i : { paddleP1, paddleP3 })
+        for (const auto i : { paddleP1, paddleP2 })
             EXPECT_NEAR (l.paddles[i].icon.h, l.paddles[i].icon.w * 40.0f / 96.0f, epsilon) << w << " x " << h;
-        for (const auto i : { paddleP2, paddleP4 })
+        for (const auto i : { paddleP3, paddleP4 })
             EXPECT_NEAR (l.paddles[i].icon.h, l.paddles[i].icon.w * 72.0f / 96.0f, epsilon) << w << " x " << h;
         for (const auto& p : l.paddles)
             EXPECT_NEAR (p.icon.w, l.paddles[paddleP1].icon.w, epsilon) << w << " x " << h;
@@ -392,7 +392,7 @@ TEST (GamepadLayout, PaddlesOccupyBottomSectionWhenPossible)
         if (h / l.scale < 144.0f)
             return;
         EXPECT_TRUE (l.showCoordinates) << w << " x " << h;
-        for (const auto i : { paddleP1, paddleP3 })
+        for (const auto i : { paddleP1, paddleP2 })
             EXPECT_GT (l.paddles[i].slot.y, std::max (l.leftCoords.bottom(), l.rightCoords.bottom())) << w << " x " << h;
     });
 }
@@ -668,11 +668,11 @@ TEST (GamepadLayout, SystemMappingIncludesShareAndGuide)
     EXPECT_EQ (systemButtons[systemShare].button, GamepadButton::misc1);
 }
 
-TEST (GamepadLayout, PaddleMappingMatchesExistingTubaRigLabels)
+TEST (GamepadLayout, PaddleMappingMatchesBindings)
 {
     EXPECT_EQ (paddleButtons[paddleP1].button, GamepadButton::rightPaddle1);
-    EXPECT_EQ (paddleButtons[paddleP2].button, GamepadButton::rightPaddle2);
-    EXPECT_EQ (paddleButtons[paddleP3].button, GamepadButton::leftPaddle1);
+    EXPECT_EQ (paddleButtons[paddleP2].button, GamepadButton::leftPaddle1);
+    EXPECT_EQ (paddleButtons[paddleP3].button, GamepadButton::rightPaddle2);
     EXPECT_EQ (paddleButtons[paddleP4].button, GamepadButton::leftPaddle2);
     EXPECT_STREQ (paddleButtons[paddleP1].label, "P1");
     EXPECT_STREQ (paddleButtons[paddleP2].label, "P2");

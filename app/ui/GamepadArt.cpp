@@ -55,8 +55,8 @@ GamepadArt::GamepadArt()
     system[gl::systemShare] = TUBARIG_GAMEPAD_BUTTON (xbox_button_share, gl::wideArt);
 
     paddles[gl::paddleP1] = TUBARIG_GAMEPAD_BUTTON (xbox_elite_paddle_top_right, gl::upperPaddleArt);
-    paddles[gl::paddleP2] = TUBARIG_GAMEPAD_BUTTON (xbox_elite_paddle_bottom_right, gl::lowerPaddleArt);
-    paddles[gl::paddleP3] = TUBARIG_GAMEPAD_BUTTON (xbox_elite_paddle_top_left, gl::upperPaddleArt);
+    paddles[gl::paddleP2] = TUBARIG_GAMEPAD_BUTTON (xbox_elite_paddle_top_left, gl::upperPaddleArt);
+    paddles[gl::paddleP3] = TUBARIG_GAMEPAD_BUTTON (xbox_elite_paddle_bottom_right, gl::lowerPaddleArt);
     paddles[gl::paddleP4] = TUBARIG_GAMEPAD_BUTTON (xbox_elite_paddle_bottom_left, gl::lowerPaddleArt);
 
     complete = failed.isEmpty();

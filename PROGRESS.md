@@ -37,7 +37,9 @@ Collected from the entries in `PROGRESS_HISTORY.md`; still true as of 2026-12-31
   only producer of both queues). YUP's own pump is ≤ 60 Hz.
 - macOS asks for Input Monitoring the first time a gamepad is replugged; approving it quits the
   app. Run gamepad tests through the bundle (`open`, as `just gamepad-rate` does).
-- Elite 2 paddles arrive as A/B/X/Y (firmware default profile).
+- Elite 2 paddles arrive as independent P1–P4 over Bluetooth in Profile 0 (all LEDs off) or an
+  unmapped profile with SDL HIDAPI enabled (`YUP_ENABLE_SDL_HIDAPI ON`); active profile slots 1–3
+  remap them in firmware.
 - The Elite 2 rumbles over Bluetooth only (over USB SDL's rumble does nothing; not investigated).
   The Interval → Rumble keep-alive is only needed unplugged.
 
@@ -581,3 +583,17 @@ New for us because of the bump:
 **Gotchas.**
 - Existing paddle nomenclature mismatch left unchanged: `GamepadLayout.h` labels `rightPaddle2` `P2` and `leftPaddle1` `P3`, whereas `BindingBlocks.cpp:58` and `BindingEditor.cpp:56–59` label `leftPaddle1` `p2` and `rightPaddle2` `p3`. Decide separately whether to align them.
 - D-pad is now equidistant from the left and right stick centers (`x = 111.7` at full size, `130` in separated short mode; `98.3 px` to each stick at full size). Verified with `just test` (384.69 s), `canvas-fps` (`PASS`, 60.0 fps), and RTSan `tubarig-tests` (57/57 passed).
+
+## Elite 2 independent paddles (SDL HIDAPI) and aligned P1–P4 labels — 2027-01-02
+
+**Built.**
+- `CMakeLists.txt`: enabled `YUP_ENABLE_SDL_HIDAPI ON` beside `YUP_ENABLE_SDL_JOYSTICK` (native macOS IOKit / Linux hidraw; `SDL_HIDAPI_LIBUSB` stays `OFF`). Previously SDL3 fell back to Apple's `GCController` / MFI backend, which misreported the BLE Elite 2 as `0x02e0` with zero paddles.
+- Aligned `GamepadLayout.h`, `GamepadArt.cpp` and `tests/GamepadLayoutTests.cpp` with `BindingBlocks.cpp`, `BindingEditor.cpp` and SDL3: `P1` = `rightPaddle1` (upper right), `P2` = `leftPaddle1` (upper left), `P3` = `rightPaddle2` (lower right), `P4` = `leftPaddle2` (lower left).
+
+**Checked.** Live diagnostic probe (`IOHIDManager` + rebuilt `libSDL3.a`) against the connected BLE Elite 2 (`0x045e:0x0b22`, fw 5.23, all LEDs off) confirmed raw byte 19 toggles `0x01`/`0x04`/`0x02`/`0x08` in order `upper-right → upper-left → lower-right → lower-left` with zero face-button duplication, and SDL3 now opens exactly **1** gamepad (`Xbox One Elite 2 Controller`, `R1=1 R2=1 L1=1 L2=1`, `paddle1:b11,paddle2:b13,paddle3:b12,paddle4:b14`). `just test` (100% passed, 388.62 s), `just canvas-fps 5 --no-audio` (`PASS`, 60.0 fps, 0.59 ms mean / 0.66 ms max paint), and RTSan `tubarig-tests` (`GamepadLayout.*:GamepadColors.*:GamepadDemo.*`, 57/57 passed in 17 ms). Inspected updated `perform` dark/light snapshots confirming `P2`/`P1` over `P4`/`P3`. Not tried: pressing the physical paddles inside the rebuilt `TubaRig.app` window yet (and the Pi player wasn't rebuilt).
+
+**Try.** `just run-no-audio` (or `just run-release`) with the Elite 2 over Bluetooth in Profile 0 (all 3 LEDs off) or an unmapped profile: each paddle lights its own `P1`–`P4` slot and matches `p1`–`p4` in Bindings.
+
+**Gotchas.**
+- On the Pi, `just push-pi` and `just build-linux` will also build SDL3 with HIDAPI.
+- The `p1`–`p4` labels now match Bindings, Learn mode and SDL3's `paddle1`–`paddle4` mapping everywhere.
