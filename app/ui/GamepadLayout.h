@@ -103,8 +103,8 @@ inline Rect imagePlacement (Rect source, Rect target) noexcept
 enum class LayoutMode
 {
     shortView,  // two shelves: below 168 px
-    compact,    // like the controller, tightly packed: below 180 px
-    ergonomic,  // like the controller: growing to full size at 340 px
+    compact,    // like the controller, bumpers beside the triggers: below 220 px
+    ergonomic,  // like the controller, triggers over bumpers: growing to full size at 380 px
     spacious    // full size with room around it: from 460 px
 };
 
@@ -171,11 +171,6 @@ namespace detail
 {
 constexpr float lerp (float a, float b, float t) noexcept { return a + (b - a) * t; }
 
-constexpr Rect lerp (Rect a, Rect b, float t) noexcept
-{
-    return { lerp (a.x, b.x, t), lerp (a.y, b.y, t), lerp (a.w, b.w, t), lerp (a.h, b.h, t) };
-}
-
 constexpr Rect square (float cx, float cy, float side) noexcept { return { cx - side * 0.5f, cy - side * 0.5f, side, side }; }
 constexpr Rect mirrored (Rect r) noexcept { return { designWidth - r.x - r.w, r.y, r.w, r.h }; }
 
@@ -202,7 +197,7 @@ inline std::array<Rect, numFace> faceDiamond (Point c, float spacing, float diam
     } };
 }
 
-/** The artwork on the outside (left hand: artwork, label; right hand: label, artwork). */
+/** The label on the outside (left hand: label, artwork; right hand: artwork, label), so the stems meet. */
 inline PaddleLayout paddle (Rect slot, std::size_t index, float iconWidth, float fontHeight) noexcept
 {
     constexpr float gap = 4.0f, labelWidth = 20.0f;
@@ -210,11 +205,23 @@ inline PaddleLayout paddle (Rect slot, std::size_t index, float iconWidth, float
     const auto art = index == paddleP1 || index == paddleP3 ? upperPaddleArt : lowerPaddleArt;
     const float iconHeight = iconWidth * art.h / art.w, labelHeight = std::min (slot.h, fontHeight + 6.0f);
     const float x = slot.x + (slot.w - iconWidth - gap - labelWidth) * 0.5f, cy = slot.center().y;
-    const float iconX = leftHand ? x : x + labelWidth + gap, labelX = leftHand ? x + iconWidth + gap : x;
+    const float iconX = leftHand ? x + labelWidth + gap : x, labelX = leftHand ? x : x + iconWidth + gap;
     return { slot, { iconX, cy - iconHeight * 0.5f, iconWidth, iconHeight }, { labelX, cy - labelHeight * 0.5f, labelWidth, labelHeight } };
 }
 
-/** Two shelves under the header, for the heights Visuals leaves (84 to 168). */
+/** The paddles as on the controller's back: two mirrored columns, 4 px between their stems. */
+inline void placePaddles (Layout& l, float y, float iconWidth, float upperHeight, float lowerHeight, float rowGap) noexcept
+{
+    const float slotWidth = iconWidth + 24.0f;  // the label and its gap
+    const Rect upperRight { 172.0f, y, slotWidth, upperHeight };
+    const Rect lowerRight { 172.0f, y + upperHeight + rowGap, slotWidth, lowerHeight };
+    const std::array<Rect, numPaddles> slots { { upperRight, lowerRight, mirrored (upperRight), mirrored (lowerRight) } };  // P1, P2, P3, P4
+    for (std::size_t i = 0; i < numPaddles; ++i)
+        l.paddles[i] = paddle (slots[i], i, iconWidth, l.paddleFontHeight);
+}
+
+/** Two shelves under the header, for the heights Visuals leaves (84 to 168). From 144 the paddles have
+    their own place at the bottom; lower than that they share the second shelf. */
 inline Layout shortLayout (float height) noexcept
 {
     Layout l;
@@ -225,15 +232,17 @@ inline Layout shortLayout (float height) noexcept
     l.numberFontHeight = l.paddleFontHeight = 10.0f;
 
     const float up = 4.0f * u;
-    l.lt = trigger ({ 6.0f, 17.0f + up, 20.0f, 18.33f }, { 29.0f, 16.0f + up, 38.0f, 20.0f }, 13.0f, 1.0f, 4.0f);
-    l.rt = trigger ({ 314.0f, 17.0f + up, 20.0f, 18.33f }, { 273.0f, 16.0f + up, 38.0f, 20.0f }, 13.0f, 1.0f, 4.0f);
+    constexpr float triggerHeight = 20.0f * 88.0f / 96.0f;
+    l.lt = trigger ({ 6.0f, 17.0f + up, 20.0f, triggerHeight }, { 29.0f, 16.0f + up, 38.0f, 20.0f }, 13.0f, 1.0f, 4.0f);
+    l.rt = trigger ({ 314.0f, 17.0f + up, 20.0f, triggerHeight }, { 273.0f, 16.0f + up, 38.0f, 20.0f }, 13.0f, 1.0f, 4.0f);
     l.lb = { 72.0f, 19.0f + up, 24.0f, 16.0f };
     l.rb = mirrored (l.lb);
     for (std::size_t i = 0; i < numSystem; ++i)
         l.system[i] = square (116.0f + 36.0f * static_cast<float> (i), 26.0f + up, 18.0f);
 
+    const bool separatePaddles = height >= 144.0f;
     l.showCoordinates = height >= 108.0f;
-    const float coordsY = height - 18.0f;
+    const float coordsY = height - (separatePaddles ? 56.0f : 18.0f);
     if (l.showCoordinates)
     {
         l.leftCoords = { 8.0f, coordsY, 158.0f, 16.0f };
@@ -243,73 +252,73 @@ inline Layout shortLayout (float height) noexcept
     // The lower shelf is centred between the upper one and what is under it
     const float upperBottom = 36.0f + up, lowerLimit = l.showCoordinates ? coordsY : height;
     const float cy = (upperBottom + lowerLimit) * 0.5f;
-    const float ring = 44.0f + 4.0f * u;
-    l.leftStick = stick (square (28.0f, cy, ring));
-    l.rightStick = stick (square (116.0f, cy, ring));
-    l.dpad = square (72.0f, cy, 34.0f);
-    l.face = faceDiamond ({ 302.0f, cy }, 15.0f + 2.0f * u, 14.0f + 2.0f * u);
+    const float ring = 44.0f + up;
+    l.leftStick = stick (square (separatePaddles ? 40.0f : 30.0f, cy, ring));
+    l.rightStick = stick (square (separatePaddles ? 220.0f : 256.0f, cy, ring));
+    l.dpad = square (separatePaddles ? 120.0f : 82.0f, cy, 34.0f);
+    l.face = faceDiamond ({ separatePaddles ? 300.0f : 310.0f, cy }, 15.0f + 2.0f * u, 14.0f + 2.0f * u);
 
-    constexpr float leftSlots = 144.0f, rightSlots = 206.0f, slotWidth = 58.0f, slotHeight = 20.0f;
-    const float top = cy - 22.0f, bottom = cy + 2.0f;
-    const std::array<Rect, numPaddles> slots { {
-        { rightSlots, top, slotWidth, slotHeight },
-        { rightSlots, bottom, slotWidth, slotHeight },
-        { leftSlots, top, slotWidth, slotHeight },
-        { leftSlots, bottom, slotWidth, slotHeight },
-    } };
-    for (std::size_t i = 0; i < numPaddles; ++i)
-        l.paddles[i] = paddle (slots[i], i, 20.0f, l.paddleFontHeight);
+    placePaddles (l, separatePaddles ? height - 38.0f : cy - 20.0f, separatePaddles ? 24.0f : 20.0f, 17.0f, 19.0f, 2.0f);
     return l;
 }
 
-/** Laid out like the controller (168 and up): compact until 180, then growing to full size at 340. */
+/** Laid out like an Xbox controller (168 and up): left stick and ABXY level, D-pad and right stick level
+    below them and further in, the back's paddles at the bottom. */
 inline Layout controllerLayout (float height) noexcept
 {
     Layout l;
-    l.mode = height < 180.0f ? LayoutMode::compact : height < 460.0f ? LayoutMode::ergonomic : LayoutMode::spacious;
-    const float t = std::clamp ((height - 180.0f) / 160.0f, 0.0f, 1.0f);
-    const float v = std::clamp ((height - 168.0f) / 12.0f, 0.0f, 1.0f);  // the padding between 168 and 180
-    const float offset = std::min (std::max (0.0f, height - 340.0f) * 0.35f, 56.0f);
+    l.mode = height < 220.0f ? LayoutMode::compact : height < 460.0f ? LayoutMode::ergonomic : LayoutMode::spacious;
 
-    l.header = { 8.0f, lerp (lerp (0.0f, 2.0f, v), 4.0f, t), 324.0f, lerp (18.0f, 22.0f, t) };
-    l.headerFontHeight = lerp (12.0f, 14.0f, t);
-    l.numberFontHeight = l.paddleFontHeight = lerp (10.5f, 12.0f, t);
+    // Sizes are given at 168, 220 and 380; higher than that everything only moves down a little
+    const float u = std::clamp ((height - 168.0f) / 52.0f, 0.0f, 1.0f);
+    const float t = std::clamp ((height - 220.0f) / 160.0f, 0.0f, 1.0f);
+    const float offset = std::clamp ((height - 380.0f) * 0.35f, 0.0f, 56.0f);
+    const auto size = [=] (float a, float b, float c) noexcept { return height < 220.0f ? lerp (a, b, u) : lerp (b, c, t); };
+    const auto down = [=] (float a, float b, float c) noexcept { return size (a, b, c) + offset; };
 
-    const float bodyY = lerp (lerp (18.0f, 22.0f, v), 32.0f, t) + offset;
-    const auto at = [t, bodyY] (Rect compact, Rect full) noexcept
+    l.header = { 8.0f, size (0.0f, 1.0f, 4.0f), 324.0f, size (16.0f, 18.0f, 22.0f) };
+    l.headerFontHeight = size (11.0f, 12.0f, 14.0f);
+    l.numberFontHeight = l.paddleFontHeight = size (10.0f, 10.5f, 12.0f);
+
+    if (height < 220.0f)
     {
-        auto r = lerp (compact, full, t);
-        r.y += bodyY;
-        return r;
-    };
-
-    const float valueHeight = lerp (14.0f, 16.0f, t), meterHeight = lerp (4.0f, 6.0f, t);
-    const auto ltIcon = at ({ 8.0f, 0.0f, 26.0f, 23.83f }, { 8.0f, 0.0f, 38.0f, 34.83f });
-    const auto ltGroup = at ({ 50.0f, 0.0f, 48.0f, 24.0f }, { 50.0f, 0.0f, 48.0f, 32.0f });
-    l.lt = trigger (ltIcon, ltGroup, valueHeight, 2.0f, meterHeight);
-    l.rt = trigger (mirrored (ltIcon), mirrored (ltGroup), valueHeight, 2.0f, meterHeight);
-    l.lb = at ({ 8.0f, 25.0f, 24.0f, 16.0f }, { 8.0f, 39.0f, 36.0f, 24.0f });
+        // One shelf: trigger, bumper, value
+        const float y = size (17.0f, 21.0f, 21.0f);
+        const Rect icon { 8.0f, y, 20.0f, 20.0f * 88.0f / 96.0f }, group { 64.0f, y, 38.0f, 20.0f };
+        l.lt = trigger (icon, group, 13.0f, 1.0f, 4.0f);
+        l.rt = trigger (mirrored (icon), mirrored (group), 13.0f, 1.0f, 4.0f);
+        l.lb = { 34.0f, y + 2.0f, 24.0f, 16.0f };
+    }
+    else
+    {
+        // The trigger over its bumper, both over the left stick (right: over ABXY)
+        const float y = down (0.0f, 21.0f, 32.0f), w = size (0.0f, 24.0f, 38.0f), bumper = size (0.0f, 24.0f, 36.0f);
+        const Rect icon { 56.0f - w * 0.5f, y, w, w * 88.0f / 96.0f }, group { 80.0f, y, 48.0f, size (0.0f, 22.0f, 34.0f) };
+        const float valueHeight = size (0.0f, 14.0f, 16.0f), meterHeight = size (0.0f, 4.0f, 6.0f);
+        l.lt = trigger (icon, group, valueHeight, 2.0f, meterHeight);
+        l.rt = trigger (mirrored (icon), mirrored (group), valueHeight, 2.0f, meterHeight);
+        l.lb = { 56.0f - bumper * 0.5f, down (0.0f, 46.0f, 71.0f), bumper, bumper * 2.0f / 3.0f };
+    }
     l.rb = mirrored (l.lb);
 
-    for (std::size_t i = 0; i < numSystem; ++i)
-    {
-        const float cx = 116.0f + 36.0f * static_cast<float> (i);
-        l.system[i] = at (square (cx, 18.0f, 22.0f), square (cx, 26.0f, 30.0f));
-    }
+    const float d = size (18.0f, 22.0f, 30.0f);
+    l.system[systemGuide] = square (170.0f, down (26.0f, 32.0f, 47.0f), d);
+    l.system[systemView] = square (size (134.0f, 132.0f, 130.0f), down (47.0f, 58.0f, 82.0f), d);
+    l.system[systemMenu] = mirrored (l.system[systemView]);
+    l.system[systemShare] = square (170.0f, down (68.0f, 84.0f, 117.0f), d);
 
-    l.leftStick = stick (at ({ 8.0f, 44.0f, 62.0f, 62.0f }, { 8.0f, 76.0f, 94.0f, 94.0f }));
-    l.rightStick = stick (at ({ 144.0f, 48.0f, 64.0f, 64.0f }, { 166.0f, 132.0f, 92.0f, 92.0f }));
-    l.dpad = at ({ 84.0f, 66.0f, 46.0f, 46.0f }, { 106.0f, 164.0f, 56.0f, 56.0f });
-    l.face = faceDiamond ({ lerp (282.0f, 276.0f, t), bodyY + lerp (72.0f, 84.0f, t) }, lerp (26.0f, 32.0f, t), lerp (22.0f, 28.0f, t));
+    const float upperY = down (61.0f, 94.0f, 150.0f), lowerY = down (94.0f, 129.0f, 231.0f);
+    l.leftStick = stick (square (56.0f, upperY, size (44.0f, 56.0f, 94.0f)));
+    l.face = faceDiamond ({ 284.0f, upperY }, size (15.0f, 19.0f, 32.0f), size (14.0f, 17.0f, 28.0f));
+    l.dpad = square (130.0f, lowerY, size (34.0f, 40.0f, 56.0f));
+    l.rightStick = stick (square (210.0f, lowerY, size (44.0f, 56.0f, 92.0f)));
 
     l.showCoordinates = true;
-    l.leftCoords = { 8.0f, lerp (lerp (130.0f, 136.0f, v), 260.0f, t) + offset, 158.0f, lerp (lerp (16.0f, 18.0f, v), 22.0f, t) };
+    l.leftCoords = { 8.0f, down (118.0f, 160.0f, 282.0f), 158.0f, size (16.0f, 17.0f, 22.0f) };
     l.rightCoords = mirrored (l.leftCoords);
 
-    const float y = lerp (lerp (146.0f, 156.0f, v), 290.0f, t) + offset, h = lerp (lerp (20.0f, 22.0f, v), 36.0f, t);
-    constexpr std::array<float, numPaddles> slotX { 176.0f, 256.0f, 8.0f, 88.0f };  // P1, P2, P3, P4: as they sit in the hands
-    for (std::size_t i = 0; i < numPaddles; ++i)
-        l.paddles[i] = paddle ({ slotX[i], y, 76.0f, h }, i, lerp (22.0f, 34.0f, t), l.paddleFontHeight);
+    placePaddles (l, down (135.0f, 180.0f, 310.0f), size (20.0f, 24.0f, 48.0f), size (14.0f, 16.0f, 22.0f),
+                  size (16.0f, 19.0f, 36.0f), size (2.0f, 2.0f, 3.0f));
     return l;
 }
 

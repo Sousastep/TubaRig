@@ -565,3 +565,18 @@ New for us because of the bump:
 - `ControllerState` orders paddles interleaved (`rightPaddle1`, `leftPaddle1`, `rightPaddle2`, `leftPaddle2`); `GamepadLayout.h` maps P1–P4 explicitly, never by enum index.
 - All 47 embedded PNGs are app-only (`TubaRigGamepadArt`), not linked into `tubarig-tests`, `tubarig-render`, `tubarig-mcp`, or the Pi player.
 - `--gamepad-demo` fails without `--snapshot` and refuses `--split` / `--biome-gallery`; snapshots also fail if any embedded PNG fails to decode.
+
+## Gamepad display: physical Xbox layout & butterfly paddles — 2027-01-01
+
+**Built.** Moved from the SousaFX-rnbo arrangement to the physical Xbox Series / Elite Series 2 layout (geometry and tests only; artwork, colors, mappings and `GamepadView.cpp` unchanged). Designed by Codex, implemented by Claude Opus 5.6.
+- **Front:** `LT`/`LB` and `RT`/`RB` sit cleanly above the upper face tier (9 px `RB`–`Y` gap at full size). Center cluster is `Xbox` top-center, `View` / `Menu` flanking below, `Share` centered below them. Upper tier (`L` stick, ABXY) and inward lower tier (`D-pad`, `R` stick) are each horizontally aligned and mirrored around `x = 170`.
+- **Bottom paddles:** Replaced the flat row with a mirrored 2×2 butterfly cluster (`P3` over `P4` on the left, `P1` over `P2` on the right), stems 4 px apart at the center and labels on the outside.
+- **Responsive breakpoints:** Compact covers 168–219 px (inline shoulders, so Visuals at `1280×760` keeps the physical layout), ergonomic 220–459 px (full size at 380 px), spacious 460 px+. Below 144 px the paddles share the second shelf; from 144 px they sit in their own bottom section.
+- Added 11 structural layout tests in `tests/GamepadLayoutTests.cpp` (57 tests across the 3 gamepad suites).
+
+**Checked.** Codex verified the geometry across 404,397 integer sizes (`240–680 × 84–1000`, 0 overlaps / 0 out of bounds) and reviewed 8 snapshots (`PASS`, zero blockers). `just test` (100% passed, 391.62 s), `just canvas-fps 5 --no-audio` (`PASS`, 60.0 fps, 0.89 ms mean / 0.96 ms max paint), and RTSan `tubarig-tests` (`GamepadLayout.*:GamepadColors.*:GamepadDemo.*`, 57/57 passed in 17 ms). Not tried: live physical controller.
+
+**Try.** `just run-no-audio` or `just gamepad-snapshot perform dark pd active 1280x760`; check `visuals` at `1280×760`, `1280×680`, and `1280×400`.
+
+**Gotchas.**
+- Existing paddle nomenclature mismatch left unchanged: `GamepadLayout.h` labels `rightPaddle2` `P2` and `leftPaddle1` `P3`, whereas `BindingBlocks.cpp:58` and `BindingEditor.cpp:56–59` label `leftPaddle1` `p2` and `rightPaddle2` `p3`. Decide separately whether to align them.
