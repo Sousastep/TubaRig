@@ -597,3 +597,15 @@ New for us because of the bump:
 **Gotchas.**
 - On the Pi, `just push-pi` and `just build-linux` will also build SDL3 with HIDAPI.
 - The `p1`–`p4` labels now match Bindings, Learn mode and SDL3's `paddle1`–`paddle4` mapping everywhere.
+
+## macOS Input Monitoring check and GamepadView notice — 2027-01-02
+
+**Built.** Added `app/ui/InputMonitoring.h` and `app/ui/InputMonitoring_mac.mm` wrapping `IOHIDCheckAccess` / `IOHIDRequestAccess` (`kIOHIDRequestTypeListenEvent`). On normal startup (skipped in `--snapshot`, `--benchmark`, `--biome-gallery`, and `--gamepad-rate`), `app/Main.cpp` requests Input Monitoring if access is `unknown`, then passes the granted state to `GamepadView` and refreshes it on `onActiveChanged`. When denied (and not replaying a take), `GamepadView` reserves an 18 px strip below the pad (when height ≥ 102 px; also shown below the disconnected header) reading `Input Monitoring off: allow TubaRig in System Settings for paddles`. Added `--gamepad-demo denied` (`justfile` comment updated) and two tests in `tests/GamepadLayoutTests.cpp`.
+
+**Checked.** `just configure && just build` (clean), `just test` (100% passed, 385.02 s), `just canvas-fps 5 --no-audio` (`PASS`, 60.0 fps, 0.60 ms mean / 0.65 ms max paint), and RTSan `tubarig-tests` (`GamepadLayout.*:GamepadColors.*:GamepadDemo.*`, 59/59 passed in 17 ms). Inspected `denied` snapshots in Perform (Dark, Mossgrove Light, High Contrast) and Visuals (`1280×760`, hides cleanly when squeezed to 85 px). Also confirmed by the human that Elite 2 paddles now work live in TubaRig once Input Monitoring is granted. Not tried: revoking Input Monitoring on the running bundle to see the live macOS prompt.
+
+**Try.** `just gamepad-snapshot perform dark pd denied 1280x760`; on a fresh Mac without Input Monitoring, TubaRig prompts once and shows the note until access is enabled.
+
+**Gotchas.**
+- Debug and Release bundles share the `TubaRig Local Dev` designated requirement, so approving Input Monitoring once sticks across rebuilds.
+- If macOS denies `IOHIDDeviceOpen` (`0xE00002E2`), SDL3 silently disables HIDAPI and falls back to `GCController` (`Xbox One Wireless Controller`, zero paddles); remove any stale ad-hoc entry in System Settings → Privacy & Security → Input Monitoring and re-add the signed bundle.

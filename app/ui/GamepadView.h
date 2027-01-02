@@ -30,11 +30,16 @@ public:
     {
         if (pad == replayed)
             return;
+        const bool before = wantsNotice();
         replayed = pad;
+        if (wantsNotice() != before)
+            updateLayout();
         repaint();
     }
     /** For snapshots (--gamepad-demo): show this instead of any live or replayed input. */
     void setDemo (std::optional<gamepadlayout::GamepadDemo> value);
+    /** Shows a subtle note when macOS Input Monitoring is off (so Elite paddles can't be read). */
+    void setInputMonitoringGranted (bool granted);
 
     /** False if an embedded picture didn't load. */
     bool hasAllArt() const noexcept { return art.isComplete(); }
@@ -45,8 +50,11 @@ public:
 private:
     enum class Shape { round, box };
 
+    bool wantsNotice() const noexcept;
+    void updateLayout();
     void updateFaceStyles();
     void paintHeader (yup::Graphics& g, const yup::String& text, bool shrinkToFit);
+    void paintNotice (yup::Graphics& g, gamepadlayout::Rect area);
     void paintTrigger (yup::Graphics& g, const gamepadlayout::TriggerLayout& place, const GamepadArt::ButtonArt& pictures, float raw, const char* label);
     void paintRing (yup::Graphics& g, const gamepadlayout::StickLayout& stick, bool clicked);
     void paintCap (yup::Graphics& g, const gamepadlayout::StickLayout& stick, const GamepadArt::Icon& picture, float x, float y, bool clicked, const char* label);
@@ -58,6 +66,7 @@ private:
     const ControllerState& liveState;
     const ControllerState* replayed = nullptr;
     std::optional<gamepadlayout::GamepadDemo> demo;
+    bool inputMonitoringGranted = true;
     yup::String controllerName;
 
     const GamepadArt art;

@@ -5,7 +5,7 @@
 //                                   the app (a .tubarig.json / .tubabind.json / .tubavfx.json; default: the last ones)
 //   TubaRig --no-audio              open the UI without starting CoreAudio (never triggers macOS Mic prompt)
 //   TubaRig --view bindings         start in the Binding editor (or --view visuals, --view perform)
-//   TubaRig --theme light|dark|hc [--biome pd|drafting|underpass|cut-paper|night-garden|loom|mecha-hud|cyberdeck|callout|black-tide|jellybean|ion-kiln|mossgrove|sporeglow|clearwater] [--split] [--zoom FACTOR] [--biome-gallery] [--size WIDTHxHEIGHT] [--snapshot FILE.png [--panels] [--select BLOCK] [--gamepad-demo idle|active|alternate|disconnected|replay]]
+//   TubaRig --theme light|dark|hc [--biome pd|drafting|underpass|cut-paper|night-garden|loom|mecha-hud|cyberdeck|callout|black-tide|jellybean|ion-kiln|mossgrove|sporeglow|clearwater] [--split] [--zoom FACTOR] [--biome-gallery] [--size WIDTHxHEIGHT] [--snapshot FILE.png [--panels] [--select BLOCK] [--gamepad-demo idle|active|alternate|disconnected|replay|denied]]
 //                                   process-only appearance, optional 2x content capture and quit (--panels: with the
 //                                   palette and the side panel; --select: this block selected; --gamepad-demo: made-up input in the gamepad display)
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
@@ -33,6 +33,7 @@
 #include "app/ui/CaptureSettings.h"
 #include "app/ui/GamepadLayout.h"
 #include "app/ui/GamepadView.h"
+#include "app/ui/InputMonitoring.h"
 #include "app/ui/MidiMonitorView.h"
 #include "app/ui/MidiWindow.h"
 #include "shared/AutoGainPoll.h"
@@ -446,7 +447,11 @@ public:
         if (persistZoom)
             loadZooms();
 
-        gamepad.onActiveChanged = [this] { gamepadView.setControllerName (gamepad.getActiveName()); };
+        gamepad.onActiveChanged = [this]
+        {
+            gamepadView.setControllerName (gamepad.getActiveName());
+            gamepadView.setInputMonitoringGranted (tubarig::checkInputMonitoring() == tubarig::InputMonitoringAccess::granted);
+        };
         gamepadView.setControllerName (gamepad.getActiveName());
 
         startTimerHz (60);
@@ -496,6 +501,8 @@ public:
         gamepadView.setDemo (demo);
         return gamepadView.hasAllArt();
     }
+
+    void setInputMonitoringGranted (bool granted) { gamepadView.setInputMonitoringGranted (granted); }
 
     /** Live redraw on or off (off = idle phase of just gamepad-rate). On, the benchmarks
         (gamepad-rate's redraw phase, canvas-fps) repaint the whole window every frame;
@@ -2628,7 +2635,7 @@ public:
             gamepadDemo = tubarig::gamepadlayout::makeDemo (argValue ("--gamepad-demo").toStdString());
             if (! gamepadDemo || ! snapshot || showGallery || args.contains ("--split"))  // the last two don't show the gamepad
             {
-                std::fprintf (stderr, "TubaRig: expected --gamepad-demo idle|active|alternate|disconnected|replay with --snapshot, without --split or --biome-gallery\n");
+                std::fprintf (stderr, "TubaRig: expected --gamepad-demo idle|active|alternate|disconnected|replay|denied with --snapshot, without --split or --biome-gallery\n");
                 setApplicationReturnValue (1);
                 systemRequestedQuit();
                 return;
@@ -2643,6 +2650,14 @@ public:
                                                                 argValue ("--buffer").getIntValue(),
                                                                 argValue ("--rate").getDoubleValue());
             return;
+        }
+
+        bool inputMonitoringGranted = true;
+        if (! snapshot && ! benchmark && ! showGallery && ! args.contains ("--gamepad-rate"))
+        {
+            if (tubarig::checkInputMonitoring() == tubarig::InputMonitoringAccess::unknown)
+                tubarig::requestInputMonitoring();
+            inputMonitoringGranted = tubarig::checkInputMonitoring() == tubarig::InputMonitoringAccess::granted;
         }
 
         gamepad = std::make_unique<tubarig::GamepadInput> (gamepadQueue, rumbleQueue);
@@ -2715,6 +2730,7 @@ public:
         }
 
         window = std::make_unique<tubarig::MainWindow> (*audio, *gamepad, *midi, *osc, *rig, *plugins, transientLayout);
+        window->getContent().setInputMonitoringGranted (inputMonitoringGranted);
         const yup::Size<int> defaultSize (tubarig::windowbounds::defaultWidth, tubarig::windowbounds::defaultHeight);
         tubarig::centreWithContentSize (*window, showGallery ? defaultSize : size.value_or (defaultSize));
         window->setVisible (true);

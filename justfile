@@ -176,7 +176,7 @@ gamepad-rate seconds="5": build
     grep -q "gamepad-rate: PASS" "$out"
 
 # A picture of the app with made-up gamepad input, in build/gamepad-evidence/: `just gamepad-snapshot visuals light pd alternate 1280x520`
-# (demo: idle, active, alternate, disconnected, replay)
+# (demo: idle, active, alternate, disconnected, replay, denied)
 gamepad-snapshot view="perform" theme="dark" biome="pd" demo="active" size="1280x760": build
     build/Debug/TubaRig.app/Contents/MacOS/TubaRig --snapshot "build/gamepad-evidence/{{view}}-{{theme}}-{{biome}}-{{demo}}-{{size}}.png" --panels --view "{{view}}" --theme "{{theme}}" --biome "{{biome}}" --gamepad-demo "{{demo}}" --size "{{size}}"
 

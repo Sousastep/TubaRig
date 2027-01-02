@@ -906,6 +906,43 @@ TEST (GamepadDemo, DisconnectedHasNoRetainedInput)
     EXPECT_STREQ (headerText (false, false, "pad"), "no gamepad: connect one over USB or Bluetooth");
 }
 
+TEST (GamepadDemo, DeniedShowsInputMonitoringNotice)
+{
+    const auto denied = makeDemo ("denied");
+    ASSERT_TRUE (denied.has_value());
+    EXPECT_TRUE (denied->state.connected);
+    EXPECT_FALSE (denied->replay);
+    EXPECT_FALSE (denied->inputMonitoringGranted);
+    EXPECT_EQ (denied->state.axes, makeDemo ("active")->state.axes);
+    EXPECT_EQ (denied->state.buttons, makeDemo ("active")->state.buttons);
+    for (const char* name : { "idle", "active", "alternate", "replay", "disconnected" })
+        EXPECT_TRUE (makeDemo (name)->inputMonitoringGranted) << name;
+}
+
+TEST (GamepadLayout, NoticeStaysInsideAndClearsControls)
+{
+    forEverySize ([] (float w, float h)
+    {
+        const auto l = makeLayout (w, h, true);
+        if (h < gamepadMinimum + noticeHeight)
+        {
+            EXPECT_TRUE (l.notice.isEmpty()) << w << " x " << h;
+            return;
+        }
+        EXPECT_FALSE (l.notice.isEmpty()) << w << " x " << h;
+        EXPECT_TRUE (inside (l.notice, { 0.0f, 0.0f, w, h })) << w << " x " << h;
+        const auto controls = controlsOf (l);
+        for (const auto& c : controls)
+        {
+            EXPECT_TRUE (inside (c.rect, { 0.0f, 0.0f, w, h })) << c.name << " at " << w << " x " << h;
+            EXPECT_FALSE (overlap (c.rect, l.notice)) << c.name << " overlaps notice at " << w << " x " << h;
+        }
+        for (std::size_t i = 0; i < controls.size(); ++i)
+            for (std::size_t j = i + 1; j < controls.size(); ++j)
+                EXPECT_FALSE (overlap (controls[i].rect, controls[j].rect)) << controls[i].name << " and " << controls[j].name << " at " << w << " x " << h;
+    });
+}
+
 TEST (GamepadDemo, UnknownNamesAreRefused)
 {
     for (const char* name : { "", "Active", "on", "active " })

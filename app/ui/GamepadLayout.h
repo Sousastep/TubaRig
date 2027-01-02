@@ -149,6 +149,7 @@ struct Layout
     std::array<Rect, numSystem> system;         // SystemIndex
     std::array<PaddleLayout, numPaddles> paddles; // PaddleIndex
     Rect leftCoords, rightCoords;
+    Rect notice;
     bool showCoordinates = false;
 
     float headerFontHeight = 0.0f, numberFontHeight = 0.0f, paddleFontHeight = 0.0f;
@@ -369,19 +370,26 @@ inline void place (Layout& l, float scale, float originX) noexcept
 } // namespace detail
 
 inline constexpr float gamepadMinimum = 84.0f;  // the short layout at its tightest
+inline constexpr float noticeHeight = 18.0f;
+inline constexpr const char* inputMonitoringNotice = "Input Monitoring off: allow TubaRig in System Settings for paddles";
 
 /** The layout for a component of this size. Every control is always there; lower than 84 px the whole
-    short layout shrinks. */
-inline Layout makeLayout (float width, float height) noexcept
+    short layout shrinks. When showNotice is true and there is room, reserves a strip below the pad. */
+inline Layout makeLayout (float width, float height, bool showNotice = false) noexcept
 {
     if (! (width > 0.0f && height > 0.0f) || ! std::isfinite (width) || ! std::isfinite (height))
         return {};
+    const bool reserveNotice = showNotice && height >= gamepadMinimum + noticeHeight;
+    const float bodyHeight = reserveNotice ? height - noticeHeight : height;
     float scale = std::min (1.0f, width / designWidth);
-    const float designHeight = height / scale;
+    const float designHeight = bodyHeight / scale;
     if (designHeight < gamepadMinimum)
-        scale = height / gamepadMinimum;
+        scale = bodyHeight / gamepadMinimum;
+    const float originX = (width - designWidth * scale) * 0.5f;
     auto l = designHeight < 168.0f ? detail::shortLayout (std::max (designHeight, gamepadMinimum)) : detail::controllerLayout (designHeight);
-    detail::place (l, scale, (width - designWidth * scale) * 0.5f);
+    detail::place (l, scale, originX);
+    if (reserveNotice)
+        l.notice = { originX + 8.0f * scale, bodyHeight, (designWidth - 16.0f) * scale, noticeHeight };
     return l;
 }
 
@@ -470,10 +478,11 @@ struct GamepadDemo
 {
     ControllerState state;
     bool replay = false;
+    bool inputMonitoringGranted = true;
     const char* name = "Xbox Elite Wireless Controller";
 };
 
-/** idle, active, alternate, disconnected or replay; none for any other name. */
+/** idle, active, alternate, disconnected, replay or denied; none for any other name. */
 inline std::optional<GamepadDemo> makeDemo (std::string_view name) noexcept
 {
     using A = GamepadAxis;
@@ -492,9 +501,10 @@ inline std::optional<GamepadDemo> makeDemo (std::string_view name) noexcept
     state.connected = true;
     if (name == "idle")
         return demo;
-    if (name == "active" || name == "replay")
+    if (name == "active" || name == "replay" || name == "denied")
     {
         demo.replay = name == "replay";
+        demo.inputMonitoringGranted = name != "denied";
         set (A::leftX, -0.48f);
         set (A::leftY, 0.62f);
         set (A::rightX, 0.70f);

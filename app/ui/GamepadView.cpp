@@ -62,16 +62,40 @@ void GamepadView::setControllerName (const yup::String& name)
     repaint();
 }
 
+bool GamepadView::wantsNotice() const noexcept
+{
+    return demo ? (! demo->inputMonitoringGranted && ! demo->replay) : (! inputMonitoringGranted && replayed == nullptr);
+}
+
+void GamepadView::updateLayout()
+{
+    layout = gl::makeLayout (getWidth(), getHeight(), wantsNotice());
+    headerWidth = -1.0f;  // measure it again
+}
+
 void GamepadView::setDemo (std::optional<gl::GamepadDemo> value)
 {
+    const bool before = wantsNotice();
     demo = value;
+    if (wantsNotice() != before)
+        updateLayout();
+    repaint();
+}
+
+void GamepadView::setInputMonitoringGranted (bool granted)
+{
+    if (inputMonitoringGranted == granted)
+        return;
+    const bool before = wantsNotice();
+    inputMonitoringGranted = granted;
+    if (wantsNotice() != before)
+        updateLayout();
     repaint();
 }
 
 void GamepadView::resized()
 {
-    layout = gl::makeLayout (getWidth(), getHeight());
-    headerWidth = -1.0f;  // measure it again
+    updateLayout();
 }
 
 void GamepadView::updateFaceStyles()
@@ -114,6 +138,17 @@ void GamepadView::paintHeader (yup::Graphics& g, const yup::String& text, bool s
     }
     g.setFillColor (ink);
     text::fillLine (g, headerShown, base.withHeight (headerFontHeight), toYup (layout.header), yup::Justification::center);
+}
+
+void GamepadView::paintNotice (yup::Graphics& g, gl::Rect area)
+{
+    const auto base = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont();
+    const auto text = yup::String::fromUTF8 (gl::inputMonitoringNotice);
+    float fontHeight = 11.0f;
+    if (const float width = text::width (text, base.withHeight (fontHeight)); width > area.w && area.w > 0.0f)
+        fontHeight *= 0.99f * area.w / width;
+    g.setFillColor (theme::colors.dim);
+    text::fillLine (g, text, base.withHeight (fontHeight), toYup (area), yup::Justification::center);
 }
 
 void GamepadView::paintTrigger (yup::Graphics& g, const gl::TriggerLayout& place, const GamepadArt::ButtonArt& pictures, float raw, const char* label)
@@ -263,7 +298,16 @@ void GamepadView::paint (yup::Graphics& g)
     const auto name = demo ? yup::String (demo->name) : controllerName;
     paintHeader (g, yup::String::fromUTF8 (gl::headerText (replaying, state.connected, name.toRawUTF8())), replaying || ! state.connected);
     if (! state.connected)
+    {
+        if (wantsNotice())
+        {
+            const float top = layout.header.bottom() + 4.0f;
+            const float avail = std::min (gl::noticeHeight, getHeight() - top);
+            if (avail >= 10.0f)
+                paintNotice (g, { layout.header.x, top, layout.header.w, avail });
+        }
         return;
+    }
 
     updateFaceStyles();
 
@@ -302,6 +346,9 @@ void GamepadView::paint (yup::Graphics& g)
 
     for (std::size_t i = 0; i < gl::numPaddles; ++i)
         paintPaddle (g, layout.paddles[i], art.paddles[i], state.button (gl::paddleButtons[i].button), gl::paddleButtons[i].label);
+
+    if (! layout.notice.isEmpty())
+        paintNotice (g, layout.notice);
 }
 
 } // namespace tubarig
