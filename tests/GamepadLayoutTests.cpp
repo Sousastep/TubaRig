@@ -36,8 +36,7 @@ struct Named
 std::vector<Named> controlsOf (const Layout& l)
 {
     std::vector<Named> out {
-        { "header", l.header }, { "LT", l.lt.icon }, { "LT value", l.lt.value }, { "LT meter", l.lt.meter },
-        { "RT", l.rt.icon }, { "RT value", l.rt.value }, { "RT meter", l.rt.meter }, { "LB", l.lb }, { "RB", l.rb },
+        { "header", l.header }, { "LT", l.lt }, { "RT", l.rt }, { "LB", l.lb }, { "RB", l.rb },
         { "left stick", l.leftStick.ring }, { "right stick", l.rightStick.ring }, { "D-pad", l.dpad },
     };
     for (std::size_t i = 0; i < numFace; ++i)
@@ -46,11 +45,6 @@ std::vector<Named> controlsOf (const Layout& l)
         out.push_back ({ systemButtons[i].label, l.system[i] });
     for (std::size_t i = 0; i < numPaddles; ++i)
         out.push_back ({ paddleButtons[i].label, l.paddles[i].slot });
-    if (l.showCoordinates)
-    {
-        out.push_back ({ "left coordinates", l.leftCoords });
-        out.push_back ({ "right coordinates", l.rightCoords });
-    }
     return out;
 }
 
@@ -145,7 +139,7 @@ TEST (GamepadLayout, IndependentControlsDoNotOverlap)
 
 TEST (GamepadLayout, ShortModeIncludesEveryControl)
 {
-    for (const float h : { 84.0f, 85.0f, 107.0f, 108.0f, 143.0f, 144.0f, 145.0f, 167.0f })
+    for (const float h : { 84.0f, 85.0f, 127.0f, 128.0f, 129.0f, 144.0f, 167.0f })
     {
         const auto l = makeLayout (designWidth, h);
         EXPECT_EQ (l.mode, LayoutMode::shortView);
@@ -154,23 +148,12 @@ TEST (GamepadLayout, ShortModeIncludesEveryControl)
     }
     // The tightest: the sizes of the design
     const auto l = makeLayout (designWidth, 84.0f);
-    expectNear (l.leftStick.ring, { 8.0f, 38.0f, 44.0f, 44.0f });
-    expectNear (l.rightStick.ring, { 234.0f, 38.0f, 44.0f, 44.0f });
-    expectNear (l.dpad, { 65.0f, 43.0f, 34.0f, 34.0f });
-    expectNear (l.rb, { 244.0f, 19.0f, 24.0f, 16.0f });
-    expectNear (l.paddles[paddleP4].slot, { 124.0f, 59.0f, 44.0f, 19.0f });
-    expectNear (l.face[faceA], { 303.0f, 68.0f, 14.0f, 14.0f });
-}
-
-TEST (GamepadLayout, CoordinateRowsRespectAvailableHeight)
-{
-    for (int h = 84; h <= 1000; ++h)
-    {
-        const auto l = makeLayout (designWidth, static_cast<float> (h));
-        EXPECT_EQ (l.showCoordinates, h >= 108) << h;
-        if (l.showCoordinates)
-            EXPECT_GE (l.leftCoords.h, 16.0f - epsilon) << h;
-    }
+    expectNear (l.leftStick.ring, { 8.0f, 38.5833f, 44.0f, 44.0f });
+    expectNear (l.rightStick.ring, { 234.0f, 38.5833f, 44.0f, 44.0f });
+    expectNear (l.dpad, { 65.0f, 43.5833f, 34.0f, 34.0f });
+    expectNear (l.rb, { 266.0f, 19.0f, 24.0f, 16.0f });
+    expectNear (l.paddles[paddleP4].slot, { 124.0f, 60.5833f, 44.0f, 19.0f });
+    expectNear (l.face[faceA], { 303.0f, 68.5833f, 14.0f, 14.0f });
 }
 
 TEST (GamepadLayout, ModesAndSizesFollowTheHeight)
@@ -188,13 +171,14 @@ TEST (GamepadLayout, ModesAndSizesFollowTheHeight)
 
     EXPECT_NEAR (at (168).leftStick.ring.w, 44.0f, epsilon);
     EXPECT_NEAR (at (220).leftStick.ring.w, 56.0f, epsilon);
-    for (const float h : { 380.0f, 460.0f, 1000.0f })  // tall windows give room, not bigger controls
+    for (const float h : { 352.0f, 460.0f, 1000.0f })  // tall windows give room, not bigger controls
     {
         EXPECT_NEAR (at (h).leftStick.ring.w, 94.0f, epsilon);
         EXPECT_NEAR (at (h).rightStick.ring.w, 92.0f, epsilon);
         EXPECT_NEAR (at (h).face[faceA].w, 28.0f, epsilon);
     }
-    EXPECT_NEAR (at (1000).paddles[paddleP1].slot.y, 310.0f + 56.0f, epsilon);
+    EXPECT_NEAR (at (1000).lt.y - at (1000).header.bottom(), 6.0f, epsilon);
+    EXPECT_NEAR (at (1000).paddles[paddleP1].slot.y, 287.0f, epsilon);
 
     // Wider than the column: the same size, in the middle
     EXPECT_NEAR (makeLayout (680, 400).leftStick.ring.w, 94.0f, epsilon);
@@ -246,9 +230,9 @@ TEST (GamepadLayout, ShouldersClearUpperFace)
 {
     forEveryControllerSize ([] (const Layout& l, float)
     {
-        for (const auto& r : { l.lt.icon, l.lt.value, l.lt.meter, l.lb })
+        for (const auto& r : { l.lt, l.lb })
             EXPECT_LT (r.bottom(), l.leftStick.ring.y);
-        for (const auto& r : { l.rt.icon, l.rt.value, l.rt.meter, l.rb })
+        for (const auto& r : { l.rt, l.rb })
             EXPECT_LT (r.bottom(), l.face[faceY].y);
     });
 }
@@ -294,10 +278,8 @@ TEST (GamepadLayout, DpadIsEquidistantBetweenSticks)
 
         const float distLeft = std::hypot (pad.x - left.x, pad.y - left.y);
         const float distRight = std::hypot (right.x - pad.x, right.y - pad.y);
-        if (designHeight >= 380.0f || (l.mode == LayoutMode::shortView && designHeight >= 144.0f))
+        if (l.mode != LayoutMode::shortView || designHeight >= 128.0f)
             EXPECT_NEAR (distLeft, distRight, epsilon) << w << " x " << h;
-        else if (l.mode != LayoutMode::shortView)
-            EXPECT_NEAR (distLeft, distRight, 8.0f * l.scale) << w << " x " << h;  // bbox-corner guard near 315..329
     });
 }
 
@@ -307,20 +289,6 @@ TEST (GamepadLayout, LowerTierSitsBelowUpperTier)
     {
         EXPECT_GT (l.dpad.center().y, l.leftStick.ring.center().y);
         EXPECT_GT (l.rightStick.ring.center().y, l.face[faceX].center().y);
-    });
-}
-
-TEST (GamepadLayout, CoordinatesSeparateFaceAndPaddles)
-{
-    forEveryControllerSize ([] (const Layout& l, float)
-    {
-        for (const auto& coords : { l.leftCoords, l.rightCoords })
-        {
-            for (const auto& r : { l.leftStick.ring, l.rightStick.ring, l.dpad, l.face[faceA] })
-                EXPECT_LT (r.bottom(), coords.y);
-            for (const auto i : { paddleP1, paddleP2 })
-                EXPECT_LT (coords.bottom(), l.paddles[i].slot.y);
-        }
     });
 }
 
@@ -389,11 +357,11 @@ TEST (GamepadLayout, PaddlesOccupyBottomSectionWhenPossible)
     forEverySize ([] (float w, float h)
     {
         const auto l = makeLayout (w, h);
-        if (h / l.scale < 144.0f)
+        if (h / l.scale < 128.0f)
             return;
-        EXPECT_TRUE (l.showCoordinates) << w << " x " << h;
+        const float faceBottom = std::max ({ l.leftStick.ring.bottom(), l.rightStick.ring.bottom(), l.dpad.bottom(), l.face[faceA].bottom() });
         for (const auto i : { paddleP1, paddleP2 })
-            EXPECT_GT (l.paddles[i].slot.y, std::max (l.leftCoords.bottom(), l.rightCoords.bottom())) << w << " x " << h;
+            EXPECT_GT (l.paddles[i].slot.y, faceBottom) << w << " x " << h;
     });
 }
 
@@ -516,17 +484,6 @@ TEST (GamepadLayout, NonFiniteStickValuesAreSafe)
     }
 }
 
-TEST (GamepadLayout, ShownValuesHaveNoNegativeZero)
-{
-    for (const float v : { -0.0f, -0.001f, -0.0049f, 0.0f, 0.004f })
-    {
-        EXPECT_EQ (shownValue (v), 0.0f);
-        EXPECT_FALSE (std::signbit (shownValue (v))) << v;
-    }
-    EXPECT_NEAR (shownValue (-0.48f), -0.48f, 1.0e-6f);
-    EXPECT_EQ (shownValue (1.0f), 1.0f);
-}
-
 // ==== Triggers
 
 TEST (GamepadLayout, TriggerValuesAreClamped)
@@ -540,13 +497,11 @@ TEST (GamepadLayout, TriggerValuesAreClamped)
 
 TEST (GamepadLayout, TriggerFillMatchesContinuousValue)
 {
-    const Rect meter { 51.0f, 20.0f, 46.0f, 4.0f }, picture { 8.0f, 32.0f, 38.0f, 34.83f };
+    const Rect picture { 8.0f, 32.0f, 38.0f, 34.83f };
     for (const float raw : { -1.0f, 0.0f, 0.01f, 0.25f, 0.35f, 0.5f, 0.78f, 0.99f, 1.0f, 2.0f, nan, infinity })
     {
         const float value = triggerValue (raw);
-        const auto fill = triggerFill (meter, raw), art = triggerArtFill (picture, raw);
-        EXPECT_NEAR (fill.w, meter.w * value, epsilon);
-        EXPECT_FLOAT_EQ (fill.x, meter.x);
+        const auto art = triggerArtFill (picture, raw);
         EXPECT_NEAR (art.h, picture.h * value, epsilon);
         EXPECT_NEAR (art.bottom(), picture.bottom(), epsilon);  // it rises from the bottom
     }
@@ -559,24 +514,17 @@ TEST (GamepadLayout, TriggerFillNeverExceedsInterior)
         const auto l = makeLayout (w, h);
         for (const auto& t : { l.lt, l.rt })
         {
-            const auto interior = inset (t.meter, l.scale);
-            const auto picture = visiblePlacement (triggerArt, t.icon);
-            EXPECT_TRUE (inside (interior, t.meter));
-            EXPECT_TRUE (inside (picture, t.icon));
+            const auto picture = visiblePlacement (triggerArt, t);
+            EXPECT_TRUE (inside (picture, t));
             for (const float raw : { 0.0f, 0.5f, 1.0f, 2.0f, infinity })
-            {
-                EXPECT_TRUE (inside (triggerFill (interior, raw), interior));
                 EXPECT_TRUE (inside (triggerArtFill (picture, raw), picture));
-            }
         }
     });
 }
 
 TEST (GamepadLayout, TriggerEndpointsAreExact)
 {
-    const Rect r { 10.0f, 20.0f, 46.0f, 4.0f };
-    EXPECT_EQ (triggerFill (r, 0.0f).w, 0.0f);
-    EXPECT_EQ (triggerFill (r, 1.0f).w, r.w);
+    const Rect r { 10.0f, 20.0f, 46.0f, 34.0f };
     EXPECT_EQ (triggerArtFill (r, 0.0f).h, 0.0f);
     EXPECT_EQ (triggerArtFill (r, 1.0f).h, r.h);
     EXPECT_EQ (triggerArtFill (r, 1.0f).y, r.y);
@@ -940,6 +888,12 @@ TEST (GamepadLayout, NoticeStaysInsideAndClearsControls)
         for (std::size_t i = 0; i < controls.size(); ++i)
             for (std::size_t j = i + 1; j < controls.size(); ++j)
                 EXPECT_FALSE (overlap (controls[i].rect, controls[j].rect)) << controls[i].name << " and " << controls[j].name << " at " << w << " x " << h;
+        if (l.paddles[paddleP1].slot.y > l.leftStick.ring.bottom())
+        {
+            const float paddlesBottom = std::max (l.paddles[paddleP3].slot.bottom(), l.paddles[paddleP4].slot.bottom());
+            EXPECT_GE (l.notice.y, paddlesBottom - epsilon) << w << " x " << h;
+            EXPECT_LE (l.notice.y, paddlesBottom + 8.0f * l.scale + epsilon) << w << " x " << h;
+        }
     });
 }
 

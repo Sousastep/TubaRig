@@ -151,16 +151,16 @@ void GamepadView::paintNotice (yup::Graphics& g, gl::Rect area)
     text::fillLine (g, text, base.withHeight (fontHeight), toYup (area), yup::Justification::center);
 }
 
-void GamepadView::paintTrigger (yup::Graphics& g, const gl::TriggerLayout& place, const GamepadArt::ButtonArt& pictures, float raw, const char* label)
+void GamepadView::paintTrigger (yup::Graphics& g, gl::Rect area, const GamepadArt::ButtonArt& pictures, float raw, const char* label)
 {
     const float value = gl::triggerValue (raw);
     const auto picture = [&] (bool filled)
     {
         const auto& icon = filled ? pictures.filled : pictures.outline;
         if (icon.isValid())
-            drawIcon (g, icon, place.icon, ink);
+            drawIcon (g, icon, area, ink);
         else
-            drawNativeButton (g, place.icon, filled, ink, label, false);
+            drawNativeButton (g, area, filled, ink, label, false);
     };
 
     // The filled picture rises over the outline; the surface goes between them, or the outline's letters
@@ -170,28 +170,12 @@ void GamepadView::paintTrigger (yup::Graphics& g, const gl::TriggerLayout& place
     if (value > 0.0f)
     {
         const auto saved = g.saveState();
-        const auto clip = toYup (gl::triggerArtFill (gl::visiblePlacement (gl::triggerArt, place.icon), value));
+        const auto clip = toYup (gl::triggerArtFill (gl::visiblePlacement (gl::triggerArt, area), value));
         g.setClipPath (clip);
         g.setFillColor (surface);
         g.fillRect (clip);
         picture (true);
     }
-
-    g.setFillColor (ink);
-    text::fillLine (g, yup::String::formatted ("%.2f", static_cast<double> (value)), monospace (layout.numberFontHeight), toYup (place.value),
-                    yup::Justification::center);
-
-    const float border = layout.scale;
-    g.setFillColor (surface);
-    g.fillRect (toYup (place.meter));
-    if (value > 0.0f)
-    {
-        g.setFillColor (ink);
-        g.fillRect (toYup (gl::triggerFill (gl::inset (place.meter, border), value)));
-    }
-    g.setStrokeWidth (border);
-    g.setStrokeColor (ink);
-    g.strokeRect (toYup (gl::inset (place.meter, border * 0.5f)));
 }
 
 void GamepadView::paintRing (yup::Graphics& g, const gl::StickLayout& stick, bool clicked)
@@ -276,14 +260,6 @@ void GamepadView::paintPaddle (yup::Graphics& g, const gl::PaddleLayout& place, 
     text::fillLine (g, label, monospace (layout.paddleFontHeight), area, yup::Justification::center);
 }
 
-void GamepadView::paintCoordinates (yup::Graphics& g, gl::Rect area, const char* prefix, float x, float y)
-{
-    // The prefix is padded to two letters, so the digits stay put when a click makes L into LS
-    g.setFillColor (ink);
-    text::fillLine (g, yup::String::formatted ("%-2s %+.2f %+.2f", prefix, static_cast<double> (gl::shownValue (gl::stickValue (x))), static_cast<double> (gl::shownValue (gl::stickValue (y)))),
-                    monospace (layout.numberFontHeight), toYup (area), yup::Justification::center);
-}
-
 void GamepadView::paint (yup::Graphics& g)
 {
     const auto clipped = g.saveState();
@@ -338,11 +314,6 @@ void GamepadView::paint (yup::Graphics& g)
     const float leftX = state.axis (A::leftX), leftY = state.axis (A::leftY), rightX = state.axis (A::rightX), rightY = state.axis (A::rightY);
     paintCap (g, layout.leftStick, art.leftCap, leftX, leftY, leftClicked, "L");
     paintCap (g, layout.rightStick, art.rightCap, rightX, rightY, rightClicked, "R");
-    if (layout.showCoordinates)
-    {
-        paintCoordinates (g, layout.leftCoords, leftClicked ? "LS" : "L", leftX, leftY);
-        paintCoordinates (g, layout.rightCoords, rightClicked ? "RS" : "R", rightX, rightY);
-    }
 
     for (std::size_t i = 0; i < gl::numPaddles; ++i)
         paintPaddle (g, layout.paddles[i], art.paddles[i], state.button (gl::paddleButtons[i].button), gl::paddleButtons[i].label);

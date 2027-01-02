@@ -609,3 +609,18 @@ New for us because of the bump:
 **Gotchas.**
 - Debug and Release bundles share the `TubaRig Local Dev` designated requirement, so approving Input Monitoring once sticks across rebuilds.
 - If macOS denies `IOHIDDeviceOpen` (`0xE00002E2`), SDL3 silently disables HIDAPI and falls back to `GCController` (`Xbox One Wireless Controller`, zero paddles); remove any stale ad-hoc entry in System Settings → Privacy & Security → Input Monitoring and re-add the signed bundle.
+
+## Gamepad display: tighter header, notice below paddles, no floats/meters — 2027-01-02
+
+**Built.** Tightened and simplified the gamepad input display in `app/ui/GamepadLayout.h`, `app/ui/GamepadView.h/.cpp`, and `tests/GamepadLayoutTests.cpp`:
+- Removed the stick axis coordinate floats (`leftCoords`/`rightCoords`/`paintCoordinates`/`showCoordinates`/`shownValue`), trigger floats, and rectangular trigger meters (`TriggerLayout`/`detail::trigger`/`triggerFill`); `LT` and `RT` keep their continuous bottom-up filled Kenney artwork (`triggerArtFill`).
+- Removed the downward `offset` in `controllerLayout()` so the controller stays right under the gamepad name header in Perform and Rig views (`6 px` gap at full size, which now settles at `352 px` instead of `380 px`; paddles separate at `128 px` in short mode instead of `144 px`).
+- Placed the Input Monitoring notice directly beneath the lower paddles (`contentBottom + 8 px`, clamped within the component height) instead of pinning it to the bottom edge of tall panels.
+- Updated `tests/GamepadLayoutTests.cpp` (56 tests across `GamepadLayout.*:GamepadColors.*:GamepadDemo.*`), including assertions for header-to-controller proximity, exact D-pad equidistance across all controller and separated short heights, and notice placement directly below the paddles.
+
+**Checked.** `just build`, `just test` (100% passed, 383.59 s), `just canvas-fps 5 --no-audio` (`PASS`, 60.0 fps, 0.63 ms mean / 0.72 ms max paint), and RTSan `tubarig-tests` (`GamepadLayout.*:GamepadColors.*:GamepadDemo.*`, 56/56 passed in 14 ms). Visually inspected fresh snapshots in Perform (`dark`, `light`/`mossgrove`, `high-contrast` with `denied`), Rig (`dark` `active`), and Visuals (`1280×760` `denied`, `1280×400` `active`). Not tried: live physical controller after this layout change.
+
+**Try.** `just gamepad-snapshot perform dark pd denied 1280x760` or `just run-no-audio`: notice the tighter header gap, cleaner controls without numbers/meters, and the Input Monitoring message directly beneath the paddles when access is off.
+
+**Gotchas.**
+- Without coordinate rows, the D-pad's bbox-corner guard in `controllerLayout()` no longer triggers at any height, so equidistance holds exactly across every controller size and separated short size (`>= 128 px`).

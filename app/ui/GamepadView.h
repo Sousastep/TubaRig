@@ -55,13 +55,12 @@ private:
     void updateFaceStyles();
     void paintHeader (yup::Graphics& g, const yup::String& text, bool shrinkToFit);
     void paintNotice (yup::Graphics& g, gamepadlayout::Rect area);
-    void paintTrigger (yup::Graphics& g, const gamepadlayout::TriggerLayout& place, const GamepadArt::ButtonArt& pictures, float raw, const char* label);
+    void paintTrigger (yup::Graphics& g, gamepadlayout::Rect area, const GamepadArt::ButtonArt& pictures, float raw, const char* label);
     void paintRing (yup::Graphics& g, const gamepadlayout::StickLayout& stick, bool clicked);
     void paintCap (yup::Graphics& g, const gamepadlayout::StickLayout& stick, const GamepadArt::Icon& picture, float x, float y, bool clicked, const char* label);
     void paintDpad (yup::Graphics& g, int direction);
     void paintButton (yup::Graphics& g, gamepadlayout::Rect area, const GamepadArt::ButtonArt& pictures, bool down, yup::Color tint, const char* label, Shape shape);
     void paintPaddle (yup::Graphics& g, const gamepadlayout::PaddleLayout& place, const GamepadArt::ButtonArt& pictures, bool down, const char* label);
-    void paintCoordinates (yup::Graphics& g, gamepadlayout::Rect area, const char* prefix, float x, float y);
 
     const ControllerState& liveState;
     const ControllerState* replayed = nullptr;
