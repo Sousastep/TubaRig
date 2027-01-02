@@ -91,6 +91,8 @@ void BellPreview::paint (yup::Graphics& g)
     text::fillLine (g, caption, font, area.removeFromBottom (captionHeight), yup::Justification::center);
 
     const float size = std::min (area.getWidth(), area.getHeight());
+    if (size < 8.0f)
+        return;  // a very low window: only the caption
     const auto disc = area.withSizeKeepingCenter (size, size);
     g.setFillColor (colors.bell);  // dark in every theme, as the stage is
     g.fillEllipse (disc);

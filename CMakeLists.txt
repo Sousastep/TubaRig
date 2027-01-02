@@ -244,6 +244,36 @@ if (TUBARIG_BUILD_APP)
         VERIFY
         FILES ${tubarig_yui_files})
     set_target_properties (TubaRigYuiCheck PROPERTIES EXCLUDE_FROM_ALL ON)
+
+    # ==== Gamepad artwork: Kenney's Input Prompts 1.5A (CC0; app/resources/gamepad/License.txt), for
+    # the app's GamepadView only. The file names are also the names of the generated C++ symbols.
+    set (gamepad_art_dir "${CMAKE_CURRENT_LIST_DIR}/app/resources/gamepad")
+    set (gamepad_art_names
+        xbox_lt xbox_lt_outline xbox_rt xbox_rt_outline
+        xbox_lb xbox_lb_outline xbox_rb xbox_rb_outline
+        xbox_stick_top_l xbox_stick_top_r
+        xbox_dpad_none
+        xbox_dpad_up_outline xbox_dpad_right_outline xbox_dpad_down_outline xbox_dpad_left_outline
+        xbox_button_color_a xbox_button_color_a_outline xbox_button_color_b xbox_button_color_b_outline
+        xbox_button_color_x xbox_button_color_x_outline xbox_button_color_y xbox_button_color_y_outline
+        xbox_button_a xbox_button_a_outline xbox_button_b xbox_button_b_outline
+        xbox_button_x xbox_button_x_outline xbox_button_y xbox_button_y_outline
+        xbox_button_view xbox_button_view_outline xbox_guide xbox_guide_outline
+        xbox_button_menu xbox_button_menu_outline xbox_button_share xbox_button_share_outline
+        xbox_elite_paddle_top_left xbox_elite_paddle_top_left_outline
+        xbox_elite_paddle_bottom_left xbox_elite_paddle_bottom_left_outline
+        xbox_elite_paddle_top_right xbox_elite_paddle_top_right_outline
+        xbox_elite_paddle_bottom_right xbox_elite_paddle_bottom_right_outline)
+    list (TRANSFORM gamepad_art_names PREPEND "${gamepad_art_dir}/" OUTPUT_VARIABLE gamepad_art_files)
+    list (TRANSFORM gamepad_art_files APPEND ".png")
+    set_property (DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${gamepad_art_files})
+    yup_add_embedded_binary_resources (TubaRigGamepadArt
+        OUT_DIR TubaRigGamepadArt
+        HEADER GamepadArtData.h
+        NAMESPACE tubarig::gamepadart
+        RESOURCE_NAMES ${gamepad_art_names}
+        RESOURCES ${gamepad_art_files})
+    target_link_libraries (TubaRig PRIVATE TubaRigGamepadArt)
 endif()
 
 # ==== CLI: offline render, used by the swap test

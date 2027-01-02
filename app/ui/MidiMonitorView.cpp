@@ -4,6 +4,8 @@
 #include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
+#include <algorithm>
+
 namespace tubarig
 {
 
@@ -41,7 +43,7 @@ void MidiMonitorView::paint (yup::Graphics& g)
     const auto t = yup::ApplicationTheme::getGlobalTheme();
     const auto nameFont = t->getDefaultFont().withHeight (12.0f);
     const auto lineFont = t->getDefaultMonospaceFont().withHeight (10.5f);
-    float y = 6.0f;
+    float y = std::clamp ((getHeight() - headerHeight) * 0.5f, 0.0f, 6.0f);
     for (const auto* entry : entries())
     {
         const auto& m = *entry;

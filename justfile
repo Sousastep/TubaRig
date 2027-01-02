@@ -175,6 +175,11 @@ gamepad-rate seconds="5": build
     cat "$out"
     grep -q "gamepad-rate: PASS" "$out"
 
+# A picture of the app with made-up gamepad input, in build/gamepad-evidence/: `just gamepad-snapshot visuals light pd alternate 1280x520`
+# (demo: idle, active, alternate, disconnected, replay)
+gamepad-snapshot view="perform" theme="dark" biome="pd" demo="active" size="1280x760": build
+    build/Debug/TubaRig.app/Contents/MacOS/TubaRig --snapshot "build/gamepad-evidence/{{view}}-{{theme}}-{{biome}}-{{demo}}-{{size}}.png" --panels --view "{{view}}" --theme "{{theme}}" --biome "{{biome}}" --gamepad-demo "{{demo}}" --size "{{size}}"
+
 # Round-trip latency through a loopback cable (output 1 -> input 1); device "" = the saved one
 latency device="" buffer="64" rate="": build
     build/Debug/TubaRig.app/Contents/MacOS/TubaRig --latency --device "{{device}}" --buffer {{buffer}} --rate "{{rate}}"

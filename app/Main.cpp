@@ -5,9 +5,9 @@
 //                                   the app (a .tubarig.json / .tubabind.json / .tubavfx.json; default: the last ones)
 //   TubaRig --no-audio              open the UI without starting CoreAudio (never triggers macOS Mic prompt)
 //   TubaRig --view bindings         start in the Binding editor (or --view visuals, --view perform)
-//   TubaRig --theme light|dark|hc [--biome pd|drafting|underpass|cut-paper|night-garden|loom|mecha-hud|cyberdeck|callout|black-tide|jellybean|ion-kiln|mossgrove|sporeglow|clearwater] [--split] [--zoom FACTOR] [--biome-gallery] [--size WIDTHxHEIGHT] [--snapshot FILE.png [--panels] [--select BLOCK]]
+//   TubaRig --theme light|dark|hc [--biome pd|drafting|underpass|cut-paper|night-garden|loom|mecha-hud|cyberdeck|callout|black-tide|jellybean|ion-kiln|mossgrove|sporeglow|clearwater] [--split] [--zoom FACTOR] [--biome-gallery] [--size WIDTHxHEIGHT] [--snapshot FILE.png [--panels] [--select BLOCK] [--gamepad-demo idle|active|alternate|disconnected|replay]]
 //                                   process-only appearance, optional 2x content capture and quit (--panels: with the
-//                                   palette and the side panel; --select: this block selected)
+//                                   palette and the side panel; --select: this block selected; --gamepad-demo: made-up input in the gamepad display)
 //   TubaRig --gamepad-rate [secs]   measure gamepad event rate, idle and redrawing (just gamepad-rate)
 //   TubaRig --canvas-fps [secs] [--zoom-sweep]
 //                                   shown patch, or a 20-box Rig with meters (just canvas-fps); the sweep zooms every frame
@@ -31,6 +31,7 @@
 #include "app/ui/GainStrip.h"
 #include "app/ui/ActiveBindings.h"
 #include "app/ui/CaptureSettings.h"
+#include "app/ui/GamepadLayout.h"
 #include "app/ui/GamepadView.h"
 #include "app/ui/MidiMonitorView.h"
 #include "app/ui/MidiWindow.h"
@@ -489,6 +490,13 @@ public:
     /** Selects a block of the canvas on screen (--select). */
     void selectBlock (const std::string& id) { getShownCanvas().setSelection ({ id }); }
 
+    /** Made-up input in the gamepad display (--gamepad-demo, snapshots only). False if its artwork is missing. */
+    bool setGamepadDemo (const gamepadlayout::GamepadDemo& demo)
+    {
+        gamepadView.setDemo (demo);
+        return gamepadView.hasAllArt();
+    }
+
     /** Live redraw on or off (off = idle phase of just gamepad-rate). On, the benchmarks
         (gamepad-rate's redraw phase, canvas-fps) repaint the whole window every frame;
         normally only what changed repaints. */
@@ -549,7 +557,7 @@ public:
             else
             {
                 if (view == View::visuals)
-                    bellPreview.setBounds (right.removeFromTop (std::min (rightColumn + BellPreview::captionHeight, std::round (right.getHeight() * 0.65f))));
+                    bellPreview.setBounds (right.removeFromTop (gamepadlayout::bellHeight (right.getHeight(), midiMonitor.getPreferredHeight(), rightColumn + BellPreview::captionHeight)));
                 layoutController (right);
             }
         }
@@ -568,11 +576,11 @@ public:
         }
     }
 
-    /** The gamepad view, with the MIDI monitor under it (at most half the column). */
+    /** The gamepad view, with the MIDI monitor under it (at most half the column, and never so much that
+        the gamepad's controls don't fit). */
     void layoutController (yup::Rectangle<float> r)
     {
-        const float h = std::min (midiMonitor.getPreferredHeight(), std::round (r.getHeight() * 0.5f));
-        midiMonitor.setBounds (r.removeFromBottom (h));
+        midiMonitor.setBounds (r.removeFromBottom (gamepadlayout::monitorHeight (r.getHeight(), midiMonitor.getPreferredHeight())));
         gamepadView.setBounds (r);
     }
 
@@ -2614,6 +2622,19 @@ public:
             return;
         }
 
+        std::optional<tubarig::gamepadlayout::GamepadDemo> gamepadDemo;
+        if (args.contains ("--gamepad-demo"))
+        {
+            gamepadDemo = tubarig::gamepadlayout::makeDemo (argValue ("--gamepad-demo").toStdString());
+            if (! gamepadDemo || ! snapshot || showGallery || args.contains ("--split"))  // the last two don't show the gamepad
+            {
+                std::fprintf (stderr, "TubaRig: expected --gamepad-demo idle|active|alternate|disconnected|replay with --snapshot, without --split or --biome-gallery\n");
+                setApplicationReturnValue (1);
+                systemRequestedQuit();
+                return;
+            }
+        }
+
         if (args.contains ("--latency"))
         {
             audio = std::make_unique<tubarig::AudioEngine> (gamepadQueue);
@@ -2706,6 +2727,12 @@ public:
         }
 
         window->getContent().showView (argValue ("--view"));
+        if (gamepadDemo && ! window->getContent().setGamepadDemo (*gamepadDemo))
+        {
+            setApplicationReturnValue (1);  // GamepadArt named what is missing
+            systemRequestedQuit();
+            return;
+        }
 
         if (transientLayout)
         {

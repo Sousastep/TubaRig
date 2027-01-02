@@ -548,3 +548,20 @@ New for us because of the bump:
 - An Overdub looper never gives `played_out`, as it never gives `finished`.
 - Switching the power off makes a LooperState on the Visuals canvas forget what ended.
 - The Pi needs this build before it gets visuals or bindings with an AllNew. A Claude session started before it knows the new block once the app is restarted.
+
+## Gamepad input display: Kenney Xbox prompts — 2027-01-01
+
+**Built.** Replaced the schematic gamepad display with an ergonomic Xbox-style visualizer inspired by SousaFX-rnbo, using 47 original CC0 PNGs from Kenney's Input Prompts 1.5A (`Xbox Series/Double/`, plus `License.txt`, embedded app-only via `TubaRigGamepadArt` in `app/resources/gamepad/`) and native YUP ellipses for the stick travel rings (no Emojione SVG needed). Designed by Codex; implemented and polished by Claude Opus 5.6.
+- Shows every control TubaRig previously reported: header (replay / controller name / disconnected), continuous LT and RT (bottom-up fill clip + horizontal meter + `0.00` readout), LB and RB, radially clamped L and R stick caps with inverted + double-ring LS/RS click states and raw coordinate readouts, 8-way D-pad with independent 4-arm clipping so diagonals light both arms, Y/X/B/A diamond (tinted for >= 4.5:1 contrast per biome; monochrome in High Contrast / Differentiate Without Color), View/Xbox/Menu/Share, and explicit P1–P4 Elite paddles (`rightPaddle1`/`rightPaddle2`/`leftPaddle1`/`leftPaddle2`) with inverted pressed labels.
+- Pure headless `app/ui/GamepadLayout.h` and `app/ui/GamepadColors.h` handle geometry (short 84–167 px, compact, ergonomic, and spacious modes, plus a parent height allocation safeguard so Visuals never crushes the pad), stick clamping, trigger/D-pad math, and face contrast across all 15 biomes × 3 modes. `app/ui/GamepadArt.h/.cpp` decodes all 47 PNGs once at startup with fallbacks if missing.
+- `app/ui/BellPreview.cpp` skips drawing the disc below 8 px; `app/ui/MidiMonitorView.cpp` vertically centers its header when squeezed to 20 px; `app/Main.cpp` adds snapshot-only `--gamepad-demo <idle|active|alternate|disconnected|replay>` (requires `--snapshot`) and `justfile` adds `just gamepad-snapshot`.
+
+**Checked.** `just build` (only the known `-lobjc` linker warning), `just test` (100% passed, 387 s), `just canvas-fps 5 --no-audio` (`PASS`, 60.0 fps, 0.69 ms mean / 0.81 ms max paint), and RTSan compile + filtered `GamepadLayout.*:GamepadColors.*:GamepadDemo.*` (46/46 passed). Snapshots reviewed across Perform, Visuals, and Rig in Light, Dark, High Contrast, PD, Mossgrove, Underpass, and Cyberdeck from `1280×400` to `1440×900`, covering all five demo states; Codex reviewed the diff and 8 captures (`PASS WITH MINOR POLISH`), and all 3 polish items were applied and re-checked (ABXY shifted 4 px left for a 6 px Y–RB gap, MIDI header centered at 20 px, `std::popcount` in tests). Not tried: a physical gamepad live, replaying a real recorded take with the new display, `manual/` updates, or running the full 28 RTSan audio renders (no engine/audio code changed).
+
+**Try.** `just run-no-audio` or `just gamepad-snapshot perform dark pd active 1280x760`; with a controller plugged in, squeeze triggers halfway, click a stick while holding it diagonally, and roll across a D-pad diagonal.
+
+**Gotchas.**
+- Clicked sticks inset the backing ink disc by 3% so no hairline peeks around the inverted cap's antialiased edge.
+- `ControllerState` orders paddles interleaved (`rightPaddle1`, `leftPaddle1`, `rightPaddle2`, `leftPaddle2`); `GamepadLayout.h` maps P1–P4 explicitly, never by enum index.
+- All 47 embedded PNGs are app-only (`TubaRigGamepadArt`), not linked into `tubarig-tests`, `tubarig-render`, `tubarig-mcp`, or the Pi player.
+- `--gamepad-demo` fails without `--snapshot` and refuses `--split` / `--biome-gallery`; snapshots also fail if any embedded PNG fails to decode.

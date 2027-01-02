@@ -1,15 +1,54 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "GamepadView.h"
+#include "app/ui/TextDraw.h"
 #include "app/ui/Theme.h"
 
-#include <cmath>
+#include <algorithm>
 
 namespace tubarig
 {
 
+namespace gl = gamepadlayout;
+
 namespace
 {
-const yup::Color &ink = theme::colors.ink, &border = theme::colors.line, &paper = theme::colors.surface, &grey = theme::colors.light, &red = theme::colors.red;
+const yup::Color &ink = theme::colors.ink, &surface = theme::colors.surface;
+
+yup::Rectangle<float> toYup (gl::Rect r) { return { r.x, r.y, r.w, r.h }; }
+
+yup::Font monospace (float height) { return yup::ApplicationTheme::getGlobalTheme()->getDefaultMonospaceFont().withHeight (height); }
+
+/** A picture with its visible part in `area`. The tint multiplies: white artwork takes its colour. */
+void drawIcon (yup::Graphics& g, const GamepadArt::Icon& icon, gl::Rect area, yup::Color tint)
+{
+    const auto target = gl::imagePlacement (icon.sourceBounds, area);
+    if (! icon.isValid() || target.isEmpty())
+        return;
+    const auto saved = g.saveState();
+    g.setTint (tint);
+    g.drawImage (icon.image, toYup (target));
+}
+
+/** In place of a picture that didn't load: outlined with the label in it, or filled around it. */
+void drawNativeButton (yup::Graphics& g, gl::Rect area, bool filled, yup::Color color, const char* label, bool round)
+{
+    const auto r = toYup (area).reduced (0.5f);
+    g.setStrokeWidth (1.0f);
+    g.setStrokeColor (color);
+    g.setFillColor (filled ? color : surface);
+    if (round)
+    {
+        g.fillEllipse (r);
+        g.strokeEllipse (r);
+    }
+    else
+    {
+        g.fillRect (r);
+        g.strokeRect (r);
+    }
+    g.setFillColor (filled ? surface : color);
+    text::fillLine (g, label, monospace (std::min (area.h * 0.6f, 11.0f)), toYup (area), yup::Justification::center);
+}
 } // namespace
 
 GamepadView::GamepadView (const ControllerState& s)
@@ -23,182 +62,246 @@ void GamepadView::setControllerName (const yup::String& name)
     repaint();
 }
 
-void GamepadView::label (yup::Graphics& g, const yup::String& text, yup::Rectangle<float> area, float height)
+void GamepadView::setDemo (std::optional<gl::GamepadDemo> value)
 {
-    const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (height);
-    g.setFillColor (ink);
-    g.fillFittedText (text, font, area, yup::Justification::center);
+    demo = value;
+    repaint();
 }
 
-void GamepadView::paintStick (yup::Graphics& g, yup::Rectangle<float> area, float x, float y, bool pressed, const char* text)
+void GamepadView::resized()
 {
-    const auto size = std::min (area.getWidth(), area.getHeight() - 18.0f);
-    const auto box = yup::Rectangle<float> (0.0f, 0.0f, size, size).withCenter ({ area.getCenterX(), area.getY() + size * 0.5f });
-    const auto c = box.getCenter();
-    const auto r = size * 0.5f;
-
-    g.setStrokeWidth (1.0f);
-    g.setStrokeColor (grey);
-    g.strokeLine (c.getX() - r, c.getY(), c.getX() + r, c.getY());
-    g.strokeLine (c.getX(), c.getY() - r, c.getX(), c.getY() + r);
-    g.setStrokeColor (border);
-    g.strokeEllipse (box);
-
-    // Raw stick position (deadzones are binding blocks); up is positive; red while clicked
-    g.setFillColor (pressed ? red : ink);
-    g.fillEllipse (c.getX() + x * r - 5.0f, c.getY() - y * r - 5.0f, 10.0f, 10.0f);
-
-    label (g, yup::String (text) + yup::String::formatted ("  %+.2f %+.2f", static_cast<double> (x), static_cast<double> (y)),
-           yup::Rectangle<float> (area.getX(), box.getBottom() + 2.0f, area.getWidth(), 16.0f));
+    layout = gl::makeLayout (getWidth(), getHeight());
+    headerWidth = -1.0f;  // measure it again
 }
 
-void GamepadView::paintTrigger (yup::Graphics& g, yup::Rectangle<float> area, float value, const char* text)
+void GamepadView::updateFaceStyles()
 {
-    // Horizontal bar over its label
-    const auto bar = area.withHeight (14.0f);
-    g.setFillColor (ink);
-    g.fillRect (bar.getX(), bar.getY(), bar.getWidth() * value, bar.getHeight());
-    g.setStrokeWidth (1.0f);
-    g.setStrokeColor (border);
-    g.strokeRect (bar);
-    label (g, yup::String (text) + yup::String::formatted (" %.2f", static_cast<double> (value)),
-           yup::Rectangle<float> (area.getX(), bar.getBottom() + 2.0f, area.getWidth(), 14.0f));
+    const auto surfaceArgb = surface.getARGB(), inkArgb = ink.getARGB();
+    const bool monochrome = theme::isHighContrast() || theme::differentiateWithoutColor();
+    if (facesStyled && surfaceArgb == styledSurface && inkArgb == styledInk && monochrome == styledMonochrome)
+        return;
+    facesStyled = true;
+    styledSurface = surfaceArgb;
+    styledInk = inkArgb;
+    styledMonochrome = monochrome;
+    for (std::size_t i = 0; i < gl::numFace; ++i)
+        faceStyles[i] = gamepadcolors::faceStyle (gamepadcolors::faceOriginals[i], surfaceArgb, inkArgb, monochrome);
 }
 
-void GamepadView::paintButton (yup::Graphics& g, yup::Rectangle<float> area, bool down, const char* text)
+void GamepadView::paintHeader (yup::Graphics& g, const yup::String& text, bool shrinkToFit)
 {
-    g.setFillColor (down ? ink : paper);
-    g.fillRect (area);
-    g.setStrokeWidth (1.0f);
-    g.setStrokeColor (border);
-    g.strokeRect (area);
-
-    const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
-    g.setFillColor (down ? paper : ink);
-    g.fillFittedText (text, font, area, yup::Justification::center);
-}
-
-void GamepadView::paintRoundButton (yup::Graphics& g, yup::Point<float> centre, float radius, bool down, const char* text)
-{
-    const yup::Rectangle<float> r (centre.getX() - radius, centre.getY() - radius, radius * 2.0f, radius * 2.0f);
-    g.setFillColor (down ? ink : paper);
-    g.fillEllipse (r);
-    g.setStrokeWidth (1.0f);
-    g.setStrokeColor (border);
-    g.strokeEllipse (r);
-
-    const auto font = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont().withHeight (12.0f);
-    g.setFillColor (down ? paper : ink);
-    g.fillFittedText (text, font, r, yup::Justification::center);
-}
-
-void GamepadView::paintDpad (yup::Graphics& g, yup::Rectangle<float> area, int direction)
-{
-    // A cross of four arms around a centre square; a diagonal lights two arms
-    const auto side = std::min (area.getWidth(), area.getHeight());
-    const auto cell = std::floor (side / 3.0f);
-    const auto c = area.getCenter();
-    const auto at = [&] (float col, float row)
-    { return yup::Rectangle<float> (c.getX() + (col - 1.5f) * cell, c.getY() + (row - 1.5f) * cell, cell, cell); };
-
-    const bool up = direction == 8 || direction == 1 || direction == 2;
-    const bool right = direction >= 2 && direction <= 4;
-    const bool down = direction >= 4 && direction <= 6;
-    const bool left = direction >= 6 && direction <= 8;
-
-    const std::pair<yup::Rectangle<float>, bool> arms[] = {
-        { at (1, 0), up }, { at (2, 1), right }, { at (1, 2), down }, { at (0, 1), left }, { at (1, 1), false },
-    };
-    g.setStrokeWidth (1.0f);
-    for (const auto& [r, lit] : arms)
+    const auto base = yup::ApplicationTheme::getGlobalTheme()->getDefaultFont();
+    const float room = layout.header.w;
+    if (text != headerSource || ! yup::approximatelyEqual (room, headerWidth))
     {
-        g.setFillColor (lit ? ink : paper);
-        g.fillRect (r);
-        g.setStrokeColor (border);
-        g.strokeRect (r);
+        headerSource = headerShown = text;
+        headerWidth = room;
+        headerFontHeight = layout.headerFontHeight;
+        if (const float width = text::width (text, base.withHeight (headerFontHeight)); width > room)
+        {
+            if (shrinkToFit)
+            {
+                headerFontHeight *= 0.99f * room / width;
+            }
+            else
+            {
+                const auto font = base.withHeight (headerFontHeight);
+                int length = text.length();
+                while (length > 0 && text::width (headerShown, font) > room)
+                    headerShown = text.substring (0, --length).trimEnd() + "...";
+            }
+        }
     }
+    g.setFillColor (ink);
+    text::fillLine (g, headerShown, base.withHeight (headerFontHeight), toYup (layout.header), yup::Justification::center);
+}
+
+void GamepadView::paintTrigger (yup::Graphics& g, const gl::TriggerLayout& place, const GamepadArt::ButtonArt& pictures, float raw, const char* label)
+{
+    const float value = gl::triggerValue (raw);
+    const auto picture = [&] (bool filled)
+    {
+        const auto& icon = filled ? pictures.filled : pictures.outline;
+        if (icon.isValid())
+            drawIcon (g, icon, place.icon, ink);
+        else
+            drawNativeButton (g, place.icon, filled, ink, label, false);
+    };
+
+    // The filled picture rises over the outline; the surface goes between them, or the outline's letters
+    // would show through the filled one's
+    if (value < 1.0f)
+        picture (false);
+    if (value > 0.0f)
+    {
+        const auto saved = g.saveState();
+        const auto clip = toYup (gl::triggerArtFill (gl::visiblePlacement (gl::triggerArt, place.icon), value));
+        g.setClipPath (clip);
+        g.setFillColor (surface);
+        g.fillRect (clip);
+        picture (true);
+    }
+
+    g.setFillColor (ink);
+    text::fillLine (g, yup::String::formatted ("%.2f", static_cast<double> (value)), monospace (layout.numberFontHeight), toYup (place.value),
+                    yup::Justification::center);
+
+    const float border = layout.scale;
+    g.setFillColor (surface);
+    g.fillRect (toYup (place.meter));
+    if (value > 0.0f)
+    {
+        g.setFillColor (ink);
+        g.fillRect (toYup (gl::triggerFill (gl::inset (place.meter, border), value)));
+    }
+    g.setStrokeWidth (border);
+    g.setStrokeColor (ink);
+    g.strokeRect (toYup (gl::inset (place.meter, border * 0.5f)));
+}
+
+void GamepadView::paintRing (yup::Graphics& g, const gl::StickLayout& stick, bool clicked)
+{
+    g.setStrokeColor (ink);
+    g.setStrokeWidth (stick.strokeWidth);
+    g.strokeEllipse (toYup (gl::inset (stick.ring, stick.strokeWidth * 0.5f)));
+    if (clicked)
+    {
+        const float stroke = std::max (layout.scale, stick.strokeWidth * 0.55f);
+        g.setStrokeWidth (stroke);
+        g.strokeEllipse (toYup (gl::inset (stick.ring, stick.strokeWidth + stick.clearance + stroke * 0.5f)));
+    }
+}
+
+void GamepadView::paintCap (yup::Graphics& g, const gl::StickLayout& stick, const GamepadArt::Icon& picture, float x, float y, bool clicked, const char* label)
+{
+    const auto cap = gl::stickCap (stick, x, y);
+    if (! picture.isValid())
+    {
+        drawNativeButton (g, cap, ! clicked, ink, label, true);
+        return;
+    }
+    if (clicked)
+    {
+        // Inverted: the letter in ink on the surface's colour. The ink ends under the picture's outer ring,
+        // or its soft edge would show around it as a hairline
+        g.setFillColor (ink);
+        g.fillEllipse (toYup (gl::inset (cap, cap.w * 0.03f)));
+    }
+    drawIcon (g, picture, cap, clicked ? surface : ink);
+}
+
+void GamepadView::paintDpad (yup::Graphics& g, int direction)
+{
+    if (art.dpadBase.isValid())
+        drawIcon (g, art.dpadBase, layout.dpad, ink);
+
+    const auto mask = gl::dpadMask (direction);
+    for (std::size_t i = 0; i < layout.dpadArms.size(); ++i)
+    {
+        const bool lit = (mask & (1u << i)) != 0u;
+        const auto arm = toYup (layout.dpadArms[i]);
+        if (! art.dpadBase.isValid() || (lit && ! art.dpadArms[i].isValid()))
+        {
+            g.setFillColor (lit ? ink : surface);
+            g.fillRect (arm);
+            g.setStrokeWidth (1.0f);
+            g.setStrokeColor (ink);
+            g.strokeRect (arm);
+        }
+        else if (lit)
+        {
+            // Each picture is the whole cross with one arm filled: take only that arm
+            const auto saved = g.saveState();
+            g.setClipPath (arm);
+            drawIcon (g, art.dpadArms[i], layout.dpad, ink);
+        }
+    }
+}
+
+void GamepadView::paintButton (yup::Graphics& g, gl::Rect area, const GamepadArt::ButtonArt& pictures, bool down, yup::Color tint, const char* label,
+                               Shape shape)
+{
+    const auto& icon = down ? pictures.filled : pictures.outline;
+    if (icon.isValid())
+        drawIcon (g, icon, area, tint);
+    else
+        drawNativeButton (g, area, down, tint, label, shape == Shape::round);
+}
+
+void GamepadView::paintPaddle (yup::Graphics& g, const gl::PaddleLayout& place, const GamepadArt::ButtonArt& pictures, bool down, const char* label)
+{
+    drawIcon (g, down ? pictures.filled : pictures.outline, place.icon, ink);  // its label stands in for a missing picture
+    const auto area = toYup (place.label);
+    if (down)
+    {
+        g.setFillColor (ink);
+        g.fillRect (area.reduced (0.0f, layout.scale));
+    }
+    g.setFillColor (down ? surface : ink);
+    text::fillLine (g, label, monospace (layout.paddleFontHeight), area, yup::Justification::center);
+}
+
+void GamepadView::paintCoordinates (yup::Graphics& g, gl::Rect area, const char* prefix, float x, float y)
+{
+    // The prefix is padded to two letters, so the digits stay put when a click makes L into LS
+    g.setFillColor (ink);
+    text::fillLine (g, yup::String::formatted ("%-2s %+.2f %+.2f", prefix, static_cast<double> (gl::shownValue (gl::stickValue (x))), static_cast<double> (gl::shownValue (gl::stickValue (y)))),
+                    monospace (layout.numberFontHeight), toYup (area), yup::Justification::center);
 }
 
 void GamepadView::paint (yup::Graphics& g)
 {
-    const ControllerState& state = replayed != nullptr ? *replayed : liveState;
-    g.setFillColor (paper);
+    const auto clipped = g.saveState();
+    g.setClipPath (getLocalBounds());
+    g.setFillColor (surface);
     g.fillAll();
+    if (layout.scale <= 0.0f)
+        return;
 
-    auto area = getLocalBounds().reduced (12.0f);
-
-    label (g, replayed != nullptr ? yup::String ("replaying a take: the recorded controller") : state.connected ? controllerName : yup::String ("no gamepad: connect one over USB or Bluetooth"),
-           area.removeFromTop (20.0f), 14.0f);
-
+    const ControllerState& state = demo ? demo->state : replayed != nullptr ? *replayed : liveState;
+    const bool replaying = demo ? demo->replay : replayed != nullptr;
+    const auto name = demo ? yup::String (demo->name) : controllerName;
+    paintHeader (g, yup::String::fromUTF8 (gl::headerText (replaying, state.connected, name.toRawUTF8())), replaying || ! state.connected);
     if (! state.connected)
         return;
 
+    updateFaceStyles();
+
     using A = GamepadAxis;
     using B = GamepadButton;
-    constexpr float gap = 8.0f, buttonHeight = 24.0f;
 
-    // Laid out like the controller, top to bottom. Fixed rows first; sticks and the
-    // D-pad/face cluster share what's left.
-    const float fixed = 6.0f + 32.0f + gap + gap + gap + buttonHeight + 6.0f + buttonHeight;
-    const float flexible = std::max (120.0f, area.getHeight() - fixed);
-    const float cluster = std::min (96.0f, flexible * 0.38f);
-    const float stickBlock = std::min ({ (area.getWidth() - gap) * 0.5f + 18.0f, flexible - cluster, 190.0f });
+    paintTrigger (g, layout.lt, art.lt, state.axis (A::leftTrigger), "LT");
+    paintTrigger (g, layout.rt, art.rt, state.axis (A::rightTrigger), "RT");
+    paintButton (g, layout.lb, art.lb, state.button (B::leftShoulder), ink, "LB", Shape::box);
+    paintButton (g, layout.rb, art.rb, state.button (B::rightShoulder), ink, "RB", Shape::box);
 
-    area.removeFromTop (6.0f);
+    for (std::size_t i = 0; i < gl::numSystem; ++i)
+        paintButton (g, layout.system[i], art.system[i], state.button (gl::systemButtons[i].button), ink, gl::systemButtons[i].label, Shape::round);
 
-    // Shoulders: LT bar, LB ... RB, RT bar
+    const bool leftClicked = state.button (B::leftStick), rightClicked = state.button (B::rightStick);
+    paintRing (g, layout.leftStick, leftClicked);
+    paintRing (g, layout.rightStick, rightClicked);
+
+    paintDpad (g, state.dpadDirection());
+
+    for (std::size_t i = 0; i < gl::numFace; ++i)
     {
-        auto row = area.removeFromTop (32.0f);
-        const float triggerW = std::min (80.0f, row.getWidth() * 0.26f), shoulderW = std::min (52.0f, row.getWidth() * 0.16f);
-        paintTrigger (g, row.removeFromLeft (triggerW), state.axis (A::leftTrigger), "LT");
-        paintTrigger (g, row.removeFromRight (triggerW), state.axis (A::rightTrigger), "RT");
-        row.reduce (gap, 0.0f);
-        paintButton (g, row.removeFromLeft (shoulderW).withHeight (buttonHeight), state.button (B::leftShoulder), "LB");
-        paintButton (g, row.removeFromRight (shoulderW).withHeight (buttonHeight), state.button (B::rightShoulder), "RB");
+        const auto& style = faceStyles[i];
+        paintButton (g, layout.face[i], style.originalArtwork ? art.face[i].original : art.face[i].monochrome, state.button (gl::faceButtons[i].button),
+                     yup::Color (style.tintArgb), gl::faceButtons[i].label, Shape::round);
     }
-    area.removeFromTop (gap);
 
-    // Sticks
+    const float leftX = state.axis (A::leftX), leftY = state.axis (A::leftY), rightX = state.axis (A::rightX), rightY = state.axis (A::rightY);
+    paintCap (g, layout.leftStick, art.leftCap, leftX, leftY, leftClicked, "L");
+    paintCap (g, layout.rightStick, art.rightCap, rightX, rightY, rightClicked, "R");
+    if (layout.showCoordinates)
     {
-        auto row = area.removeFromTop (stickBlock);
-        const float half = (row.getWidth() - gap) * 0.5f;
-        paintStick (g, row.removeFromLeft (half), state.axis (A::leftX), state.axis (A::leftY), state.button (B::leftStick), "L");
-        paintStick (g, row.removeFromRight (half), state.axis (A::rightX), state.axis (A::rightY), state.button (B::rightStick), "R");
+        paintCoordinates (g, layout.leftCoords, leftClicked ? "LS" : "L", leftX, leftY);
+        paintCoordinates (g, layout.rightCoords, rightClicked ? "RS" : "R", rightX, rightY);
     }
-    area.removeFromTop (gap);
 
-    // D-pad and face buttons
-    {
-        auto row = area.removeFromTop (cluster);
-        const float half = (row.getWidth() - gap) * 0.5f;
-        paintDpad (g, row.removeFromLeft (half), state.dpadDirection());
-
-        const auto face = row.removeFromRight (half);
-        const auto c = face.getCenter();
-        const float step = cluster / 3.0f, radius = std::min (13.0f, step * 0.5f);
-        paintRoundButton (g, c.translated (0.0f, -step), radius, state.button (B::north), "Y");
-        paintRoundButton (g, c.translated (-step, 0.0f), radius, state.button (B::west), "X");
-        paintRoundButton (g, c.translated (step, 0.0f), radius, state.button (B::east), "B");
-        paintRoundButton (g, c.translated (0.0f, step), radius, state.button (B::south), "A");
-    }
-    area.removeFromTop (gap);
-
-    // Small buttons in two even rows
-    struct Item { B button; const char* text; };
-    const auto paintRow = [&] (yup::Rectangle<float> row, std::initializer_list<Item> items)
-    {
-        const auto n = static_cast<float> (items.size());
-        const float w = (row.getWidth() - 4.0f * (n - 1.0f)) / n;
-        for (const auto& item : items)
-        {
-            paintButton (g, row.removeFromLeft (w), state.button (item.button), item.text);
-            row.removeFromLeft (4.0f);
-        }
-    };
-    paintRow (area.removeFromTop (buttonHeight), { { B::back, "View" }, { B::guide, "Xbox" }, { B::start, "Menu" }, { B::misc1, "Share" } });
-    area.removeFromTop (6.0f);
-    paintRow (area.removeFromTop (buttonHeight), { { B::leftStick, "LS" }, { B::rightStick, "RS" }, { B::leftPaddle1, "P3" },
-                                                   { B::leftPaddle2, "P4" }, { B::rightPaddle1, "P1" }, { B::rightPaddle2, "P2" } });
+    for (std::size_t i = 0; i < gl::numPaddles; ++i)
+        paintPaddle (g, layout.paddles[i], art.paddles[i], state.button (gl::paddleButtons[i].button), gl::paddleButtons[i].label);
 }
 
 } // namespace tubarig
