@@ -25,14 +25,17 @@ public:
     explicit GamepadView (const ControllerState& state);
 
     void setControllerName (const yup::String& name);
+    /** Shows or hides optional controls (Share and P1-P4) based on the live controller's capabilities. */
+    void setOptionalButtons (gamepadlayout::OptionalButtons buttons);
     /** While a take replays (PLAN_CAPTURE 12c): show this pad instead (null: the live one). */
     void setReplayed (const ControllerState* pad)
     {
         if (pad == replayed)
             return;
-        const bool before = wantsNotice();
+        const bool noticeBefore = wantsNotice();
+        const auto buttonsBefore = activeOptionalButtons();
         replayed = pad;
-        if (wantsNotice() != before)
+        if (wantsNotice() != noticeBefore || activeOptionalButtons() != buttonsBefore)
             updateLayout();
         repaint();
     }
@@ -51,6 +54,7 @@ private:
     enum class Shape { round, box };
 
     bool wantsNotice() const noexcept;
+    gamepadlayout::OptionalButtons activeOptionalButtons() const noexcept;
     void updateLayout();
     void updateFaceStyles();
     void paintHeader (yup::Graphics& g, const yup::String& text, bool shrinkToFit);
@@ -65,6 +69,7 @@ private:
     const ControllerState& liveState;
     const ControllerState* replayed = nullptr;
     std::optional<gamepadlayout::GamepadDemo> demo;
+    gamepadlayout::OptionalButtons optionalButtons {};
     bool inputMonitoringGranted = true;
     yup::String controllerName;
 

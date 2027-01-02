@@ -62,6 +62,20 @@ void GamepadView::setControllerName (const yup::String& name)
     repaint();
 }
 
+void GamepadView::setOptionalButtons (gl::OptionalButtons buttons)
+{
+    if (optionalButtons == buttons)
+        return;
+    optionalButtons = buttons;
+    updateLayout();
+    repaint();
+}
+
+gl::OptionalButtons GamepadView::activeOptionalButtons() const noexcept
+{
+    return demo ? demo->optionalButtons : replayed != nullptr ? gl::OptionalButtons {} : optionalButtons;
+}
+
 bool GamepadView::wantsNotice() const noexcept
 {
     return demo ? (! demo->inputMonitoringGranted && ! demo->replay) : (! inputMonitoringGranted && replayed == nullptr);
@@ -69,15 +83,16 @@ bool GamepadView::wantsNotice() const noexcept
 
 void GamepadView::updateLayout()
 {
-    layout = gl::makeLayout (getWidth(), getHeight(), wantsNotice());
+    layout = gl::makeLayout (getWidth(), getHeight(), wantsNotice(), activeOptionalButtons());
     headerWidth = -1.0f;  // measure it again
 }
 
 void GamepadView::setDemo (std::optional<gl::GamepadDemo> value)
 {
-    const bool before = wantsNotice();
+    const bool noticeBefore = wantsNotice();
+    const auto buttonsBefore = activeOptionalButtons();
     demo = value;
-    if (wantsNotice() != before)
+    if (wantsNotice() != noticeBefore || activeOptionalButtons() != buttonsBefore)
         updateLayout();
     repaint();
 }
@@ -296,7 +311,8 @@ void GamepadView::paint (yup::Graphics& g)
     paintButton (g, layout.rb, art.rb, state.button (B::rightShoulder), ink, "RB", Shape::box);
 
     for (std::size_t i = 0; i < gl::numSystem; ++i)
-        paintButton (g, layout.system[i], art.system[i], state.button (gl::systemButtons[i].button), ink, gl::systemButtons[i].label, Shape::round);
+        if (! layout.system[i].isEmpty())
+            paintButton (g, layout.system[i], art.system[i], state.button (gl::systemButtons[i].button), ink, gl::systemButtons[i].label, Shape::round);
 
     const bool leftClicked = state.button (B::leftStick), rightClicked = state.button (B::rightStick);
     paintRing (g, layout.leftStick, leftClicked);
@@ -316,7 +332,8 @@ void GamepadView::paint (yup::Graphics& g)
     paintCap (g, layout.rightStick, art.rightCap, rightX, rightY, rightClicked, "R");
 
     for (std::size_t i = 0; i < gl::numPaddles; ++i)
-        paintPaddle (g, layout.paddles[i], art.paddles[i], state.button (gl::paddleButtons[i].button), gl::paddleButtons[i].label);
+        if (! layout.paddles[i].slot.isEmpty())
+            paintPaddle (g, layout.paddles[i], art.paddles[i], state.button (gl::paddleButtons[i].button), gl::paddleButtons[i].label);
 
     if (! layout.notice.isEmpty())
         paintNotice (g, layout.notice);

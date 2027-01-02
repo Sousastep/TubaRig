@@ -195,6 +195,7 @@ void GamepadInput::closeGamepad (SDL_JoystickID id, std::uint64_t timestampNs)
     e.kind = GamepadEvent::Kind::removed;
     e.deviceId = id;
     e.timestampNs = timestampNs;
+    activeButtons.store (0u, std::memory_order_release);
     deliver (e);
     activeId.store (0);
 
@@ -204,6 +205,17 @@ void GamepadInput::closeGamepad (SDL_JoystickID id, std::uint64_t timestampNs)
 
 void GamepadInput::activate (SDL_JoystickID id, std::uint64_t timestampNs)
 {
+    auto* pad = SDL_GetGamepadFromID (id);
+    std::uint32_t buttonsMask = 0;
+    if (pad != nullptr)
+    {
+        const int limit = std::min (ControllerState::numButtons, static_cast<int> (SDL_GAMEPAD_BUTTON_COUNT));
+        for (int b = 0; b < limit; ++b)
+            if (SDL_GamepadHasButton (pad, static_cast<SDL_GamepadButton> (b)))
+                buttonsMask |= 1u << static_cast<unsigned> (b);
+    }
+
+    activeButtons.store (buttonsMask, std::memory_order_release);
     activeId.store (id);
 
     GamepadEvent added;
@@ -213,7 +225,6 @@ void GamepadInput::activate (SDL_JoystickID id, std::uint64_t timestampNs)
     deliver (added);
 
     // Snapshot the current state, so a gamepad taking over mid-performance starts correct
-    auto* pad = SDL_GetGamepadFromID (id);
     if (pad == nullptr)
         return;
 

@@ -863,8 +863,117 @@ TEST (GamepadDemo, DeniedShowsInputMonitoringNotice)
     EXPECT_FALSE (denied->inputMonitoringGranted);
     EXPECT_EQ (denied->state.axes, makeDemo ("active")->state.axes);
     EXPECT_EQ (denied->state.buttons, makeDemo ("active")->state.buttons);
-    for (const char* name : { "idle", "active", "alternate", "replay", "disconnected" })
+    for (const char* name : { "idle", "active", "alternate", "replay", "disconnected", "elite2", "standard" })
         EXPECT_TRUE (makeDemo (name)->inputMonitoringGranted) << name;
+}
+
+TEST (GamepadDemo, Elite2AndStandardSetOptionalButtons)
+{
+    const auto elite = makeDemo ("elite2");
+    ASSERT_TRUE (elite.has_value());
+    EXPECT_FALSE (elite->optionalButtons.share);
+    EXPECT_TRUE (elite->optionalButtons.anyPaddle());
+    EXPECT_FALSE (elite->state.button (GamepadButton::misc1));
+    EXPECT_TRUE (elite->state.button (GamepadButton::rightPaddle1));
+    EXPECT_TRUE (elite->state.button (GamepadButton::leftPaddle2));
+
+    const auto standard = makeDemo ("standard");
+    ASSERT_TRUE (standard.has_value());
+    EXPECT_TRUE (standard->optionalButtons.share);
+    EXPECT_FALSE (standard->optionalButtons.anyPaddle());
+    EXPECT_TRUE (standard->state.button (GamepadButton::misc1));
+    for (const auto& p : paddleButtons)
+        EXPECT_FALSE (standard->state.button (p.button));
+    EXPECT_STREQ (standard->name, "Xbox Wireless Controller");
+}
+
+TEST (GamepadLayout, OptionalButtonsFromMaskMapsShareAndPaddles)
+{
+    const auto bit = [] (GamepadButton b) noexcept { return 1u << static_cast<unsigned> (b); };
+
+    const auto none = optionalButtonsFromMask (0u);
+    EXPECT_FALSE (none.share);
+    EXPECT_FALSE (none.anyPaddle());
+
+    const auto all = optionalButtonsFromMask (bit (GamepadButton::misc1) | bit (GamepadButton::rightPaddle1)
+                                              | bit (GamepadButton::leftPaddle1) | bit (GamepadButton::rightPaddle2)
+                                              | bit (GamepadButton::leftPaddle2));
+    EXPECT_TRUE (all.share);
+    EXPECT_EQ (all.paddles, (std::array<bool, numPaddles> { true, true, true, true }));
+
+    const auto elite = optionalButtonsFromMask (bit (GamepadButton::rightPaddle1) | bit (GamepadButton::leftPaddle1)
+                                                | bit (GamepadButton::rightPaddle2) | bit (GamepadButton::leftPaddle2));
+    EXPECT_FALSE (elite.share);
+    EXPECT_EQ (elite.paddles, (std::array<bool, numPaddles> { true, true, true, true }));
+
+    const auto series = optionalButtonsFromMask (bit (GamepadButton::misc1));
+    EXPECT_TRUE (series.share);
+    EXPECT_FALSE (series.anyPaddle());
+
+    const auto twoUpper = optionalButtonsFromMask (bit (GamepadButton::rightPaddle1) | bit (GamepadButton::leftPaddle1));
+    EXPECT_FALSE (twoUpper.share);
+    EXPECT_EQ (twoUpper.paddles, (std::array<bool, numPaddles> { true, true, false, false }));
+}
+
+TEST (GamepadLayout, OptionalButtonsHideShareAndPaddlesCleanly)
+{
+    const OptionalButtons configs[] {
+        { false, { true, true, true, true } },    // Elite 2
+        { true, { false, false, false, false } }, // Xbox Series X|S
+        { false, { false, false, false, false } },// Xbox One / no optional buttons
+        { true, { true, true, false, false } },   // upper 2 paddles only
+        { false, { false, false, true, true } },  // lower 2 paddles only
+    };
+    const float testHeights[] { 84.0f, 102.0f, 127.0f, 128.0f, 167.0f, 168.0f, 219.0f, 220.0f, 352.0f, 550.0f, 1000.0f };
+
+    for (const auto& opt : configs)
+        for (const bool showNotice : { false, true })
+            for (const float w : widths)
+                for (const float h : testHeights)
+                {
+                    const auto l = makeLayout (w, h, showNotice, opt);
+                    const Rect bounds { 0.0f, 0.0f, w, h };
+
+                    EXPECT_EQ (l.system[systemShare].isEmpty(), ! opt.share) << w << " x " << h;
+                    for (std::size_t i = 0; i < numPaddles; ++i)
+                        EXPECT_EQ (l.paddles[i].slot.isEmpty(), ! opt.paddles[i]) << i << " at " << w << " x " << h;
+
+                    std::vector<Named> visible;
+                    for (const auto& c : controlsOf (l))
+                        if (! c.rect.isEmpty())
+                        {
+                            EXPECT_TRUE (inside (c.rect, bounds)) << c.name << " at " << w << " x " << h;
+                            visible.push_back (c);
+                        }
+                    for (std::size_t i = 0; i < visible.size(); ++i)
+                        for (std::size_t j = i + 1; j < visible.size(); ++j)
+                            EXPECT_FALSE (overlap (visible[i].rect, visible[j].rect)) << visible[i].name << " and " << visible[j].name << " at " << w << " x " << h;
+
+                    if (! opt.share && l.mode == LayoutMode::shortView)
+                        EXPECT_NEAR (l.system[systemGuide].center().x, w * 0.5f, epsilon) << w << " x " << h;
+
+                    if (! opt.anyPaddle() && l.mode == LayoutMode::shortView)
+                    {
+                        const auto left = l.leftStick.ring.center(), pad = l.dpad.center(), right = l.rightStick.ring.center();
+                        EXPECT_NEAR (std::hypot (pad.x - left.x, pad.y - left.y), std::hypot (right.x - pad.x, right.y - pad.y), epsilon)
+                            << w << " x " << h;
+                    }
+
+                    if (showNotice && h >= gamepadMinimum + noticeHeight)
+                    {
+                        ASSERT_FALSE (l.notice.isEmpty()) << w << " x " << h;
+                        EXPECT_TRUE (inside (l.notice, bounds)) << w << " x " << h;
+                        for (const auto& c : visible)
+                            EXPECT_FALSE (overlap (c.rect, l.notice)) << c.name << " overlaps notice at " << w << " x " << h;
+
+                        float expectedBottom = std::max ({ l.leftStick.ring.bottom(), l.rightStick.ring.bottom(), l.dpad.bottom(), l.face[faceA].bottom() });
+                        for (const auto& p : l.paddles)
+                            if (! p.slot.isEmpty())
+                                expectedBottom = std::max (expectedBottom, p.slot.bottom());
+                        EXPECT_GE (l.notice.y, expectedBottom - epsilon) << w << " x " << h;
+                        EXPECT_LE (l.notice.y, expectedBottom + 8.0f * l.scale + epsilon) << w << " x " << h;
+                    }
+                }
 }
 
 TEST (GamepadLayout, NoticeStaysInsideAndClearsControls)

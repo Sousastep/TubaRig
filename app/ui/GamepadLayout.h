@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
 #include <optional>
 #include <string_view>
@@ -67,6 +68,33 @@ inline constexpr std::array<ButtonMapping, numPaddles> paddleButtons { {
     { GamepadButton::rightPaddle2, "P3" },
     { GamepadButton::leftPaddle2, "P4" },
 } };
+
+/** Optional controls queried from SDL_GamepadHasButton (Share and P1-P4). Defaults to all shown
+    (used during take replay and demos unless overridden). */
+struct OptionalButtons
+{
+    bool share = true;
+    std::array<bool, numPaddles> paddles { true, true, true, true };
+
+    constexpr bool anyPaddle() const noexcept
+    {
+        return paddles[0] || paddles[1] || paddles[2] || paddles[3];
+    }
+    constexpr bool operator== (const OptionalButtons&) const noexcept = default;
+};
+
+inline constexpr OptionalButtons optionalButtonsFromMask (std::uint32_t mask) noexcept
+{
+    const auto has = [mask] (GamepadButton b) noexcept
+    {
+        return ((mask >> static_cast<unsigned> (b)) & 1u) != 0u;
+    };
+    return {
+        has (GamepadButton::misc1),
+        { has (paddleButtons[paddleP1].button), has (paddleButtons[paddleP2].button),
+          has (paddleButtons[paddleP3].button), has (paddleButtons[paddleP4].button) },
+    };
+}
 
 // ==== The artwork: 128 x 128 images with transparent margins. Layout rectangles are for what is
 // visible, so each image is placed by the bounds of its visible pixels (measured from the PNGs).
@@ -197,19 +225,20 @@ inline PaddleLayout paddle (Rect slot, std::size_t index, float iconWidth, float
 }
 
 /** The paddles as on the controller's back: two mirrored columns, 4 px between their stems. */
-inline void placePaddles (Layout& l, float y, float iconWidth, float upperHeight, float lowerHeight, float rowGap) noexcept
+inline void placePaddles (Layout& l, float y, float iconWidth, float upperHeight, float lowerHeight, float rowGap,
+                          const std::array<bool, numPaddles>& visible) noexcept
 {
     const float slotWidth = iconWidth + 24.0f;  // the label and its gap
     const Rect upperRight { 172.0f, y, slotWidth, upperHeight };
     const Rect lowerRight { 172.0f, y + upperHeight + rowGap, slotWidth, lowerHeight };
     const std::array<Rect, numPaddles> slots { { upperRight, mirrored (upperRight), lowerRight, mirrored (lowerRight) } };  // P1, P2, P3, P4
     for (std::size_t i = 0; i < numPaddles; ++i)
-        l.paddles[i] = paddle (slots[i], i, iconWidth, l.paddleFontHeight);
+        l.paddles[i] = visible[i] ? paddle (slots[i], i, iconWidth, l.paddleFontHeight) : PaddleLayout {};
 }
 
 /** Two shelves under the header, for the heights Visuals leaves (84 to 168). From 128 the paddles have
     their own place at the bottom; lower than that they share the second shelf. */
-inline Layout shortLayout (float height) noexcept
+inline Layout shortLayout (float height, OptionalButtons optional) noexcept
 {
     Layout l;
     l.mode = LayoutMode::shortView;
@@ -224,28 +253,39 @@ inline Layout shortLayout (float height) noexcept
     l.rt = mirrored (l.lt);
     l.lb = { 50.0f, 19.0f + up, 24.0f, 16.0f };
     l.rb = mirrored (l.lb);
-    for (std::size_t i = 0; i < numSystem; ++i)
-        l.system[i] = square (116.0f + 36.0f * static_cast<float> (i), 27.0f + up, 18.0f);
+    if (optional.share)
+    {
+        for (std::size_t i = 0; i < numSystem; ++i)
+            l.system[i] = square (116.0f + 36.0f * static_cast<float> (i), 27.0f + up, 18.0f);
+    }
+    else
+    {
+        for (std::size_t i = 0; i < 3; ++i)
+            l.system[i] = square (134.0f + 36.0f * static_cast<float> (i), 27.0f + up, 18.0f);
+        l.system[systemShare] = {};
+    }
 
-    const bool separatePaddles = height >= 128.0f;
+    const bool anyPaddles = optional.anyPaddle();
+    const bool separatePaddles = anyPaddles && height >= 128.0f;
+    const bool spaciousShelf = ! anyPaddles || separatePaddles;
 
     // The lower shelf is centred between the upper one and what is under it
     const float upperBottom = 17.0f + up + triggerHeight;
     const float lowerLimit = separatePaddles ? height - 40.0f : height;
     const float cy = (upperBottom + lowerLimit) * 0.5f;
     const float ring = 44.0f + 2.0f * u;
-    l.leftStick = stick (square (separatePaddles ? 40.0f : 30.0f, cy, ring));
-    l.rightStick = stick (square (separatePaddles ? 220.0f : 256.0f, cy, ring));
-    l.dpad = square (separatePaddles ? 130.0f : 82.0f, cy, 34.0f);
-    l.face = faceDiamond ({ separatePaddles ? 300.0f : 310.0f, cy }, 15.0f + 2.0f * u, 14.0f + 2.0f * u);
+    l.leftStick = stick (square (spaciousShelf ? 40.0f : 30.0f, cy, ring));
+    l.rightStick = stick (square (spaciousShelf ? 220.0f : 256.0f, cy, ring));
+    l.dpad = square (spaciousShelf ? 130.0f : 82.0f, cy, 34.0f);
+    l.face = faceDiamond ({ spaciousShelf ? 300.0f : 310.0f, cy }, 15.0f + 2.0f * u, 14.0f + 2.0f * u);
 
-    placePaddles (l, separatePaddles ? height - 40.0f : cy - 19.0f, separatePaddles ? 24.0f : 20.0f, 17.0f, 19.0f, 2.0f);
+    placePaddles (l, separatePaddles ? height - 40.0f : cy - 19.0f, separatePaddles ? 24.0f : 20.0f, 17.0f, 19.0f, 2.0f, optional.paddles);
     return l;
 }
 
 /** Laid out like an Xbox controller (168 and up): left stick and ABXY level, D-pad and right stick level
     below them and further in, the back's paddles at the bottom. Stays tight beneath the header. */
-inline Layout controllerLayout (float height) noexcept
+inline Layout controllerLayout (float height, OptionalButtons optional) noexcept
 {
     Layout l;
     l.mode = height < 220.0f ? LayoutMode::compact : height < 460.0f ? LayoutMode::ergonomic : LayoutMode::spacious;
@@ -281,7 +321,7 @@ inline Layout controllerLayout (float height) noexcept
     l.system[systemGuide] = square (170.0f, size (26.0f, 32.0f, 45.0f), d);
     l.system[systemView] = square (size (134.0f, 132.0f, 130.0f), size (47.0f, 58.0f, 80.0f), d);
     l.system[systemMenu] = mirrored (l.system[systemView]);
-    l.system[systemShare] = square (170.0f, size (68.0f, 84.0f, 115.0f), d);
+    l.system[systemShare] = optional.share ? square (170.0f, size (68.0f, 84.0f, 115.0f), d) : Rect {};
 
     const float upperY = size (63.0f, 93.0f, 148.0f), lowerY = size (102.0f, 142.0f, 229.0f);
     const float leftDiameter = size (44.0f, 56.0f, 94.0f);
@@ -297,7 +337,7 @@ inline Layout controllerLayout (float height) noexcept
     l.rightStick = stick (square (210.0f, lowerY, size (44.0f, 56.0f, 92.0f)));
 
     placePaddles (l, size (131.0f, 178.0f, 287.0f), size (20.0f, 24.0f, 48.0f), size (14.0f, 16.0f, 22.0f),
-                  size (17.0f, 20.0f, 36.0f), size (2.0f, 2.0f, 3.0f));
+                  size (17.0f, 20.0f, 36.0f), size (2.0f, 2.0f, 3.0f), optional.paddles);
     return l;
 }
 
@@ -340,9 +380,9 @@ inline constexpr float gamepadMinimum = 84.0f;  // the short layout at its tight
 inline constexpr float noticeHeight = 18.0f;
 inline constexpr const char* inputMonitoringNotice = "Input Monitoring off: allow TubaRig in System Settings for paddles";
 
-/** The layout for a component of this size. Every control is always there; lower than 84 px the whole
-    short layout shrinks. When showNotice is true and there is room, places a strip just below the paddles. */
-inline Layout makeLayout (float width, float height, bool showNotice = false) noexcept
+/** The layout for a component of this size. Lower than 84 px the whole short layout shrinks. When
+    showNotice is true and there is room, places a strip just below the lowest visible controls. */
+inline Layout makeLayout (float width, float height, bool showNotice = false, OptionalButtons optional = {}) noexcept
 {
     if (! (width > 0.0f && height > 0.0f) || ! std::isfinite (width) || ! std::isfinite (height))
         return {};
@@ -353,12 +393,15 @@ inline Layout makeLayout (float width, float height, bool showNotice = false) no
     if (designHeight < gamepadMinimum)
         scale = bodyHeight / gamepadMinimum;
     const float originX = (width - designWidth * scale) * 0.5f;
-    auto l = designHeight < 168.0f ? detail::shortLayout (std::max (designHeight, gamepadMinimum)) : detail::controllerLayout (designHeight);
+    auto l = designHeight < 168.0f ? detail::shortLayout (std::max (designHeight, gamepadMinimum), optional)
+                                   : detail::controllerLayout (designHeight, optional);
     detail::place (l, scale, originX);
     if (reserveNotice)
     {
-        const float paddlesBottom = std::max (l.paddles[paddleP3].slot.bottom(), l.paddles[paddleP4].slot.bottom());
-        const float contentBottom = std::max ({ paddlesBottom, l.leftStick.ring.bottom(), l.rightStick.ring.bottom(), l.face[faceA].bottom() });
+        float contentBottom = std::max ({ l.leftStick.ring.bottom(), l.rightStick.ring.bottom(), l.dpad.bottom(), l.face[faceA].bottom() });
+        for (const auto& p : l.paddles)
+            if (! p.slot.isEmpty())
+                contentBottom = std::max (contentBottom, p.slot.bottom());
         const float noticeY = std::min (contentBottom + 8.0f * scale, height - noticeHeight);
         l.notice = { originX + 8.0f * scale, noticeY, (designWidth - 16.0f) * scale, noticeHeight };
     }
@@ -441,10 +484,11 @@ struct GamepadDemo
     ControllerState state;
     bool replay = false;
     bool inputMonitoringGranted = true;
+    OptionalButtons optionalButtons {};
     const char* name = "Xbox Elite Wireless Controller";
 };
 
-/** idle, active, alternate, disconnected, replay or denied; none for any other name. */
+/** idle, active, alternate, disconnected, replay, denied, elite2 or standard; none for any other name. */
 inline std::optional<GamepadDemo> makeDemo (std::string_view name) noexcept
 {
     using A = GamepadAxis;
@@ -463,7 +507,7 @@ inline std::optional<GamepadDemo> makeDemo (std::string_view name) noexcept
     state.connected = true;
     if (name == "idle")
         return demo;
-    if (name == "active" || name == "replay" || name == "denied")
+    if (name == "active" || name == "replay" || name == "denied" || name == "elite2" || name == "standard")
     {
         demo.replay = name == "replay";
         demo.inputMonitoringGranted = name != "denied";
@@ -473,7 +517,21 @@ inline std::optional<GamepadDemo> makeDemo (std::string_view name) noexcept
         set (A::rightY, -0.26f);
         set (A::leftTrigger, 0.35f);
         set (A::rightTrigger, 0.78f);
-        press ({ B::leftShoulder, B::leftStick, B::dpadUp, B::dpadRight, B::north, B::south, B::back, B::misc1, B::rightPaddle1, B::leftPaddle2 });
+        if (name == "elite2")
+        {
+            demo.optionalButtons = { false, { true, true, true, true } };
+            press ({ B::leftShoulder, B::leftStick, B::dpadUp, B::dpadRight, B::north, B::south, B::back, B::rightPaddle1, B::leftPaddle2 });
+        }
+        else if (name == "standard")
+        {
+            demo.name = "Xbox Wireless Controller";
+            demo.optionalButtons = { true, { false, false, false, false } };
+            press ({ B::leftShoulder, B::leftStick, B::dpadUp, B::dpadRight, B::north, B::south, B::back, B::misc1 });
+        }
+        else
+        {
+            press ({ B::leftShoulder, B::leftStick, B::dpadUp, B::dpadRight, B::north, B::south, B::back, B::misc1, B::rightPaddle1, B::leftPaddle2 });
+        }
         return demo;
     }
     if (name == "alternate")

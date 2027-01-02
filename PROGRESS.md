@@ -624,3 +624,19 @@ New for us because of the bump:
 
 **Gotchas.**
 - Without coordinate rows, the D-pad's bbox-corner guard in `controllerLayout()` no longer triggers at any height, so equidistance holds exactly across every controller size and separated short size (`>= 128 px`).
+
+## Gamepad display: hide unsupported Share and P1–P4 — 2027-01-02
+
+**Built.** `GamepadInput` now queries `SDL_GamepadHasButton` on the SDL poll thread when a controller activates and publishes a button-support bitmask (`getActiveButtons()`) before delivering `added` (cleared on disconnect). `GamepadLayout.h` adds `OptionalButtons` / `optionalButtonsFromMask()` and hides unsupported `Share` (`misc1`) and `P1`–`P4` slots:
+- In short mode without `Share`, `View` / `Xbox` / `Menu` re-center around `x = 170`.
+- In short mode without paddles, the lower shelf uses the spacious 4-control spacing (equidistant D-pad even at `84 px`).
+- The Input Monitoring notice tucks directly under the lowest visible controls (sticks/D-pad when paddles are hidden, or the lowest visible paddle).
+- `GamepadView` applies the active controller's optional buttons (and shows all during take replay or demos unless overridden); `app/Main.cpp` wires `getActiveButtons()` on startup and `onActiveChanged`.
+- Added `--gamepad-demo elite2` (no `Share`, `P1`–`P4` shown) and `--gamepad-demo standard` (`Share` shown, no paddles), updated `justfile`'s comment, and added tests in `tests/GamepadLayoutTests.cpp` (59 tests across `GamepadLayout.*:GamepadColors.*:GamepadDemo.*`).
+
+**Checked.** `just build`, `just test` (100% passed, 381.18 s), `just canvas-fps 5 --no-audio` (`PASS`, 60.0 fps, 0.61 ms mean / 0.78 ms max paint), and RTSan `tubarig-tests` (`GamepadLayout.*:GamepadColors.*:GamepadDemo.*`, 59/59 passed in 14 ms). Visually inspected fresh snapshots in Perform (`1280×760`) and Visuals (`1280×400`) for both `elite2` and `standard`. Not tried: live physical Elite 2 or Series X|S controller after this commit.
+
+**Try.** `just run-no-audio` with an Elite 2 (`Share` hidden, `P1`–`P4` shown) or standard Xbox Series controller (`Share` shown, paddles hidden), or `just gamepad-snapshot perform dark pd elite2 1280x760` / `standard 1280x760`.
+
+**Gotchas.**
+- `ControllerState` and `GamepadEvent` are unchanged, so capture/replay files stay compatible; replay shows all optional buttons since recorded takes don't store controller capabilities.

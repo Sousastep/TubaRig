@@ -51,6 +51,8 @@ public:
     /** Main thread only. */
     const ControllerState& getState() const noexcept { return uiState; }
     yup::String getActiveName() const;
+    /** Main thread: bitmask of GamepadButtons the active controller reports via SDL_GamepadHasButton. */
+    std::uint32_t getActiveButtons() const noexcept { return uiState.connected ? activeButtons.load (std::memory_order_acquire) : 0u; }
 
     /** Main thread: called from pollUi() for every event, in order. */
     std::function<void (const GamepadEvent&)> onEvent;
@@ -82,6 +84,7 @@ private:
     std::vector<SDL_Event> pendingDeviceEvents;
     std::array<bool, 4> stickSeen {};  // of the active gamepad: hasReported
     std::atomic<SDL_JoystickID> activeId { 0 };
+    std::atomic<std::uint32_t> activeButtons { 0 };
 
     std::atomic<bool> stopRequested { false };
     std::thread thread;
