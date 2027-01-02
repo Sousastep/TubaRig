@@ -255,7 +255,7 @@ inline Layout shortLayout (float height) noexcept
     const float ring = 44.0f + up;
     l.leftStick = stick (square (separatePaddles ? 40.0f : 30.0f, cy, ring));
     l.rightStick = stick (square (separatePaddles ? 220.0f : 256.0f, cy, ring));
-    l.dpad = square (separatePaddles ? 120.0f : 82.0f, cy, 34.0f);
+    l.dpad = square (separatePaddles ? 130.0f : 82.0f, cy, 34.0f);
     l.face = faceDiamond ({ separatePaddles ? 300.0f : 310.0f, cy }, 15.0f + 2.0f * u, 14.0f + 2.0f * u);
 
     placePaddles (l, separatePaddles ? height - 38.0f : cy - 20.0f, separatePaddles ? 24.0f : 20.0f, 17.0f, 19.0f, 2.0f);
@@ -308,9 +308,16 @@ inline Layout controllerLayout (float height) noexcept
     l.system[systemShare] = square (170.0f, down (68.0f, 84.0f, 117.0f), d);
 
     const float upperY = down (61.0f, 94.0f, 150.0f), lowerY = down (94.0f, 129.0f, 231.0f);
-    l.leftStick = stick (square (56.0f, upperY, size (44.0f, 56.0f, 94.0f)));
+    const float leftDiameter = size (44.0f, 56.0f, 94.0f);
+    const float dpadDiameter = size (34.0f, 40.0f, 56.0f);
+    const float dy = lowerY - upperY;
+    float dpadX = (210.0f * 210.0f - 56.0f * 56.0f - dy * dy) / (2.0f * (210.0f - 56.0f));
+    if (upperY + leftDiameter * 0.5f > lowerY - dpadDiameter * 0.5f - 0.02f)
+        dpadX = std::max (dpadX, 56.0f + (leftDiameter + dpadDiameter) * 0.5f + 0.5f);
+
+    l.leftStick = stick (square (56.0f, upperY, leftDiameter));
     l.face = faceDiamond ({ 284.0f, upperY }, size (15.0f, 19.0f, 32.0f), size (14.0f, 17.0f, 28.0f));
-    l.dpad = square (130.0f, lowerY, size (34.0f, 40.0f, 56.0f));
+    l.dpad = square (dpadX, lowerY, dpadDiameter);
     l.rightStick = stick (square (210.0f, lowerY, size (44.0f, 56.0f, 92.0f)));
 
     l.showCoordinates = true;

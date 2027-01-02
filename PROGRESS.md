@@ -580,3 +580,4 @@ New for us because of the bump:
 
 **Gotchas.**
 - Existing paddle nomenclature mismatch left unchanged: `GamepadLayout.h` labels `rightPaddle2` `P2` and `leftPaddle1` `P3`, whereas `BindingBlocks.cpp:58` and `BindingEditor.cpp:56–59` label `leftPaddle1` `p2` and `rightPaddle2` `p3`. Decide separately whether to align them.
+- D-pad is now equidistant from the left and right stick centers (`x = 111.7` at full size, `130` in separated short mode; `98.3 px` to each stick at full size). Verified with `just test` (384.69 s), `canvas-fps` (`PASS`, 60.0 fps), and RTSan `tubarig-tests` (57/57 passed).

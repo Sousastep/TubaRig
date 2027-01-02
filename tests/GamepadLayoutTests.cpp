@@ -280,16 +280,24 @@ TEST (GamepadLayout, UpperFaceTierIsMirrored)
     });
 }
 
-TEST (GamepadLayout, LowerFaceTierIsMirrored)
+TEST (GamepadLayout, DpadIsEquidistantBetweenSticks)
 {
-    forEveryControllerSize ([] (const Layout& l, float w)
+    forEverySize ([] (float w, float h)
     {
-        const auto pad = l.dpad.center(), stick = l.rightStick.ring.center();
-        EXPECT_NEAR (pad.y, stick.y, epsilon);
-        EXPECT_NEAR (pad.x + stick.x, w, epsilon);
-        EXPECT_LT (pad.x, stick.x);
-        EXPECT_GT (pad.x, l.leftStick.ring.center().x);  // both further in than what is over them
-        EXPECT_LT (stick.x, l.face[faceY].center().x);
+        const auto l = makeLayout (w, h);
+        const float designHeight = h / l.scale;
+        const auto left = l.leftStick.ring.center(), pad = l.dpad.center(), right = l.rightStick.ring.center();
+        EXPECT_NEAR (pad.y, right.y, epsilon) << w << " x " << h;
+        EXPECT_LT (left.x, pad.x) << w << " x " << h;
+        EXPECT_LT (pad.x, right.x) << w << " x " << h;
+        EXPECT_LT (right.x, l.face[faceA].center().x) << w << " x " << h;
+
+        const float distLeft = std::hypot (pad.x - left.x, pad.y - left.y);
+        const float distRight = std::hypot (right.x - pad.x, right.y - pad.y);
+        if (designHeight >= 380.0f || (l.mode == LayoutMode::shortView && designHeight >= 144.0f))
+            EXPECT_NEAR (distLeft, distRight, epsilon) << w << " x " << h;
+        else if (l.mode != LayoutMode::shortView)
+            EXPECT_NEAR (distLeft, distRight, 8.0f * l.scale) << w << " x " << h;  // bbox-corner guard near 315..329
     });
 }
 
